@@ -1,0 +1,82 @@
+from copy import deepcopy
+from pydantic import BaseModel, Field, ConfigDict
+from typing import Literal
+
+PRESETS = {
+    'Pose': 'Show the same character in a dynamic action pose. Preserve identity, anatomy, proportions, and signature details. Adapt naturally to non-humanoid anatomy.',
+    'Expression': 'Create an expressive close-up of the same subject. Convey fierce determination while preserving the subject’s identity and anatomy.',
+    'Equipment': 'Show the same character wearing travel gear and carrying a new weapon appropriate to their anatomy. Preserve identity and artistic style.',
+    'Transformation': 'Depict an undead version of the same subject. Preserve recognizable anatomy and signature features.',
+    'Portrait': 'Create a polished character portrait suitable for a tabletop role-playing game. Keep the entire face and distinctive features visible.',
+    'Framed token': 'Create centered character art for a circular VTT token. Keep important features within the central circle; use a transparent background.',
+    'Top-down token': 'Create a directly overhead, orthographic full-body VTT token. Show the subject’s natural anatomy and equipment. Transparent background, no ground shadow.',
+    'Miniature': 'Render the subject as a beautifully painted tabletop miniature, with a readable silhouette and clear equipment. This is 2D artwork.',
+}
+DEFAULT_INSTRUCTIONS = 'Preserve the identity of the referenced subject across variations. Respect non-humanoid anatomy. Follow style references without copying their subject. Produce artwork suitable for tabletop role-playing games.'
+class Strict(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+class ProjectIn(Strict):
+    name: str = Field(min_length=1, max_length=120)
+    instructions: str = ''
+class CardIn(Strict):
+    title: str = Field(min_length=1, max_length=120)
+    prompt: str = ''
+    provider: Literal['openai', 'comfyui'] = 'openai'
+    parameters: dict = Field(default_factory=lambda: {'n': 1, 'size': '1024x1024', 'quality': 'auto', 'background': 'auto'})
+    workflow_id: str | None = None
+    parent_id: str | None = None
+class RunIn(Strict):
+    card_ids: list[str] = Field(min_length=1)
+    pipeline: bool = False
+class RevisionIn(Strict):
+    asset_id: str
+    feedback: str = Field(min_length=1)
+class WorkflowIn(Strict):
+    name: str = Field(min_length=1)
+    graph: dict
+    mappings: dict = Field(default_factory=dict)
+    outputs: list[str] = Field(min_length=1)
+class SettingsIn(Strict):
+    instructions: str
+    comfyui_url: str = 'http://127.0.0.1:8188'
+class FinishIn(Strict):
+    size: int = Field(default=512, ge=64, le=2048)
+    zoom: float = Field(default=1, ge=1, le=5)
+    x: float = Field(default=0.5, ge=0, le=1)
+    y: float = Field(default=0.5, ge=0, le=1)
+    circular: bool = True
+    frame_color: str = '#d1a755'
+    frame_width: int = Field(default=12, ge=0, le=100)
+    frame_id: str | None = None
+    format: Literal['png', 'webp'] = 'png'
+
+def validate_graph(cards):
+    parents = {c['id']: c.get('parent_id') for c in cards}
+    for start in parents:
+        seen = set()
+        cur = start
+        while cur:
+            if cur in seen: raise ValueError('Card dependencies must not contain a cycle.')
+            if cur not in parents: raise ValueError('Parent card must belong to this project.')
+            seen.add(cur)
+            cur = parents[cur]
+
+def assemble(instructions, project, card, feedback=''):
+    return '\n\n'.join(x for x in [instructions, project, card, feedback] if x.strip())
+
+def map_workflow(workflow, prompt, images, parameters):
+    graph = deepcopy(workflow['graph'])
+    for key, target in workflow['mappings'].items():
+        node, field = target
+        if node not in graph or field not in graph[node]['inputs']:
+            raise ValueError(f'Invalid mapping: {key}')
+        if key == 'prompt': value = prompt
+        elif key.startswith('param:'):
+            name = key[6:]
+            if name not in parameters: continue
+            value = parameters[name]
+        else:
+            if key not in images: raise ValueError(f'Workflow requires an image for {key}.')
+            value = images[key]
+        graph[node]['inputs'][field] = value
+    return graph

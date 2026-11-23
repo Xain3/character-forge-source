@@ -1,0 +1,184 @@
+import os
+import tempfile
+os.environ['DATA_DIR'] = tempfile.mkdtemp(prefix='forge-test-')
+import io
+import pytest
+from PIL import Image
+from fastapi.testclient import TestClient
+from app.main import app
+from app.db import Base, engine, Session, Record, DATA
+from app.domain import validate_graph, assemble, map_workflow
+from app.worker import tick
+from app import providers
+
+@pytest.fixture
+def client():
+    Base.metadata.drop_all(engine)
+    with engine.begin() as conn:
+        conn.exec_driver_sql('DROP TABLE IF EXISTS alembic_version')
+    with TestClient(app) as c: yield c
+
+def project(c):
+    return c.post('/api/projects',json={'name':'Owlbear','instructions':'Six legs; same markings.'}).json()['id']
+def card(c,p,**kw):
+    return c.post(f'/api/projects/{p}/cards',json={'title':'Pose','prompt':'Rearing up',**kw}).json()['id']
+def image_bytes():
+    b=io.BytesIO();Image.new('RGBA',(40,60),(200,50,80,128)).save(b,format='PNG');return b.getvalue()
+def asset(c,p,role='source'):
+    return c.post(f'/api/projects/{p}/assets',files={'file':('ref.png',image_bytes(),'image/png')},data={'role':role}).json()['id']
+def mock_provider(monkeypatch, count=1):
+    monkeypatch.setattr(providers,'generate',lambda s,p,c:[image_bytes()]*count)
+def test_prompt_and_cycles():
+    assert assemble('A','B','C','D')=='A\n\nB\n\nC\n\nD'
+    with pytest.raises(ValueError):validate_graph([{'id':'a','parent_id':'b'},{'id':'b','parent_id':'a'}])
+def test_references_and_snapshots(client,monkeypatch):
+    p=project(client); source=asset(client,p)
+    for _ in range(3): asset(client,p,'character')
+    assert client.post(f'/api/projects/{p}/assets',files={'file':('a.png',image_bytes())},data={'role':'character'}).status_code==400
+    asset(client,p,'style');cid=card(client,p)
+    r=client.post(f'/api/projects/{p}/runs',json={'card_ids':[cid]}).json()[0]
+    assert len(r['snapshot']['references'])==5
+    assert 'Six legs' in r['snapshot']['prompt']
+    client.put(f'/api/cards/{cid}',json={'title':'Changed','prompt':'New prompt'})
+    mock_provider(monkeypatch);assert tick()
+    done=client.get(f'/api/projects/{p}').json()['runs'][0]
+    assert done['status']=='completed' and done['selected']
+    revision=client.post(f"/api/runs/{done['id']}/revise",json={'asset_id':done['selected'],'feedback':'Make it smile'}).json()
+    assert 'Make it smile' in revision['snapshot']['prompt']
+    assert revision['snapshot']['references'][0]['id']==done['selected']
+    assert revision['snapshot']['references'][0]['id']!=source
+    assert tick()
+    assert client.get(f'/api/projects/{p}').json()['runs'][0]['snapshot']==r['snapshot']
+def test_pipeline_selection_failure_and_retry(client,monkeypatch):
+    p=project(client);a=card(client,p);b=card(client,p,parent_id=a)
+    runs=client.post(f'/api/projects/{p}/runs',json={'card_ids':[b],'pipeline':True}).json()
+    root=next(r for r in runs if r['card_id']==a); child=next(r for r in runs if r['card_id']==b)
+    mock_provider(monkeypatch,2);tick();assert not tick()
+    r=client.get(f'/api/projects/{p}').json()['runs'][0]
+    assert r['selected'] is None
+    client.post(f"/api/runs/{root['id']}/select/{r['outputs'][1]}")
+    def fail(*args):raise providers.ProviderError('Missing model')
+    monkeypatch.setattr(providers,'generate',fail);tick()
+    r=next(r for r in client.get(f'/api/projects/{p}').json()['runs'] if r['id']==child['id'])
+    assert r['status']=='failed'
+    assert client.post(f"/api/runs/{r['id']}/retry").status_code==200
+    mock_provider(monkeypatch);tick()
+    assert client.get(f'/api/projects/{p}').json()['runs'][-1]['status']=='completed'
+def test_cancel_and_block(client):
+    p=project(client);a=card(client,p);b=card(client,p,parent_id=a)
+    runs=client.post(f'/api/projects/{p}/runs',json={'card_ids':[b],'pipeline':True}).json()
+    client.post('/api/runs/'+runs[0]['id']+'/cancel');assert not tick()
+    assert client.get(f'/api/projects/{p}').json()['runs'][1]['status']=='blocked'
+def test_token_and_export(client):
+    import zipfile
+    p=project(client);aid=asset(client,p)
+    result=client.post(f'/api/assets/{aid}/finish',json={'format':'webp','frame_width':0}).json()
+    image=Image.open(io.BytesIO(client.get('/api/assets/'+result['id']+'/file').content)).convert('RGBA')
+    assert image.size==(512,512) and image.getpixel((0,0))[3]==0
+    assert image.getpixel((256,256))[3]==128
+    archive=zipfile.ZipFile(io.BytesIO(client.get(f'/api/projects/{p}/export').content))
+    assert len(archive.namelist())==1 and archive.namelist()[0].endswith('.webp')
+def test_mapping_and_validation(client):
+    graph={'1':{'class_type':'CLIPTextEncode','inputs':{'text':''}},'2':{'class_type':'SaveImage','inputs':{'images':['1',0]}}}
+    payload={'name':'Flux','graph':graph,'mappings':{'prompt':['1','text']},'outputs':['2']}
+    w=client.post('/api/workflows',json=payload);assert w.status_code==201
+    mapped=map_workflow(payload,'New prompt',{},{});assert mapped['1']['inputs']['text']=='New prompt'
+    assert graph['1']['inputs']['text']==''
+    p=project(client);a=card(client,p,parameters={'unsupported':1})
+    assert client.post(f'/api/projects/{p}/runs',json={'card_ids':[a]}).status_code==400
+    assert not client.get(f'/api/projects/{p}').json()['runs']
+def test_missing_key_is_actionable(client,monkeypatch):
+    monkeypatch.delenv('OPENAI_API_KEY',raising=False)
+    p=project(client);a=card(client,p)
+    client.post(f'/api/projects/{p}/runs',json={'card_ids':[a]});tick()
+    assert 'not configured' in client.get(f'/api/projects/{p}').json()['runs'][0]['message']
+def test_origin_and_bad_image(client):
+    assert client.post('/api/projects',json={'name':'bad'},headers={'Origin':'https://unrelated.example'}).status_code==403
+    p=project(client)
+    assert client.post(f'/api/projects/{p}/assets',files={'file':('bad.png',b'not image')},data={'role':'source'}).status_code==400
+
+def test_restart_recovery_and_cancel_during_execution(client,monkeypatch):
+    from app.worker import recover
+    p=project(client);a=card(client,p)
+    r=client.post(f'/api/projects/{p}/runs',json={'card_ids':[a]}).json()[0]
+    with Session.begin() as s:
+        row=s.get(Record,r['id']);row.body={**row.body,'status':'running'}
+    recover()
+    assert client.get(f'/api/projects/{p}').json()['runs'][0]['status']=='interrupted'
+    client.post('/api/runs/'+r['id']+'/retry')
+    def cancel_in_generation(snap,progress,cancelled):
+        client.post('/api/runs/'+r['id']+'/cancel')
+        assert cancelled()
+        return [image_bytes()]
+    monkeypatch.setattr(providers,'generate',cancel_in_generation)
+    tick()
+    done=client.get(f'/api/projects/{p}').json()['runs'][0]
+    assert done['status']=='cancelled' and done['outputs']==[]
+
+def test_openai_adapter_edits_with_labeled_references(client,monkeypatch):
+    import base64
+    import httpx
+    p=project(client);asset(client,p);a=card(client,p)
+    snap=client.post(f'/api/projects/{p}/runs',json={'card_ids':[a]}).json()[0]['snapshot']
+    monkeypatch.setenv('OPENAI_API_KEY','test-key-not-a-secret')
+    real_client=httpx.Client
+    def handler(request):
+        assert request.url.path=='/v1/images/edits'
+        content=request.read()
+        assert b'Reference image order: 1: source' in content
+        assert b'name="image[]"' in content
+        return httpx.Response(200,json={'data':[{'b64_json':base64.b64encode(image_bytes()).decode()}]})
+    monkeypatch.setattr(providers.httpx,'Client',lambda **kw:real_client(transport=httpx.MockTransport(handler),**kw))
+    output=providers.generate(snap,lambda *args:None,lambda:False)
+    assert len(output)==1 and Image.open(io.BytesIO(output[0])).size==(40,60)
+
+def test_comfy_adapter_upload_mapping_and_outputs(client,monkeypatch):
+    import httpx,json
+    p=project(client);asset(client,p)
+    graph={'1':{'class_type':'LoadImage','inputs':{'image':'placeholder.png'}},'2':{'class_type':'CLIPTextEncode','inputs':{'text':''}},'3':{'class_type':'SaveImage','inputs':{'images':['1',0]}}}
+    w=client.post('/api/workflows',json={'name':'Test','graph':graph,'mappings':{'source':['1','image'],'prompt':['2','text']},'outputs':['3']}).json()
+    a=card(client,p,provider='comfyui',parameters={},workflow_id=w['id'])
+    snap=client.post(f'/api/projects/{p}/runs',json={'card_ids':[a]}).json()[0]['snapshot']
+    real_client=httpx.Client
+    def handler(request):
+        path=request.url.path
+        if path=='/object_info':return httpx.Response(200,json={name:{'input':{}} for name in ['LoadImage','CLIPTextEncode','SaveImage']})
+        if path=='/upload/image':return httpx.Response(200,json={'name':'uploaded.png','subfolder':'inputs'})
+        if path=='/prompt':
+            body=json.loads(request.read());assert body['prompt']['1']['inputs']['image']=='inputs/uploaded.png';assert 'Rearing up' in body['prompt']['2']['inputs']['text']
+            return httpx.Response(200,json={'prompt_id':'job'})
+        if path=='/history/job':return httpx.Response(200,json={'job':{'outputs':{'3':{'images':[{'filename':'result.png','type':'output','subfolder':''}]}}}})
+        if path=='/view':return httpx.Response(200,content=image_bytes())
+        raise AssertionError(path)
+    monkeypatch.setattr(providers.httpx,'Client',lambda **kw:real_client(transport=httpx.MockTransport(handler),**kw))
+    def no_ws(*args,**kw):raise OSError('No websocket in test')
+    monkeypatch.setattr(providers,'connect',no_ws)
+    assert len(providers.generate(snap,lambda *args:None,lambda:False))==1
+
+def test_comfy_websocket_progress_and_preview(monkeypatch):
+    import httpx,json
+    from app.domain import DEFAULT_INSTRUCTIONS
+    history_calls=0
+    real_client=httpx.Client
+    def handler(request):
+        nonlocal history_calls
+        if request.url.path=='/object_info':return httpx.Response(200,json={'SaveImage':{'input':{}}})
+        if request.url.path=='/prompt':return httpx.Response(200,json={'prompt_id':'job'})
+        if request.url.path=='/history/job':
+            history_calls+=1
+            return httpx.Response(200,json={} if history_calls<3 else {'job':{'outputs':{'1':{'images':[{'filename':'out.png'}]}}}})
+        if request.url.path=='/view':return httpx.Response(200,content=image_bytes())
+        raise AssertionError(request.url.path)
+    events=iter([json.dumps({'type':'execution_start','data':{'prompt_id':'job'}}),b'12345678'+image_bytes(),json.dumps({'type':'progress','data':{'value':5,'max':10,'prompt_id':'job'}})])
+    class Socket:
+        def __enter__(self):return self
+        def __exit__(self,*args):pass
+        def recv(self,**kw):return next(events)
+    monkeypatch.setattr(providers,'connect',lambda *a,**k:Socket())
+    monkeypatch.setattr(providers.time,'sleep',lambda n:None)
+    monkeypatch.setattr(providers.httpx,'Client',lambda **kw:real_client(transport=httpx.MockTransport(handler),**kw))
+    snap={'card':{'provider':'comfyui','parameters':{}},'references':[],'prompt':'Test','comfyui_url':'http://local','workflow':{'graph':{'1':{'class_type':'SaveImage','inputs':{'text':''}}},'mappings':{'prompt':['1','text']},'outputs':['1']}}
+    updates=[]
+    assert len(providers.generate(snap,lambda *args:updates.append(args),lambda:False))==1
+    assert any(len(u)==3 and u[2]==image_bytes() for u in updates)
+    assert any(u[1]==50 for u in updates)

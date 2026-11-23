@@ -1,0 +1,235 @@
+import asyncio
+import io
+import json
+import os
+import re
+import zipfile
+from copy import deepcopy
+from contextlib import asynccontextmanager
+from uuid import uuid4
+from pathlib import Path
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from PIL import Image, ImageDraw, ImageOps, ImageColor
+from .db import Session, Record, records, serialize, DATA, ROOT
+from .domain import *
+from .service import get, settings, snapshot, submit, refresh_dependencies
+from . import providers
+
+@asynccontextmanager
+async def lifespan(app):
+    from alembic.config import Config
+    from alembic import command
+    command.upgrade(Config(str(ROOT / 'backend' / 'alembic.ini')), 'head')
+    yield
+app = FastAPI(title='Character Forge', lifespan=lifespan)
+
+@app.exception_handler(ValueError)
+async def invalid(request, exc):
+    from fastapi.responses import JSONResponse
+    return JSONResponse(status_code=400, content={'detail': str(exc)})
+
+@app.middleware('http')
+async def local_origin(request: Request, call_next):
+    # Local-only app: prevent cross-origin sites from submitting localhost jobs.
+    origin = request.headers.get('origin')
+    if origin and origin != str(request.base_url).rstrip('/'):
+        from fastapi.responses import JSONResponse
+        return JSONResponse(status_code=403, content={'detail': 'Cross-origin requests are not allowed.'})
+    return await call_next(request)
+
+@app.get('/api/health')
+def health(): return {'status': 'ok'}
+@app.get('/api/presets')
+def presets(): return PRESETS
+@app.get('/api/settings')
+def read_settings():
+    with Session() as s: return settings(s)
+@app.put('/api/settings')
+def save_settings(body: SettingsIn):
+    from urllib.parse import urlparse
+    u = urlparse(body.comfyui_url)
+    if u.scheme not in ['http', 'https'] or not u.hostname or u.username or u.password: raise ValueError('Enter a valid ComfyUI HTTP URL without credentials.')
+    with Session.begin() as s:
+        row = s.get(Record, 'settings')
+        if row: row.body = body.model_dump()
+        else: s.add(Record(id='settings', kind='settings', body=body.model_dump()))
+    return body
+@app.get('/api/providers')
+def provider_info():
+    return [{'id': 'openai', 'name': 'OpenAI Images', 'configured': bool(os.getenv('OPENAI_API_KEY')), 'model': os.getenv('OPENAI_IMAGE_MODEL', 'gpt-image-1'), 'max_references': 5},
+            {'id': 'comfyui', 'name': 'ComfyUI / Flux', 'configured': True, 'model': 'Imported workflow', 'max_references': 'mapped'}]
+@app.get('/api/projects')
+def projects():
+    with Session() as s: return [serialize(p) for p in records(s, 'project')]
+@app.post('/api/projects', status_code=201)
+def create_project(body: ProjectIn):
+    with Session.begin() as s:
+        r = Record(kind='project', body=body.model_dump()); s.add(r); s.flush(); return serialize(r)
+@app.put('/api/projects/{id}')
+def edit_project(id: str, body: ProjectIn):
+    with Session.begin() as s:
+        r = get(s,id,'project'); r.body = body.model_dump(); return serialize(r)
+@app.get('/api/projects/{id}')
+def project(id: str):
+    with Session() as s:
+        p = get(s,id,'project')
+        return {**serialize(p), **{kind+'s': [serialize(r) for r in records(s, kind, id)] for kind in ['card','asset','run']}}
+@app.post('/api/projects/{id}/cards', status_code=201)
+def create_card(id: str, body: CardIn):
+    with Session.begin() as s:
+        get(s,id,'project'); r = Record(id=uuid4().hex,kind='card',project_id=id,body=body.model_dump())
+        validate_graph([serialize(c) for c in records(s,'card',id)] + [{'id': r.id, **r.body}]); s.add(r); s.flush(); return serialize(r)
+@app.put('/api/cards/{id}')
+def edit_card(id: str, body: CardIn):
+    with Session.begin() as s:
+        r = get(s,id,'card')
+        validate_graph([{'id': c.id, **(body.model_dump() if c.id == id else c.body)} for c in records(s,'card',r.project_id)])
+        r.body = body.model_dump(); return serialize(r)
+@app.delete('/api/cards/{id}')
+def delete_card(id: str):
+    with Session.begin() as s:
+        r = get(s,id,'card')
+        if any(c.body.get('parent_id') == id for c in records(s,'card',r.project_id)): raise ValueError('Disconnect dependent cards first.')
+        s.delete(r)
+    return {'ok': True}
+@app.post('/api/projects/{id}/assets', status_code=201)
+async def upload(id: str, file: UploadFile = File(...), role: str = Form(...)):
+    if role not in ['source','character','style','frame']: raise ValueError('Unknown image role')
+    data = await file.read(20*1024*1024+1)
+    if len(data)>20*1024*1024: raise ValueError('Image exceeds 20 MB')
+    try:
+        image = Image.open(io.BytesIO(data)); image.load(); image = ImageOps.exif_transpose(image).convert('RGBA')
+    except Exception: raise ValueError('Upload a valid image.')
+    if max(image.size)>8192: raise ValueError('Image dimensions exceed 8192 pixels')
+    with Session.begin() as s:
+        get(s,id,'project'); existing = [a for a in records(s,'asset',id) if a.body['role']==role]
+        if role == 'character' and len(existing)>=3: raise ValueError('At most three character references are allowed')
+        if role in ['source','style']:
+            for a in existing: a.body = {**a.body, 'role': 'archived'}
+        aid = uuid4().hex; path=aid+'.png'; image.save(DATA/'assets'/path)
+        r=Record(id=aid,kind='asset',project_id=id,body={'role':role,'path':path,'name':file.filename or role}); s.add(r); s.flush(); return serialize(r)
+@app.delete('/api/assets/{id}/reference')
+def detach(id: str):
+    with Session.begin() as s:
+        a=get(s,id,'asset'); a.body={**a.body,'role':'archived'}
+    return {'ok': True}
+@app.get('/api/assets/{id}/file')
+def asset_file(id: str, download: bool = False):
+    with Session() as s:
+        a = get(s,id,'asset'); return FileResponse(DATA/'assets'/a.body['path'], filename=(safe(a.body['name'])+Path(a.body['path']).suffix) if download else None)
+@app.post('/api/projects/{id}/runs', status_code=201)
+def run(id: str, body: RunIn):
+    with Session() as s: return submit(s,id,body.card_ids,body.pipeline)
+@app.get('/api/runs/{id}/preview')
+def preview(id: str):
+    with Session() as s:
+        r=get(s,id,'run')
+        if not r.body.get('preview'): raise HTTPException(404, 'No preview available')
+        return FileResponse(DATA/'assets'/r.body['preview'], headers={'Cache-Control': 'no-store'})
+@app.post('/api/runs/{id}/cancel')
+def cancel(id: str):
+    with Session.begin() as s:
+        r=get(s,id,'run')
+        if r.body['status'] not in ['queued','waiting','blocked','running']: raise ValueError('Run is no longer active')
+        r.body={**r.body,'status':'cancelled','message':'Cancelled locally; active remote work may continue.'}
+    return {'ok':True}
+@app.post('/api/runs/{id}/retry')
+def retry(id: str):
+    with Session.begin() as s:
+        r=get(s,id,'run')
+        if r.body['status'] not in ['failed','cancelled','interrupted']: raise ValueError('Only failed, cancelled, or interrupted runs can be retried')
+        r.body={**r.body,'status':'waiting' if r.body.get('parent_run_id') else 'queued','message':'Retry queued'}
+    return {'ok':True}
+@app.post('/api/runs/{id}/select/{asset_id}')
+def select(id: str, asset_id: str):
+    with Session.begin() as s:
+        r=get(s,id,'run')
+        if asset_id not in r.body['outputs']: raise ValueError('Image is not an output of this run')
+        if r.body.get('selected') and r.body['selected'] != asset_id:
+            if any(x.body.get('parent_run_id')==id and x.body['status'] not in ['waiting','blocked'] for x in records(s,'run',r.project_id)):
+                raise ValueError('Dependent runs already started. Create a new pipeline to use a different selection.')
+        r.body={**r.body,'selected':asset_id,'message':'Result selected'}
+    return {'ok':True}
+@app.post('/api/runs/{id}/revise', status_code=201)
+def revise(id: str, body: RevisionIn):
+    with Session.begin() as s:
+        original=get(s,id,'run')
+        if body.asset_id not in original.body['outputs']: raise ValueError('Choose an output of this run')
+        snap=deepcopy(original.body['snapshot']); a=get(s,body.asset_id,'asset')
+        snap['references']=[{'id':a.id,'role':'source','path':a.body['path']}] + [r for r in snap['references'] if r['role']!='source']
+        snap['feedback']=body.feedback; snap['prompt']=assemble(snap['instructions'],snap['project']['instructions'],snap['card']['prompt'],body.feedback)
+        providers.validate(snap)
+        r=Record(kind='run',project_id=original.project_id,body={**original.body,'snapshot':snap,'status':'queued','message':'Revision queued','parent_run_id':None,'outputs':[],'selected':None,'revision_of':id})
+        s.add(r); s.flush(); return serialize(r)
+@app.get('/api/events/{project_id}')
+async def events(project_id: str, request: Request):
+    async def stream():
+        previous=''
+        while not await request.is_disconnected():
+            with Session() as s:
+                get(s,project_id,'project')
+                payload=json.dumps([serialize(r) for r in records(s,'run',project_id)])
+            if payload != previous: yield f'data: {payload}\n\n'; previous=payload
+            else: yield ': heartbeat\n\n'
+            await asyncio.sleep(1)
+    return StreamingResponse(stream(), media_type='text/event-stream',headers={'Cache-Control':'no-cache','X-Accel-Buffering':'no'})
+@app.get('/api/workflows')
+def workflows():
+    with Session() as s: return [serialize(w) for w in records(s,'workflow')]
+@app.post('/api/workflows', status_code=201)
+def workflow(body: WorkflowIn):
+    for node in body.graph.values():
+        if not isinstance(node,dict) or 'class_type' not in node or 'inputs' not in node: raise ValueError('Import API-format workflow JSON, not editor-format JSON.')
+    for key,target in body.mappings.items():
+        if key not in ['prompt','source','character1','character2','character3','style'] and not key.startswith('param:'): raise ValueError('Unknown mapping role')
+        if not isinstance(target,list) or len(target)!=2 or target[0] not in body.graph or target[1] not in body.graph[target[0]]['inputs']: raise ValueError('Invalid mapping target')
+    if 'prompt' not in body.mappings: raise ValueError('Map a prompt input')
+    if any(node not in body.graph for node in body.outputs): raise ValueError('Unknown output node')
+    with Session.begin() as s:
+        r=Record(kind='workflow',body=body.model_dump());s.add(r);s.flush();return serialize(r)
+@app.post('/api/workflows/{id}/validate')
+def validate_workflow(id: str):
+    with Session() as s:
+        wf=serialize(get(s,id,'workflow')); url=settings(s)['comfyui_url']
+    try: return {'issues':providers.inspect_workflow(url,wf)}
+    except Exception: raise HTTPException(502,'Could not reach ComfyUI. Check URL and server availability.')
+
+def safe(name): return re.sub(r'[^\w .-]','_',name)[:100] or 'asset'
+@app.get('/api/projects/{id}/export')
+def export(id: str):
+    with Session() as s:
+        p=get(s,id,'project'); buf=io.BytesIO()
+        with zipfile.ZipFile(buf,'w',zipfile.ZIP_DEFLATED) as z:
+            for a in records(s,'asset',id):
+                if a.body['role'] not in ['output','finished']: continue
+                z.write(DATA/'assets'/a.body['path'], f"{safe(p.body['name'])}/{a.body['role']}/{safe(a.body['name'])}-{a.id[:8]}{Path(a.body['path']).suffix}")
+        buf.seek(0)
+    return StreamingResponse(buf,media_type='application/zip',headers={'Content-Disposition':'attachment; filename="character-assets.zip"'})
+@app.post('/api/assets/{id}/finish', status_code=201)
+def finish(id: str, body: FinishIn):
+    with Session.begin() as s:
+        a=get(s,id,'asset'); im=Image.open(DATA/'assets'/a.body['path']).convert('RGBA')
+        side=min(im.size)/body.zoom; left=(im.width-side)*body.x; top=(im.height-side)*body.y
+        im=im.crop((int(left),int(top),int(left+side),int(top+side))).resize((body.size,body.size),Image.Resampling.LANCZOS)
+        if body.circular:
+            mask=Image.new('L',im.size); ImageDraw.Draw(mask).ellipse((0,0,body.size-1,body.size-1),fill=255)
+            from PIL import ImageChops
+            im.putalpha(ImageChops.multiply(im.getchannel('A'),mask))
+        if body.frame_width:
+            try: color=ImageColor.getrgb(body.frame_color)
+            except ValueError: raise ValueError('Invalid frame color')
+            draw=ImageDraw.Draw(im); w=min(body.frame_width,body.size//4)
+            if body.circular: draw.ellipse((w//2,w//2,body.size-1-w//2,body.size-1-w//2),outline=color,width=w)
+            else: draw.rectangle((0,0,body.size-1,body.size-1),outline=color,width=w)
+        if body.frame_id:
+            frame=get(s,body.frame_id,'asset')
+            if frame.project_id!=a.project_id or frame.body['role']!='frame': raise ValueError('Choose a frame from this project')
+            im=Image.alpha_composite(im,Image.open(DATA/'assets'/frame.body['path']).convert('RGBA').resize(im.size))
+        aid=uuid4().hex; path=aid+'.'+body.format; im.save(DATA/'assets'/path)
+        r=Record(id=aid,kind='asset',project_id=a.project_id,body={'role':'finished','path':path,'name':a.body['name']+' token','source_id':id,'finish':body.model_dump()}); s.add(r);s.flush();return serialize(r)
+
+DIST=ROOT/'frontend'/'dist'
+if DIST.is_dir():
+    app.mount('/',StaticFiles(directory=DIST,html=True),name='frontend')

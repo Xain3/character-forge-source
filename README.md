@@ -1,0 +1,98 @@
+# Character Forge
+
+A local FastAPI + React studio for tabletop character variations, expressions, equipment, portraits, tokens, and 2D miniature artwork. Supports OpenAI Images and imported ComfyUI API workflows, including Flux. No credentials are shipped or required to start the application.
+
+## Run locally
+
+Requires Python 3.12+ and Node.js 20.19+.
+
+```bash
+python -m venv .venv
+.venv/bin/pip install -r backend/requirements.txt
+cd frontend
+npm ci
+npm run build
+cd ../backend
+../.venv/bin/alembic upgrade head
+../.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+In a second terminal, from `backend/`:
+
+```bash
+../.venv/bin/python -m app.worker
+```
+
+Open http://127.0.0.1:8000. Interactive API documentation is at `/docs`.
+
+For frontend development, run `npm run dev` in `frontend/`; its `/api` proxy connects to port 8000. Restart FastAPI after a production frontend build if it was started before `dist/` existed.
+
+## Credentials and model configuration
+
+Credentials have deliberately been deferred. When ready, configure `OPENAI_API_KEY` in the backend environment or an ignored `.env.local` in the repository root. Never put keys in frontend code, chat, commits, or browser forms. `.env.example` documents available variables without credentials. `OPENAI_IMAGE_MODEL` defaults to `gpt-image-1` and must name an image model supporting the image generation/edit endpoints and configured parameters. Newer/different models may require adapter capability changes.
+
+The application and worker read the same environment file at startup; restart both after changes. OpenAI requests use the standard hosted API, not a ChatGPT subscription. Image generation incurs provider usage charges. No live calls are made by the test suite.
+
+## Workflow
+
+1. Create a character. Add character instructions and optional source, character (up to three), and style references. Text-only starts are supported.
+2. Add cards from editable presets, select a backend, and customize prompts and parameters.
+3. Run cards independently with project references, or connect a parent card and run a pipeline. Running the whole pipeline regenerates all cards; it does not reuse old outputs. A dependent card uses its parent’s chosen result as its source. Multiple parent outputs pause until you select one in the gallery.
+4. Review status in Run history, retry failures explicitly, or enter feedback below a gallery image to create a revision using the original saved configuration.
+5. Use Token tools to crop/zoom, adjust placement, apply circular masks and frames, and save transparent PNG/WebP images. Download individual images or a character ZIP for manual Foundry import.
+
+No automatic background-removal algorithm is bundled. Ask a capable generation model for transparency, or map a background-removal workflow in ComfyUI. Framing preserves existing alpha; it cannot remove an opaque image background.
+
+## ComfyUI
+
+Set the server URL in Studio settings. In Docker, use `http://host.docker.internal:8188` and configure ComfyUI to accept connections from the container.
+
+Export **API-format** workflow JSON from ComfyUI. Import it in Studio settings and map:
+
+- `prompt` → a text input (required).
+- `source`, `character1`–`character3`, `style` → image filename inputs used by the workflow.
+- `param:<name>` → an exposed workflow field, such as seed, steps, or guidance.
+- Output nodes → nodes whose history outputs contain images (typically SaveImage).
+
+Only connect actual image-conditioning inputs to image roles; the application cannot add reference support to a text-only graph. Every supplied reference must have a mapping. Workflows requiring a source cannot run text-only. When selecting ComfyUI on a card its parameters start empty; add only mapped parameter names. Validate the workflow against the running server to detect missing custom nodes and unavailable model selections. The importer stores versions immutably: import again to make a changed workflow available to new cards.
+
+The worker follows ComfyUI WebSocket events for node progress and available image previews, with history polling for output retrieval and as a fallback if WebSockets are unavailable. Reported percentages describe the current node, not the entire workflow. Cancelling removes queued ComfyUI jobs by ID, but does not interrupt a shared server’s active generation. Cancelling hosted work also cannot guarantee the provider stops billing/execution.
+
+## Persistence and operation
+
+SQLite metadata and uploaded/generated images live in `data/` (override using `DATA_DIR`). Back up this entire directory while the app and worker are stopped. Snapshots store inputs and parameters without API keys. Detached references remain on disk so historical runs stay usable. Alembic owns schema upgrades. Run only one worker per data directory; an exclusive filesystem lock enforces this. In-flight runs become interrupted after a worker restart and require explicit retry. Pending runs resume.
+
+The app is intended for localhost use only, without accounts. Container ports bind to loopback and cross-origin mutation requests are rejected. Do not expose it publicly without authentication and network controls.
+
+## Docker
+
+```bash
+docker compose up --build
+```
+
+Open http://127.0.0.1:8000. The optional `.env.local` is not copied into images. Both services share a named data volume. Requires modern Docker Compose supporting optional env files.
+
+## Checks
+
+```bash
+cd backend
+../.venv/bin/python -m pytest -q
+cd ../frontend
+npm test
+npm run build
+```
+
+Provider generation is mocked in backend tests. Live OpenAI/ComfyUI smoke tests require credentials/a running server and are intentionally deferred.
+
+## Version control
+
+This directory is a standalone Git repository. If remote creation is unavailable to the connected GitHub integration, create a private repository named `character-forge`, then run:
+
+```bash
+git remote add origin https://github.com/YOUR_ACCOUNT/character-forge.git
+git push -u origin main
+```
+
+## Current boundaries
+
+Single-user local use; one active generation job; 2D output only; manual Foundry import. Google/Nano Banana, 3D meshes, public hosting, authentication, billing, a ComfyUI node editor, and full image painting are outside this release.
