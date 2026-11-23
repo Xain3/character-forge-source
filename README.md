@@ -23,13 +23,17 @@ In a second terminal, from `backend/`:
 ../.venv/bin/python -m app.worker
 ```
 
+Alternatively, run `make run` from the project root to start the worker.
+
 Open http://127.0.0.1:8000. Interactive API documentation is at `/docs`.
+
+Alternatively, run `make build` or `.venv/bin/python common/scripts/build-and-update.py` to build the frontend, migrate the database, and start the backend. The script resolves host and port in this order: `--host=...` and `--port=...` flags, exported `CHARFORGE_DEFAULT_HOST` and `CHARFORGE_DEFAULT_PORT`, then those same variables in the root `.env.local`. Unset or empty selected values fall back to `127.0.0.1` and `8000`. For example, set `CHARFORGE_DEFAULT_PORT=8002` in `.env.local` if port 8000 is occupied. `make build` keeps the backend running, so start the worker with `make run` in a separate terminal rather than chaining the commands with `&&`. Binding to a non-loopback address can expose this unauthenticated application to other machines.
 
 For frontend development, run `npm run dev` in `frontend/`; its `/api` proxy connects to port 8000. Restart FastAPI after a production frontend build if it was started before `dist/` existed.
 
 ## Credentials and model configuration
 
-Credentials have deliberately been deferred. When ready, configure `OPENAI_API_KEY` in the backend environment or an ignored `.env.local` in the repository root. Never put keys in frontend code, chat, commits, or browser forms. `.env.example` documents available variables without credentials. `OPENAI_IMAGE_MODEL` defaults to `gpt-image-1` and must name an image model supporting the image generation/edit endpoints and configured parameters. Newer/different models may require adapter capability changes.
+Credentials have deliberately been deferred. When ready, configure `OPENAI_API_KEY` in the backend environment or an ignored `.env.local` in the repository root. Never put keys in frontend code, chat, commits, or browser forms. `.env.example` documents available variables without credentials. Choose the studio-wide OpenAI image model in Settings or via the top-bar shortcut; individual OpenAI cards may override it. Leave either field blank to inherit its default: the studio setting falls back to `OPENAI_IMAGE_MODEL` (or `gpt-image-1`), while cards fall back to the studio setting. The chosen model is saved in each run snapshot, so retries and revisions retain it. Models must support the image generation/edit endpoints and configured parameters; newer/different models may require adapter capability changes.
 
 The application and worker read the same environment file at startup; restart both after changes. OpenAI requests use the standard hosted API, not a ChatGPT subscription. Image generation incurs provider usage charges. No live calls are made by the test suite.
 
