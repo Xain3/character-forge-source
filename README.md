@@ -2,6 +2,10 @@
 
 A local FastAPI + React studio for tabletop character variations, expressions, equipment, portraits, tokens, and 2D miniature artwork. Supports OpenAI Images and imported ComfyUI API workflows, including Flux. No credentials are shipped or required to start the application.
 
+## Commit messages
+
+Use [Conventional Commits](https://www.conventionalcommits.org/) for commit subjects: `type(scope): description`, with an optional scope. Common types include `feat`, `fix`, `docs`, `test`, `refactor`, `build`, `ci`, and `chore`. Describe breaking changes with `!` after the type or scope and explain them in the commit body or a `BREAKING CHANGE:` footer. For example: `feat(models): add model aliases`.
+
 ## Run locally
 
 Requires Python 3.12+ and Node.js 20.19+.
