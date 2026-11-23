@@ -6,6 +6,19 @@ import {ImageViewer} from './ImageViewer';
 
 afterEach(cleanup);
 describe('image viewer',()=>{
+ it('switches the preview background without changing the image',()=>{
+  render(<ImageViewer id="image" title="Pose" onClose={vi.fn()} onClear={vi.fn()} onDelete={vi.fn()}/>);
+  const toggle=screen.getByRole('button',{name:'Change background'});
+  const image=screen.getByRole('img',{name:'Pose'});
+  expect(toggle.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute('aria-pressed')).toBe('true');
+  expect(toggle.textContent).toBe('Change background');
+  expect(image.parentElement?.classList.contains('checkered')).toBe(true);
+  expect(image.getAttribute('src')).toBe('/api/assets/image/file');
+  fireEvent.click(toggle);
+  expect(image.parentElement?.classList.contains('checkered')).toBe(false);
+ });
  it('offers the full image, download, confirmation, cancel and close',async()=>{
   const close=vi.fn(),clear=vi.fn(async()=>{}),remove=vi.fn(async()=>{});
   render(<ImageViewer id="image" title="Pose" onClose={close} onClear={clear} onDelete={remove}/>);

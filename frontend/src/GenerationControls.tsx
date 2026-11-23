@@ -31,7 +31,7 @@ function RunTimestamp({created}:{created?:string}){
  return <time className="run-timestamp muted" dateTime={date.toISOString()} title={date.toLocaleString(undefined,{timeZoneName:'short'})}>{date.toLocaleString(undefined,{year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</time>;
 }
 
-export function VersionHistory({cardId,title,runs,assets,imageId,busy,onMainImage}:Pick<Props,'cardId'|'title'|'runs'|'assets'|'imageId'|'busy'|'onMainImage'>){
+export function VersionHistory({cardId,title,runs,assets,imageId,mainImageId=imageId,busy,onMainImage}:Pick<Props,'cardId'|'title'|'runs'|'assets'|'imageId'|'busy'|'onMainImage'>&{mainImageId?:string|null}){
  const [open,setOpen]=useState(false),[pending,setPending]=useState(false),[error,setError]=useState('');
  const [missing,setMissing]=useState<string[]>([]);
  const trigger=useRef<HTMLButtonElement>(null),heading=useId();
@@ -55,13 +55,13 @@ export function VersionHistory({cardId,title,runs,assets,imageId,busy,onMainImag
    {!images.length&&<p className="muted">{run.message||'No images available.'}</p>}
    <div className="version-thumbnails">{images.map(asset=>{
     const available=asset.role==='output'&&run.outputs.includes(asset.id)&&!missing.includes(asset.id);
-    return <article key={asset.id}>{available?<Thumbnail id={asset.id} title={'Series '+series.get(run.id)+' v'+version} onMissing={()=>setMissing(ids=>[...ids,asset.id])}/>:<span className="missing-thumbnail">Image unavailable</span>}<button type="button" disabled={busy||pending||!available||asset.id===imageId} onClick={()=>void choose(asset.id)}>{asset.id===imageId?'Main image':'Use as main image'}</button></article>;
+    return <article key={asset.id}>{available?<Thumbnail id={asset.id} title={'Series '+series.get(run.id)+' v'+version} onMissing={()=>setMissing(ids=>[...ids,asset.id])}/>:<span className="missing-thumbnail">Image unavailable</span>}<button type="button" disabled={busy||pending||!available||asset.id===mainImageId} onClick={()=>void choose(asset.id)}>{asset.id===mainImageId?'Main image':'Use as main image'}</button></article>;
    })}</div>
   </section>;
  }
  return <>
   <button ref={trigger} type="button" className="generation-version" aria-label={'Version history for '+title} title="Version history" onClick={()=>setOpen(true)}><History size={12}/>{displayed?((series.get(displayed.id)||1)>1?'S'+series.get(displayed.id)+' · ':'')+'v'+(versions.get(displayed.id)||1):'History'}</button>
-  {open&&createPortal(<div className="overlay"><section className="modal wide version-history" role="dialog" aria-modal="true" aria-labelledby={heading} onKeyDown={e=>{if(e.key==='Escape'&&!pending)close();}}>
+  {open&&createPortal(<div className="overlay generation-dialog-overlay"><section className="modal wide version-history" role="dialog" aria-modal="true" aria-labelledby={heading} onKeyDown={e=>{if(e.key==='Escape'&&!pending)close();}}>
    <div className="modal-heading"><h2 id={heading}>Version history: {title}</h2><button autoFocus type="button" className="icon" aria-label="Close version history" disabled={pending} onClick={close}><X/></button></div>
    <p className="muted">Choosing a main image only changes this card's preview. Saved images, prompts, and pipeline result selections are unchanged.</p>
    {error&&<div role="alert" className="alert">{error}</div>}
@@ -72,30 +72,31 @@ export function VersionHistory({cardId,title,runs,assets,imageId,busy,onMainImag
  </>;
 }
 
-export function GenerationControls({title,runs,imageId,busy,onGenerate,onEdit}:Pick<Props,'title'|'runs'|'imageId'|'busy'|'onGenerate'|'onEdit'>){
+export function GenerationControls({title,runs,imageId,busy,onGenerate,onEdit}:Pick<Props,'title'|'runs'|'imageId'|'busy'|'onEdit'>&{onGenerate?:Props['onGenerate']}){
  const [dialog,setDialog]=useState<'generate'|'edit'|null>(null),[feedback,setFeedback]=useState(''),[pending,setPending]=useState(false),[error,setError]=useState('');
- const heading=useId();
+ const heading=useId(),dialogTrigger=useRef<HTMLElement|null>(null);
+ function close(){setDialog(null);dialogTrigger.current?.focus();}
  const source=runs.find(run=>run.outputs.includes(imageId||''));
  const generateLabel=imageId?'Regenerate':'Generate';
  async function submit(){
   setError('');setPending(true);
   try{
-   if(dialog==='generate')await onGenerate();
+   if(dialog==='generate'&&onGenerate)await onGenerate();
    else if(source&&imageId)await onEdit(source.id,imageId,feedback.trim());
-   setDialog(null);setFeedback('');
+   close();setFeedback('');
   }catch(e){setError(e instanceof Error?e.message:'Could not start generation.');}
   finally{setPending(false);}
  }
- function open(next:'generate'|'edit'){setError('');setFeedback('');setDialog(next);}
+ function open(next:'generate'|'edit'){dialogTrigger.current=document.activeElement instanceof HTMLElement?document.activeElement:null;setError('');setFeedback('');setDialog(next);}
  return <>
-  <div className="generation-actions"><button type="button" disabled={busy} onClick={()=>open('generate')}><Play size={14}/>{generateLabel}</button><button type="button" disabled={busy||!source} onClick={()=>open('edit')}><Pencil size={14}/>Edit image</button></div>
-  {dialog&&createPortal(<div className="overlay"><section className="modal" role="dialog" aria-modal="true" aria-labelledby={heading} onKeyDown={e=>{if(e.key==='Escape'&&!pending)setDialog(null);}}>
-   <div className="modal-heading"><h2 id={heading}>{dialog==='generate'?generateLabel+': ':'Edit image: '}{title}</h2><button type="button" className="icon" aria-label="Close generation dialog" disabled={pending} onClick={()=>setDialog(null)}><X/></button></div>
+  <div className="generation-actions">{onGenerate&&<button type="button" disabled={busy} onClick={()=>open('generate')}><Play size={14}/>{generateLabel}</button>}<button type="button" disabled={busy||!source} onClick={()=>open('edit')}><Pencil size={14}/>Edit image</button></div>
+  {dialog&&createPortal(<div className="overlay generation-dialog-overlay"><section className="modal" role="dialog" aria-modal="true" aria-labelledby={heading} onKeyDown={e=>{if(e.key==='Escape'&&!pending)close();}}>
+   <div className="modal-heading"><h2 id={heading}>{dialog==='generate'?generateLabel+': ':'Edit image: '}{title}</h2><button type="button" className="icon" aria-label="Close generation dialog" disabled={pending} onClick={close}><X/></button></div>
    {dialog==='generate'?<p>Clear the card preview and generate using the current card prompt and project references. A new series starts at v1. Previous series and images stay in history and the gallery.</p>:<><img className="edit-source" src={'/api/assets/'+imageId+'/file'} alt={'Image to edit: '+title}/><p>Only your edit instructions and this image will be sent, using its saved generation settings. The card prompt and other images will not be changed or reapplied.</p></>}
    {error&&<div role="alert" className="alert">{error}</div>}
    <form onSubmit={e=>{e.preventDefault();void submit();}}>
     {dialog==='edit'&&<label>Edit instructions<textarea autoFocus required rows={4} value={feedback} onChange={e=>setFeedback(e.target.value)} placeholder="E.g. Change only the cloak to blue; keep everything else unchanged."/></label>}
-    <div className="modal-actions"><button type="button" autoFocus={dialog==='generate'} disabled={pending} onClick={()=>setDialog(null)}>Cancel</button><button className="primary" disabled={pending||busy||(dialog==='edit'&&(!source||!feedback.trim()))}>{dialog==='generate'?'Start new series':'Apply edit'}</button></div>
+    <div className="modal-actions"><button type="button" autoFocus={dialog==='generate'} disabled={pending} onClick={close}>Cancel</button><button className="primary" disabled={pending||busy||(dialog==='edit'&&(!source||!feedback.trim()))}>{dialog==='generate'?'Start new series':'Apply edit'}</button></div>
    </form>
   </section></div>,document.body)}
  </>;
