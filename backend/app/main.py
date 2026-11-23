@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageDraw, ImageOps, ImageColor
 from .db import Session, Record, records, serialize, DATA, ROOT
 from .domain import *
-from .service import get, settings, snapshot, submit, refresh_dependencies
+from .service import get, settings, snapshot, submit, refresh_dependencies, mark_project_edited
 from . import providers
 
 @asynccontextmanager
@@ -68,11 +68,15 @@ def projects():
 @app.post('/api/projects', status_code=201)
 def create_project(body: ProjectIn):
     with Session.begin() as s:
-        r = Record(kind='project', body=body.model_dump()); s.add(r); s.flush(); return serialize(r)
+        r = Record(kind='project', body=body.model_dump()); s.add(r); s.flush(); mark_project_edited(s, r.id); return serialize(r)
 @app.put('/api/projects/{id}')
 def edit_project(id: str, body: ProjectIn):
     with Session.begin() as s:
-        r = get(s,id,'project'); r.body = body.model_dump(); return serialize(r)
+        r = get(s,id,'project')
+        if body.model_dump() != {k: v for k, v in r.body.items() if k != 'last_edited_at'}:
+            r.body = body.model_dump()
+            mark_project_edited(s, id)
+        return serialize(r)
 @app.get('/api/projects/{id}')
 def project(id: str):
     with Session() as s:
@@ -82,20 +86,61 @@ def project(id: str):
 def create_card(id: str, body: CardIn):
     with Session.begin() as s:
         get(s,id,'project'); r = Record(id=uuid4().hex,kind='card',project_id=id,body=body.model_dump())
-        validate_graph([serialize(c) for c in records(s,'card',id)] + [{'id': r.id, **r.body}]); s.add(r); s.flush(); return serialize(r)
+        validate_graph([serialize(c) for c in records(s,'card',id)] + [{'id': r.id, **r.body}]); mark_project_edited(s, id); s.add(r); s.flush(); return serialize(r)
 @app.put('/api/cards/{id}')
 def edit_card(id: str, body: CardIn):
     with Session.begin() as s:
         r = get(s,id,'card')
         validate_graph([{'id': c.id, **(body.model_dump() if c.id == id else c.body)} for c in records(s,'card',r.project_id)])
+        if r.body != body.model_dump(): mark_project_edited(s, r.project_id)
         r.body = body.model_dump(); return serialize(r)
 @app.delete('/api/cards/{id}')
 def delete_card(id: str):
     with Session.begin() as s:
         r = get(s,id,'card')
         if any(c.body.get('parent_id') == id for c in records(s,'card',r.project_id)): raise ValueError('Disconnect dependent cards first.')
+        mark_project_edited(s, r.project_id)
         s.delete(r)
     return {'ok': True}
+@app.get('/api/card-templates')
+def card_templates():
+    with Session() as s:
+        return [{'id': 'basic', 'name': 'Basic', 'builtin': True, 'card_count': len(PRESETS)},
+                *[{'id': t.id, 'name': t.body['name'], 'builtin': False, 'card_count': len(t.body['cards'])} for t in records(s, 'card_template')]]
+@app.post('/api/card-templates', status_code=201)
+def create_card_template(body: TemplateIn):
+    with Session.begin() as s:
+        get(s, body.project_id, 'project')
+        cards = [serialize(c) for c in records(s, 'card', body.project_id)]
+        if not cards: raise ValueError('Add at least one card before saving a template.')
+        validate_graph(cards)
+        template_cards = [{'id': c['id'], **CardIn.model_validate({k: v for k, v in c.items() if k not in ('id', 'created')}).model_dump()} for c in cards]
+        r = Record(kind='card_template', body={'name': body.name, 'cards': template_cards})
+        s.add(r); s.flush()
+        return {'id': r.id, 'name': body.name, 'builtin': False, 'card_count': len(template_cards)}
+@app.delete('/api/card-templates/{id}')
+def delete_card_template(id: str):
+    with Session.begin() as s: s.delete(get(s, id, 'card_template'))
+    return {'ok': True}
+@app.post('/api/projects/{id}/card-templates/{template_id}', status_code=201)
+def apply_card_template(id: str, template_id: str):
+    with Session.begin() as s:
+        get(s, id, 'project')
+        if template_id == 'basic':
+            cards = [{'id': name, **CardIn(title=name, prompt=prompt).model_dump()} for name, prompt in PRESETS.items()]
+        else:
+            cards = get(s, template_id, 'card_template').body['cards']
+        validate_graph(cards)
+        ids = {card['id']: uuid4().hex for card in cards}
+        new_cards = []
+        for card in cards:
+            data = CardIn.model_validate({k: v for k, v in card.items() if k != 'id'}).model_dump()
+            if data['parent_id']: data['parent_id'] = ids[data['parent_id']]
+            new_cards.append(Record(id=ids[card['id']], kind='card', project_id=id, body=data))
+        validate_graph([serialize(c) for c in records(s, 'card', id)] + [{'id': c.id, **c.body} for c in new_cards])
+        mark_project_edited(s, id)
+        s.add_all(new_cards); s.flush()
+        return [serialize(c) for c in new_cards]
 @app.post('/api/projects/{id}/assets', status_code=201)
 async def upload(id: str, file: UploadFile = File(...), role: str = Form(...)):
     if role not in ['source','character','style','frame']: raise ValueError('Unknown image role')
@@ -111,11 +156,14 @@ async def upload(id: str, file: UploadFile = File(...), role: str = Form(...)):
         if role in ['source','style']:
             for a in existing: a.body = {**a.body, 'role': 'archived'}
         aid = uuid4().hex; path=aid+'.png'; image.save(DATA/'assets'/path)
+        mark_project_edited(s, id)
         r=Record(id=aid,kind='asset',project_id=id,body={'role':role,'path':path,'name':file.filename or role}); s.add(r); s.flush(); return serialize(r)
 @app.delete('/api/assets/{id}/reference')
 def detach(id: str):
     with Session.begin() as s:
-        a=get(s,id,'asset'); a.body={**a.body,'role':'archived'}
+        a=get(s,id,'asset')
+        if a.body['role'] != 'archived': mark_project_edited(s, a.project_id)
+        a.body={**a.body,'role':'archived'}
     return {'ok': True}
 @app.get('/api/assets/{id}/file')
 def asset_file(id: str, download: bool = False):
@@ -152,6 +200,7 @@ def select(id: str, asset_id: str):
         if r.body.get('selected') and r.body['selected'] != asset_id:
             if any(x.body.get('parent_run_id')==id and x.body['status'] not in ['waiting','blocked'] for x in records(s,'run',r.project_id)):
                 raise ValueError('Dependent runs already started. Create a new pipeline to use a different selection.')
+        if r.body.get('selected') != asset_id: mark_project_edited(s, r.project_id)
         r.body={**r.body,'selected':asset_id,'message':'Result selected'}
     return {'ok':True}
 @app.post('/api/runs/{id}/revise', status_code=201)
@@ -230,6 +279,7 @@ def finish(id: str, body: FinishIn):
             if frame.project_id!=a.project_id or frame.body['role']!='frame': raise ValueError('Choose a frame from this project')
             im=Image.alpha_composite(im,Image.open(DATA/'assets'/frame.body['path']).convert('RGBA').resize(im.size))
         aid=uuid4().hex; path=aid+'.'+body.format; im.save(DATA/'assets'/path)
+        mark_project_edited(s, a.project_id)
         r=Record(id=aid,kind='asset',project_id=a.project_id,body={'role':'finished','path':path,'name':a.body['name']+' token','source_id':id,'finish':body.model_dump()}); s.add(r);s.flush();return serialize(r)
 
 DIST=ROOT/'frontend'/'dist'

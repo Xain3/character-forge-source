@@ -30,6 +30,15 @@ class CardIn(Strict):
     @classmethod
     def normalize_model(cls, value):
         return value.strip() or None if isinstance(value, str) else value
+class TemplateIn(Strict):
+    name: str = Field(min_length=1, max_length=120)
+    project_id: str
+    @field_validator('name')
+    @classmethod
+    def normalize_name(cls, value):
+        value = value.strip()
+        if not value: raise ValueError('Template name cannot be blank.')
+        return value
 class RunIn(Strict):
     card_ids: list[str] = Field(min_length=1)
     pipeline: bool = False
@@ -45,6 +54,8 @@ class SettingsIn(Strict):
     instructions: str
     comfyui_url: str = 'http://127.0.0.1:8188'
     openai_model: str | None = Field(default=None, max_length=120)
+    open_character_on_startup: bool = True
+    startup_page: Literal['home', 'last_opened', 'last_edited'] | None = None
     @field_validator('openai_model', mode='before')
     @classmethod
     def normalize_model(cls, value):

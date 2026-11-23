@@ -1,4 +1,5 @@
 from copy import deepcopy
+from datetime import datetime, timezone
 from uuid import uuid4
 from sqlalchemy import update
 from fastapi import HTTPException
@@ -12,10 +13,14 @@ def get(s, id, kind):
     if not row or row.kind != kind: raise HTTPException(404, f'{kind} not found')
     return row
 
+def mark_project_edited(s, id):
+    project = get(s, id, 'project')
+    project.body = {**project.body, 'last_edited_at': datetime.now(timezone.utc).isoformat()}
+
 def settings(s):
     import os
     row = s.get(Record, 'settings')
-    defaults = {'instructions': DEFAULT_INSTRUCTIONS, 'comfyui_url': os.getenv('COMFYUI_URL', 'http://127.0.0.1:8188'), 'openai_model': None}
+    defaults = {'instructions': DEFAULT_INSTRUCTIONS, 'comfyui_url': os.getenv('COMFYUI_URL', 'http://127.0.0.1:8188'), 'openai_model': None, 'open_character_on_startup': True, 'startup_page': None}
     return {**defaults, **deepcopy(row.body)} if row else defaults
 
 def snapshot(s, card, source=None, feedback=''):
