@@ -7,7 +7,7 @@ from PIL import Image
 from fastapi.testclient import TestClient
 from app.main import app
 from app.db import Base, engine, Session, Record, DATA
-from app.domain import validate_graph, assemble, map_workflow
+from app.domain import PRESETS, validate_graph, assemble, map_workflow
 from app.worker import tick
 from app import providers
 
@@ -31,6 +31,32 @@ def mock_provider(monkeypatch, count=1):
 def test_prompt_and_cycles():
     assert assemble('A','B','C','D')=='A\n\nB\n\nC\n\nD'
     with pytest.raises(ValueError):validate_graph([{'id':'a','parent_id':'b'},{'id':'b','parent_id':'a'}])
+def test_card_templates_persist_and_remap_dependencies(client):
+    p = project(client)
+    assert client.post('/api/card-templates', json={'name':'Empty', 'project_id':p}).status_code == 400
+    basic = client.get('/api/card-templates').json()
+    assert basic == [{'id':'basic', 'name':'Basic', 'builtin':True, 'card_count':len(PRESETS)}]
+    created = client.post(f'/api/projects/{p}/card-templates/basic')
+    assert created.status_code == 201
+    assert {c['title']:c['prompt'] for c in created.json()} == PRESETS
+    other = project(client)
+    root = card(client, other, model_override='model', parameters={'n':2})
+    child = card(client, other, parent_id=root, title='Child', provider='comfyui', workflow_id='workflow', parameters={'seed':42})
+    saved = client.post('/api/card-templates', json={'name':' My pipeline ', 'project_id':other})
+    assert saved.status_code == 201
+    template = saved.json()
+    assert template['name'] == 'My pipeline' and template['card_count'] == 2
+    client.put(f'/api/cards/{root}', json={'title':'Changed'})
+    assert client.get('/api/card-templates').json()[1] == template
+    added = client.post(f"/api/projects/{p}/card-templates/{template['id']}").json()
+    assert len(added) == 2 and added[0]['title'] == 'Pose'
+    assert added[0]['model_override'] == 'model' and added[0]['parameters'] == {'n':2}
+    assert added[1]['parent_id'] == added[0]['id'] and added[1]['id'] != child
+    assert added[1]['workflow_id'] == 'workflow' and added[1]['parameters'] == {'seed':42}
+    assert client.delete('/api/card-templates/'+template['id']).status_code == 200
+    assert client.post(f"/api/projects/{p}/card-templates/{template['id']}").status_code == 404
+    assert len(client.get(f'/api/projects/{p}').json()['cards']) == len(PRESETS)+2
+    assert client.post('/api/card-templates',json={'name':'  ', 'project_id':p}).status_code == 422
 def test_references_and_snapshots(client,monkeypatch):
     p=project(client); source=asset(client,p)
     for _ in range(3): asset(client,p,'character')
@@ -99,6 +125,7 @@ def test_model_defaults_overrides_and_snapshots(client, monkeypatch):
         s.add(Record(id='settings', kind='settings', body={'instructions': 'Legacy', 'comfyui_url': 'http://localhost:8188'}))
     settings = client.get('/api/settings').json()
     assert settings['openai_model'] is None
+    assert settings['open_character_on_startup'] is True
     assert client.get('/api/providers').json()[0]['model'] == 'env-model'
     p = project(client)
     inherited = card(client, p)
@@ -127,6 +154,53 @@ def test_model_defaults_overrides_and_snapshots(client, monkeypatch):
     assert client.put('/api/settings', json=settings).json()['openai_model'] is None
     assert run(inherited)['snapshot']['model'] == 'env-model'
     assert run(overridden)['snapshot']['model'] == 'card-model'
+
+def test_startup_preference_persists_with_settings(client):
+    settings = client.get('/api/settings').json()
+    assert settings['open_character_on_startup'] is True
+    settings['open_character_on_startup'] = False
+    assert client.put('/api/settings', json=settings).json()['open_character_on_startup'] is False
+    assert client.get('/api/settings').json()['open_character_on_startup'] is False
+    settings['openai_model'] = 'another-model'
+    assert client.put('/api/settings', json=settings).json()['open_character_on_startup'] is False
+    for mode in ['home', 'last_opened', 'last_edited']:
+        settings['startup_page'] = mode
+        assert client.put('/api/settings', json=settings).status_code == 200
+        assert client.get('/api/settings').json()['startup_page'] == mode
+    settings['startup_page'] = 'invalid'
+    assert client.put('/api/settings', json=settings).status_code == 422
+
+def test_last_edited_tracks_changes_not_views_or_noop_saves(client, monkeypatch):
+    p = project(client)
+    def edited():
+        return next(r for r in client.get('/api/projects').json() if r['id'] == p).get('last_edited_at')
+    cid = card(client, p)
+    first = edited()
+    assert first
+    client.get(f'/api/projects/{p}')
+    client.put(f'/api/projects/{p}', json={'name':'Owlbear', 'instructions':'Six legs; same markings.'})
+    client.put(f'/api/cards/{cid}', json={'title':'Pose', 'prompt':'Rearing up'})
+    assert edited() == first
+    client.put(f'/api/cards/{cid}', json={'title':'New pose'})
+    second = edited()
+    assert second > first
+    mock_provider(monkeypatch)
+    assert client.post(f'/api/projects/{p}/runs', json={'card_ids':[cid]}).status_code == 201
+    assert tick()
+    assert edited() == second
+    client.post(f'/api/projects/{p}/cards',json={'title':'Invalid', 'parent_id':'missing'})
+    assert edited() == second
+    aid = asset(client, p, 'style')
+    third = edited()
+    assert third > second
+    client.delete(f'/api/assets/{aid}/reference')
+    fourth = edited()
+    assert fourth > third
+    client.post(f'/api/projects/{p}/card-templates/basic')
+    fifth = edited()
+    assert fifth > fourth
+    client.delete(f'/api/cards/{cid}')
+    assert edited() > fifth
 
 def test_card_model_override_validation_and_clearing(client):
     p = project(client)
