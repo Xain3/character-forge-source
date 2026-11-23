@@ -10,6 +10,19 @@ Use [Conventional Commits](https://www.conventionalcommits.org/) for commit subj
 
 Requires Python 3.12+ and Node.js 20.19+.
 
+After installing dependencies, start the API and generation worker together from one terminal:
+
+```bash
+make start        # Use the existing frontend build
+make start-build  # Install frontend dependencies and build first
+```
+
+Both commands migrate the database, wait for the API to become ready, then launch the worker. Logs appear in the same terminal. Ctrl+C or SIGTERM stops both processes; if either exits unexpectedly, the launcher stops the other and returns an error. Stop any separately running API and worker before using these commands. Starting the worker processes any queued runs, which may incur provider charges.
+
+The launcher is `common/scripts/studio.py`; for custom options, run `.venv/bin/python common/scripts/studio.py --with-worker --skip-build --port 8002`. Omit `--skip-build` to build first. `--env-file` is shared by the supervised API and worker, with exported environment variables taking precedence.
+
+The original separate-terminal commands remain available:
+
 ```bash
 python -m venv .venv
 .venv/bin/pip install -r backend/requirements.txt
@@ -31,7 +44,7 @@ Alternatively, run `make run` from the project root to start the worker.
 
 Open http://127.0.0.1:8000. Interactive API documentation is at `/docs`.
 
-Alternatively, run `make build` or `.venv/bin/python common/scripts/build-and-update.py` to build the frontend, migrate the database, and start the backend. The script resolves host and port in this order: `--host=...` and `--port=...` flags, exported `CHARFORGE_DEFAULT_HOST` and `CHARFORGE_DEFAULT_PORT`, then those same variables in the root `.env.local`. Unset or empty selected values fall back to `127.0.0.1` and `8000`. For example, set `CHARFORGE_DEFAULT_PORT=8002` in `.env.local` if port 8000 is occupied. `make build` keeps the backend running, so start the worker with `make run` in a separate terminal rather than chaining the commands with `&&`. Binding to a non-loopback address can expose this unauthenticated application to other machines.
+Alternatively, run `make build` or `.venv/bin/python common/scripts/studio.py` to build the frontend, migrate the database, and start the backend. The script resolves host and port in this order: `--host=...` and `--port=...` flags, exported `CHARFORGE_DEFAULT_HOST` and `CHARFORGE_DEFAULT_PORT`, then those same variables in the root `.env.local`. Unset or empty selected values fall back to `127.0.0.1` and `8000`. For example, set `CHARFORGE_DEFAULT_PORT=8002` in `.env.local` if port 8000 is occupied. `make build` keeps the backend running, so start the worker with `make run` in a separate terminal rather than chaining the commands with `&&`. Binding to a non-loopback address can expose this unauthenticated application to other machines.
 
 For frontend development, run `npm run dev` in `frontend/`; its `/api` proxy connects to port 8000. Restart FastAPI after a production frontend build if it was started before `dist/` existed.
 
