@@ -188,5 +188,9 @@ def initialize_parser():
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
+    from uvicorn.logging import DefaultFormatter
+
+    handler = logging.StreamHandler()
+    handler.setFormatter(DefaultFormatter("%(levelprefix)s %(message)s"))
+    logging.basicConfig(level=logging.INFO, handlers=[handler])
     raise SystemExit(main())

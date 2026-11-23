@@ -85,6 +85,10 @@ def test_launcher_stops_after_failed_build(project):
     )
     assert result.returncode == 7
     assert "Command failed" in result.stderr
+    assert "INFO:     Starting build and update process..." in result.stderr
+    assert "ERROR:    Command failed" in result.stderr
+    assert "__main__" not in result.stderr
+    assert "\x1b[" not in result.stderr
     assert not (project / "calls").exists()
 
 
