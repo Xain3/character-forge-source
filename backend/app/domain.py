@@ -39,6 +39,9 @@ class TemplateIn(Strict):
         value = value.strip()
         if not value: raise ValueError('Template name cannot be blank.')
         return value
+class SavedCardIn(Strict):
+    card_id: str
+    include_connection: StrictBool
 class RunIn(Strict):
     card_ids: list[str] = Field(min_length=1)
     pipeline: bool = False

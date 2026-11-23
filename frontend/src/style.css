@@ -14,6 +14,10 @@
 .refs-heading{margin-bottom:20px}
 .template-controls{margin:20px 0}
 .template-controls form{margin-top:24px}
+.template-controls label{max-width:500px}
+.saved-card-list{display:grid;gap:12px;margin:24px 0}
+.tabs{overflow-x:auto}
+.tabs button{white-space:nowrap;flex-shrink:0}
 .reference-group .ref-title{display:flex;align-items:center;gap:5px}
 .reference-group .ref-info{position:relative;padding:0;border:0;background:none;color:#89949f}
 .reference-group .ref-info:hover,.reference-group .ref-info:focus-visible{color:#e5e8ea}

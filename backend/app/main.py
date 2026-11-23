@@ -178,6 +178,44 @@ def delete_card(id: str):
         mark_project_edited(s, r.project_id)
         s.delete(r)
     return {'ok': True}
+@app.get('/api/saved-cards')
+def saved_cards():
+    with Session() as s:
+        return [serialize(card) for card in records(s, 'saved_card')]
+@app.post('/api/saved-cards', status_code=201)
+def save_card(body: SavedCardIn):
+    with Session.begin() as s:
+        card = get(s, body.card_id, 'card')
+        project = get(s, card.project_id, 'project')
+        data = CardIn.model_validate(card.body).model_dump()
+        connection = None
+        if body.include_connection and data['parent_id']:
+            parent = get(s, data['parent_id'], 'card')
+            if parent.project_id != card.project_id:
+                raise ValueError('Parent card must belong to this project.')
+            connection = {'source_project_id': project.id, 'source_project_name': project.body['name'],
+                          'source_card_id': card.id, 'parent_card': serialize(parent)}
+        data['parent_id'] = None
+        saved = Record(kind='saved_card', body={'card': data, 'connection_metadata': connection})
+        s.add(saved); s.flush()
+        return serialize(saved)
+@app.delete('/api/saved-cards/{id}')
+def delete_saved_card(id: str):
+    with Session.begin() as s:
+        s.delete(get(s, id, 'saved_card'))
+    return {'ok': True}
+@app.post('/api/projects/{id}/saved-cards/{saved_id}', status_code=201)
+def add_saved_card(id: str, saved_id: str):
+    with Session.begin() as s:
+        get(s, id, 'project')
+        saved = get(s, saved_id, 'saved_card')
+        data = CardIn.model_validate(saved.body['card']).model_dump()
+        data['parent_id'] = None
+        card = Record(id=uuid4().hex, kind='card', project_id=id, body=data)
+        validate_graph([serialize(c) for c in records(s, 'card', id)] + [{'id': card.id, **data}])
+        mark_project_edited(s, id)
+        s.add(card); s.flush()
+        return serialize(card)
 @app.get('/api/card-templates')
 def card_templates():
     with Session() as s:

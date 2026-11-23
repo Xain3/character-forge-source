@@ -57,6 +57,33 @@ def test_card_templates_persist_and_remap_dependencies(client):
     assert client.post(f"/api/projects/{p}/card-templates/{template['id']}").status_code == 404
     assert len(client.get(f'/api/projects/{p}').json()['cards']) == len(PRESETS)+2
     assert client.post('/api/card-templates',json={'name':'  ', 'project_id':p}).status_code == 422
+def test_saved_cards_preserve_optional_connection_metadata_without_restoring_it(client):
+    p = project(client)
+    root = card(client, p, title='Parent', prompt='Original parent', parameters={'n':2})
+    child = card(client, p, title='Child', parent_id=root, provider='comfyui', workflow_id='workflow', parameters={'seed':42})
+    assert client.post('/api/saved-cards', json={'card_id':child}).status_code == 422
+    with_connection = client.post('/api/saved-cards', json={'card_id':child, 'include_connection':True})
+    assert with_connection.status_code == 201
+    saved = with_connection.json()
+    assert saved['card']['parent_id'] is None
+    assert saved['connection_metadata']['source_project_id'] == p
+    assert saved['connection_metadata']['source_card_id'] == child
+    assert saved['connection_metadata']['parent_card']['id'] == root
+    assert saved['connection_metadata']['parent_card']['prompt'] == 'Original parent'
+    without = client.post('/api/saved-cards', json={'card_id':child, 'include_connection':False}).json()
+    assert without['connection_metadata'] is None
+    assert len(client.get('/api/saved-cards').json()) == 2
+    client.put(f'/api/cards/{root}', json={'title':'Changed'})
+    other = project(client)
+    added = client.post(f"/api/projects/{other}/saved-cards/{saved['id']}")
+    assert added.status_code == 201
+    assert added.json()['parent_id'] is None
+    assert added.json()['workflow_id'] == 'workflow'
+    assert added.json()['parameters'] == {'seed':42}
+    assert client.get('/api/saved-cards').json()[0]['connection_metadata']['parent_card']['title'] == 'Parent'
+    assert client.delete('/api/saved-cards/'+saved['id']).status_code == 200
+    assert client.post(f"/api/projects/{other}/saved-cards/{saved['id']}").status_code == 404
+    assert client.get(f'/api/projects/{other}').json()['cards'][0]['title'] == 'Child'
 def test_references_and_snapshots(client,monkeypatch):
     p=project(client); source=asset(client,p)
     for _ in range(3): asset(client,p,'character')
