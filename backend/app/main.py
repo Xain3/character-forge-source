@@ -58,7 +58,9 @@ def save_settings(body: SettingsIn):
     return body
 @app.get('/api/providers')
 def provider_info():
-    return [{'id': 'openai', 'name': 'OpenAI Images', 'configured': bool(os.getenv('OPENAI_API_KEY')), 'model': os.getenv('OPENAI_IMAGE_MODEL', 'gpt-image-1'), 'max_references': 5},
+    default_model = os.getenv('OPENAI_IMAGE_MODEL') or 'gpt-image-1'
+    with Session() as s: model = settings(s)['openai_model'] or default_model
+    return [{'id': 'openai', 'name': 'OpenAI Images', 'configured': bool(os.getenv('OPENAI_API_KEY')), 'model': model, 'default_model': default_model, 'max_references': 5},
             {'id': 'comfyui', 'name': 'ComfyUI / Flux', 'configured': True, 'model': 'Imported workflow', 'max_references': 'mapped'}]
 @app.get('/api/projects')
 def projects():

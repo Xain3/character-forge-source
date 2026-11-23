@@ -15,7 +15,8 @@ def get(s, id, kind):
 def settings(s):
     import os
     row = s.get(Record, 'settings')
-    return deepcopy(row.body) if row else {'instructions': DEFAULT_INSTRUCTIONS, 'comfyui_url': os.getenv('COMFYUI_URL', 'http://127.0.0.1:8188')}
+    defaults = {'instructions': DEFAULT_INSTRUCTIONS, 'comfyui_url': os.getenv('COMFYUI_URL', 'http://127.0.0.1:8188'), 'openai_model': None}
+    return {**defaults, **deepcopy(row.body)} if row else defaults
 
 def snapshot(s, card, source=None, feedback=''):
     project = get(s, card.project_id, 'project')
@@ -34,7 +35,7 @@ def snapshot(s, card, source=None, feedback=''):
     config = settings(s)
     wf = serialize(get(s, card.body['workflow_id'], 'workflow')) if card.body.get('workflow_id') else None
     import os
-    snap = {'model': os.getenv('OPENAI_IMAGE_MODEL', 'gpt-image-1') if card.body['provider']=='openai' else None, 'card': deepcopy(card.body), 'project': deepcopy(project.body), 'instructions': config['instructions'],
+    snap = {'model': (card.body.get('model_override') or config['openai_model'] or os.getenv('OPENAI_IMAGE_MODEL') or 'gpt-image-1') if card.body['provider']=='openai' else None, 'card': deepcopy(card.body), 'project': deepcopy(project.body), 'instructions': config['instructions'],
             'prompt': assemble(config['instructions'], project.body.get('instructions', ''), card.body['prompt'], feedback),
             'references': refs, 'workflow': wf, 'comfyui_url': config['comfyui_url'], 'feedback': feedback}
     return snap

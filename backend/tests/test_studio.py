@@ -92,6 +92,48 @@ def test_missing_key_is_actionable(client,monkeypatch):
     p=project(client);a=card(client,p)
     client.post(f'/api/projects/{p}/runs',json={'card_ids':[a]});tick()
     assert 'not configured' in client.get(f'/api/projects/{p}').json()['runs'][0]['message']
+
+def test_model_defaults_overrides_and_snapshots(client, monkeypatch):
+    monkeypatch.setenv('OPENAI_IMAGE_MODEL', 'env-model')
+    with Session.begin() as s:
+        s.add(Record(id='settings', kind='settings', body={'instructions': 'Legacy', 'comfyui_url': 'http://localhost:8188'}))
+    settings = client.get('/api/settings').json()
+    assert settings['openai_model'] is None
+    assert client.get('/api/providers').json()[0]['model'] == 'env-model'
+    p = project(client)
+    inherited = card(client, p)
+    overridden = card(client, p, model_override='  card-model  ')
+    def run(cid):
+        response = client.post(f'/api/projects/{p}/runs', json={'card_ids': [cid]})
+        assert response.status_code == 201
+        return response.json()[0]
+    old = run(inherited)
+    assert old['snapshot']['model'] == 'env-model'
+    settings['openai_model'] = ' studio-model '
+    saved = client.put('/api/settings', json=settings)
+    assert saved.status_code == 200 and saved.json()['openai_model'] == 'studio-model'
+    assert client.get('/api/providers').json()[0]['model'] == 'studio-model'
+    current = run(inherited)
+    specific = run(overridden)
+    assert current['snapshot']['model'] == 'studio-model'
+    assert specific['snapshot']['model'] == 'card-model'
+    assert client.get(f'/api/projects/{p}').json()['runs'][0]['snapshot']['model'] == 'env-model'
+    mock_provider(monkeypatch)
+    assert tick()
+    completed = client.get(f'/api/projects/{p}').json()['runs'][0]
+    revised = client.post(f"/api/runs/{old['id']}/revise", json={'asset_id': completed['selected'], 'feedback': 'Revise'}).json()
+    assert revised['snapshot']['model'] == 'env-model'
+    settings['openai_model'] = ' '
+    assert client.put('/api/settings', json=settings).json()['openai_model'] is None
+    assert run(inherited)['snapshot']['model'] == 'env-model'
+    assert run(overridden)['snapshot']['model'] == 'card-model'
+
+def test_card_model_override_validation_and_clearing(client):
+    p = project(client)
+    assert client.post(f'/api/projects/{p}/cards', json={'title': 'Invalid', 'model_override': 'x' * 121}).status_code == 422
+    cid = card(client, p, model_override='card-model')
+    updated = client.put(f'/api/cards/{cid}', json={'title': 'Pose', 'prompt': 'Updated', 'model_override': ' '})
+    assert updated.json()['model_override'] is None
 def test_origin_and_bad_image(client):
     assert client.post('/api/projects',json={'name':'bad'},headers={'Origin':'https://unrelated.example'}).status_code==403
     p=project(client)
@@ -118,7 +160,7 @@ def test_restart_recovery_and_cancel_during_execution(client,monkeypatch):
 def test_openai_adapter_edits_with_labeled_references(client,monkeypatch):
     import base64
     import httpx
-    p=project(client);asset(client,p);a=card(client,p)
+    p=project(client);asset(client,p);a=card(client,p,model_override='card-model')
     snap=client.post(f'/api/projects/{p}/runs',json={'card_ids':[a]}).json()[0]['snapshot']
     monkeypatch.setenv('OPENAI_API_KEY','test-key-not-a-secret')
     real_client=httpx.Client
@@ -127,18 +169,37 @@ def test_openai_adapter_edits_with_labeled_references(client,monkeypatch):
         content=request.read()
         assert b'Reference image order: 1: source' in content
         assert b'name="image[]"' in content
+        assert b'card-model' in content
         return httpx.Response(200,json={'data':[{'b64_json':base64.b64encode(image_bytes()).decode()}]})
     monkeypatch.setattr(providers.httpx,'Client',lambda **kw:real_client(transport=httpx.MockTransport(handler),**kw))
     output=providers.generate(snap,lambda *args:None,lambda:False)
     assert len(output)==1 and Image.open(io.BytesIO(output[0])).size==(40,60)
+
+def test_openai_generation_uses_saved_model(client, monkeypatch):
+    import base64
+    import httpx
+    import json
+    p = project(client)
+    a = card(client, p, model_override='saved-model')
+    snap = client.post(f'/api/projects/{p}/runs', json={'card_ids': [a]}).json()[0]['snapshot']
+    monkeypatch.setenv('OPENAI_API_KEY', 'test-key-not-a-secret')
+    monkeypatch.setenv('OPENAI_IMAGE_MODEL', 'changed-model')
+    real_client = httpx.Client
+    def handler(request):
+        assert request.url.path == '/v1/images/generations'
+        assert json.loads(request.read())['model'] == 'saved-model'
+        return httpx.Response(200, json={'data': [{'b64_json': base64.b64encode(image_bytes()).decode()}]})
+    monkeypatch.setattr(providers.httpx, 'Client', lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+    assert len(providers.generate(snap, lambda *args: None, lambda: False)) == 1
 
 def test_comfy_adapter_upload_mapping_and_outputs(client,monkeypatch):
     import httpx,json
     p=project(client);asset(client,p)
     graph={'1':{'class_type':'LoadImage','inputs':{'image':'placeholder.png'}},'2':{'class_type':'CLIPTextEncode','inputs':{'text':''}},'3':{'class_type':'SaveImage','inputs':{'images':['1',0]}}}
     w=client.post('/api/workflows',json={'name':'Test','graph':graph,'mappings':{'source':['1','image'],'prompt':['2','text']},'outputs':['3']}).json()
-    a=card(client,p,provider='comfyui',parameters={},workflow_id=w['id'])
+    a=card(client,p,provider='comfyui',parameters={},workflow_id=w['id'],model_override='ignored-openai-model')
     snap=client.post(f'/api/projects/{p}/runs',json={'card_ids':[a]}).json()[0]['snapshot']
+    assert snap['model'] is None
     real_client=httpx.Client
     def handler(request):
         path=request.url.path

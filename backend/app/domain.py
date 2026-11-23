@@ -1,5 +1,5 @@
 from copy import deepcopy
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, field_validator
 from typing import Literal
 
 PRESETS = {
@@ -25,6 +25,11 @@ class CardIn(Strict):
     parameters: dict = Field(default_factory=lambda: {'n': 1, 'size': '1024x1024', 'quality': 'auto', 'background': 'auto'})
     workflow_id: str | None = None
     parent_id: str | None = None
+    model_override: str | None = Field(default=None, max_length=120)
+    @field_validator('model_override', mode='before')
+    @classmethod
+    def normalize_model(cls, value):
+        return value.strip() or None if isinstance(value, str) else value
 class RunIn(Strict):
     card_ids: list[str] = Field(min_length=1)
     pipeline: bool = False
@@ -39,6 +44,11 @@ class WorkflowIn(Strict):
 class SettingsIn(Strict):
     instructions: str
     comfyui_url: str = 'http://127.0.0.1:8188'
+    openai_model: str | None = Field(default=None, max_length=120)
+    @field_validator('openai_model', mode='before')
+    @classmethod
+    def normalize_model(cls, value):
+        return value.strip() or None if isinstance(value, str) else value
 class FinishIn(Strict):
     size: int = Field(default=512, ge=64, le=2048)
     zoom: float = Field(default=1, ge=1, le=5)
