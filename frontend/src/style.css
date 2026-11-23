@@ -1,4 +1,13 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
+.manage-models-button{margin-bottom:20px}
+.model-manager-list{display:grid;gap:12px;margin:16px 0}
+.model-manager-row{padding:14px;border:1px solid #3b4652;border-radius:8px}
+.model-manager-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.model-manager-heading p{margin:4px 0 12px}
+.model-manager-heading strong{overflow-wrap:anywhere}
+.model-status{font-size:.75rem;color:#d1a755;text-transform:uppercase}
+.model-active{display:flex;align-items:center;gap:8px}
+.model-active input[type=checkbox]{width:auto;margin:0}
 .model-shortcut{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;font-size:.75rem}
 .header-right select.model-shortcut{width:auto;margin:0;font-size:.75rem}
 .refs-heading{margin-bottom:20px}
