@@ -256,6 +256,18 @@ describe('character workspace',()=>{
   expect((await screen.findByRole('alert')).textContent).toContain('Could not save model');
   expect(shortcut.value).toBe('');
  });
+ it.each([
+  ['','GPT Image 2.6 Sunburst'],
+  ['My favorite','My favorite'],
+ ])('displays the default model alias %j or catalog label',async(alias,expected)=>{
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+   const data=url==='/api/settings'?{instructions:'',comfyui_url:'',openai_model:null}:url==='/api/presets'?{}:url==='/api/providers'?[{id:'openai',configured:true,default_model:'gpt-image-2.6-sunburst',models:[{id:'gpt-image-2.6-sunburst',label:'GPT Image 2.6 Sunburst',alias,catalogued:true,active:true,capabilities:{},parameters:{}}]}]:[];
+   return {ok:true,json:async()=>data};
+  }));
+  render(<App/>);
+  const shortcut=await screen.findByRole('combobox',{name:'Default OpenAI model'}) as HTMLSelectElement;
+  await waitFor(()=>expect(shortcut.selectedOptions[0].textContent).toBe(`OpenAI: ${expected} (default)`));
+ });
  it('manages model order, visibility, aliases, and filters',async()=>{
   const catalog=[
    {id:'flare',label:'Flare',catalogued:true,status:'current',active:true,alias:'',capabilities:{text_to_image:true,image_editing:true},parameters:{background:{values:['transparent']}}},
