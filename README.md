@@ -39,8 +39,10 @@ The application and worker read the same environment file at startup; restart bo
 
 ## Workflow
 
+The Character Forge logo returns to the home page; select a character in the library to reopen its workspace. In Settings, **On startup** offers the home page, the last opened character (the default, remembered in this browser), or the last edited character. Edits include character instructions, cards, references, saved tokens, and result selections; viewing a workspace or background generation does not count as an edit. Existing characters without edit history use their creation date until edited. If the last opened character is unavailable, the first available character opens instead.
+
 1. Create a character. Add character instructions and optional source, character (up to three), and style references. Text-only starts are supported.
-2. Add cards from editable presets, select a backend, and customize prompts and parameters.
+2. Add cards from editable presets, select a backend, and customize prompts and parameters. Use **Card templates** to add the built-in Basic set (one card per preset), or save all current cards as a reusable set. Applying a template adds cards without replacing existing ones and preserves pipeline connections between the saved cards; it does not copy images, runs, or character instructions. Saved cards retain their workflow and model selections.
 3. Run cards independently with project references, or connect a parent card and run a pipeline. Running the whole pipeline regenerates all cards; it does not reuse old outputs. A dependent card uses its parent’s chosen result as its source. Multiple parent outputs pause until you select one in the gallery.
 4. Review status in Run history, retry failures explicitly, or enter feedback below a gallery image to create a revision using the original saved configuration.
 5. Use Token tools to crop/zoom, adjust placement, apply circular masks and frames, and save transparent PNG/WebP images. Download individual images or a character ZIP for manual Foundry import.

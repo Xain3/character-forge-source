@@ -1,10 +1,125 @@
 // @vitest-environment jsdom
 import React from 'react';
 import {describe,it,expect,vi,afterEach} from 'vitest';
-import {render,screen,fireEvent,waitFor,cleanup} from '@testing-library/react';
+import {render,screen,fireEvent,waitFor,cleanup,act} from '@testing-library/react';
 import {App} from './main';
-afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+afterEach(()=>{cleanup();vi.unstubAllGlobals();window.localStorage.clear();});
 describe('character workspace',()=>{
+ it.each([
+  ['last_opened','second','Second'],
+  ['last_edited','second','First'],
+  ['last_opened','deleted','First'],
+ ])('selects the correct startup character for %s with remembered ID %s',async(startup_page,lastId,title)=>{
+  window.localStorage.setItem('character-forge:last-character',lastId);
+  const projects=[{id:'first',name:'First',created:'2026-01-01',last_edited_at:'2026-11-23T12:00:00'},{id:'second',name:'Second',created:'2026-01-02',last_edited_at:'2026-11-22T12:00:00'}];
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+   let data:any={};
+   if(url==='/api/presets')data={};
+   else if(url==='/api/workflows'||url==='/api/providers')data=[];
+   else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:true,startup_page};
+   else if(url==='/api/projects')data=projects;
+   else if(url.startsWith('/api/projects/'))data={...projects.find(p=>url.endsWith('/'+p.id)),instructions:'',cards:[],assets:[],runs:[]};
+   return {ok:true,json:async()=>data};
+  }));
+  const first=render(<App/>);
+  await screen.findByRole('heading',{name:title});
+  await waitFor(()=>expect((screen.getByLabelText('Default OpenAI model') as HTMLSelectElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole('button',{name:'S Second'}));
+  await screen.findByRole('heading',{name:'Second'});
+  await waitFor(()=>expect(window.localStorage.getItem('character-forge:last-character')).toBe('second'));
+  first.unmount();
+  render(<App/>);
+  await screen.findByRole('heading',{name:startup_page==='last_edited'?'First':'Second'});
+ });
+ it('navigates home and respects the saved startup preference',async()=>{
+  let settings={instructions:'',comfyui_url:'http://localhost:8188',openai_model:null as string|null,open_character_on_startup:true};
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string,opts:any={})=>{
+   let data:any={};
+   if(url==='/api/presets')data={};
+   else if(url==='/api/workflows'||url==='/api/providers')data=[];
+   else if(url==='/api/settings'){if(opts.method==='PUT')settings=JSON.parse(opts.body);data=settings;}
+   else if(url==='/api/projects')data=[{id:'p',name:'Thalia'}];
+   else if(url==='/api/projects/p')data={id:'p',name:'Thalia',instructions:'',cards:[],assets:[],runs:[]};
+   return {ok:true,json:async()=>data};
+  }));
+  const first=render(<App/>);
+  await screen.findByRole('heading',{name:'Thalia'});
+  fireEvent.click(screen.getByRole('link',{name:'Character Forge home'}));
+  expect(screen.getByRole('heading',{name:/One character/})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'T Thalia'}));
+  await screen.findByRole('heading',{name:'Thalia'});
+  fireEvent.click(screen.getByRole('button',{name:'Settings'}));
+  fireEvent.change(screen.getByLabelText('On startup'),{target:{value:'home'}});
+  fireEvent.click(screen.getByRole('button',{name:'Save settings'}));
+  await waitFor(()=>expect(settings.open_character_on_startup).toBe(false));
+  first.unmount();
+  render(<App/>);
+  await screen.findByRole('button',{name:'T Thalia'});
+  expect(screen.queryByRole('heading',{name:'Thalia'})).toBeNull();
+  expect(screen.getByRole('heading',{name:/One character/})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'T Thalia'}));
+  await screen.findByRole('heading',{name:'Thalia'});
+ });
+ it('does not reopen a character when an in-flight refresh completes after going home',async()=>{
+  const eventSources:{onmessage:(()=>void)|null}[]=[];
+  let resolveProject:(value:any)=>void=()=>{};
+  let delayed=false;
+  vi.stubGlobal('EventSource',class{onmessage:(()=>void)|null=null;constructor(){eventSources.push(this);}close(){}});
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+   let data:any={};
+   if(url==='/api/presets')data={};
+   else if(url==='/api/workflows'||url==='/api/providers')data=[];
+   else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:true};
+   else if(url==='/api/projects')data=[{id:'p',name:'Thalia'}];
+   else if(url==='/api/projects/p'){
+    data={id:'p',name:'Thalia',instructions:'',cards:[],assets:[],runs:[]};
+    if(delayed)return new Promise(resolve=>{resolveProject=()=>resolve({ok:true,json:async()=>data});});
+   }
+   return {ok:true,json:async()=>data};
+  }));
+  render(<App/>);
+  await screen.findByRole('heading',{name:'Thalia'});
+  delayed=true;
+  await waitFor(()=>expect(eventSources[0]?.onmessage).toBeTruthy());
+  eventSources[0].onmessage?.();
+  fireEvent.click(screen.getByRole('link',{name:'Character Forge home'}));
+  await act(async()=>{resolveProject(null);});
+  expect(screen.getByRole('heading',{name:/One character/})).toBeTruthy();
+  expect(screen.queryByRole('heading',{name:'Thalia'})).toBeNull();
+ });
+ it('saves and applies card templates',async()=>{
+  const cards=[{id:'a',title:'Pose',prompt:'Pose prompt',provider:'openai',parameters:{},workflow_id:null,parent_id:null}];
+  const templates=[{id:'basic',name:'Basic',builtin:true,card_count:8}];
+  const requests:{url:string;method:string;body:any}[]=[];
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string,opts:any={})=>{
+   const method=opts.method||'GET';const body=opts.body?JSON.parse(opts.body):null;requests.push({url,method,body});
+   let data:any={};
+   if(url==='/api/presets')data={Pose:'Pose prompt'};
+   else if(url==='/api/workflows'||url==='/api/providers')data=[];
+   else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null};
+   else if(url==='/api/projects')data=[{id:'p',name:'Thalia'}];
+   else if(url==='/api/projects/p')data={id:'p',name:'Thalia',instructions:'',cards,assets:[],runs:[]};
+   else if(url==='/api/card-templates'&&method==='POST'){data={id:'saved',name:body.name,builtin:false,card_count:1};templates.push(data);}
+   else if(url==='/api/card-templates')data=templates;
+   else if(url==='/api/projects/p/card-templates/saved'){cards.push({...cards[0],id:'b',title:'Copied pose'});data=[];}
+   return {ok:true,json:async()=>data};
+  }));
+  render(<App/>);
+  await screen.findByRole('heading',{name:'Thalia'});
+  fireEvent.click(screen.getByRole('button',{name:'Card templates'}));
+  await screen.findByRole('dialog',{name:'Card templates'});
+  expect(screen.getByRole('option',{name:'Basic (8 cards)'})).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Save current cards as a template'),{target:{value:'My cards'}});
+  fireEvent.click(screen.getByRole('button',{name:'Save template'}));
+  await waitFor(()=>expect((screen.getByLabelText('Choose template') as HTMLSelectElement).value).toBe('saved'));
+  expect(requests.find(r=>r.url==='/api/card-templates'&&r.method==='POST')?.body).toEqual({name:'My cards',project_id:'p'});
+  fireEvent.click(screen.getByRole('button',{name:'Add template cards'}));
+  await screen.findByRole('heading',{name:'Copied pose'});
+  expect(requests.some(r=>r.url==='/api/projects/p/card-templates/saved'&&r.method==='POST')).toBe(true);
+ });
  it('creates a character and a generation card, then submits a pipeline',async()=>{
   let exists=false;const cards:unknown[]=[];const requests:{url:string;method:string;body:any}[]=[];
   vi.stubGlobal('EventSource',class{close(){} onmessage:any});
