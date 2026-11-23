@@ -157,7 +157,14 @@ def edit_project(id: str, body: ProjectIn):
 def project(id: str):
     with Session() as s:
         p = get(s,id,'project')
-        return {**serialize(p), **{kind+'s': [serialize(r) for r in records(s, kind, id)] for kind in ['card','asset','run']}}
+        data = {kind+'s': [serialize(r) for r in records(s, kind, id)] for kind in ['card','asset','run']}
+        cleared = {r.body['card_id']: r.body['output_ids'] for r in records(s, 'cleared_preview', id)}
+        for card in data['cards']:
+            if card['id'] in cleared: card['cleared_output_ids'] = cleared[card['id']]
+        main_images = {r.body['card_id']: r.body['asset_id'] for r in records(s, 'card_preview', id)}
+        for card in data['cards']:
+            if card['id'] in main_images: card['main_image_id'] = main_images[card['id']]
+        return {**serialize(p), **data}
 @app.post('/api/projects/{id}/cards', status_code=201)
 def create_card(id: str, body: CardIn):
     with Session.begin() as s:
@@ -170,6 +177,47 @@ def edit_card(id: str, body: CardIn):
         validate_graph([{'id': c.id, **(body.model_dump() if c.id == id else c.body)} for c in records(s,'card',r.project_id)])
         if r.body != body.model_dump(): mark_project_edited(s, r.project_id)
         r.body = body.model_dump(); return serialize(r)
+@app.post('/api/cards/{id}/preview/clear')
+def clear_card_preview(id: str, body: ClearPreviewIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        card = get(s, id, 'card')
+        outputs = {output for run in records(s, 'run', card.project_id) if run.body['card_id'] == id for output in run.body.get('outputs', [])}
+        if not set(body.output_ids).issubset(outputs): raise ValueError('The card images have changed. Reopen the image and try again.')
+        row = s.get(Record, 'cleared-preview-' + id)
+        hidden = set(row.body['output_ids']) if row else set()
+        data = {'card_id': id, 'output_ids': sorted(hidden | set(body.output_ids))}
+        if row: row.body = data
+        else: s.add(Record(id='cleared-preview-' + id, kind='cleared_preview', project_id=card.project_id, body=data))
+        main = s.get(Record, 'card-preview-' + id)
+        if main: s.delete(main)
+        mark_project_edited(s, card.project_id)
+    return {'ok': True}
+@app.post('/api/cards/{id}/main-image')
+def set_card_main_image(id: str, body: MainImageIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        card = get(s, id, 'card')
+        asset = get(s, body.asset_id, 'asset')
+        if not asset.body.get('run_id'):
+            raise ValueError('Choose an available image from this card.')
+        run = get(s, asset.body.get('run_id'), 'run')
+        if asset.project_id != card.project_id or run.body['card_id'] != id or asset.id not in run.body['outputs']:
+            raise ValueError('Choose an available image from this card.')
+        if asset.body['role'] != 'output' or not (DATA / 'assets' / asset.body['path']).is_file():
+            raise ValueError('This image is no longer available.')
+        row = s.get(Record, 'card-preview-' + id)
+        data = {'card_id': id, 'asset_id': asset.id}
+        if row: row.body = data
+        else: s.add(Record(id='card-preview-' + id, kind='card_preview', project_id=card.project_id, body=data))
+        mark_project_edited(s, card.project_id)
+    return {'ok': True}
+
+@app.post('/api/cards/{id}/generate', status_code=201)
+def generate_card_from_scratch(id: str):
+    with Session() as s:
+        card = get(s, id, 'card')
+        return submit(s, card.project_id, [id], new_series=True)
 @app.delete('/api/cards/{id}')
 def delete_card(id: str):
     with Session.begin() as s:
@@ -177,6 +225,41 @@ def delete_card(id: str):
         if any(c.body.get('parent_id') == id for c in records(s,'card',r.project_id)): raise ValueError('Disconnect dependent cards first.')
         mark_project_edited(s, r.project_id)
         s.delete(r)
+    return {'ok': True}
+def selected_cards(s, project_id, ids):
+    get(s, project_id, 'project')
+    cards = records(s, 'card', project_id)
+    selected = set(ids)
+    if not selected.issubset({card.id for card in cards}):
+        raise ValueError('All selected cards must belong to this character.')
+    return cards, selected
+
+@app.post('/api/projects/{id}/cards/batch-tags')
+def batch_tag_cards(id: str, body: BatchTagIn):
+    with Session.begin() as s:
+        cards, selected = selected_cards(s, id, body.card_ids)
+        changed = False
+        for card in cards:
+            if card.id not in selected: continue
+            tags = card.body.get('tags', [])
+            matches = [tag for tag in tags if tag.casefold() == body.tag.casefold()]
+            updated = tags + [body.tag] if body.action == 'add' and not matches else [tag for tag in tags if tag.casefold() != body.tag.casefold()] if body.action == 'remove' else tags
+            if len(updated) > 50: raise ValueError('A card cannot have more than 50 tags.')
+            if updated != tags:
+                card.body = {**card.body, 'tags': updated}
+                changed = True
+        if changed: mark_project_edited(s, id)
+    return {'ok': True}
+
+@app.post('/api/projects/{id}/cards/batch-delete')
+def batch_delete_cards(id: str, body: BatchCardsIn):
+    with Session.begin() as s:
+        cards, selected = selected_cards(s, id, body.card_ids)
+        if any(card.id not in selected and card.body.get('parent_id') in selected for card in cards):
+            raise ValueError('Disconnect dependent cards first, or select them too.')
+        for card in cards:
+            if card.id in selected: s.delete(card)
+        mark_project_edited(s, id)
     return {'ok': True}
 @app.get('/api/saved-cards')
 def saved_cards():
@@ -187,18 +270,63 @@ def save_card(body: SavedCardIn):
     with Session.begin() as s:
         card = get(s, body.card_id, 'card')
         project = get(s, card.project_id, 'project')
-        data = CardIn.model_validate(card.body).model_dump()
-        connection = None
-        if body.include_connection and data['parent_id']:
-            parent = get(s, data['parent_id'], 'card')
-            if parent.project_id != card.project_id:
-                raise ValueError('Parent card must belong to this project.')
-            connection = {'source_project_id': project.id, 'source_project_name': project.body['name'],
-                          'source_card_id': card.id, 'parent_card': serialize(parent)}
-        data['parent_id'] = None
-        saved = Record(kind='saved_card', body={'card': data, 'connection_metadata': connection})
-        s.add(saved); s.flush()
+        saved = save_card_record(s, project, card, body.include_connection)
+        s.flush()
         return serialize(saved)
+def card_data(card):
+    return CardIn.model_validate({k: v for k, v in card.body.items() if k != 'cleared_output_ids'}).model_dump()
+
+def save_card_record(s, project, card, include_connection):
+    data = card_data(card)
+    connection = None
+    if include_connection and data['parent_id']:
+        parent = get(s, data['parent_id'], 'card')
+        if parent.project_id != card.project_id:
+            raise ValueError('Parent card must belong to this project.')
+        connection = {'source_project_id': project.id, 'source_project_name': project.body['name'],
+                      'source_card_id': card.id, 'parent_card': serialize(parent)}
+    data['parent_id'] = None
+    saved = Record(kind='saved_card', body={'card': data, 'connection_metadata': connection})
+    s.add(saved)
+    return saved
+
+@app.post('/api/projects/{id}/cards/batch-save', status_code=201)
+def batch_save_cards(id: str, body: BatchSaveCardsIn):
+    with Session.begin() as s:
+        cards, selected = selected_cards(s, id, body.card_ids)
+        project = get(s, id, 'project')
+        saved = [save_card_record(s, project, card, body.include_connection) for card in cards if card.id in selected]
+        s.flush()
+        return [serialize(card) for card in saved]
+
+@app.post('/api/projects/{id}/cards/batch-template', status_code=201)
+def batch_save_template(id: str, body: BatchTemplateIn):
+    with Session.begin() as s:
+        cards, selected = selected_cards(s, id, body.card_ids)
+        project = get(s, id, 'project')
+        by_id = {card.id: card for card in cards}
+        validate_graph([serialize(card) for card in cards])
+        if body.parent_policy == 'include':
+            pending = list(selected)
+            while pending:
+                parent = by_id[pending.pop()].body.get('parent_id')
+                if parent and parent not in selected:
+                    selected.add(parent)
+                    pending.append(parent)
+        template_cards = []
+        for card in cards:
+            if card.id not in selected: continue
+            data = card_data(card)
+            external_parent = data['parent_id'] and data['parent_id'] not in selected
+            if external_parent and body.parent_policy == 'require_selected':
+                raise ValueError('A selected card has an unselected parent. Choose how to handle it.')
+            if external_parent: data['parent_id'] = None
+            template_cards.append({'id': card.id, **data})
+            save_card_record(s, project, card, bool(data['parent_id']))
+        validate_graph(template_cards)
+        template = Record(kind='card_template', body={'name': body.name, 'cards': template_cards})
+        s.add(template); s.flush()
+        return {'id': template.id, 'name': body.name, 'builtin': False, 'card_count': len(template_cards)}
 @app.delete('/api/saved-cards/{id}')
 def delete_saved_card(id: str):
     with Session.begin() as s:
@@ -228,7 +356,7 @@ def create_card_template(body: TemplateIn):
         cards = [serialize(c) for c in records(s, 'card', body.project_id)]
         if not cards: raise ValueError('Add at least one card before saving a template.')
         validate_graph(cards)
-        template_cards = [{'id': c['id'], **CardIn.model_validate({k: v for k, v in c.items() if k not in ('id', 'created')}).model_dump()} for c in cards]
+        template_cards = [{'id': c.id, **card_data(c)} for c in records(s, 'card', body.project_id)]
         r = Record(kind='card_template', body={'name': body.name, 'cards': template_cards})
         s.add(r); s.flush()
         return {'id': r.id, 'name': body.name, 'builtin': False, 'card_count': len(template_cards)}
@@ -282,10 +410,35 @@ def detach(id: str):
 @app.get('/api/assets/{id}/file')
 def asset_file(id: str, download: bool = False):
     with Session() as s:
-        a = get(s,id,'asset'); return FileResponse(DATA/'assets'/a.body['path'], filename=(safe(a.body['name'])+Path(a.body['path']).suffix) if download else None)
+        a = get(s,id,'asset')
+        if a.body['role'] == 'deleted': raise HTTPException(404, 'asset not found')
+        return FileResponse(DATA/'assets'/a.body['path'], filename=(safe(a.body['name'])+Path(a.body['path']).suffix) if download else None)
+@app.delete('/api/assets/{id}')
+def delete_output(id: str):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        asset = get(s, id, 'asset')
+        if asset.body['role'] != 'output': raise ValueError('Only generated images can be deleted here.')
+        runs = records(s, 'run', asset.project_id)
+        if any(any(ref.get('id') == id for ref in run.body.get('snapshot', {}).get('references', [])) for run in runs):
+            raise ValueError('This image is used by a saved generation and cannot be deleted.')
+        for run in runs:
+            if id not in run.body.get('outputs', []): continue
+            if run.body.get('selected') == id and any(child.body.get('parent_run_id') == run.id and child.body['status'] in ['waiting', 'blocked'] for child in runs):
+                raise ValueError('This image is needed by a pending dependent generation.')
+            remaining = [output for output in run.body['outputs'] if output != id]
+            run.body = {**run.body, 'outputs': remaining,
+                        'preview': run.body.get('preview') if remaining else None,
+                        'selected': None if run.body.get('selected') == id else run.body.get('selected')}
+        (DATA / 'assets' / asset.body['path']).unlink()
+        asset.body = {**asset.body, 'role': 'deleted'}
+        for main in records(s, 'card_preview', asset.project_id):
+            if main.body['asset_id'] == id: s.delete(main)
+        mark_project_edited(s, asset.project_id)
+    return {'ok': True}
 @app.post('/api/projects/{id}/runs', status_code=201)
 def run(id: str, body: RunIn):
-    with Session() as s: return submit(s,id,body.card_ids,body.pipeline)
+    with Session() as s: return submit(s,id,body.card_ids,body.pipeline,body.missing_only)
 @app.get('/api/runs/{id}/preview')
 def preview(id: str):
     with Session() as s:
@@ -320,13 +473,23 @@ def select(id: str, asset_id: str):
 @app.post('/api/runs/{id}/revise', status_code=201)
 def revise(id: str, body: RevisionIn):
     with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         original=get(s,id,'run')
         if body.asset_id not in original.body['outputs']: raise ValueError('Choose an output of this run')
         snap=deepcopy(original.body['snapshot']); a=get(s,body.asset_id,'asset')
-        snap['references']=[{'id':a.id,'role':'source','path':a.body['path']}] + [r for r in snap['references'] if r['role']!='source']
-        snap['feedback']=body.feedback; snap['prompt']=assemble(snap['instructions'],snap['project']['instructions'],snap['card']['prompt'],body.feedback)
+        if a.body['role'] != 'output' or not (DATA / 'assets' / a.body['path']).is_file():
+            raise ValueError('This image is no longer available.')
+        source = {'id':a.id,'role':'source','path':a.body['path']}
+        snap['references']=[source] if body.request_only else [source] + [r for r in snap['references'] if r['role']!='source']
+        snap['feedback']=body.feedback
+        snap['prompt']=body.feedback if body.request_only else assemble(snap['instructions'],snap['project']['instructions'],snap['card']['prompt'],body.feedback)
         providers.validate(snap)
-        r=Record(kind='run',project_id=original.project_id,body={**original.body,'snapshot':snap,'status':'queued','message':'Revision queued','parent_run_id':None,'outputs':[],'selected':None,'revision_of':id})
+        main = s.get(Record, 'card-preview-' + original.body['card_id'])
+        if main: s.delete(main)
+        cleared = s.get(Record, 'cleared-preview-' + original.body['card_id'])
+        if cleared:
+            cleared.body = {**cleared.body, 'output_ids': [output for output in cleared.body['output_ids'] if output != a.id]}
+        r=Record(kind='run',project_id=original.project_id,body={**original.body,'snapshot':snap,'status':'queued','message':'Revision queued','parent_run_id':None,'outputs':[],'selected':None,'preview':None,'revision_of':id,'source_asset_id':a.id})
         s.add(r); s.flush(); return serialize(r)
 @app.get('/api/events/{project_id}')
 async def events(project_id: str, request: Request):

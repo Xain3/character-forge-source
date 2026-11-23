@@ -89,34 +89,58 @@ def snapshot(s, card, source=None, feedback=''):
         snap['model_metadata'] = model_metadata('openai', model)
     return snap
 
-def submit(s, project_id, ids, pipeline=False):
+def submit(s, project_id, ids, pipeline=False, missing_only=False, new_series=False):
     get(s, project_id, 'project')
     cards = records(s, 'card', project_id)
     validate_graph([serialize(c) for c in cards])
     by_id = {c.id: c for c in cards}
     chosen = set(ids)
     if chosen - by_id.keys(): raise HTTPException(400, 'Unknown card in project')
+    if missing_only and not pipeline: raise HTTPException(400, 'Running missing cards requires a pipeline')
+    existing = {}
+    if missing_only:
+        runs = {r.id: r for r in records(s, 'run', project_id)}
+        for asset in records(s, 'asset', project_id):
+            r = runs.get(asset.body.get('run_id'))
+            if r and asset.id in r.body.get('outputs', []):
+                existing[r.body['card_id']] = r
+        chosen -= existing.keys()
     if pipeline:
         def add_parents(id):
             parent = by_id[id].body.get('parent_id')
-            if parent and parent not in chosen: chosen.add(parent); add_parents(parent)
+            if parent and parent not in chosen and parent not in existing:
+                chosen.add(parent); add_parents(parent)
         for id in list(chosen): add_parents(id)
     run_ids = {id: uuid4().hex for id in chosen}
+    previous_runs = records(s, 'run', project_id)
     result = []
     for card in cards:
         if card.id not in chosen: continue
-        snap = snapshot(s, card)
         parent = card.body.get('parent_id') if pipeline else None
+        previous = existing.get(parent) if parent and parent not in chosen else None
+        if previous and not previous.body.get('selected'):
+            raise HTTPException(400, f"Select a result for {by_id[parent].body['title']} in the gallery before running its dependent card.")
+        snap = snapshot(s, card, source=previous.body['selected'] if previous else None)
         # Validate dependent source mappings before any remote execution.
         check = deepcopy(snap)
-        if parent:
+        if parent in chosen:
             check['references'] = [r for r in check['references'] if r['role'] != 'source'] + [{'role': 'source', 'path': 'pending.png'}]
         validate(check)
         row = Record(id=run_ids[card.id], kind='run', project_id=project_id, body={
             'card_id': card.id, 'title': card.body['title'], 'snapshot': snap,
-            'parent_run_id': run_ids.get(parent), 'status': 'waiting' if parent else 'queued',
-            'message': 'Waiting for parent result' if parent else 'Queued', 'outputs': [], 'selected': None})
+            'parent_run_id': run_ids.get(parent), 'status': 'waiting' if parent in chosen else 'queued',
+            'message': 'Waiting for parent result' if parent in chosen else 'Queued', 'outputs': [], 'selected': None,
+            'series_id': run_ids[card.id] if new_series else next((r.body.get('series_id') for r in reversed(previous_runs) if r.body['card_id'] == card.id), None)})
         result.append(row)
+        main = s.get(Record, 'card-preview-' + card.id)
+        if main: s.delete(main)
+        if new_series:
+            outputs = [output for run in previous_runs if run.body['card_id'] == card.id for output in run.body.get('outputs', [])]
+            cleared = s.get(Record, 'cleared-preview-' + card.id)
+            data = {'card_id': card.id, 'output_ids': outputs}
+            if cleared: cleared.body = data
+            else: s.add(Record(id='cleared-preview-' + card.id, kind='cleared_preview', project_id=project_id, body=data))
+            mark_project_edited(s, project_id)
     s.add_all(result); s.commit()
     return [serialize(r) for r in result]
 

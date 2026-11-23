@@ -28,9 +28,228 @@ def asset(c,p,role='source'):
     return c.post(f'/api/projects/{p}/assets',files={'file':('ref.png',image_bytes(),'image/png')},data={'role':role}).json()['id']
 def mock_provider(monkeypatch, count=1):
     monkeypatch.setattr(providers,'generate',lambda s,p,c:[image_bytes()]*count)
+def test_main_image_selection_is_persistent_and_does_not_change_pipeline_selection(client, monkeypatch):
+    p = project(client); cid = card(client, p)
+    mock_provider(monkeypatch, 2)
+    run = client.post(f'/api/projects/{p}/runs', json={'card_ids':[cid]}).json()[0]
+    assert tick()
+    before = client.get(f'/api/projects/{p}').json()
+    first, second = before['runs'][0]['outputs']
+    client.post(f"/api/runs/{run['id']}/select/{first}")
+    assert client.post(f'/api/cards/{cid}/main-image', json={'asset_id':second}).status_code == 200
+    after = client.get(f'/api/projects/{p}').json()
+    assert after['cards'][0]['main_image_id'] == second
+    assert after['cards'][0]['prompt'] == before['cards'][0]['prompt']
+    assert after['runs'][0]['selected'] == first
+    assert after['runs'][0]['outputs'] == [first, second]
+    assert client.post(f'/api/cards/{card(client,p)}/main-image', json={'asset_id':second}).status_code == 400
+    assert client.post(f'/api/cards/{cid}/main-image', json={'asset_id':asset(client,p)}).status_code == 400
+    client.post(f'/api/cards/{cid}/preview/clear', json={'output_ids':[first,second]})
+    assert 'main_image_id' not in client.get(f'/api/projects/{p}').json()['cards'][0]
+    assert client.post(f'/api/cards/{cid}/main-image', json={'asset_id':second}).status_code == 200
+    assert client.delete('/api/assets/'+second).status_code == 200
+    assert 'main_image_id' not in client.get(f'/api/projects/{p}').json()['cards'][0]
+    assert client.post(f'/api/cards/{cid}/main-image', json={'asset_id':second}).status_code == 400
+
+def test_main_image_can_change_after_dependent_generation_started(client, monkeypatch):
+    p = project(client); parent = card(client, p); child = card(client, p, parent_id=parent)
+    mock_provider(monkeypatch, 2)
+    assert client.post(f'/api/projects/{p}/runs', json={'card_ids':[child], 'pipeline':True}).status_code == 201
+    assert tick()
+    root = next(r for r in client.get(f'/api/projects/{p}').json()['runs'] if r['card_id'] == parent)
+    first, second = root['outputs']
+    client.post(f"/api/runs/{root['id']}/select/{first}")
+    assert tick()
+    before = client.get(f'/api/projects/{p}').json()
+    assert client.post(f"/api/runs/{root['id']}/select/{second}").status_code == 400
+    assert client.post(f'/api/cards/{parent}/main-image', json={'asset_id':second}).status_code == 200
+    after = client.get(f'/api/projects/{p}').json()
+    assert before['runs'] == after['runs']
+    child_run = next(r for r in after['runs'] if r['card_id'] == child)
+    assert child_run['snapshot']['references'][0]['id'] == first
+
+def test_rejected_new_generation_does_not_clear_the_main_image(client, monkeypatch):
+    p = project(client); cid = card(client, p)
+    mock_provider(monkeypatch)
+    client.post(f'/api/projects/{p}/runs', json={'card_ids':[cid]})
+    assert tick()
+    image = client.get(f'/api/projects/{p}').json()['runs'][0]['outputs'][0]
+    client.post(f'/api/cards/{cid}/main-image', json={'asset_id':image})
+    def reject(_snapshot):
+        raise ValueError('Invalid generation settings')
+    monkeypatch.setattr('app.service.validate', reject)
+    before = client.get(f'/api/projects/{p}').json()
+    assert client.post(f'/api/cards/{cid}/generate').status_code == 400
+    after = client.get(f'/api/projects/{p}').json()
+    assert before['cards'] == after['cards'] and before['runs'] == after['runs']
+
+def test_new_series_preserves_old_images_and_request_only_edit_uses_only_feedback(client, monkeypatch):
+    p = project(client); cid = card(client, p, title='Pose')
+    source = asset(client, p)
+    mock_provider(monkeypatch)
+    client.post(f'/api/projects/{p}/runs', json={'card_ids':[cid]})
+    assert tick()
+    first = client.get(f'/api/projects/{p}').json()['runs'][0]
+    previous = first['outputs'][0]
+    client.post(f'/api/cards/{cid}/main-image', json={'asset_id':previous})
+    fresh = client.post(f'/api/cards/{cid}/generate')
+    assert fresh.status_code == 201
+    fresh_run = fresh.json()[0]
+    assert fresh_run['series_id'] == fresh_run['id']
+    assert fresh_run['snapshot']['references'][0]['id'] == source
+    during = client.get(f'/api/projects/{p}').json()
+    assert during['cards'][0]['cleared_output_ids'] == [previous]
+    assert 'main_image_id' not in during['cards'][0]
+    assert during['runs'][0] == first
+    assert tick()
+    newest = client.get(f'/api/projects/{p}').json()['runs'][-1]
+    assert client.post(f'/api/cards/{cid}/main-image', json={'asset_id':previous}).status_code == 200
+    edited = client.post(f"/api/runs/{first['id']}/revise", json={'asset_id':previous,'feedback':'  Change only the cloak to blue.  ','request_only':True})
+    assert edited.status_code == 201
+    revision = edited.json()
+    assert revision['snapshot']['prompt'] == 'Change only the cloak to blue.'
+    assert [ref['id'] for ref in revision['snapshot']['references']] == [previous]
+    assert revision['snapshot']['card'] == first['snapshot']['card']
+    assert revision['snapshot']['model'] == first['snapshot']['model']
+    assert revision['series_id'] == first['series_id']
+    assert revision['source_asset_id'] == previous
+    assert client.post(f"/api/runs/{first['id']}/revise", json={'asset_id':previous,'feedback':' ','request_only':True}).status_code == 422
+    assert tick()
+    after = client.get(f'/api/projects/{p}').json()
+    assert len(after['assets']) == 4
+    assert after['runs'][0] == first and after['runs'][1] == newest
+    assert after['cards'][0]['prompt'] == 'Rearing up'
+    assert client.get('/api/assets/'+previous+'/file').status_code == 200
+    assert client.get('/api/assets/'+newest['outputs'][0]+'/file').status_code == 200
+
+def test_clear_preview_and_delete_generated_image(client, monkeypatch):
+    p = project(client); cid = card(client, p)
+    mock_provider(monkeypatch, 2)
+    client.post(f'/api/projects/{p}/runs', json={'card_ids':[cid]})
+    assert tick()
+    run = client.get(f'/api/projects/{p}').json()['runs'][0]
+    first, second = run['outputs']
+    assert client.post(f'/api/cards/{cid}/preview/clear', json={'output_ids':[first, second]}).status_code == 200
+    data = client.get(f'/api/projects/{p}').json()
+    assert data['cards'][0]['cleared_output_ids'] == sorted([first, second])
+    assert client.get(f'/api/assets/{first}/file').status_code == 200
+    assert client.put(f'/api/cards/{cid}', json={'title':'Updated'}).status_code == 200
+    assert client.get(f'/api/projects/{p}').json()['cards'][0]['cleared_output_ids'] == sorted([first, second])
+    assert client.post('/api/saved-cards', json={'card_id':cid, 'include_connection':False}).status_code == 201
+    assert client.post('/api/card-templates', json={'project_id':p, 'name':'Layout'}).status_code == 201
+    client.post(f'/api/projects/{p}/runs', json={'card_ids':[cid]})
+    assert tick()
+    new_output = client.get(f'/api/projects/{p}').json()['runs'][1]['outputs'][0]
+    assert client.post(f'/api/cards/{cid}/preview/clear', json={'output_ids':[first, second]}).status_code == 200
+    assert new_output not in client.get(f'/api/projects/{p}').json()['cards'][0]['cleared_output_ids']
+    assert client.post(f'/api/cards/{cid}/preview/clear', json={'output_ids':[new_output, 'not-an-output']}).status_code == 400
+    with Session() as s:
+        path = DATA / 'assets' / s.get(Record, first).body['path']
+    assert client.delete(f'/api/assets/{first}').status_code == 200
+    assert not path.exists()
+    assert client.get(f'/api/assets/{first}/file').status_code == 404
+    data = client.get(f'/api/projects/{p}').json()
+    assert data['runs'][0]['outputs'] == [second]
+    assert next(a for a in data['assets'] if a['id'] == first)['role'] == 'deleted'
+    assert client.delete(f'/api/assets/{first}').status_code == 400
+
+def test_delete_rejects_images_needed_by_saved_runs(client, monkeypatch):
+    p = project(client); cid = card(client, p)
+    mock_provider(monkeypatch)
+    client.post(f'/api/projects/{p}/runs', json={'card_ids':[cid]})
+    assert tick()
+    run = client.get(f'/api/projects/{p}').json()['runs'][0]
+    image = run['selected']
+    assert client.post(f"/api/runs/{run['id']}/revise", json={'asset_id':image, 'feedback':'Change pose'}).status_code == 201
+    response = client.delete(f'/api/assets/{image}')
+    assert response.status_code == 400
+    assert 'saved generation' in response.json()['detail']
+    assert client.get(f'/api/assets/{image}/file').status_code == 200
+
+def test_delete_rejects_image_needed_by_waiting_pipeline(client, monkeypatch):
+    p = project(client); parent = card(client, p); child = card(client, p, title='Child', parent_id=parent)
+    mock_provider(monkeypatch)
+    client.post(f'/api/projects/{p}/runs', json={'card_ids':[parent, child], 'pipeline':True})
+    assert tick()
+    run = next(r for r in client.get(f'/api/projects/{p}').json()['runs'] if r['card_id'] == parent)
+    response = client.delete(f"/api/assets/{run['selected']}")
+    assert response.status_code == 400
+    assert 'pending dependent' in response.json()['detail']
+    assert client.get(f"/api/assets/{run['selected']}/file").status_code == 200
+
 def test_prompt_and_cycles():
     assert assemble('A','B','C','D')=='A\n\nB\n\nC\n\nD'
     with pytest.raises(ValueError):validate_graph([{'id':'a','parent_id':'b'},{'id':'b','parent_id':'a'}])
+def test_batch_card_tags_and_deletion_are_atomic(client):
+    p = project(client)
+    root = card(client, p, title='Root')
+    child = card(client, p, title='Child', parent_id=root)
+    other = card(client, project(client))
+    url = f'/api/projects/{p}/cards'
+    assert client.post(url+'/batch-tags', json={'card_ids':[root, child], 'tag':'  Favorite  '}).status_code == 200
+    assert client.post(url+'/batch-tags', json={'card_ids':[root], 'tag':'favorite'}).status_code == 200
+    cards = client.get(f'/api/projects/{p}').json()['cards']
+    assert [c['tags'] for c in cards] == [['Favorite'], ['Favorite']]
+    assert client.post(url+'/batch-tags', json={'card_ids':[root, other], 'tag':'New'}).status_code == 400
+    assert client.post(url+'/batch-tags', json={'card_ids':[root], 'tag':'  '}).status_code == 422
+    assert client.post(url+'/batch-tags', json={'card_ids':[root], 'tag':'FAVORITE', 'action':'remove'}).status_code == 200
+    cards = client.get(f'/api/projects/{p}').json()['cards']
+    assert [c['tags'] for c in cards] == [[], ['Favorite']]
+    assert client.post(url+'/batch-delete', json={'card_ids':[root]}).status_code == 400
+    assert client.post(url+'/batch-delete', json={'card_ids':[root, other]}).status_code == 400
+    assert len(client.get(f'/api/projects/{p}').json()['cards']) == 2
+    run = client.post(f'/api/projects/{p}/runs', json={'card_ids':[root]}).json()[0]
+    assert client.post(url+'/batch-delete', json={'card_ids':[root, child]}).status_code == 200
+    updated = client.get(f'/api/projects/{p}').json()
+    assert updated['cards'] == []
+    assert updated['runs'][0]['id'] == run['id']
+    assert len(client.get('/api/projects').json()) == 2
+def test_batch_save_cards_and_templates_with_parent_policies(client):
+    p = project(client)
+    root = card(client, p, title='Root', tags=['Favorites'])
+    middle = card(client, p, title='Middle', parent_id=root)
+    leaf = card(client, p, title='Leaf', parent_id=middle, parameters={'n':2})
+    unrelated = card(client, p, title='Other')
+    foreign = card(client, project(client))
+    url = f'/api/projects/{p}/cards'
+    assert client.post(url+'/batch-save', json={'card_ids':[root, foreign], 'include_connection':True}).status_code == 400
+    assert client.get('/api/saved-cards').json() == []
+    saved = client.post(url+'/batch-save', json={'card_ids':[root, leaf], 'include_connection':True}).json()
+    assert len(saved) == 2
+    assert saved[0]['card']['tags'] == ['Favorites']
+    assert saved[1]['card']['parent_id'] is None
+    assert saved[1]['connection_metadata']['parent_card']['id'] == middle
+    assert client.post(url+'/batch-save', json={'card_ids':[leaf], 'include_connection':False}).json()[0]['connection_metadata'] is None
+    before = len(client.get('/api/saved-cards').json())
+    base = {'card_ids':[middle, leaf], 'name':'Layout'}
+    assert client.post(url+'/batch-template', json={**base, 'parent_policy':'require_selected'}).status_code == 400
+    assert client.post(url+'/batch-template', json={**base, 'card_ids':[leaf, foreign], 'parent_policy':'include'}).status_code == 400
+    assert client.post(url+'/batch-template', json={**base, 'name':' ', 'parent_policy':'include'}).status_code == 422
+    assert len(client.get('/api/saved-cards').json()) == before
+    assert len(client.get('/api/card-templates').json()) == 1
+    detached = client.post(url+'/batch-template', json={**base, 'parent_policy':'disconnect'}).json()
+    assert detached['card_count'] == 2
+    detached_saved = client.get('/api/saved-cards').json()[before:]
+    assert len(detached_saved) == 2 and detached_saved[0]['connection_metadata'] is None
+    assert detached_saved[1]['connection_metadata']['parent_card']['id'] == middle
+    included = client.post(url+'/batch-template', json={'card_ids':[leaf], 'name':' Complete ', 'parent_policy':'include'}).json()
+    assert included['name'] == 'Complete' and included['card_count'] == 3
+    all_saved = client.get('/api/saved-cards').json()
+    assert len(all_saved) == before + 5
+    for saved_card in all_saved[before:]:
+        assert client.delete('/api/saved-cards/'+saved_card['id']).status_code == 200
+    assert client.post(url+'/batch-delete', json={'card_ids':[root, middle, leaf]}).status_code == 200
+    other_project = project(client)
+    detached_cards = client.post(f"/api/projects/{other_project}/card-templates/{detached['id']}").json()
+    assert [c['title'] for c in detached_cards] == ['Middle', 'Leaf']
+    assert detached_cards[0]['parent_id'] is None and detached_cards[1]['parent_id'] == detached_cards[0]['id']
+    restored = client.post(f"/api/projects/{other_project}/card-templates/{included['id']}").json()
+    assert [c['title'] for c in restored] == ['Root', 'Middle', 'Leaf']
+    assert restored[1]['parent_id'] == restored[0]['id']
+    assert restored[2]['parent_id'] == restored[1]['id'] and restored[2]['parameters'] == {'n':2}
+    assert restored[0]['tags'] == ['Favorites']
+    assert unrelated in [c['id'] for c in client.get(f'/api/projects/{p}').json()['cards']]
+
 def test_card_templates_persist_and_remap_dependencies(client):
     p = project(client)
     assert client.post('/api/card-templates', json={'name':'Empty', 'project_id':p}).status_code == 400
@@ -117,6 +336,53 @@ def test_pipeline_selection_failure_and_retry(client,monkeypatch):
     assert client.post(f"/api/runs/{r['id']}/retry").status_code==200
     mock_provider(monkeypatch);tick()
     assert client.get(f'/api/projects/{p}').json()['runs'][-1]['status']=='completed'
+def test_pipeline_runs_missing_cards_with_existing_parent_results(client,monkeypatch):
+    p=project(client);root=card(client,p,title='Parent');child=card(client,p,parent_id=root,title='Child');grandchild=card(client,p,parent_id=child,title='Grandchild')
+    mock_provider(monkeypatch)
+    first=client.post(f'/api/projects/{p}/runs',json={'card_ids':[root]}).json()[0]
+    assert tick()
+    existing=client.get(f'/api/projects/{p}').json()['runs'][0]
+    response=client.post(f'/api/projects/{p}/runs',json={'card_ids':[root,child,grandchild],'pipeline':True,'missing_only':True})
+    assert response.status_code==201
+    runs=response.json()
+    assert {r['card_id'] for r in runs}=={child,grandchild}
+    child_run=next(r for r in runs if r['card_id']==child)
+    grandchild_run=next(r for r in runs if r['card_id']==grandchild)
+    assert child_run['status']=='queued' and child_run['parent_run_id'] is None
+    assert child_run['snapshot']['references'][0]['id']==existing['selected']
+    assert grandchild_run['status']=='waiting' and grandchild_run['parent_run_id']==child_run['id']
+    assert tick() and tick()
+    assert client.post(f'/api/projects/{p}/runs',json={'card_ids':[root,child,grandchild],'pipeline':True,'missing_only':True}).json()==[]
+    assert client.post(f'/api/projects/{p}/runs',json={'card_ids':[root],'missing_only':True}).status_code==400
+    assert client.get(f'/api/projects/{p}').json()['runs'][0]['id']==first['id']
+
+def test_missing_pipeline_requires_selection_from_existing_parent(client,monkeypatch):
+    p=project(client);root=card(client,p,title='Parent');child=card(client,p,parent_id=root,title='Child')
+    mock_provider(monkeypatch,2)
+    client.post(f'/api/projects/{p}/runs',json={'card_ids':[root]})
+    assert tick()
+    previous=client.get(f'/api/projects/{p}').json()['runs'][0]
+    response=client.post(f'/api/projects/{p}/runs',json={'card_ids':[root,child],'pipeline':True,'missing_only':True})
+    assert response.status_code==400 and 'Select a result for Parent' in response.json()['detail']
+    assert len(client.get(f'/api/projects/{p}').json()['runs'])==1
+    assert client.post(f"/api/runs/{previous['id']}/select/{previous['outputs'][1]}").status_code==200
+    response=client.post(f'/api/projects/{p}/runs',json={'card_ids':[root,child],'pipeline':True,'missing_only':True})
+    assert response.json()[0]['snapshot']['references'][0]['id']==previous['outputs'][1]
+
+def test_missing_pipeline_reuses_most_recent_completed_parent(client,monkeypatch):
+    p=project(client);root=card(client,p,title='Parent');child=card(client,p,parent_id=root,title='Child')
+    mock_provider(monkeypatch)
+    older=client.post(f'/api/projects/{p}/runs',json={'card_ids':[root]}).json()[0]
+    client.post(f"/api/runs/{older['id']}/cancel")
+    client.post(f'/api/projects/{p}/runs',json={'card_ids':[root]})
+    assert tick()
+    client.post(f"/api/runs/{older['id']}/retry")
+    assert tick()
+    completed=next(r for r in client.get(f'/api/projects/{p}').json()['runs'] if r['id']==older['id'])
+    response=client.post(f'/api/projects/{p}/runs',json={'card_ids':[root,child],'pipeline':True,'missing_only':True})
+    assert response.status_code==201
+    assert response.json()[0]['snapshot']['references'][0]['id']==completed['selected']
+
 def test_cancel_and_block(client):
     p=project(client);a=card(client,p);b=card(client,p,parent_id=a)
     runs=client.post(f'/api/projects/{p}/runs',json={'card_ids':[b],'pipeline':True}).json()

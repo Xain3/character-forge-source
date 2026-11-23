@@ -26,6 +26,19 @@ class CardIn(Strict):
     workflow_id: str | None = None
     parent_id: str | None = None
     model_override: str | None = Field(default=None, max_length=120)
+    tags: list[str] = Field(default_factory=list, max_length=50)
+    @field_validator('tags')
+    @classmethod
+    def normalize_tags(cls, values):
+        result = []
+        seen = set()
+        for value in values:
+            value = value.strip()
+            if not value or len(value) > 40: raise ValueError('Tags must contain 1 to 40 characters.')
+            if value.casefold() not in seen:
+                result.append(value)
+                seen.add(value.casefold())
+        return result
     @field_validator('model_override', mode='before')
     @classmethod
     def normalize_model(cls, value):
@@ -42,12 +55,46 @@ class TemplateIn(Strict):
 class SavedCardIn(Strict):
     card_id: str
     include_connection: StrictBool
+class BatchCardsIn(Strict):
+    card_ids: list[str] = Field(min_length=1)
+class BatchSaveCardsIn(BatchCardsIn):
+    include_connection: StrictBool
+class BatchTemplateIn(BatchCardsIn):
+    name: str = Field(min_length=1, max_length=120)
+    parent_policy: Literal['include', 'disconnect', 'require_selected']
+    @field_validator('name')
+    @classmethod
+    def normalize_name(cls, value):
+        value = value.strip()
+        if not value: raise ValueError('Template name cannot be blank.')
+        return value
+class ClearPreviewIn(Strict):
+    output_ids: list[str] = Field(min_length=1)
+class MainImageIn(Strict):
+    asset_id: str
+class BatchTagIn(BatchCardsIn):
+    tag: str
+    action: Literal['add', 'remove'] = 'add'
+    @field_validator('tag')
+    @classmethod
+    def normalize_tag(cls, value):
+        value = value.strip()
+        if not value or len(value) > 40: raise ValueError('Tags must contain 1 to 40 characters.')
+        return value
 class RunIn(Strict):
     card_ids: list[str] = Field(min_length=1)
     pipeline: bool = False
+    missing_only: bool = False
 class RevisionIn(Strict):
     asset_id: str
     feedback: str = Field(min_length=1)
+    request_only: bool = False
+    @field_validator('feedback')
+    @classmethod
+    def normalize_feedback(cls, value):
+        value = value.strip()
+        if not value: raise ValueError('Enter edit instructions.')
+        return value
 class WorkflowIn(Strict):
     name: str = Field(min_length=1)
     graph: dict
