@@ -1,0 +1,7 @@
+.generation-card{overflow:visible}
+.generation-card:has(.card-options-menu){position:relative;z-index:2}
+.card-art{border-radius:10px 10px 0 0}
+.card-title-actions{display:flex;align-items:center}
+.card-options{position:relative}
+.card-options-menu{position:absolute;right:0;top:100%;z-index:10;min-width:150px;padding:5px;background:#222932;border:1px solid #3b4652;border-radius:7px;box-shadow:0 8px 24px #0008}
+.card-options-menu button{display:flex;width:100%;justify-content:flex-start;background:transparent;border:0;text-align:left;white-space:nowrap}

@@ -1,0 +1,22 @@
+.run-all-options {
+  display: grid;
+  gap: 10px;
+  margin: 20px 0;
+}
+
+.run-all-options button {
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.run-all-options button span {
+  margin-left: auto;
+  font-size: .75rem;
+}
+
+.run-all-dialog .alert {
+  position: static;
+  transform: none;
+  max-width: none;
+  box-shadow: none;
+}

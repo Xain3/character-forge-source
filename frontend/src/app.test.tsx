@@ -185,8 +185,55 @@ describe('character workspace',()=>{
   fireEvent.click(screen.getByRole('button',{name:/Add a generation card/}));
   fireEvent.click(screen.getByRole('button',{name:'Save card'}));
   await screen.findByRole('heading',{name:'Pose'});
-  fireEvent.click(screen.getByRole('button',{name:'Run pipeline'}));
+  fireEvent.click(screen.getByRole('button',{name:'Run all'}));
   await waitFor(()=>expect(requests.some(r=>r.url.endsWith('/runs')&&r.body.pipeline&&r.body.card_ids[0]==='c')).toBe(true));
+ });
+ it('labels generated versions in the gallery and on cards',async()=>{
+  const cards=[{id:'a',title:'Pose',prompt:'Pose',provider:'openai',parameters:{},workflow_id:null,parent_id:null},{id:'b',title:'Portrait',prompt:'Portrait',provider:'openai',parameters:{},workflow_id:null,parent_id:null}];
+  const runs=[{id:'r2',card_id:'a',outputs:['i3'],selected:'i3',status:'completed',message:'Complete',revision_of:'r1'},{id:'r1',card_id:'a',outputs:['i1','i2'],selected:'i1',status:'completed',message:'Complete'},{id:'r3',card_id:'b',outputs:['i4'],selected:'i4',status:'completed',message:'Complete'},{id:'r4',card_id:'a',outputs:[],status:'queued',message:'Queued'}];
+  const assets=[{id:'i1',role:'output',name:'Pose',run_id:'r1'},{id:'i2',role:'output',name:'Pose',run_id:'r1'},{id:'i3',role:'output',name:'Pose',run_id:'r2'},{id:'i4',role:'output',name:'Portrait',run_id:'r3'}];
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+   let data:any={};
+   if(url==='/api/workflows'||url==='/api/providers')data=[];
+   else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:true};
+   else if(url==='/api/projects')data=[{id:'p',name:'Thalia'}];
+   else if(url==='/api/projects/p')data={id:'p',name:'Thalia',instructions:'',cards,assets,runs};
+   return {ok:true,json:async()=>data};
+  }));
+  render(<App/>);
+  await screen.findByRole('heading',{name:'Thalia'});
+  const pose=screen.getByRole('heading',{name:'Pose'}).closest('article')!;
+  const portrait=screen.getByRole('heading',{name:'Portrait'}).closest('article')!;
+  expect(within(pose).getByText('v2')).toBeTruthy();
+  expect(within(pose).getByRole('img',{name:'Pose'}).getAttribute('src')).toBe('/api/assets/i3/file');
+  expect(within(portrait).getByRole('button',{name:'Version history for Portrait'}).textContent).toBe('v1');
+  fireEvent.click(screen.getByRole('button',{name:/Asset gallery/}));
+  expect(screen.getAllByText('v1')).toHaveLength(3);
+  expect(screen.getAllByText('v2')).toHaveLength(1);
+ });
+ it('opens the card image and clears its preview without removing gallery images',async()=>{
+  const cards=[{id:'a',title:'Pose',prompt:'Pose',provider:'openai',parameters:{},workflow_id:null,parent_id:null,cleared_output_ids:[] as string[]}];
+  const runs=[{id:'r',card_id:'a',outputs:['i'],selected:'i',status:'completed',message:'Complete'}];
+  const assets=[{id:'i',role:'output',name:'Pose',run_id:'r'}];
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string,opts:any={})=>{
+   let data:any={};
+   if(url==='/api/workflows'||url==='/api/providers')data=[];
+   else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:true};
+   else if(url==='/api/projects')data=[{id:'p',name:'Thalia'}];
+   else if(url==='/api/projects/p')data={id:'p',name:'Thalia',instructions:'',cards,assets,runs};
+   else if(url==='/api/cards/a/preview/clear')cards[0].cleared_output_ids=JSON.parse(opts.body).output_ids;
+   return {ok:true,json:async()=>data};
+  }));
+  render(<App/>);
+  fireEvent.click(await screen.findByRole('button',{name:'View image for Pose'}));
+  fireEvent.click(screen.getByRole('button',{name:'Clear'}));
+  fireEvent.click(screen.getByRole('button',{name:'Clear preview'}));
+  await waitFor(()=>expect(screen.queryByRole('dialog',{name:'Image: Pose'})).toBeNull());
+  expect(screen.queryByRole('button',{name:'View image for Pose'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:/Asset gallery/}));
+  expect(screen.getByRole('img',{name:'Pose'}).getAttribute('src')).toBe('/api/assets/i/file');
  });
  it('shows a failed initial request as an actionable error',async()=>{
   vi.stubGlobal('fetch',vi.fn(async()=>({ok:false,json:async()=>({detail:'Backend unavailable'})})));

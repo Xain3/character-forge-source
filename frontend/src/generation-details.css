@@ -1,0 +1,9 @@
+.generation-details-menu{position:fixed;z-index:210;width:180px;padding:5px;background:#222932;border:1px solid #3b4652;border-radius:7px;box-shadow:0 8px 24px #0008}
+.generation-details-menu button{display:flex;width:100%;justify-content:flex-start;background:transparent;border:0;text-align:left;white-space:nowrap}
+.generation-details-overlay{z-index:220}
+.generation-details-content{max-height:65vh;overflow:auto}
+.generation-details pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem;line-height:1.6}
+.generation-details-content section+section{margin-top:20px}
+.version-history-heading,.gallery-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.version-history-heading h3,.gallery-heading h3{min-width:0;overflow-wrap:anywhere}
+.generation-details-trigger{flex-shrink:0}

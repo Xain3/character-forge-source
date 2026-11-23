@@ -1,0 +1,151 @@
+// @vitest-environment jsdom
+import React from 'react';
+import {afterEach, describe, expect, it, vi} from 'vitest';
+import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
+import {App} from './main';
+import {SelectedCardActions} from './SelectedCardActions';
+
+afterEach(()=>{cleanup();vi.unstubAllGlobals();window.localStorage.clear();});
+
+describe('selected card actions',()=>{
+ it('prompts about unselected parents and saves a template or individual cards',async()=>{
+  const onSaveTemplate=vi.fn().mockResolvedValue(undefined),onSaveCards=vi.fn().mockResolvedValue(undefined);
+  const props={cards:[{id:'a',title:'Parent',parent_id:null},{id:'b',title:'Child',parent_id:'a'}],selected:['b'],busy:false,onTag:vi.fn(),onDelete:vi.fn(),onSaveTemplate,onSaveCards};
+  const view=render(<SelectedCardActions {...props}/>);
+  const trigger=screen.getByRole('button',{name:'Selected card actions'});
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole('menuitem',{name:'Save cards as new template'}));
+  fireEvent.change(screen.getByLabelText('Template name'),{target:{value:'  Adventurers  '}});
+  const saveTemplate=screen.getByRole('button',{name:'Save template'}) as HTMLButtonElement;
+  expect(saveTemplate.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText(/Unselected parent cards/),{target:{value:'include'}});
+  fireEvent.click(saveTemplate);
+  await waitFor(()=>expect(onSaveTemplate).toHaveBeenCalledWith('Adventurers','include'));
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole('menuitem',{name:'Save cards as new template'}));
+  fireEvent.change(screen.getByLabelText('Template name'),{target:{value:'Detached'}});
+  fireEvent.change(screen.getByLabelText(/Unselected parent cards/),{target:{value:'disconnect'}});
+  fireEvent.click(screen.getByRole('button',{name:'Save template'}));
+  await waitFor(()=>expect(onSaveTemplate).toHaveBeenCalledWith('Detached','disconnect'));
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole('menuitem',{name:'Save cards'}));
+  expect((screen.getByRole('button',{name:'Save cards'}) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText(/Save connections/),{target:{value:'omit'}});
+  fireEvent.click(screen.getByRole('button',{name:'Save cards'}));
+  await waitFor(()=>expect(onSaveCards).toHaveBeenCalledWith(false));
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+  view.rerender(<SelectedCardActions {...props} selected={['a','b']}/>);
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole('menuitem',{name:'Save cards as new template'}));
+  expect(screen.queryByLabelText(/Unselected parent cards/)).toBeNull();
+  fireEvent.change(screen.getByLabelText('Template name'),{target:{value:'Both'}});
+  fireEvent.click(screen.getByRole('button',{name:'Save template'}));
+  await waitFor(()=>expect(onSaveTemplate).toHaveBeenCalledWith('Both','require_selected'));
+ });
+ it('shows save errors without dismissing the dialog',async()=>{
+  const onSaveCards=vi.fn().mockRejectedValue(new Error('Could not save cards'));
+  render(<SelectedCardActions selected={['a']} cards={[{id:'a',title:'Card',parent_id:null}]} busy={false} onTag={vi.fn()} onDelete={vi.fn()} onSaveCards={onSaveCards} onSaveTemplate={vi.fn()}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Selected card actions'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Save cards'}));
+  fireEvent.click(screen.getByRole('button',{name:'Save cards'}));
+  expect((await screen.findByRole('alert')).textContent).toContain('Could not save cards');
+  expect(screen.getByRole('dialog')).toBeTruthy();
+ });
+ it('sends the selected ids and chosen parent policy to the batch endpoints',async()=>{
+  const requests:{url:string;body:unknown}[]=[];
+  const cards=[{id:'a',title:'Parent',prompt:'',provider:'openai',parameters:{},workflow_id:null,parent_id:null},{id:'b',title:'Child',prompt:'',provider:'openai',parameters:{},workflow_id:null,parent_id:'a'}];
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string,opts:any={})=>{
+   let data:unknown={};
+   if(url==='/api/presets')data={};
+   else if(url==='/api/workflows'||url==='/api/providers')data=[];
+   else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null};
+   else if(url==='/api/projects')data=[{id:'p',name:'Hero'}];
+   else if(url==='/api/projects/p')data={id:'p',name:'Hero',instructions:'',cards,assets:[],runs:[]};
+   else if(url.endsWith('/batch-save')||url.endsWith('/batch-template'))requests.push({url,body:JSON.parse(opts.body)});
+   return {ok:true,json:async()=>data};
+  }));
+  render(<App/>);
+  await screen.findByRole('heading',{name:'Hero'});
+  fireEvent.click(screen.getByLabelText('Select Child'));
+  fireEvent.click(screen.getByRole('button',{name:'Selected card actions'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Save cards'}));
+  fireEvent.change(screen.getByLabelText(/Save connections/),{target:{value:'include'}});
+  fireEvent.click(screen.getByRole('button',{name:'Save cards'}));
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+  fireEvent.click(screen.getByRole('button',{name:'Selected card actions'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Save cards as new template'}));
+  fireEvent.change(screen.getByLabelText('Template name'),{target:{value:'Layout'}});
+  fireEvent.change(screen.getByLabelText(/Unselected parent cards/),{target:{value:'disconnect'}});
+  fireEvent.click(screen.getByRole('button',{name:'Save template'}));
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+  expect(requests).toEqual([
+   {url:'/api/projects/p/cards/batch-save',body:{card_ids:['b'],include_connection:true}},
+   {url:'/api/projects/p/cards/batch-template',body:{card_ids:['b'],name:'Layout',parent_policy:'disconnect'}},
+  ]);
+ });
+ it('tags and deletes selected cards, reports errors, and keeps selection in sync',async()=>{
+  let cards=[
+   {id:'a',created:'2026-01-01',title:'Parent',prompt:'Prompt',provider:'openai',parameters:{},workflow_id:null,parent_id:null as string|null,tags:[] as string[]},
+   {id:'b',created:'2026-01-01',title:'Child',prompt:'Prompt',provider:'openai',parameters:{},workflow_id:null,parent_id:'a' as string|null,tags:[] as string[]},
+  ];
+  const requests:{url:string;body:any}[]=[];
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string,opts:any={})=>{
+   const body=opts.body?JSON.parse(opts.body):null;
+   let data:any={};
+   let ok=true;
+   if(url==='/api/presets')data={Pose:'Prompt'};
+   else if(url==='/api/workflows'||url==='/api/providers')data=[];
+   else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null};
+   else if(url==='/api/projects')data=[{id:'p',name:'Hero'}];
+   else if(url==='/api/projects/p')data={id:'p',name:'Hero',instructions:'',cards:structuredClone(cards),assets:[],runs:[]};
+   else if(url==='/api/cards/a'&&opts.method==='PUT'){
+    requests.push({url,body});
+    cards=cards.map(card=>card.id==='a'?{...card,...body}:card);
+   }
+   else if(url.endsWith('/batch-tags')){
+    requests.push({url,body});
+    cards=cards.map(card=>body.card_ids.includes(card.id)?{...card,tags:body.action==='remove'?card.tags.filter(tag=>tag!==body.tag):[...card.tags,body.tag]}:card);
+   }else if(url.endsWith('/batch-delete')){
+    requests.push({url,body});
+    if(body.card_ids.includes('a')&&!body.card_ids.includes('b')){ok=false;data={detail:'Disconnect dependent cards first, or select them too.'};}
+    else cards=cards.filter(card=>!body.card_ids.includes(card.id));
+   }
+   return {ok,json:async()=>data};
+  }));
+  render(<App/>);
+  await screen.findByRole('heading',{name:'Hero'});
+  const trigger=screen.getByRole('button',{name:'Selected card actions'}) as HTMLButtonElement;
+  expect(trigger.disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText('Select Parent'));
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole('menuitem',{name:'Add tag'}));
+  fireEvent.change(screen.getByLabelText('Tag'),{target:{value:'  Favorite  '}});
+  fireEvent.click(screen.getByRole('button',{name:'Add tag'}));
+  await waitFor(()=>expect(screen.getByLabelText('Remove tag Favorite from Parent')).toBeTruthy());
+  expect(requests[0].body).toEqual({card_ids:['a'],tag:'Favorite'});
+  fireEvent.click(screen.getByRole('button',{name:'Edit Parent'}));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Save card'}));
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+  expect(requests[1].body.tags).toEqual(['Favorite']);
+  expect(requests[1].body).not.toHaveProperty('created');
+  fireEvent.click(screen.getByLabelText('Remove tag Favorite from Parent'));
+  await waitFor(()=>expect(screen.queryByLabelText('Remove tag Favorite from Parent')).toBeNull());
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole('menuitem',{name:'Delete selected'}));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Delete cards'}));
+  expect((await within(screen.getByRole('dialog')).findByRole('alert')).textContent).toContain('Disconnect dependent cards');
+  fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
+  fireEvent.click(screen.getByLabelText('Select Child'));
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole('menuitem',{name:'Delete selected'}));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Delete cards'}));
+  await waitFor(()=>expect(screen.queryByLabelText('Select Parent')).toBeNull());
+  expect(screen.queryByLabelText('Select Child')).toBeNull();
+  expect((screen.getByRole('button',{name:'Run selected (0)'}) as HTMLButtonElement).disabled).toBe(true);
+  expect(trigger.disabled).toBe(true);
+ });
+});
