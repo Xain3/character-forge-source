@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import {describe,it,expect,vi,afterEach} from 'vitest';
-import {render,screen,fireEvent,waitFor,cleanup,act} from '@testing-library/react';
+import {render,screen,fireEvent,waitFor,cleanup,act,within} from '@testing-library/react';
 import {App} from './main';
 afterEach(()=>{cleanup();vi.unstubAllGlobals();window.localStorage.clear();});
 describe('character workspace',()=>{
@@ -38,7 +38,8 @@ describe('character workspace',()=>{
   vi.stubGlobal('fetch',vi.fn(async(url:string,opts:any={})=>{
    let data:any={};
    if(url==='/api/presets')data={};
-   else if(url==='/api/workflows'||url==='/api/providers')data=[];
+   else if(url==='/api/workflows')data=[];
+   else if(url==='/api/providers')data=[{id:'openai',configured:true,default_model:'flare',models:[{id:'flare',label:'Flare',catalogued:true,active:true,capabilities:{},parameters:{}}]}];
    else if(url==='/api/settings'){if(opts.method==='PUT')settings=JSON.parse(opts.body);data=settings;}
    else if(url==='/api/projects')data=[{id:'p',name:'Thalia'}];
    else if(url==='/api/projects/p')data={id:'p',name:'Thalia',instructions:'',cards:[],assets:[],runs:[]};
@@ -162,7 +163,7 @@ describe('character workspace',()=>{
    let data:any={};
    if(url==='/api/presets')data={Pose:'A dynamic pose'};
    else if(url==='/api/workflows')data=[];
-   else if(url==='/api/providers')data=[{id:'openai',configured:true,default_model:'env-model'}];
+   else if(url==='/api/providers')data=[{id:'openai',configured:true,default_model:'env-model',models:[{id:'gpt-image-2.6-flare',label:'GPT Image 2.6 Flare',alias:'Fast',catalogued:true,status:'current',active:true,capabilities:{},parameters:{n:{type:'integer',default:2}}},{id:'gpt-image-1.5',label:'GPT Image 1.5',catalogued:true,status:'deprecated',active:false,capabilities:{},parameters:{}},{id:'env-model',label:'env-model',catalogued:false,capabilities:{},parameters:{}}],custom_model_parameters:{n:{type:'integer',default:2}}}];
    else if(url==='/api/settings'){if(method==='PUT')settings=body;data=settings;}
    else if(url==='/api/projects')data=[{id:'p',name:'Thalia'}];
    else if(url==='/api/projects/p/cards'){data={...body,id:'c'};cards.push(data);}
@@ -172,26 +173,35 @@ describe('character workspace',()=>{
   render(<App/>);
   await screen.findByRole('heading',{name:'Thalia'});
   const shortcut=screen.getByRole('combobox',{name:'Default OpenAI model'}) as HTMLSelectElement;
+  expect(Array.from(shortcut.options).map(option=>option.value)).not.toContain('gpt-image-1.5');
+  expect(Array.from(shortcut.options).map(option=>option.value)).toContain('gpt-image-2.6-flare');
   expect(shortcut.selectedOptions[0].textContent).toContain('env-model');
-  fireEvent.change(shortcut,{target:{value:'gpt-image-1.5'}});
-  await waitFor(()=>expect(shortcut.value).toBe('gpt-image-1.5'));
-  expect(requests.find(r=>r.url==='/api/settings'&&r.method==='PUT')?.body.openai_model).toBe('gpt-image-1.5');
+  fireEvent.change(shortcut,{target:{value:'gpt-image-2.6-flare'}});
+  await waitFor(()=>expect(shortcut.value).toBe('gpt-image-2.6-flare'));
+  expect(requests.find(r=>r.url==='/api/settings'&&r.method==='PUT')?.body.openai_model).toBe('gpt-image-2.6-flare');
   fireEvent.change(shortcut,{target:{value:''}});
   await waitFor(()=>expect(shortcut.value).toBe(''));
   fireEvent.click(screen.getByRole('button',{name:'Settings'}));
-  const model=screen.getByLabelText('Default OpenAI model',{selector:'input'});
-  fireEvent.change(model,{target:{value:'discarded-model'}});
+  const model=within(screen.getByRole('dialog',{name:'settings'})).getByLabelText('Default OpenAI model') as HTMLSelectElement;
+  expect(model.value).toBe('env-model');
+  expect(Array.from(model.options).map(option=>option.value)).toEqual(['gpt-image-2.6-flare','env-model']);
+  expect(model.options[0].textContent).toBe('Fast');
+  expect(screen.getByText('Choose an active model as the studio default. Individual cards can override this model.')).toBeTruthy();
+  fireEvent.change(model,{target:{value:'gpt-image-2.6-flare'}});
   fireEvent.click(screen.getByRole('button',{name:'Close dialog'}));
   expect(shortcut.selectedOptions[0].textContent).toContain('env-model');
   fireEvent.click(screen.getByRole('button',{name:'Settings'}));
-  fireEvent.change(screen.getByLabelText('Default OpenAI model',{selector:'input'}),{target:{value:'studio-model'}});
+  const reopenedModel=within(screen.getByRole('dialog',{name:'settings'})).getByLabelText('Default OpenAI model') as HTMLSelectElement;
+  expect(reopenedModel.value).toBe('env-model');
+  fireEvent.change(reopenedModel,{target:{value:'gpt-image-2.6-flare'}});
   fireEvent.click(screen.getByRole('button',{name:'Save settings'}));
-  await waitFor(()=>expect(shortcut.value).toBe('studio-model'));
-  expect(requests.filter(r=>r.url==='/api/settings'&&r.method==='PUT').at(-1)?.body.openai_model).toBe('studio-model');
+  await waitFor(()=>expect(shortcut.value).toBe('gpt-image-2.6-flare'));
+  expect(requests.filter(r=>r.url==='/api/settings'&&r.method==='PUT').at(-1)?.body.openai_model).toBe('gpt-image-2.6-flare');
   fireEvent.click(screen.getByRole('button',{name:/Add a generation card/}));
   fireEvent.change(screen.getByLabelText('OpenAI model override'),{target:{value:'card-model'}});
   fireEvent.click(screen.getByRole('button',{name:'Save card'}));
   await waitFor(()=>expect(requests.find(r=>r.url==='/api/projects/p/cards')?.body.model_override).toBe('card-model'));
+  expect(requests.find(r=>r.url==='/api/projects/p/cards')?.body.parameters.n).toBe(2);
  });
  it('offers explained reference image slots and preserves upload behavior and limits',async()=>{
   let assets=[{id:'s',role:'source',name:'source.png',path:'s.png'},{id:'c',role:'character',name:'character.png',path:'c.png'}];
@@ -242,8 +252,75 @@ describe('character workspace',()=>{
   render(<App/>);
   const shortcut=await screen.findByRole('combobox',{name:'Default OpenAI model'}) as HTMLSelectElement;
   await waitFor(()=>expect(shortcut.disabled).toBe(false));
-  fireEvent.change(shortcut,{target:{value:'gpt-image-1.5'}});
+  fireEvent.change(shortcut,{target:{value:'gpt-image-2.6-flare'}});
   expect((await screen.findByRole('alert')).textContent).toContain('Could not save model');
   expect(shortcut.value).toBe('');
+ });
+ it('manages model order, visibility, aliases, and filters',async()=>{
+  const catalog=[
+   {id:'flare',label:'Flare',catalogued:true,status:'current',active:true,alias:'',capabilities:{text_to_image:true,image_editing:true},parameters:{background:{values:['transparent']}}},
+   {id:'legacy',label:'Legacy',catalogued:true,status:'deprecated',active:false,alias:'',capabilities:{text_to_image:true,image_editing:false},parameters:{}},
+  ];
+  let ordered=[...catalog];
+  let submitted:any[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(url:string,opts:any={})=>{
+   let data:any=[];
+   if(url==='/api/presets')data={};
+   else if(url==='/api/settings')data={instructions:'',comfyui_url:'http://localhost:8188',openai_model:null,open_character_on_startup:true};
+   else if(url==='/api/providers')data=[{id:'openai',name:'OpenAI Images',configured:true,default_model:'flare',models:ordered}];
+   else if(url==='/api/model-preferences'){
+    submitted=JSON.parse(opts.body).models;
+    ordered=submitted.map(item=>({...catalog.find(model=>model.id===item.model_id)!,active:item.active,alias:item.alias}));
+    data={saved:true};
+   }
+   return {ok:true,json:async()=>data};
+  }));
+  render(<App/>);
+  const shortcut=await screen.findByRole('combobox',{name:'Default OpenAI model'}) as HTMLSelectElement;
+  await waitFor(()=>expect(Array.from(shortcut.options).some(option=>option.value==='flare')).toBe(true));
+  fireEvent.click(screen.getByRole('button',{name:'Settings'}));
+  fireEvent.click(screen.getByRole('button',{name:'Manage models'}));
+  expect(screen.getByText('deprecated')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Search models'),{target:{value:'legacy'}});
+  expect(screen.queryByLabelText('Friendly alias for Flare')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Friendly alias for Legacy'),{target:{value:'Old friend'}});
+  fireEvent.click(screen.getByRole('checkbox',{name:'Active in model picker'}));
+  fireEvent.change(screen.getByLabelText('Search models'),{target:{value:''}});
+  fireEvent.click(screen.getByRole('button',{name:'Move Legacy up'}));
+  fireEvent.change(screen.getByLabelText('Filter by capability'),{target:{value:'image_editing'}});
+  expect(screen.queryByLabelText('Friendly alias for Legacy')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Filter by capability'),{target:{value:'all'}});
+  fireEvent.click(screen.getByRole('button',{name:'Save models'}));
+  await waitFor(()=>expect(submitted[0]).toEqual({provider:'openai',model_id:'legacy',active:true,alias:'Old friend'}));
+  await waitFor(()=>expect(Array.from(shortcut.options).map(option=>option.value)).toEqual(['','legacy','flare']));
+  expect(shortcut.options[1].textContent).toContain('Old friend');
+  const defaultSelect=within(screen.getByRole('dialog',{name:'settings'})).getByLabelText('Default OpenAI model') as HTMLSelectElement;
+  expect(Array.from(defaultSelect.options).map(option=>option.value)).toEqual(['legacy','flare']);
+  expect(defaultSelect.options[0].textContent).toBe('Old friend');
+  fireEvent.change(defaultSelect,{target:{value:'legacy'}});
+  fireEvent.click(screen.getByRole('button',{name:'Manage models'}));
+  expect((screen.getByLabelText('Friendly alias for Legacy') as HTMLInputElement).value).toBe('Old friend');
+  fireEvent.click(screen.getAllByRole('checkbox',{name:'Active in model picker'})[0]);
+  fireEvent.click(screen.getByRole('button',{name:'Save models'}));
+  await waitFor(()=>expect((within(screen.getByRole('dialog',{name:'settings'})).getByLabelText('Default OpenAI model') as HTMLSelectElement).value).toBe('flare'));
+  expect(Array.from((within(screen.getByRole('dialog',{name:'settings'})).getByLabelText('Default OpenAI model') as HTMLSelectElement).options).map(option=>option.value)).toEqual(['flare']);
+ });
+ it('keeps unsaved model changes visible when saving fails',async()=>{
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+   if(url==='/api/model-preferences')return {ok:false,json:async()=>({detail:'At least one OpenAI model must be active.'})};
+   const data=url==='/api/settings'?{instructions:'',comfyui_url:'http://localhost:8188',openai_model:null}:url==='/api/presets'?{}:url==='/api/providers'?[{id:'openai',configured:true,default_model:'flare',models:[{id:'flare',label:'Flare',catalogued:true,status:'current',active:true,capabilities:{},parameters:{}}]}]:[];
+   return {ok:true,json:async()=>data};
+  }));
+  render(<App/>);
+  const shortcut=await screen.findByRole('combobox',{name:'Default OpenAI model'}) as HTMLSelectElement;
+  await waitFor(()=>expect(shortcut.disabled).toBe(false));
+  fireEvent.click(screen.getByRole('button',{name:'Settings'}));
+  fireEvent.click(screen.getByRole('button',{name:'Manage models'}));
+  fireEvent.change(screen.getByLabelText('Friendly alias for Flare'),{target:{value:'My model'}});
+  fireEvent.click(screen.getByRole('checkbox',{name:'Active in model picker'}));
+  fireEvent.click(screen.getByRole('button',{name:'Save models'}));
+  expect((await screen.findByRole('alert')).textContent).toContain('At least one OpenAI model must be active');
+  expect((screen.getByLabelText('Friendly alias for Flare') as HTMLInputElement).value).toBe('My model');
+  expect((screen.getByRole('checkbox',{name:'Active in model picker'}) as HTMLInputElement).checked).toBe(false);
  });
 });

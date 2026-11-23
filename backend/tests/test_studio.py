@@ -108,11 +108,80 @@ def test_mapping_and_validation(client):
     graph={'1':{'class_type':'CLIPTextEncode','inputs':{'text':''}},'2':{'class_type':'SaveImage','inputs':{'images':['1',0]}}}
     payload={'name':'Flux','graph':graph,'mappings':{'prompt':['1','text']},'outputs':['2']}
     w=client.post('/api/workflows',json=payload);assert w.status_code==201
+    comfy = next(provider for provider in client.get('/api/providers').json() if provider['id']=='comfyui')
+    assert comfy['workflows'][0]['id']==w.json()['id']
+    assert comfy['workflows'][0]['capabilities']['text_to_image'] is True
+    assert comfy['workflows'][0]['parameters']=={}
     mapped=map_workflow(payload,'New prompt',{},{});assert mapped['1']['inputs']['text']=='New prompt'
     assert graph['1']['inputs']['text']==''
     p=project(client);a=card(client,p,parameters={'unsupported':1})
     assert client.post(f'/api/projects/{p}/runs',json={'card_ids':[a]}).status_code==400
     assert not client.get(f'/api/projects/{p}').json()['runs']
+def test_model_catalog_exposes_and_validates_capabilities(client, monkeypatch):
+    monkeypatch.setenv('OPENAI_IMAGE_MODEL', 'gpt-image-1')
+    openai=next(provider for provider in client.get('/api/providers').json() if provider['id']=='openai')
+    assert openai['default_model']=='gpt-image-2.6-sunburst'
+    models={model['id']:model for model in openai['models']}
+    assert models['gpt-image-2.6-flare']['status']=='current' and models['gpt-image-2.6-flare']['active'] is True
+    assert models['gpt-image-1']['status']=='deprecated' and models['gpt-image-1']['active'] is False
+    assert models['gpt-image-1-mini']['status']=='deprecated' and models['gpt-image-1-mini']['active'] is False
+    assert models['gpt-image-1.5']['status']=='deprecated' and models['gpt-image-1.5']['active'] is False
+    assert client.put('/api/settings',json={'instructions':'', 'comfyui_url':'http://localhost:8188', 'openai_model':'gpt-image-1'}).status_code==400
+    assert client.get('/api/settings').json()['openai_model'] is None
+    model=models['gpt-image-2.6-sunburst']
+    assert model['catalogued'] is True
+    assert model['capabilities']['image_editing'] is True
+    assert model['parameters']['quality']['values']==['auto','low','medium','high','xhigh','max']
+    p=project(client);a=card(client,p,parameters={'quality':'ultra'})
+    response=client.post(f'/api/projects/{p}/runs',json={'card_ids':[a]})
+    assert response.status_code==400
+    assert 'quality' in response.json()['detail']
+    a=card(client,p,parameters={'size':'500x500'})
+    assert client.post(f'/api/projects/{p}/runs',json={'card_ids':[a]}).status_code==400
+    a=card(client,p,parameters={'output_compression':50})
+    response=client.post(f'/api/projects/{p}/runs',json={'card_ids':[a]})
+    assert response.status_code==400 and 'output_format' in response.json()['detail']
+    a=card(client,p,parameters={'output_format':'webp','output_compression':50})
+    assert client.post(f'/api/projects/{p}/runs',json={'card_ids':[a]}).status_code==201
+
+def test_model_management_persists_order_alias_and_activation(client, monkeypatch):
+    monkeypatch.delenv('OPENAI_IMAGE_MODEL', raising=False)
+    def openai():
+        return next(provider for provider in client.get('/api/providers').json() if provider['id']=='openai')
+    original=openai()['models']
+    preferences=[{'provider':'openai','model_id':model['id'],'active':model['active'],'alias':''} for model in original]
+    legacy=next(item for item in preferences if item['model_id']=='gpt-image-1')
+    legacy.update(active=True, alias='  Vintage  ')
+    default=next(item for item in preferences if item['model_id']=='gpt-image-2.6-sunburst')
+    default['active']=False
+    preferences.remove(legacy)
+    preferences.insert(0,legacy)
+    assert client.put('/api/model-preferences',json={'models':preferences}).status_code==200
+    updated=openai()
+    assert updated['models'][0]['id']=='gpt-image-1'
+    assert updated['models'][0]['alias']=='Vintage'
+    assert updated['models'][0]['status']=='deprecated' and updated['models'][0]['active'] is True
+    assert updated['default_model']=='gpt-image-1'
+    assert next(item for item in updated['models'] if item['id']=='gpt-image-2.6-sunburst')['active'] is False
+    config=client.get('/api/settings').json()
+    config['instructions']='Saved independently'
+    assert client.put('/api/settings',json=config).status_code==200
+    assert openai()['models'][0]['alias']=='Vintage'
+    p=project(client)
+    a=card(client,p,parameters={'size':'1024x1024'})
+    run=client.post(f'/api/projects/{p}/runs',json={'card_ids':[a]})
+    assert run.status_code==201
+    assert run.json()[0]['snapshot']['model']=='gpt-image-1'
+    assert run.json()[0]['snapshot']['model_metadata']['status']=='deprecated'
+    overridden=card(client,p,model_override='gpt-image-2.6-sunburst')
+    historical=client.post(f'/api/projects/{p}/runs',json={'card_ids':[overridden]})
+    assert historical.status_code==201
+    assert historical.json()[0]['snapshot']['model']=='gpt-image-2.6-sunburst'
+    assert client.put('/api/model-preferences',json={'models':[dict(item,active=False) for item in preferences]}).status_code==400
+    assert client.put('/api/model-preferences',json={'models':preferences[:-1]}).status_code==400
+    assert client.put('/api/model-preferences',json={'models':preferences+[preferences[0]]}).status_code==400
+    assert openai()['models'][0]['active'] is True
+
 def test_missing_key_is_actionable(client,monkeypatch):
     monkeypatch.delenv('OPENAI_API_KEY',raising=False)
     p=project(client);a=card(client,p)
@@ -136,6 +205,8 @@ def test_model_defaults_overrides_and_snapshots(client, monkeypatch):
         return response.json()[0]
     old = run(inherited)
     assert old['snapshot']['model'] == 'env-model'
+    assert old['snapshot']['model_metadata']['catalogued'] is False
+    assert old['snapshot']['model_metadata']['parameters']['complexity']['default'] == 'high'
     settings['openai_model'] = ' studio-model '
     saved = client.put('/api/settings', json=settings)
     assert saved.status_code == 200 and saved.json()['openai_model'] == 'studio-model'
@@ -261,7 +332,9 @@ def test_openai_generation_uses_saved_model(client, monkeypatch):
     real_client = httpx.Client
     def handler(request):
         assert request.url.path == '/v1/images/generations'
-        assert json.loads(request.read())['model'] == 'saved-model'
+        payload=json.loads(request.read())
+        assert payload['model'] == 'saved-model'
+        assert payload['complexity']=='high' and payload['output_format']=='png'
         return httpx.Response(200, json={'data': [{'b64_json': base64.b64encode(image_bytes()).decode()}]})
     monkeypatch.setattr(providers.httpx, 'Client', lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
     assert len(providers.generate(snap, lambda *args: None, lambda: False)) == 1
