@@ -1,4 +1,4 @@
-.PHONY: run build start start-build
+.PHONY: run build start start-build stop
 
 run:
 	bash ./run.sh
@@ -11,3 +11,6 @@ start:
 
 start-build:
 	./.venv/bin/python ./common/scripts/studio.py --with-worker
+
+stop:
+	python3 ./common/scripts/stop_studio.py

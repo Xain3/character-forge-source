@@ -245,6 +245,31 @@ def test_studio_starts_both_and_cleans_up_on_signal(supervised_project, signum, 
             process.terminate()
             process.communicate(timeout=15)
 
+@pytest.mark.skipif(sys.platform != "linux" or not hasattr(os, "pidfd_open"), reason="Linux pidfds required")
+def test_stop_command_stops_supervised_studio(supervised_project, monkeypatch):
+    spec = importlib.util.spec_from_file_location("stop_studio", ROOT / "common/scripts/stop_studio.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "ROOT", supervised_project)
+    process = launch_studio(supervised_project)
+    try:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if any(call["role"] == "app.worker" for call in studio_calls(supervised_project)):
+                break
+            assert process.poll() is None
+            time.sleep(0.05)
+        else:
+            pytest.fail("Worker never started")
+        assert module.main() == 0
+        _, stderr = process.communicate(timeout=15)
+        assert process.returncode == 128 + signal.SIGTERM, stderr
+        assert_children_stopped(supervised_project)
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.communicate(timeout=15)
+
 
 @pytest.mark.parametrize(
     ("failure", "code", "roles"),

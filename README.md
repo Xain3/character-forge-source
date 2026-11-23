@@ -19,6 +19,8 @@ make start-build  # Install frontend dependencies and build first
 
 Both commands migrate the database, wait for the API to become ready, then launch the worker. Logs appear in the same terminal. Ctrl+C or SIGTERM stops both processes; if either exits unexpectedly, the launcher stops the other and returns an error. Stop any separately running API and worker before using these commands. Starting the worker processes any queued runs, which may incur provider charges.
 
+On Linux, run `make stop` from another terminal to stop this checkout's launcher, API, worker, and Vite frontend development server, including separately launched processes. It sends SIGTERM and waits up to 15 seconds; it reports a failure if a process does not exit. It only targets processes owned by the current user with the documented commands and working directories, not containers or unrelated processes. Do not start new instances while stopping. Stopping a worker can interrupt generation; a provider may continue processing or charge for an already submitted request.
+
 The launcher is `common/scripts/studio.py`; for custom options, run `.venv/bin/python common/scripts/studio.py --with-worker --skip-build --port 8002`. Omit `--skip-build` to build first. `--env-file` is shared by the supervised API and worker, with exported environment variables taking precedence.
 
 The original separate-terminal commands remain available:
