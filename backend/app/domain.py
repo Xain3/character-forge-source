@@ -1,5 +1,5 @@
 from copy import deepcopy
-from pydantic import BaseModel, Field, ConfigDict, field_validator
+from pydantic import BaseModel, Field, ConfigDict, field_validator, StrictBool
 from typing import Literal
 
 PRESETS = {
@@ -22,7 +22,7 @@ class CardIn(Strict):
     title: str = Field(min_length=1, max_length=120)
     prompt: str = ''
     provider: Literal['openai', 'comfyui'] = 'openai'
-    parameters: dict = Field(default_factory=lambda: {'n': 1, 'size': '1024x1024', 'quality': 'auto', 'background': 'auto'})
+    parameters: dict = Field(default_factory=lambda: {'n': 1, 'size': 'auto', 'quality': 'auto', 'complexity': 'high', 'background': 'auto', 'output_format': 'png'})
     workflow_id: str | None = None
     parent_id: str | None = None
     model_override: str | None = Field(default=None, max_length=120)
@@ -60,6 +60,17 @@ class SettingsIn(Strict):
     @classmethod
     def normalize_model(cls, value):
         return value.strip() or None if isinstance(value, str) else value
+class ModelPreferenceIn(Strict):
+    provider: str
+    model_id: str
+    active: StrictBool
+    alias: str = Field(default='', max_length=120)
+    @field_validator('alias')
+    @classmethod
+    def normalize_alias(cls, value):
+        return value.strip()
+class ModelPreferencesIn(Strict):
+    models: list[ModelPreferenceIn]
 class FinishIn(Strict):
     size: int = Field(default=512, ge=64, le=2048)
     zoom: float = Field(default=1, ge=1, le=5)

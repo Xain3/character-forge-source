@@ -9,6 +9,7 @@ from contextlib import ExitStack
 import httpx
 from .db import DATA
 from .domain import map_workflow
+from .model_catalog import default_openai_model, model_metadata, validate_parameters
 
 class Cancelled(Exception): pass
 class ProviderError(Exception): pass
@@ -16,11 +17,18 @@ class ProviderError(Exception): pass
 def validate(snapshot):
     p = snapshot['card']['parameters']
     if snapshot['card']['provider'] == 'openai':
-        if set(p) - {'n', 'size', 'quality', 'background'}: raise ValueError('Unsupported OpenAI image parameter.')
-        if type(p.get('n', 1)) is not int or not 1 <= p.get('n', 1) <= 4: raise ValueError('Image count must be 1–4.')
-        if p.get('size', '1024x1024') not in ['1024x1024', '1536x1024', '1024x1536', 'auto']: raise ValueError('Unsupported image size.')
-        if p.get('quality', 'auto') not in ['auto', 'low', 'medium', 'high']: raise ValueError('Unsupported quality.')
-        if p.get('background', 'auto') not in ['auto', 'transparent', 'opaque']: raise ValueError('Unsupported background.')
+        model_id = snapshot.get('model') or default_openai_model()
+        metadata = snapshot.get('model_metadata') or model_metadata('openai', model_id)
+        capabilities = metadata.get('capabilities', {})
+        references = snapshot['references']
+        if references and not capabilities.get('image_editing', True):
+            raise ValueError(f'Model {model_id!r} does not support image editing.')
+        max_references = capabilities.get('max_reference_images')
+        if max_references is not None and len(references) > max_references:
+            raise ValueError(f'Model {model_id!r} supports at most {max_references} reference images.')
+        if not references and not capabilities.get('text_to_image', True):
+            raise ValueError(f'Model {model_id!r} does not support text-to-image generation.')
+        validate_parameters('openai', model_id, p, metadata.get('parameters', {}))
     else:
         wf = snapshot.get('workflow')
         if not wf: raise ValueError('Choose an imported ComfyUI workflow.')
@@ -39,7 +47,7 @@ def generate(snapshot, progress, cancelled):
 def openai(snapshot, progress, cancelled):
     key = os.getenv('OPENAI_API_KEY')
     if not key: raise ProviderError('OpenAI is not configured. Add OPENAI_API_KEY to the backend environment.')
-    payload = {'model': snapshot.get('model') or os.getenv('OPENAI_IMAGE_MODEL', 'gpt-image-1'), 'prompt': snapshot['prompt'], **snapshot['card']['parameters']}
+    payload = {'model': snapshot.get('model') or default_openai_model(), 'prompt': snapshot['prompt'], **snapshot['card']['parameters']}
     refs = snapshot['references']
     if refs:
         payload['prompt'] += '\n\nReference image order: ' + ', '.join(f"{i+1}: {r['role']}" for i, r in enumerate(refs))

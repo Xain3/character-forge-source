@@ -5,6 +5,7 @@ from sqlalchemy import update
 from fastapi import HTTPException
 from .db import Session, Record, records, serialize
 from .domain import assemble, DEFAULT_INSTRUCTIONS, validate_graph
+from .model_catalog import get_catalog, model_metadata
 from .providers import validate
 
 ACTIVE = {'queued', 'waiting', 'running', 'blocked'}
@@ -17,11 +18,52 @@ def mark_project_edited(s, id):
     project = get(s, id, 'project')
     project.body = {**project.body, 'last_edited_at': datetime.now(timezone.utc).isoformat()}
 
+def model_preferences(s):
+    row = s.get(Record, 'model_preferences')
+    return deepcopy(row.body['models']) if row else []
+
+def managed_models(s, provider_id):
+    catalog = get_catalog()['providers'][provider_id]
+    preferences = [item for item in model_preferences(s) if item['provider'] == provider_id]
+    by_id = {model['id']: deepcopy(model) for model in catalog['models']}
+    ordered_ids = [item['model_id'] for item in preferences if item['model_id'] in by_id]
+    ordered_ids += [model['id'] for model in catalog['models'] if model['id'] not in ordered_ids]
+    overrides = {item['model_id']: item for item in preferences}
+    result = []
+    for model_id in ordered_ids:
+        model = by_id[model_id]
+        preference = overrides.get(model_id)
+        model['alias'] = preference['alias'] if preference else ''
+        if preference:
+            model['active'] = preference['active']
+        result.append(model)
+    return result
+
+def is_hidden_model(s, provider_id, model_id):
+    return any(model['id'] == model_id and not model['active'] for model in managed_models(s, provider_id))
+
+def effective_openai_default(s):
+    import os
+    env_model = os.getenv('OPENAI_IMAGE_MODEL')
+    if env_model and not is_hidden_model(s, 'openai', env_model):
+        return env_model
+    models = managed_models(s, 'openai')
+    configured = get_catalog()['providers']['openai'].get('default_model')
+    if configured and not is_hidden_model(s, 'openai', configured):
+        return configured
+    active = next((model['id'] for model in models if model['active']), None)
+    if not active:
+        raise ValueError('At least one OpenAI model must be active.')
+    return active
+
 def settings(s):
     import os
     row = s.get(Record, 'settings')
     defaults = {'instructions': DEFAULT_INSTRUCTIONS, 'comfyui_url': os.getenv('COMFYUI_URL', 'http://127.0.0.1:8188'), 'openai_model': None, 'open_character_on_startup': True, 'startup_page': None}
-    return {**defaults, **deepcopy(row.body)} if row else defaults
+    config = {**defaults, **deepcopy(row.body)} if row else defaults
+    if is_hidden_model(s, 'openai', config['openai_model']):
+        config['openai_model'] = None
+    return config
 
 def snapshot(s, card, source=None, feedback=''):
     project = get(s, card.project_id, 'project')
@@ -39,10 +81,12 @@ def snapshot(s, card, source=None, feedback=''):
         refs.insert(0, {'id': a.id, 'role': 'source', 'path': a.body['path']})
     config = settings(s)
     wf = serialize(get(s, card.body['workflow_id'], 'workflow')) if card.body.get('workflow_id') else None
-    import os
-    snap = {'model': (card.body.get('model_override') or config['openai_model'] or os.getenv('OPENAI_IMAGE_MODEL') or 'gpt-image-1') if card.body['provider']=='openai' else None, 'card': deepcopy(card.body), 'project': deepcopy(project.body), 'instructions': config['instructions'],
+    model = (card.body.get('model_override') or config['openai_model'] or effective_openai_default(s)) if card.body['provider']=='openai' else None
+    snap = {'model': model, 'card': deepcopy(card.body), 'project': deepcopy(project.body), 'instructions': config['instructions'],
             'prompt': assemble(config['instructions'], project.body.get('instructions', ''), card.body['prompt'], feedback),
             'references': refs, 'workflow': wf, 'comfyui_url': config['comfyui_url'], 'feedback': feedback}
+    if model:
+        snap['model_metadata'] = model_metadata('openai', model)
     return snap
 
 def submit(s, project_id, ids, pipeline=False):
