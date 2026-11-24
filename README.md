@@ -155,8 +155,12 @@ The worker follows ComfyUI WebSocket events for node progress and available imag
 ## Image downloads and export options
 
 **Download** in the gallery and image viewer still downloads the stored file
-byte-for-byte. The separate **Export options** action creates a new download;
-it never changes the stored original, saved settings, or generation history.
+byte-for-byte. Its adjacent menu offers **Download as…** for a one-time export
+and **Export options** to edit the card's persistent settings in a separate
+dialog. The same dialog is available from **Edit export options** in Card
+settings. Saving export options does not save other unsaved card changes or
+change the stored original or generation history. One-time settings are never
+saved.
 
 - Choose PNG (default), JPEG, WebP, or Original format. Exporting always
   re-encodes the image, including Original format, which retains the detected

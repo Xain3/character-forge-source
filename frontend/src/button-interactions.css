@@ -1,0 +1,18 @@
+button:not(:disabled):hover,
+.button:not(:disabled):hover {
+  filter: brightness(1.15);
+  border-color: transparent;
+}
+
+button:disabled:hover,
+.button:disabled:hover {
+  filter: none;
+  border-color: #333b44;
+}
+
+button.primary:disabled:hover { border-color: #dca957; }
+button.selected:disabled:hover { border-color: #947446; }
+.tabs button.active:not(:disabled):hover { border-bottom-color: #e6b86c; }
+.tabs button:disabled:hover { border-color: transparent; }
+.project.active:not(:disabled):hover { border-color: #494033; }
+.selected:not(:disabled):hover { border-color: #947446; }
