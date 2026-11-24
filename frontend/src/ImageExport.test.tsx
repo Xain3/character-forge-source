@@ -11,12 +11,50 @@ vi.mock('./imageExport',()=>({downloadImageExport:vi.fn()}));
 afterEach(async()=>{cleanup();vi.resetAllMocks();await i18n.changeLanguage('en');i18n.removeResourceBundle('fr','translation');});
 function open(){
  const trigger=screen.getByRole('button',{name:'Export options'});trigger.focus();fireEvent.click(trigger);
- return screen.getByRole('dialog',{name:'Export options'});
+ fireEvent.click(screen.getByRole('menuitem',{name:'Download as…'}));
+ return screen.getByRole('dialog',{name:'Download as…'});
 }
 describe('image export options',()=>{
+ it('offers one-time download and card settings as separate menu actions',()=>{
+  const configure=vi.fn();
+  render(<ImageExport id="asset" onConfigureExport={configure}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Export options'}));
+  const downloadAs=screen.getByRole('menuitem',{name:'Download as…'});
+  const exportOptions=screen.getByRole('menuitem',{name:'Export options'});
+  expect(document.activeElement).toBe(downloadAs);
+  fireEvent.keyDown(downloadAs,{key:'ArrowDown'});
+  expect(document.activeElement).toBe(exportOptions);
+  fireEvent.keyDown(exportOptions,{key:'ArrowUp'});
+  expect(document.activeElement).toBe(downloadAs);
+  fireEvent.click(exportOptions);
+  expect(configure).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('dialog',{name:'Download as…'})).toBeNull();
+ });
+ it('resets one-time settings to their defaults',()=>{
+  render(<ImageExport id="asset"/>);
+  const dialog=open();
+  fireEvent.change(within(dialog).getByLabelText('Format'),{target:{value:'webp'}});
+  fireEvent.change(within(dialog).getByLabelText('Maximum width (px)'),{target:{value:'512'}});
+  fireEvent.change(within(dialog).getByRole('slider'),{target:{value:'37'}});
+  fireEvent.click(within(dialog).getByRole('checkbox'));
+  fireEvent.click(within(dialog).getByRole('button',{name:'Reset'}));
+  expect((within(dialog).getByLabelText('Format') as HTMLSelectElement).value).toBe('png');
+  expect((within(dialog).getByLabelText('Maximum width (px)') as HTMLInputElement).value).toBe('');
+  expect(within(dialog).queryByRole('slider')).toBeNull();
+  fireEvent.change(within(dialog).getByLabelText('Format'),{target:{value:'jpeg'}});
+  expect((within(dialog).getByRole('slider') as HTMLInputElement).value).toBe('90');
+  expect((within(dialog).getByLabelText('JPEG background') as HTMLInputElement).value).toBe('#ffffff');
+ });
+ it('closes the one-time export dialog with its close button',()=>{
+  render(<ImageExport id="asset"/>);open();
+  fireEvent.click(screen.getByRole('button',{name:'Close dialog'}));
+  expect(screen.queryByRole('dialog',{name:'Download as…'})).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('button',{name:'Export options'}));
+ });
  it('defaults to PNG, exposes format-specific controls and validates optional bounds',async()=>{
   render(<ImageExport id="asset"/>);const dialog=open();
   const format=within(dialog).getByLabelText('Format');
+  expect(within(dialog).getByText('These choices apply to this download only. Your card settings stay the same.')).toBeTruthy();
   expect((format as HTMLSelectElement).value).toBe('png');
   expect(screen.queryByRole('slider')).toBeNull();
   fireEvent.change(format,{target:{value:'jpeg'}});
@@ -72,13 +110,13 @@ describe('image export options',()=>{
   expect(screen.getByRole('link',{name:'Download'}).getAttribute('href')).toBe('/api/assets/asset/file?download=true');
   const dialog=open();
   expect(rendered.container.inert).toBe(true);
-  const first=within(dialog).getByLabelText('Format'),last=within(dialog).getByRole('button',{name:'Export image'});
+  const first=within(dialog).getByLabelText('Format'),closeButton=within(dialog).getByRole('button',{name:'Close dialog'}),last=within(dialog).getByRole('button',{name:'Export image'});
   expect(document.activeElement).toBe(first);
-  fireEvent.keyDown(first,{key:'Tab',shiftKey:true});expect(document.activeElement).toBe(last);
-  fireEvent.keyDown(last,{key:'Tab'});expect(document.activeElement).toBe(first);
+  closeButton.focus();fireEvent.keyDown(closeButton,{key:'Tab',shiftKey:true});expect(document.activeElement).toBe(last);
+  fireEvent.keyDown(last,{key:'Tab'});expect(document.activeElement).toBe(closeButton);
   fireEvent.keyDown(first,{key:'Escape'});
   expect(close).not.toHaveBeenCalled();
-  expect(screen.queryByRole('dialog',{name:'Export options'})).toBeNull();
+  expect(screen.queryByRole('dialog',{name:'Download as…'})).toBeNull();
   expect(rendered.container.inert).not.toBe(true);
   expect(document.activeElement).toBe(screen.getByRole('button',{name:'Export options'}));
  });
@@ -99,7 +137,8 @@ describe('image export options',()=>{
   vi.mocked(downloadImageExport).mockRejectedValue(new InterfaceError('imageExport.failed'));
   render(<ImageExport id="asset"/>);
   fireEvent.click(screen.getByRole('button',{name:'Options d’export'}));
-  expect(screen.getByRole('dialog',{name:'Options d’export'})).toBeTruthy();
+  fireEvent.click(screen.getByRole('menuitem',{name:'Download as…'}));
+  expect(screen.getByRole('dialog',{name:'Download as…'})).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Export image'}));
   expect((await screen.findByRole('alert')).textContent).toBe('Échec de l’export.');
  });

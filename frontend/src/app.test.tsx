@@ -6,7 +6,7 @@ import {App} from './main';
 import diagnosticsI18n from './diagnosticsI18n';
 afterEach(()=>{cleanup();vi.unstubAllGlobals();window.localStorage.clear();});
 describe('character workspace',()=>{
- it('offers gallery export options separately without changing the original download link',async()=>{
+ it('groups the original gallery download with its export options',async()=>{
   const requests:{url:string;options:any}[]=[];
   vi.stubGlobal('EventSource',class{close(){} onmessage:any});
   vi.stubGlobal('fetch',vi.fn(async(url:string,options:any={})=>{
@@ -21,9 +21,12 @@ describe('character workspace',()=>{
   const link=screen.getByRole('link',{name:'Download Artwork.png'});
   expect(link.getAttribute('href')).toBe('/api/assets/source/file?download=true');
   const trigger=screen.getByRole('button',{name:'Export options'});
+  expect(link.parentElement?.classList.contains('image-download')).toBe(true);
   expect(link.nextElementSibling).toBe(trigger);
   trigger.focus();fireEvent.click(trigger);
-  const dialog=screen.getByRole('dialog',{name:'Export options'});
+  expect(screen.getByRole('menuitem',{name:'Download as…'})).toBeTruthy();
+  fireEvent.click(screen.getByRole('menuitem',{name:'Download as…'}));
+  const dialog=screen.getByRole('dialog',{name:'Download as…'});
   expect(requests.some(request=>request.url.endsWith('/export'))).toBe(false);
   fireEvent.change(within(dialog).getByLabelText('Format'),{target:{value:'jpeg'}});
   fireEvent.change(within(dialog).getByLabelText('Maximum width (px)'),{target:{value:'300'}});

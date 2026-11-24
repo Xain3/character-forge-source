@@ -1,6 +1,7 @@
 {
  "imageExport":{
   "options":"Export options",
+ "downloadAs":"Download as…",
   "format":"Format",
   "original":"Original format (PNG, JPEG or WebP only)",
   "png":"PNG",
@@ -11,9 +12,10 @@
   "quality":"Lossy quality: {{quality}}",
   "lossless":"Lossless WebP (WebP only; ignores quality)",
   "background":"JPEG background",
-  "dimensionsHelp":"Fit the entire oriented image without cropping or upscaling. Optional bounds: 1–8192 px each; leave both blank to preserve dimensions.",
-  "processingHelp":"Re-encoded; metadata stripped, ICC profile retained when possible. First frame only. Input/output limits: 40 MP and 64 MiB; source longest side ≤8192 px. If busy (503), retry. For other source formats, choose PNG, JPEG or WebP.",
+  "dimensionsHelp":"Set a maximum size if you’d like a smaller image. It keeps its proportions and won’t be enlarged. Leave both blank to keep its original size.",
+  "processingHelp":"These choices apply to this download only. Your card settings stay the same.",
   "download":"Export image",
+  "reset":"Reset",
   "pending":"Preparing export…",
   "invalidDimensions":"Enter whole-number dimensions from 1 to 8192, or leave them blank.",
   "failed":"Could not export the image. Please retry.",
