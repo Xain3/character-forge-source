@@ -52,14 +52,15 @@ For frontend development, run `npm run dev` in `frontend/`; its `/api` proxy con
 
 ## Localization
 
-The frontend interface uses i18next. The English interface catalog is in
-`frontend/src/locales/en.json`, `workspace-en.json`, and `components-en.json`
-(the latter two are also in `frontend/src/locales/`); components use `useTranslation` with
+The frontend interface uses i18next. Catalogs are grouped by language under
+`frontend/src/locales/`. The English interface catalog files are `en.json`,
+`workspace-en.json`, and `components-en.json` in `frontend/src/locales/en/`;
+components use `useTranslation` with
 the instance in `frontend/src/i18n.ts`. Use complete messages with named
 interpolation and i18next plural forms for new interface text, including
 accessible labels and errors displayed to users. Frontend console and log
 messages use the separate `frontend/src/diagnosticsI18n.ts` instance and
-`frontend/src/locales/diagnostics-en.json` catalog. Interface and frontend
+`frontend/src/locales/en/diagnostics-en.json` catalog. Interface and frontend
 diagnostic languages are stored independently in the browser and take effect
 immediately. The diagnostic selector is hidden until debug mode is implemented.
 Backend-generated errors and messages remain in the backend language even when
