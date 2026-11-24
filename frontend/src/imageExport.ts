@@ -17,7 +17,7 @@ function attachmentFilename(header:string|null,fallback:string){
   if(encoded)try{name=decodeURIComponent(encoded[1]);}catch{/* Fall back to the plain filename. */}
  }
  if(!name){
-  const plain=header?.match(/(?:^|;)\s*filename\s*=\s*(?:"((?:\\.|[^"])*)"|([^;]*))/i);
+  const plain=header?.match(/(?:^|;)\s*filename\s*=\s*(?:"((?:\\.|[^"\\])*)"|([^;]*))/i);
   name=plain?.[1]?.replace(/\\(.)/g,'$1')??plain?.[2]?.trim();
  }
  return name?.replace(/[/\\\u0000-\u001f\u007f]/g,'_').trim()||fallback;

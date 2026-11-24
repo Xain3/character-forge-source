@@ -22,6 +22,7 @@ describe('image export download',()=>{
   ['image/png','attachment; filename="plain.png"','plain.png'],
   ['image/jpeg',`attachment; filename="fallback.jpg"; filename*=UTF-8''caf%C3%A9.jpg`,'café.jpg'],
   ['image/webp; charset=binary','attachment; filename=unquoted.webp','unquoted.webp'],
+  ['image/png','attachment; filename="escaped\\"quote.png"','escaped"quote.png'],
   ['image/jpeg',`attachment; filename="fallback.jpg"; filename*=UTF-8''%ZZ`,'fallback.jpg'],
   ['image/webp',null,'image.webp'],
  ])('downloads %s using its attachment filename',async(type,header,name)=>{
@@ -34,6 +35,13 @@ describe('image export download',()=>{
   expect(URL.revokeObjectURL).not.toHaveBeenCalled();
   vi.advanceTimersByTime(60_000);
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:export');
+ });
+ it('handles a long malformed escaped attachment filename without backtracking',async()=>{
+  const malformed='attachment; filename="'+'\\!'.repeat(20_000);
+  vi.mocked(fetch).mockResolvedValue(response('image/png',malformed) as unknown as Response);
+  await downloadImageExport('a',options,new AbortController().signal);
+  expect(click).toHaveBeenCalledOnce();
+  expect(document.querySelector('a[download]')).toBeNull();
  });
  it('rejects unexpected content types before allocating a URL',async()=>{
   vi.mocked(fetch).mockResolvedValue(response('text/html') as unknown as Response);
