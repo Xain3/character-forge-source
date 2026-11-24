@@ -327,6 +327,7 @@ describe('character workspace',()=>{
   expect(modelReminder.textContent).toContain('Fast');
   expect(modelReminder.textContent).not.toContain('Status');
   expect(screen.getByRole('button',{name:'Model capabilities'}).getAttribute('title')).toBe(new Intl.ListFormat('en',{style:'narrow',type:'unit'}).format(['Text-to-image','Image editing',`Formats: ${new Intl.ListFormat('en').format(['png','webp'])}`]));
+  fireEvent.click(screen.getByText('Other parameters'));
   const imageCount=screen.getByLabelText('n (integer)') as HTMLInputElement;
   expect(imageCount.value).toBe('2');
   expect((screen.getByLabelText('output_format (enum)') as HTMLSelectElement).value).toBe('webp');
