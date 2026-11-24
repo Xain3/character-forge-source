@@ -38,7 +38,7 @@ function setup(){
   }
   return {ok:true,json:async()=>data};
  }));
- return {requests,hold:()=>{holdSave=true;},release:()=>releaseSave?.(),holdRefresh:()=>{holdRefresh=true;sources[0].onmessage?.();},releaseRefresh:()=>releaseRefresh?.(),failDelete:()=>{failDelete=true;},remoteTrash:(id:string)=>{const item=characters.find(c=>c.id===id);if(item){trash.push(item);characters=characters.filter(c=>c!==item);}}};
+ return {requests,hold:()=>{holdSave=true;},release:()=>releaseSave?.(),resume:()=>{holdSave=false;releaseSave?.();},savedInstructions:()=>instructions,refresh:()=>sources[0].onmessage?.(),holdRefresh:()=>{holdRefresh=true;sources[0].onmessage?.();},releaseRefresh:()=>releaseRefresh?.(),failDelete:()=>{failDelete=true;},remoteTrash:(id:string)=>{const item=characters.find(c=>c.id===id);if(item){trash.push(item);characters=characters.filter(c=>c!==item);}}};
 }
 
 describe('character library actions',()=>{
@@ -80,6 +80,39 @@ describe('character library actions',()=>{
   fireEvent.change(screen.getByLabelText('Character instructions'),{target:{value:'unsaved draft'}});
   await act(async()=>{state.releaseRefresh();});
   expect((screen.getByLabelText('Character instructions') as HTMLTextAreaElement).value).toBe('unsaved draft');
+ });
+ it('keeps an edited-back draft when older instruction saves complete in order',async()=>{
+  const state=setup();render(<App/>);await screen.findByRole('heading',{name:'Alpha'});
+  const input=screen.getByLabelText('Character instructions') as HTMLTextAreaElement;
+  state.hold();
+  fireEvent.change(input,{target:{value:'A'}});fireEvent.blur(input);
+  fireEvent.change(input,{target:{value:'B'}});fireEvent.blur(input);
+  fireEvent.change(input,{target:{value:'A'}});
+  await act(async()=>{state.release();});
+  await waitFor(()=>expect(state.requests.filter(r=>r.url.endsWith('/instructions')).length).toBe(2));
+  await act(async()=>{state.resume();});
+  await waitFor(()=>expect(state.savedInstructions()).toBe('B'));
+  await act(async()=>{state.refresh();});
+  await waitFor(()=>expect(input.value).toBe('A'));
+  fireEvent.click(screen.getByRole('button',{name:'B Beta'}));
+  await screen.findByRole('heading',{name:'Beta'});
+  expect(state.savedInstructions()).toBe('A');
+  expect(state.requests.filter(r=>r.url.endsWith('/instructions')).map(r=>r.body.instructions)).toEqual(['A','B','A']);
+ });
+ it('saves edits made while navigation is waiting for earlier saves',async()=>{
+  const state=setup();render(<App/>);await screen.findByRole('heading',{name:'Alpha'});
+  const input=screen.getByLabelText('Character instructions') as HTMLTextAreaElement;
+  state.hold();
+  fireEvent.change(input,{target:{value:'A'}});fireEvent.blur(input);
+  fireEvent.click(screen.getByRole('button',{name:'B Beta'}));
+  fireEvent.change(input,{target:{value:'B'}});
+  await act(async()=>{state.release();});
+  await waitFor(()=>expect(state.requests.filter(r=>r.url.endsWith('/instructions')).length).toBe(2));
+  fireEvent.change(input,{target:{value:'C'}});
+  await act(async()=>{state.resume();});
+  await screen.findByRole('heading',{name:'Beta'});
+  expect(state.savedInstructions()).toBe('C');
+  expect(state.requests.filter(r=>r.url.endsWith('/instructions')).map(r=>r.body.instructions)).toEqual(['A','B','C']);
  });
  it.each([['Duplicate',true],['Create from',false]])('sends %s with the right reference policy',async(action,include_references)=>{
   const state=setup();render(<App/>);
