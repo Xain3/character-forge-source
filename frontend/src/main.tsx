@@ -241,7 +241,7 @@ if(root){
    await applyFrontendDefault(config.frontend_language);
    reactRoot.render(<App/>);
   }catch(error){
-   console.error(diagnosticsI18n.t('configFailed'),error);
+   console.error(diagnosticsI18n.t('configFailed'),error instanceof InterfaceError?{key:error.key,values:error.values}:error);
    reactRoot.render(<StartupError error={error}/>);
   }
  })();
