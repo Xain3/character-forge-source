@@ -2,6 +2,8 @@
 
 Examples:
     run_test.py -a
+    run_test.py --backend --pytest-args "-k lifecycle -x"
+    run_test.py --frontend --vitest-args "-t size"
     run_test.py --backend
     run_test.py --frontend
     run_test.py backend/tests/test_studio.py frontend/src/SizeControl.test.tsx
@@ -9,6 +11,7 @@ Examples:
 """
 
 import argparse
+import shlex
 import subprocess
 import sys
 from collections import defaultdict
@@ -96,6 +99,18 @@ def plan(files: list[Path]) -> list[tuple[str, list[str], Path]]:
     return steps
 
 
+def with_extra_args(
+    steps: list[tuple[str, list[str], Path]], pytest_args: list[str], vitest_args: list[str]
+) -> list[tuple[str, list[str], Path]]:
+    result = []
+    for name, command, cwd in steps:
+        extra = pytest_args if name == "backend" else vitest_args
+        if extra and command[:2] == ["npm", "test"] and "--" not in command:
+            command = [*command, "--"]
+        result.append((name, [*command, *extra], cwd))
+    return result
+
+
 def run(steps: list[tuple[str, list[str], Path]]) -> int:
     failed = []
     for name, command, cwd in steps:
@@ -114,6 +129,8 @@ def main() -> int:
     parser.add_argument("--backend", action="store_true", help="run the full backend suite")
     parser.add_argument("--frontend", action="store_true", help="run the full frontend suite")
     parser.add_argument("files", nargs="*", metavar="FILE", help="run tests for specific files")
+    parser.add_argument("--pytest-args", default="", metavar="ARGS", help='extra pytest arguments, e.g. "-k name -x"')
+    parser.add_argument("--vitest-args", default="", metavar="ARGS", help='extra vitest arguments, e.g. "-t name"')
     args = parser.parse_args()
     if not (args.all or args.backend or args.frontend or args.files):
         args.all = True
@@ -129,7 +146,7 @@ def main() -> int:
         if missing:
             parser.error(f"files not found: {', '.join(missing)}")
         steps += plan(files)
-    return run(steps)
+    return run(with_extra_args(steps, shlex.split(args.pytest_args), shlex.split(args.vitest_args)))
 
 
 if __name__ == "__main__":
