@@ -1,6 +1,11 @@
+import asyncio
 import io
+import os
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
+
+os.environ['DATA_DIR'] = tempfile.mkdtemp(prefix='forge-test-')
 
 import pytest
 from fastapi import HTTPException
@@ -119,6 +124,23 @@ def test_lifecycle_rejects_access_without_destroying_saved_data(studio, monkeypa
     assert client.get('/api/projects/trash').json() == []
 
 
+def test_event_stream_notifies_clients_when_project_is_trashed(studio):
+    client, _, _ = studio
+    project = new_project(client)
+
+    class ConnectedRequest:
+        async def is_disconnected(self):
+            return False
+
+    response = asyncio.run(main.events(project, ConnectedRequest()))
+    assert client.delete(f'/api/projects/{project}').status_code == 200
+
+    async def next_message():
+        return await response.body_iterator.__anext__()
+
+    assert asyncio.run(next_message()) == 'data: []\n\n'
+
+
 def test_instruction_updates_do_not_overwrite_concurrent_rename(studio):
     client, session, _ = studio
     project = new_project(client)
@@ -228,6 +250,33 @@ def test_submit_refreshes_stale_identity_map_after_trash(studio):
         assert exc.value.status_code == 404
     with session() as s:
         assert records(s, 'run', project) == []
+
+
+def test_refresh_dependencies_skips_project_lookups_for_completed_runs(studio):
+    _, session, _ = studio
+    project = 'completed-run-project'
+    with session.begin() as s:
+        s.add(Record(id=project, kind='project', body={}))
+        s.add_all([
+            Record(id=f'completed-run-{index}', kind='run', project_id=project, body={'status': 'completed'})
+            for index in range(3)
+        ])
+
+    project_lookups = []
+
+    def record_lookup(conn, cursor, statement, parameters, context, executemany):
+        if 'FROM records' in statement and 'WHERE records.id = ?' in statement:
+            project_lookups.append(statement)
+
+    engine = session.kw['bind']
+    event.listen(engine, 'before_cursor_execute', record_lookup)
+    try:
+        with session() as s:
+            service.refresh_dependencies(s)
+    finally:
+        event.remove(engine, 'before_cursor_execute', record_lookup)
+
+    assert project_lookups == []
 
 
 def test_claim_and_submission_serialize_against_trash(studio, monkeypatch):

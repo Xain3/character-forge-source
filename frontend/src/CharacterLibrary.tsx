@@ -35,12 +35,12 @@ export function CharacterLibrary({characters,activeId,busy,onOpen,onAction,loadT
  useEffect(()=>{
   if(!isDialogOpen)return;
   const node=dialogRef.current;
-  (node?.querySelector<HTMLElement>('input')||node?.querySelector<HTMLElement>('button'))?.focus();
+  (node?.querySelector<HTMLElement>('input:not(:disabled), button:not(:disabled)')||node)?.focus();
   const keydown=(event:KeyboardEvent)=>{
    if(event.key==='Escape'&&!pending){event.preventDefault();setDialog(null);setTrashOpen(false);}
    if(event.key==='Tab'&&node){
     const items=Array.from(node.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), [href]'));
-    if(!items.length)return;
+    if(!items.length){event.preventDefault();return;}
     const first=items[0],last=items[items.length-1];
     if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
     else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
@@ -81,7 +81,7 @@ export function CharacterLibrary({characters,activeId,busy,onOpen,onAction,loadT
    </div>
   </div>)}</div>
   <button className="trash-link" onClick={()=>void openTrash()}><span>{t('workspace.trash')}</span></button>
-  {isDialogOpen&&<div className="overlay" onPointerDown={event=>{if(event.target===event.currentTarget&&!pending){setDialog(null);setTrashOpen(false);}}}><section ref={dialogRef} className="modal" role="dialog" aria-modal="true" aria-label={title}>
+  {isDialogOpen&&<div className="overlay" onPointerDown={event=>{if(event.target===event.currentTarget&&!pending){setDialog(null);setTrashOpen(false);}}}><section ref={dialogRef} className="modal" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
    <div className="modal-heading"><h2>{title}</h2><button className="icon" aria-label={t('workspace.closeDialog')} disabled={pending} onClick={()=>{setDialog(null);setTrashOpen(false);}}><X/></button></div>
    {!!error&&<div className="character-dialog-error" role="alert">{interfaceError(error)}</div>}
    {dialog?<form onSubmit={event=>{event.preventDefault();void submit();}}>

@@ -617,7 +617,9 @@ async def events(project_id: str, request: Request):
         while not await request.is_disconnected():
             with Session() as s:
                 try: get(s,project_id,'project')
-                except HTTPException: return
+                except HTTPException:
+                    yield 'data: []\n\n'
+                    return
                 payload=json.dumps([serialize(r) for r in records(s,'run',project_id)])
             if payload != previous: yield f'data: {payload}\n\n'; previous=payload
             else: yield ': heartbeat\n\n'

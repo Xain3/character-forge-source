@@ -13,6 +13,7 @@ function setup(){
  const requests:{url:string;method:string;body:any}[]=[];
  let releaseSave:(()=>void)|null=null;
  let releaseRefresh:(()=>void)|null=null,holdRefresh=false;
+ let releaseTrash:(()=>void)|null=null,holdTrash=false;
  let holdSave=false;
  let failDelete=false;
  const sources:{onmessage:(()=>void)|null}[]=[];
@@ -25,7 +26,7 @@ function setup(){
   if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null,startup_page:'last_opened'};
   else if(url==='/api/presets')data={};
   else if(url==='/api/workflows'||url==='/api/providers')data=[];
-  else if(url==='/api/projects/trash')data=[...trash];
+  else if(url==='/api/projects/trash'){if(holdTrash)await new Promise<void>(resolve=>{releaseTrash=resolve;});data=[...trash];}
   else if(url==='/api/projects')data=[...characters];
   else if(url.endsWith('/instructions')){if(holdSave)await new Promise<void>(resolve=>{releaseSave=resolve;});instructions=body.instructions;}
   else if(url.endsWith('/name')){const item=characters.find(item=>url.includes('/'+item.id+'/'));if(item)item.name=body.name;}
@@ -38,7 +39,7 @@ function setup(){
   }
   return {ok:true,json:async()=>data};
  }));
- return {requests,hold:()=>{holdSave=true;},release:()=>releaseSave?.(),resume:()=>{holdSave=false;releaseSave?.();},savedInstructions:()=>instructions,refresh:()=>sources[0].onmessage?.(),holdRefresh:()=>{holdRefresh=true;sources[0].onmessage?.();},releaseRefresh:()=>releaseRefresh?.(),failDelete:()=>{failDelete=true;},remoteTrash:(id:string)=>{const item=characters.find(c=>c.id===id);if(item){trash.push(item);characters=characters.filter(c=>c!==item);}}};
+ return {requests,hold:()=>{holdSave=true;},release:()=>releaseSave?.(),resume:()=>{holdSave=false;releaseSave?.();},savedInstructions:()=>instructions,refresh:()=>sources[0].onmessage?.(),holdRefresh:()=>{holdRefresh=true;sources[0].onmessage?.();},releaseRefresh:()=>releaseRefresh?.(),holdTrash:()=>{holdTrash=true;},releaseTrash:()=>{holdTrash=false;releaseTrash?.();},failDelete:()=>{failDelete=true;},remoteTrash:(id:string)=>{const item=characters.find(c=>c.id===id);if(item){trash.push(item);characters=characters.filter(c=>c!==item);}}};
 }
 
 describe('character library actions',()=>{
@@ -146,6 +147,16 @@ describe('character library actions',()=>{
   await act(async()=>{window.dispatchEvent(new Event('focus'));});
   await screen.findByRole('heading',{name:/One character/});
   expect(localStorage.getItem('character-forge:last-character')).toBeNull();
+ });
+ it('keeps focus in the dialog while trash is loading',async()=>{
+  const state=setup();render(<App/>);await screen.findByRole('heading',{name:'Alpha'});
+  state.holdTrash();fireEvent.click(screen.getByRole('button',{name:'Trash'}));
+  const dialog=await screen.findByRole('dialog',{name:'Trash'});
+  expect(document.activeElement).toBe(dialog);
+  fireEvent.keyDown(document,{key:'Tab'});
+  expect(document.activeElement).toBe(dialog);
+  state.releaseTrash();
+  await waitFor(()=>expect((within(dialog).getByRole('button',{name:'Close dialog'}) as HTMLButtonElement).disabled).toBe(false));
  });
  it('shows deletion failures inside the confirmation dialog',async()=>{
   const state=setup();state.failDelete();render(<App/>);await screen.findByRole('heading',{name:'Alpha'});

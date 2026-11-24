@@ -9,4 +9,4 @@
 .character-dialog-error{padding:12px;border:1px solid #775348;background:#372720;color:#efc6b9;border-radius:8px;margin-bottom:16px}
 .trash-list{list-style:none;padding:0;margin:0}
 .trash-list li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid #38434c}
-@media(max-width:720px){.project-list{overflow:visible;flex-wrap:wrap}.project-row{max-width:100%}}
+@media(max-width:720px){aside .project-list{overflow:visible;flex-wrap:wrap}.project-row{max-width:100%}}

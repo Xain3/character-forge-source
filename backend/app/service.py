@@ -155,11 +155,17 @@ def submit(s, project_id, ids, pipeline=False, missing_only=False, new_series=Fa
     return [serialize(r) for r in result]
 
 def refresh_dependencies(s):
+    projects = {}
     for r in records(s, 'run'):
-        project = s.get(Record, r.project_id, populate_existing=True)
-        if not project or project.body.get('trashed_at'): continue
-        b = deepcopy(r.body)
-        if b['status'] not in {'waiting', 'blocked'} or not b.get('parent_run_id'): continue
+        b = r.body
+        if b['status'] not in {'waiting', 'blocked'} or not b.get('parent_run_id'):
+            continue
+        if r.project_id not in projects:
+            projects[r.project_id] = s.get(Record, r.project_id, populate_existing=True)
+        project = projects[r.project_id]
+        if not project or project.body.get('trashed_at'):
+            continue
+        b = deepcopy(b)
         parent = get(s, b['parent_run_id'], 'run').body
         if parent['status'] in {'failed', 'cancelled', 'interrupted', 'blocked'}:
             b.update(status='blocked', message='Parent did not complete. Retry the parent to continue.')
