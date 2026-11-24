@@ -46,6 +46,7 @@ export function SizeControl({definition,value,onChange}:Props){
  const [custom,setCustom]=useState(()=>value!==undefined&&value!=='auto'&&!presets.includes(String(value)));
  const [filter,setFilter]=useState('');
  const [ratio,setRatio]=useState('');
+ useEffect(()=>{if(value==='auto'||value===undefined){setCustom(false);setRatio('');}},[value]);
  const check=useRef<HTMLSelectElement>(null);
  const errorId=useId();
  const parsed=dimensions(value);
