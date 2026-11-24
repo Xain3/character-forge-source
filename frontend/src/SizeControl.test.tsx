@@ -75,13 +75,44 @@ describe('size control',()=>{
   expect(validSize('1024x1024',{...flexible,pattern:'^1024x1024$'})).toBe(true);
   expect(validSize('auto',{...flexible,pattern:'^1024x1024$'})).toBe(false);
  });
- it('blocks custom resolutions outside an enum and omits unsupported Auto',()=>{
+ it('warns about unlisted enum sizes while blocking implausible dimensions',()=>{
   render(<Editor definition={{type:'enum',values:['1024x1024']}} initial="1024x1024"/>);
   expect(within(screen.getByLabelText('Resolution')).queryByRole('option',{name:'Auto'})).toBeNull();
   fireEvent.change(screen.getByLabelText('Resolution'),{target:{value:'custom'}});
   fireEvent.change(screen.getByLabelText('Width (px)'),{target:{value:'768'}});
-  expect(screen.getByRole('alert')).toHaveTextContent('one of the resolutions supported');
+  expect(screen.getByText(/generation will reject it/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Save'));
+  expect(screen.getByText('768x1024',{selector:'output'})).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Width (px)'),{target:{value:'1'}});
+  expect(screen.getByRole('alert')).toHaveTextContent('between 2 and 8192');
   expect(screen.getByLabelText('Resolution')).toBeInvalid();
+  fireEvent.change(screen.getByLabelText('Width (px)'),{target:{value:'1000000000'}});
+  expect(screen.getByLabelText('Resolution')).toBeInvalid();
+ });
+ it('filters presets and explains constraints encoded in the model pattern',()=>{
+  const definition={...flexible,pattern:'^(auto|1024x1024|1024x1536)$'};
+  render(<Editor definition={definition}/>);
+  const resolution=screen.getByLabelText('Resolution');
+  expect(within(resolution).getByRole('option',{name:'1024x1024'})).toBeInTheDocument();
+  expect(within(resolution).queryByRole('option',{name:'1536x1024'})).toBeNull();
+  fireEvent.change(resolution,{target:{value:'custom'}});
+  fireEvent.change(screen.getByLabelText('Width (px)'),{target:{value:'768'}});
+  fireEvent.change(screen.getByLabelText('Height (px)'),{target:{value:'1024'}});
+  expect(screen.getByRole('alert')).toHaveTextContent("matches the model's size pattern");
+  expect(resolution).toBeInvalid();
+ });
+ it('validates multiples and ratio restrictions from the image-size format',()=>{
+  expect(validSize('1024x1024',flexible)).toBe(true);
+  expect(validSize('1023x1024',flexible)).toBe(false);
+  expect(validSize('16x1024',flexible)).toBe(false);
+  expect(validSize('1024x3072',flexible)).toBe(true);
+  expect(validSize('1024x3088',flexible)).toBe(false);
+  render(<Editor initial="1024x1024"/>);
+  fireEvent.change(screen.getByLabelText('Resolution'),{target:{value:'custom'}});
+  fireEvent.change(screen.getByLabelText('Width (px)'),{target:{value:'1023'}});
+  expect(screen.getByRole('alert')).toHaveTextContent('positive multiples of 16');
+  fireEvent.change(screen.getByLabelText('Width (px)'),{target:{value:'16'}});
+  expect(screen.getByRole('alert')).toHaveTextContent('between 1:3 and 3:1');
  });
  it('edits and saves size through the existing card payload and validates advanced JSON',async()=>{
   const requests:{url:string;body:any}[]=[];

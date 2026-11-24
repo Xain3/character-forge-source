@@ -7,6 +7,10 @@ export type SizeDefinition = {type?:string;format?:string;pattern?:string;values
 const ratios=['1:1','3:4','4:3','9:16','16:9','2:3','3:2'];
 const curated=['1024x1024','768x1024','1024x768','576x1024','1024x576','1024x1536','1536x1024'];
 const dimensions=(value:unknown)=>typeof value==='string'?/^([0-9]+)x([0-9]+)$/.exec(value):null;
+const reasonableDimensions=(value:unknown)=>{
+ const match=dimensions(value);
+ return !!match&&[Number(match[1]),Number(match[2])].every(dimension=>Number.isSafeInteger(dimension)&&dimension>=2&&dimension<=8192);
+};
 
 export function supportsSize(definition:SizeDefinition|undefined){
  return !!definition&&((definition.type==='string'&&definition.format==='image_size')||
@@ -47,8 +51,10 @@ export function SizeControl({definition,value,onChange}:Props){
  const parsed=dimensions(value);
  const parts=typeof value==='string'?/^([0-9]*)x([0-9]*)$/.exec(value):null;
  const unchangedUnknown=value===initial.current&&value!==undefined&&value!=='auto'&&!parsed;
- const invalid=value!==undefined&&!unchangedUnknown&&(!validSize(value,definition)||(custom&&!!ratio&&(!parsed||!matchesRatio(String(value),ratio))));
- const message=invalid?t(custom&&ratio&&parsed&&validSize(value,definition)&&!matchesRatio(String(value),ratio)?'workspace.sizeControl.ratioError':definition.type==='enum'?'workspace.sizeControl.invalidEnum':'workspace.sizeControl.invalid'):'';
+ const unlisted=definition.type==='enum'&&!!parsed&&!validSize(value,definition);
+ const invalidDimensions=unlisted?!reasonableDimensions(value):!validSize(value,definition);
+ const invalid=value!==undefined&&!unchangedUnknown&&(invalidDimensions||(custom&&!!ratio&&(!parsed||!matchesRatio(String(value),ratio))));
+ const message=invalid?t(!invalidDimensions?'workspace.sizeControl.ratioError':definition.type==='enum'?'workspace.sizeControl.invalidEnum':definition.pattern?'workspace.sizeControl.invalidPattern':'workspace.sizeControl.invalid'):'';
  useEffect(()=>{check.current?.setCustomValidity(message);},[message]);
  const displayed=presets.filter(preset=>!filter||matchesRatio(preset,filter));
  const selection=custom?'custom':value===undefined?'':String(value);
@@ -69,6 +75,7 @@ export function SizeControl({definition,value,onChange}:Props){
    <label>{t('workspace.sizeControl.ratio')}<select value={ratio} onChange={e=>setRatio(e.target.value)}><option value="">{t('workspace.sizeControl.noRatio')}</option>{ratios.map(item=><option key={item} value={item}>{item}</option>)}</select></label>
    <div className="two-col"><label>{t('workspace.sizeControl.width')}<input type="number" min="1" step="1" value={parts?.[1]||''} onChange={e=>onChange(`${e.target.value}x${parts?.[2]||''}`)}/></label><label>{t('workspace.sizeControl.height')}<input type="number" min="1" step="1" value={parts?.[2]||''} onChange={e=>onChange(`${parts?.[1]||''}x${e.target.value}`)}/></label></div>
   </>}
+  {unlisted&&!invalid&&<p className="size-warning" role="status">{t('workspace.sizeControl.unlisted')}</p>}
   {message&&<p id={errorId} className="size-error" role="alert">{message}</p>}
  </section>;
 }
