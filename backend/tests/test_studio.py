@@ -588,6 +588,39 @@ def test_card_model_override_validation_and_clearing(client):
     cid = card(client, p, model_override='card-model')
     updated = client.put(f'/api/cards/{cid}', json={'title': 'Pose', 'prompt': 'Updated', 'model_override': ' '})
     assert updated.json()['model_override'] is None
+
+def test_card_export_options_are_validated_and_persisted(client):
+    p = project(client)
+    created = client.post(f'/api/projects/{p}/cards', json={'title': 'Pose'}).json()
+    assert created['export_options'] == {
+        'format': 'png', 'max_width': None, 'max_height': None,
+        'quality': 90, 'lossless': False, 'background': '#ffffff',
+    }
+
+    body = {key: value for key, value in created.items() if key not in ('id', 'created')}
+    body['export_options'] = {
+        'format': 'webp', 'max_width': 512, 'max_height': 768,
+        'quality': 75, 'lossless': True, 'background': '#112233',
+    }
+    updated = client.put(f"/api/cards/{created['id']}", json=body)
+    assert updated.status_code == 200
+    assert updated.json()['export_options'] == body['export_options']
+
+    body['title'] = 'Changed title'
+    updated = client.put(f"/api/cards/{created['id']}", json=body)
+    options = {
+        'format': 'jpeg', 'max_width': 300, 'max_height': None,
+        'quality': 80, 'lossless': False, 'background': '#112233',
+    }
+    saved = client.put(f"/api/cards/{created['id']}/export-options", json=options)
+    assert saved.status_code == 200
+    assert saved.json()['title'] == 'Changed title'
+    assert saved.json()['export_options'] == options
+
+    options['max_width'] = 8193
+    assert client.put(f"/api/cards/{created['id']}/export-options", json=options).status_code == 422
+    body['export_options']['max_width'] = 8193
+    assert client.put(f"/api/cards/{created['id']}", json=body).status_code == 422
 def test_origin_and_bad_image(client):
     assert client.post('/api/projects',json={'name':'bad'},headers={'Origin':'https://unrelated.example'}).status_code==403
     p=project(client)

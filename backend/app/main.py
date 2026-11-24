@@ -283,6 +283,16 @@ def edit_card(id: str, body: CardIn):
         validate_graph([{'id': c.id, **(body.model_dump() if c.id == id else c.body)} for c in records(s,'card',r.project_id)])
         if r.body != body.model_dump(): mark_project_edited(s, r.project_id)
         r.body = body.model_dump(); return serialize(r)
+@app.put('/api/cards/{id}/export-options')
+def edit_card_export_options(id: str, body: ExportSettings):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        card = get(s, id, 'card')
+        options = body.model_dump()
+        if card.body.get('export_options') != options:
+            mark_project_edited(s, card.project_id)
+            card.body = {**card.body, 'export_options': options}
+        return serialize(card)
 @app.post('/api/cards/{id}/preview/clear')
 def clear_card_preview(id: str, body: ClearPreviewIn):
     with Session.begin() as s:

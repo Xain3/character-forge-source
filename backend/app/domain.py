@@ -1,6 +1,7 @@
 from copy import deepcopy
 from pydantic import BaseModel, Field, ConfigDict, field_validator, StrictBool
 from typing import Literal
+from .image_export import ExportSettings
 
 PRESETS = {
     'Pose': 'Show the same character in a dynamic action pose. Preserve identity, anatomy, proportions, and signature details. Adapt naturally to non-humanoid anatomy.',
@@ -39,6 +40,7 @@ class CardIn(Strict):
     parent_id: str | None = None
     model_override: str | None = Field(default=None, max_length=120)
     tags: list[str] = Field(default_factory=list, max_length=50)
+    export_options: ExportSettings = Field(default_factory=ExportSettings)
     @field_validator('tags')
     @classmethod
     def normalize_tags(cls, values):
