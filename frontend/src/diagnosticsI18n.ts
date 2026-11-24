@@ -1,5 +1,5 @@
 import i18next from 'i18next';
-import en from './locales/en/diagnostics-en.json';
+import en from './locales/en/diagnostics.json';
 
 export const diagnosticLanguageKey='character-forge:diagnostic-language';
 export const diagnosticLanguages=['en'] as const;

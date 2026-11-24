@@ -1,9 +1,9 @@
 /// <reference types="vite/client" />
 import ts from 'typescript';
 import {describe,expect,it} from 'vitest';
-import en from './locales/en/en.json';
-import workspace from './locales/en/workspace-en.json';
-import components from './locales/en/components-en.json';
+import en from './locales/en/interface.json';
+import workspace from './locales/en/workspace.json';
+import components from './locales/en/components.json';
 
 const sources=import.meta.glob<string>('./*.{ts,tsx}',{query:'?raw',import:'default',eager:true});
 

@@ -1,8 +1,8 @@
 import i18next from 'i18next';
 import {initReactI18next} from 'react-i18next';
-import en from './locales/en/en.json';
-import workspace from './locales/en/workspace-en.json';
-import components from './locales/en/components-en.json';
+import en from './locales/en/interface.json';
+import workspace from './locales/en/workspace.json';
+import components from './locales/en/components.json';
 
 const i18n=i18next.createInstance();
 export const frontendLanguageKey='character-forge:frontend-language';
