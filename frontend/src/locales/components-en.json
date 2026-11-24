@@ -1,0 +1,100 @@
+{
+  "components": {
+    "layouts": {
+      "basic": "Basic",
+      "heading": "Layout templates",
+      "explanation": "Add a template's cards to this character, or save all current cards as a reusable layout. Pipeline connections are preserved.",
+      "choose": "Choose template",
+      "option_one": "{{name}} ({{formattedCount}} card)",
+      "option_other": "{{name}} ({{formattedCount}} cards)",
+      "add": "Add template cards",
+      "added": "Layout template cards added",
+      "confirmDelete": "Delete this saved layout template?",
+      "delete": "Delete template",
+      "saved": "Layout template saved",
+      "saveCurrent": "Save current cards as a layout template",
+      "name": "Template name",
+      "save": "Save template"
+    },
+    "savedCards": {
+      "heading": "Saved cards",
+      "explanation": "Save individual cards for reuse in any character. Saved connection metadata is informational only: connections are not restored when adding a card.",
+      "saved": "Card saved",
+      "chooseCurrent": "Choose a current card",
+      "choose": "Choose a card",
+      "save": "Save to library",
+      "empty": "No saved cards yet.",
+      "connection": "{{provider}} · Connection to {{title}} saved as metadata only; not restored.",
+      "added": "Saved card added without a connection",
+      "add": "Add card",
+      "confirmDelete": "Delete this saved card?",
+      "deleted": "Saved card deleted",
+      "delete": "Delete saved card"
+    },
+    "generation": {
+      "dateUnavailable": "Date unavailable",
+      "series": "Series {{series}}",
+      "seriesVersion": "Series {{series}} · v{{version}}",
+      "runHeading": "{{series}} {{status}}",
+      "runDetails": "{{series}} · {{status}}",
+      "thumbnail": "Series {{series}} v{{version}}",
+      "shortSeriesVersion": "S{{series}} · v{{version}}",
+      "shortVersion": "v{{version}}",
+      "status": {
+        "queued": "queued",
+        "waiting": "waiting",
+        "running": "running",
+        "completed": "completed",
+        "failed": "failed",
+        "cancelled": "cancelled",
+        "blocked": "blocked",
+        "interrupted": "interrupted"
+      },
+      "noImages": "No images available.",
+      "imageUnavailable": "Image unavailable",
+      "mainImage": "Main image",
+      "useMain": "Use as main image",
+      "historyFor": "Version history for {{title}}",
+      "historyTitle": "Version history",
+      "history": "History",
+      "historyHeading": "Version history: {{title}}",
+      "closeHistory": "Close version history",
+      "historyExplanation": "Choosing a main image only changes this card's preview. Saved images, prompts, and pipeline result selections are unchanged.",
+      "selectFailed": "Could not select the main image.",
+      "attempts_one": "Failed and cancelled attempts ({{formattedCount}})",
+      "attempts_other": "Failed and cancelled attempts ({{formattedCount}})",
+      "generate": "Generate",
+      "regenerate": "Regenerate",
+      "edit": "Edit image",
+      "generateHeading": "Generate: {{title}}",
+      "regenerateHeading": "Regenerate: {{title}}",
+      "editHeading": "Edit image: {{title}}",
+      "closeDialog": "Close generation dialog",
+      "generateExplanation": "Clear the card preview and generate using the current card prompt and project references. A new series starts at v1. Previous series and images stay in history and the gallery.",
+      "editSource": "Image to edit: {{title}}",
+      "editExplanation": "Only your edit instructions and this image will be sent, using its saved generation settings. The card prompt and other images will not be changed or reapplied.",
+      "startFailed": "Could not start generation.",
+      "instructions": "Edit instructions",
+      "instructionsPlaceholder": "E.g. Change only the cloak to blue; keep everything else unchanged.",
+      "startSeries": "Start new series",
+      "applyEdit": "Apply edit",
+      "readPrompt": "Read full prompt",
+      "emptyPrompt": "Add a prompt to shape this variation."
+    },
+    "models": {
+      "provider": "{{model}} · {{provider}}"
+    },
+    "selectedActions": {
+      "tagDescription_one": "Add a tag to {{formattedCount}} selected card.",
+      "tagDescription_other": "Add a tag to {{formattedCount}} selected cards.",
+      "deleteDescription_one": "Delete {{formattedCount}} selected card? Generated images and run history will remain.",
+      "deleteDescription_other": "Delete {{formattedCount}} selected cards? Generated images and run history will remain.",
+      "saveDescription_one": "Save {{formattedCount}} selected card to Saved cards.",
+      "saveDescription_other": "Save {{formattedCount}} selected cards to Saved cards."
+    },
+    "runAll": {
+      "existing_one": "{{existing}} of {{total}} card already has generated images. What would you like to do?",
+      "existing_other": "{{existing}} of {{total}} cards already have generated images. What would you like to do?"
+    }
+  }
+}

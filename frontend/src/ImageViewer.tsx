@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Download, Eraser, Grid2X2, Trash2, X} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
-import i18n from './i18n';
+import i18n, {interfaceError} from './i18n';
 import './image-viewer.css';
 
 type Props = {
@@ -18,7 +18,7 @@ export function ImageViewer({id,title,titleAccessory,toolbarActions,onClose,onCl
  const {t}=useTranslation(undefined,{i18n});
  const [confirm,setConfirm]=useState<'clear'|'delete'|null>(null);
  const [checkered,setCheckered]=useState(false);
- const [pending,setPending]=useState(false),[error,setError]=useState('');
+ const [pending,setPending]=useState(false),[error,setError]=useState<{value:unknown}|null>(null);
  const dialog=useRef<HTMLElement>(null);
  useEffect(()=>{
   const previous=document.activeElement instanceof HTMLElement?document.activeElement:null;
@@ -26,14 +26,14 @@ export function ImageViewer({id,title,titleAccessory,toolbarActions,onClose,onCl
   return ()=>previous?.focus();
  },[]);
  async function submit(){
-  setError('');setPending(true);
+  setError(null);setPending(true);
   try{if(confirm==='clear')await onClear();else if(confirm==='delete')await onDelete();onClose();}
-  catch(e){setError(e instanceof Error?e.message:t('imageViewer.updateFailed'));}
+  catch(e){setError({value:e});}
   finally{setPending(false);}
  }
  return <div className="overlay image-viewer-overlay"><section ref={dialog} className="modal image-viewer" role="dialog" aria-modal="true" aria-label={t('imageViewer.label',{title})} onKeyDown={e=>{
   if(!dialog.current?.contains(e.target as Node))return;
-  if(e.key==='Escape'&&!pending){e.stopPropagation();if(confirm){setConfirm(null);setError('');}else onClose();}
+  if(e.key==='Escape'&&!pending){e.stopPropagation();if(confirm){setConfirm(null);setError(null);}else onClose();}
   if(e.key==='Tab'){
    const buttons=Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href]')||[]);
    if(!buttons.length)return;
@@ -47,15 +47,15 @@ export function ImageViewer({id,title,titleAccessory,toolbarActions,onClose,onCl
     <button type="button" aria-label={t('imageViewer.background')} aria-pressed={checkered} title={t(checkered?'imageViewer.darkBackground':'imageViewer.checkeredBackground')} onClick={()=>setCheckered(!checkered)}><Grid2X2 size={16}/>{t('imageViewer.background')}</button>
     {toolbarActions}
     <a className="button" href={'/api/assets/'+id+'/file?download=true'}><Download size={16}/>{t('imageViewer.download')}</a>
-    <button type="button" disabled={pending} onClick={()=>{setError('');setConfirm('clear');}}><Eraser size={16}/>{t('imageViewer.clear')}</button>
-    <button type="button" className="danger" disabled={pending} onClick={()=>{setError('');setConfirm('delete');}}><Trash2 size={16}/>{t('imageViewer.delete')}</button>
+    <button type="button" disabled={pending} onClick={()=>{setError(null);setConfirm('clear');}}><Eraser size={16}/>{t('imageViewer.clear')}</button>
+    <button type="button" className="danger" disabled={pending} onClick={()=>{setError(null);setConfirm('delete');}}><Trash2 size={16}/>{t('imageViewer.delete')}</button>
     <button type="button" className="icon" aria-label={t('imageViewer.close')} disabled={pending} onClick={onClose}><X/></button>
    </div>
   </div>
   {confirm&&<div className="image-viewer-confirm" role="group" aria-label={t(confirm==='clear'?'imageViewer.confirmClear':'imageViewer.confirmDelete')}>
    <p>{t(confirm==='clear'?'imageViewer.clearDescription':'imageViewer.deleteDescription')}</p>
-   {error&&<div role="alert" className="alert">{error}</div>}
-   <div className="actions"><button type="button" disabled={pending} onClick={()=>{setConfirm(null);setError('');}}>{t('common.cancel')}</button><button type="button" className="danger" disabled={pending} onClick={()=>void submit()}>{t(confirm==='clear'?'imageViewer.clearPreview':'imageViewer.deleteImage')}</button></div>
+   {error&&<div role="alert" className="alert">{interfaceError(error.value,'imageViewer.updateFailed')}</div>}
+   <div className="actions"><button type="button" disabled={pending} onClick={()=>{setConfirm(null);setError(null);}}>{t('common.cancel')}</button><button type="button" className="danger" disabled={pending} onClick={()=>void submit()}>{t(confirm==='clear'?'imageViewer.clearPreview':'imageViewer.deleteImage')}</button></div>
   </div>}
   <div className={'image-viewer-image'+(checkered?' checkered':'')}><img src={'/api/assets/'+id+'/file'} alt={title}/></div>
  </section></div>;

@@ -52,8 +52,9 @@ For frontend development, run `npm run dev` in `frontend/`; its `/api` proxy con
 
 ## Localization
 
-The frontend is being migrated to i18next. The English message catalog is in
-`frontend/src/locales/en.json`; migrated components use `useTranslation` with
+The frontend interface uses i18next. The English interface catalog is in
+`frontend/src/locales/en.json`, `workspace-en.json`, and `components-en.json`
+(the latter two are also in `frontend/src/locales/`); components use `useTranslation` with
 the instance in `frontend/src/i18n.ts`. Use complete messages with named
 interpolation and i18next plural forms for new interface text, including
 accessible labels and errors displayed to users. Frontend console and log
@@ -62,9 +63,23 @@ messages use the separate `frontend/src/diagnosticsI18n.ts` instance and
 diagnostic languages are stored independently in the browser and take effect
 immediately. The diagnostic selector is hidden until debug mode is implemented.
 Backend-generated errors and messages remain in the backend language even when
-displayed by the interface. All three currently support only English. Most
-existing screens and backend-generated messages are not yet localized. User
-content and generation prompts are not translated.
+displayed by the interface. English is the only shipped interface locale;
+missing interface translations fall back to English. Dates, numbers and lists
+use the selected interface locale through the helpers in `frontend/src/i18n.ts`.
+Frontend-generated failures use interface messages; arbitrary backend/provider
+error details are displayed verbatim, never interpreted as translation keys.
+
+Intentionally untranslated content includes user-authored names, tags, aliases,
+instructions and prompts; built-in generation prompts; saved request snapshots;
+model IDs and product names; file formats, workflow node IDs/class names and
+custom parameter names; and external/provider descriptions and run messages.
+Browser-native file pickers and form-validation messages follow the browser/OS locale.
+Known application-controlled catalog parameter descriptions and status labels
+are mapped explicitly to interface messages. Unknown metadata stays verbatim.
+Backend messages currently remain as supplied (backend localization is not yet
+implemented); a missing/unreadable error detail uses an English-fallback
+interface error. Changing the interface language does not change backend or
+diagnostic preferences, prompts, request payloads or saved data.
 
 Configure `backend_language` and the default `frontend_language` in
 `common/config/config.json`; see `common/config/config.example.json`. If the
