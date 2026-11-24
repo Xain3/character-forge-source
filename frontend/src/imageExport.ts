@@ -1,0 +1,59 @@
+import {InterfaceError} from './i18n';
+
+export type ImageExportOptions = {
+ format:'original'|'png'|'jpeg'|'webp';
+ max_width:number|null;
+ max_height:number|null;
+ quality:number;
+ lossless:boolean;
+ background:string;
+};
+
+function attachmentFilename(header:string|null,fallback:string){
+ const extended=header?.match(/(?:^|;)\s*filename\*\s*=\s*(?:"([^"]*)"|([^;]*))/i);
+ let name:string|undefined;
+ if(extended){
+  const encoded=(extended[1]??extended[2]).trim().match(/^UTF-8'[^']*'(.*)$/i);
+  if(encoded)try{name=decodeURIComponent(encoded[1]);}catch{/* Fall back to the plain filename. */}
+ }
+ if(!name){
+  const plain=header?.match(/(?:^|;)\s*filename\s*=\s*(?:"((?:\\.|[^"])*)"|([^;]*))/i);
+  name=plain?.[1]?.replace(/\\(.)/g,'$1')??plain?.[2]?.trim();
+ }
+ return name?.replace(/[/\\\u0000-\u001f\u007f]/g,'_').trim()||fallback;
+}
+
+export async function downloadImageExport(id:string,options:ImageExportOptions,signal:AbortSignal){
+ let response:Response;
+ try{
+  response=await fetch('/api/assets/'+encodeURIComponent(id)+'/export',{
+   method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(options),signal,
+  });
+ }catch{throw new InterfaceError('imageExport.failed');}
+ if(!response.ok){
+  const body=await response.json().catch(()=>null);
+  if(body?.detail!=null)throw new Error(typeof body.detail==='string'?body.detail:JSON.stringify(body.detail));
+  throw new InterfaceError(response.status===503?'imageExport.busy':'imageExport.failed');
+ }
+ let url:string|undefined;
+ let link:HTMLAnchorElement|undefined;
+ try{
+  const type=response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
+  const extension=type==='image/png'?'png':type==='image/jpeg'?'jpg':type==='image/webp'?'webp':null;
+  if(!extension)throw new InterfaceError('imageExport.invalidResponse');
+  const blob=await response.blob();
+  if(signal.aborted)return;
+  url=URL.createObjectURL(blob);
+  link=document.createElement('a');
+  link.href=url;
+  link.download=attachmentFilename(response.headers.get('Content-Disposition'),'image.'+extension);
+  document.body.appendChild(link);
+  link.click();
+ }catch(error){
+  throw error instanceof InterfaceError?error:new InterfaceError('imageExport.failed');
+ }finally{
+  link?.remove();
+  // Give the browser time to consume the URL before releasing its backing blob.
+  if(url){const downloadUrl=url;window.setTimeout(()=>URL.revokeObjectURL(downloadUrl),60_000);}
+ }
+}

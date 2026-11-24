@@ -1,4 +1,25 @@
 {
+ "imageExport":{
+  "options":"Export options",
+  "format":"Format",
+  "original":"Original format (PNG, JPEG or WebP only)",
+  "png":"PNG",
+  "jpeg":"JPEG",
+  "webp":"WebP",
+  "width":"Maximum width (px)",
+  "height":"Maximum height (px)",
+  "quality":"Lossy quality: {{quality}}",
+  "lossless":"Lossless WebP (WebP only; ignores quality)",
+  "background":"JPEG background",
+  "dimensionsHelp":"Fit the entire oriented image without cropping or upscaling. Optional bounds: 1–8192 px each; leave both blank to preserve dimensions.",
+  "processingHelp":"Re-encoded; metadata stripped, ICC profile retained when possible. First frame only. Input/output limits: 40 MP and 64 MiB; source longest side ≤8192 px. If busy (503), retry. For other source formats, choose PNG, JPEG or WebP.",
+  "download":"Export image",
+  "pending":"Preparing export…",
+  "invalidDimensions":"Enter whole-number dimensions from 1 to 8192, or leave them blank.",
+  "failed":"Could not export the image. Please retry.",
+  "busy":"Image export is busy (503). Please retry.",
+  "invalidResponse":"The server did not return a PNG, JPEG or WebP image. Please retry."
+ },
   "common": {
     "pageTitle": "Character Forge — TTRPG asset studio",
     "unknownDate": "Unknown date",

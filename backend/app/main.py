@@ -10,10 +10,14 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from uuid import uuid4
 from pathlib import Path
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from typing import Any
+from urllib.parse import quote
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request, Body
+from fastapi.responses import FileResponse, StreamingResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageDraw, ImageOps, ImageColor
+from pydantic import ValidationError
+from .image_export import ExportSettings, ImageExportError, ImageExportBusy, export_image
 from .db import Session, Record, records, serialize, DATA, ROOT
 from .domain import *
 from .service import ACTIVE, get, settings, snapshot, submit, refresh_dependencies, mark_project_edited, managed_models, effective_openai_default, is_hidden_model, model_preferences
@@ -526,6 +530,34 @@ def asset_file(id: str, download: bool = False):
         a = get(s,id,'asset')
         if a.body['role'] == 'deleted': raise HTTPException(404, 'asset not found')
         return FileResponse(DATA/'assets'/a.body['path'], filename=(safe(a.body['name'])+Path(a.body['path']).suffix) if download else None)
+@app.post('/api/assets/{id}/export')
+def export_asset(id: str, body: Any = Body(...)):
+    try:
+        options = ExportSettings.model_validate(body)
+    except ValidationError:
+        raise HTTPException(400, 'Invalid export settings. Use a supported format, positive integer bounds up to 8192, quality 1–100, a boolean lossless value, and a #RRGGBB background; no extra fields.')
+    with Session() as s:
+        asset = get(s, id, 'asset')
+        if asset.body['role'] == 'deleted': raise HTTPException(404, 'asset not found')
+        path = DATA / 'assets' / asset.body['path']
+        name = asset.body.get('name') or 'asset'
+    try:
+        with path.open('rb') as source:
+            result = export_image(source, options)
+    except FileNotFoundError:
+        raise HTTPException(404, 'asset not found')
+    except ImageExportBusy as exc:
+        raise HTTPException(503, str(exc))
+    except ImageExportError as exc:
+        raise HTTPException(400, str(exc))
+    except OSError:
+        raise HTTPException(400, 'Unable to read the source image.')
+    stem = safe(Path(name.replace('\\', '/')).stem).strip(' .') or 'asset'
+    filename = f'{stem}-export-{result.width}x{result.height}.{result.extension}'
+    disposition = f"attachment; filename*=UTF-8''{quote(filename, safe='')}"
+    return Response(result.data, media_type=result.media_type, headers={
+        'Content-Disposition': disposition, 'Cache-Control': 'no-store',
+    })
 @app.delete('/api/assets/{id}')
 def delete_output(id: str):
     with Session.begin() as s:

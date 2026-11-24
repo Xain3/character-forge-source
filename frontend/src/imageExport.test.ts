@@ -1,0 +1,71 @@
+// @vitest-environment jsdom
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {downloadImageExport,type ImageExportOptions} from './imageExport';
+import {InterfaceError,interfaceError} from './i18n';
+
+const options:ImageExportOptions={format:'png',max_width:null,max_height:null,quality:90,lossless:false,background:'#ffffff'};
+let click:ReturnType<typeof vi.spyOn>;
+let downloaded:{name:string;href:string;connected:boolean}[];
+beforeEach(()=>{
+ downloaded=[];
+ vi.useFakeTimers();
+ vi.stubGlobal('fetch',vi.fn());
+ vi.stubGlobal('URL',Object.assign(class{}, {createObjectURL:vi.fn(()=>'blob:export'),revokeObjectURL:vi.fn()}));
+ click=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(function(this:HTMLAnchorElement){downloaded.push({name:this.download,href:this.href,connected:this.isConnected});});
+});
+afterEach(()=>{vi.runOnlyPendingTimers();vi.useRealTimers();vi.restoreAllMocks();vi.unstubAllGlobals();});
+function response(type='image/png',disposition:string|null=null){
+ return {ok:true,headers:new Headers({'Content-Type':type,...(disposition?{'Content-Disposition':disposition}:{})}),blob:vi.fn(async()=>new Blob(['image'],{type}))};
+}
+describe('image export download',()=>{
+ it.each([
+  ['image/png','attachment; filename="plain.png"','plain.png'],
+  ['image/jpeg',`attachment; filename="fallback.jpg"; filename*=UTF-8''caf%C3%A9.jpg`,'café.jpg'],
+  ['image/webp; charset=binary','attachment; filename=unquoted.webp','unquoted.webp'],
+  ['image/jpeg',`attachment; filename="fallback.jpg"; filename*=UTF-8''%ZZ`,'fallback.jpg'],
+  ['image/webp',null,'image.webp'],
+ ])('downloads %s using its attachment filename',async(type,header,name)=>{
+  vi.mocked(fetch).mockResolvedValue(response(type,header) as unknown as Response);
+  const controller=new AbortController();
+  await downloadImageExport('a/b',options,controller.signal);
+  expect(fetch).toHaveBeenCalledWith('/api/assets/a%2Fb/export',expect.objectContaining({method:'POST',body:JSON.stringify(options),signal:controller.signal}));
+  expect(downloaded).toEqual([{name,href:'blob:export',connected:true}]);
+  expect(document.querySelector('a[download]')).toBeNull();
+  expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(60_000);
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:export');
+ });
+ it('rejects unexpected content types before allocating a URL',async()=>{
+  vi.mocked(fetch).mockResolvedValue(response('text/html') as unknown as Response);
+  await expect(downloadImageExport('a',options,new AbortController().signal)).rejects.toMatchObject({key:'imageExport.invalidResponse'});
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
+ });
+ it('preserves backend detail and reports busy without detail',async()=>{
+  vi.mocked(fetch).mockResolvedValue({ok:false,status:400,json:async()=>({detail:'Unsupported source; choose PNG.'})} as Response);
+  await expect(downloadImageExport('a',options,new AbortController().signal)).rejects.toThrow('Unsupported source; choose PNG.');
+  vi.mocked(fetch).mockResolvedValue({ok:false,status:503,json:async()=>({})} as Response);
+  await expect(downloadImageExport('a',options,new AbortController().signal)).rejects.toMatchObject({key:'imageExport.busy'});
+ });
+ it('localizes network and browser download failures and still cleans up',async()=>{
+  vi.mocked(fetch).mockRejectedValue(new TypeError('network secret'));
+  try{await downloadImageExport('a',options,new AbortController().signal);}catch(error){
+   expect(error).toBeInstanceOf(InterfaceError);
+   expect(interfaceError(error)).toBe('Could not export the image. Please retry.');
+  }
+  vi.mocked(fetch).mockResolvedValue(response() as unknown as Response);
+  click.mockImplementation(()=>{throw new Error('browser failure');});
+  await expect(downloadImageExport('a',options,new AbortController().signal)).rejects.toBeInstanceOf(InterfaceError);
+  expect(document.querySelector('a[download]')).toBeNull();
+  vi.runOnlyPendingTimers();
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:export');
+ });
+ it('does not download after cancellation while reading the response',async()=>{
+  const controller=new AbortController();
+  const result=response();
+  result.blob.mockImplementation(async()=>{controller.abort();return new Blob();});
+  vi.mocked(fetch).mockResolvedValue(result as unknown as Response);
+  await downloadImageExport('a',options,controller.signal);
+  expect(click).not.toHaveBeenCalled();
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
+ });
+});

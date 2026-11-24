@@ -3,6 +3,7 @@ import {Download, Eraser, Grid2X2, Trash2, X} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
 import i18n, {interfaceError} from './i18n';
 import './image-viewer.css';
+import {ImageExport} from './ImageExport';
 
 type Props = {
  id:string;
@@ -47,6 +48,7 @@ export function ImageViewer({id,title,titleAccessory,toolbarActions,onClose,onCl
     <button type="button" aria-label={t('imageViewer.background')} aria-pressed={checkered} title={t(checkered?'imageViewer.darkBackground':'imageViewer.checkeredBackground')} onClick={()=>setCheckered(!checkered)}><Grid2X2 size={16}/>{t('imageViewer.background')}</button>
     {toolbarActions}
     <a className="button" href={'/api/assets/'+id+'/file?download=true'}><Download size={16}/>{t('imageViewer.download')}</a>
+    <ImageExport id={id}/>
     <button type="button" disabled={pending} onClick={()=>{setError(null);setConfirm('clear');}}><Eraser size={16}/>{t('imageViewer.clear')}</button>
     <button type="button" className="danger" disabled={pending} onClick={()=>{setError(null);setConfirm('delete');}}><Trash2 size={16}/>{t('imageViewer.delete')}</button>
     <button type="button" className="icon" aria-label={t('imageViewer.close')} disabled={pending} onClick={onClose}><X/></button>

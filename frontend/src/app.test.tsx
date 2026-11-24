@@ -6,6 +6,35 @@ import {App} from './main';
 import diagnosticsI18n from './diagnosticsI18n';
 afterEach(()=>{cleanup();vi.unstubAllGlobals();window.localStorage.clear();});
 describe('character workspace',()=>{
+ it('offers gallery export options separately without changing the original download link',async()=>{
+  const requests:{url:string;options:any}[]=[];
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options:any={})=>{
+   requests.push({url,options});
+   if(url==='/api/assets/source/export')return {ok:false,status:503,json:async()=>({detail:'Export capacity reached; please retry.'})};
+   const data=url==='/api/presets'?{}:url==='/api/settings'?{instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:true}:url==='/api/projects'?[{id:'p',name:'Thalia'}]:url==='/api/projects/p'?{id:'p',name:'Thalia',instructions:'',cards:[],assets:[{id:'source',name:'Artwork.png',role:'source'}],runs:[]}:[];
+   return {ok:true,json:async()=>data};
+  }));
+  render(<App/>);
+  await screen.findByRole('heading',{name:'Thalia'});
+  fireEvent.click(screen.getByRole('button',{name:/Asset gallery/}));
+  const link=screen.getByRole('link',{name:'Download Artwork.png'});
+  expect(link.getAttribute('href')).toBe('/api/assets/source/file?download=true');
+  const trigger=screen.getByRole('button',{name:'Export options'});
+  expect(link.nextElementSibling).toBe(trigger);
+  trigger.focus();fireEvent.click(trigger);
+  const dialog=screen.getByRole('dialog',{name:'Export options'});
+  expect(requests.some(request=>request.url.endsWith('/export'))).toBe(false);
+  fireEvent.change(within(dialog).getByLabelText('Format'),{target:{value:'jpeg'}});
+  fireEvent.change(within(dialog).getByLabelText('Maximum width (px)'),{target:{value:'300'}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Export image'}));
+  expect((await screen.findByRole('alert')).textContent).toBe('Export capacity reached; please retry.');
+  const request=requests.find(request=>request.url==='/api/assets/source/export')!;
+  expect(JSON.parse(request.options.body)).toEqual({format:'jpeg',max_width:300,max_height:null,quality:90,lossless:false,background:'#ffffff'});
+  fireEvent.keyDown(within(dialog).getByLabelText('Format'),{key:'Escape'});
+  expect(document.activeElement).toBe(trigger);
+  expect(link.getAttribute('href')).toBe('/api/assets/source/file?download=true');
+ });
  it.each([
   ['last_opened','second','Second'],
   ['last_edited','second','First'],

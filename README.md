@@ -152,6 +152,49 @@ Only connect actual image-conditioning inputs to image roles; the application ca
 
 The worker follows ComfyUI WebSocket events for node progress and available image previews, with history polling for output retrieval and as a fallback if WebSockets are unavailable. Reported percentages describe the current node, not the entire workflow. Cancelling removes queued ComfyUI jobs by ID, but does not interrupt a shared server’s active generation. Cancelling hosted work also cannot guarantee the provider stops billing/execution.
 
+## Image downloads and export options
+
+**Download** in the gallery and image viewer still downloads the stored file
+byte-for-byte. The separate **Export options** action creates a new download;
+it never changes the stored original, saved settings, or generation history.
+
+- Choose PNG (default), JPEG, WebP, or Original format. Exporting always
+  re-encodes the image, including Original format, which retains the detected
+  PNG/JPEG/WebP format rather than the source filename extension. Other source
+  formats cannot be retained: choose PNG, JPEG, or WebP instead.
+- Maximum width and height are optional positive whole numbers, up to 8192
+  pixels each. Leave either blank for no constraint on that axis, or both blank
+  to keep the oriented image's dimensions. Resizing fits the entire image
+  within the supplied bounds while preserving aspect ratio, without cropping,
+  distortion, or upscaling. For example, a 1200×800 image bounded by 600×600
+  exports at 600×400; a 400×800 image bounded by width 1000 stays 400×800.
+- JPEG and lossy WebP use a quality setting from 1–100 (default 90). WebP also
+  offers lossless encoding. PNG is lossless. JPEG composites transparency over
+  white by default; use the background color picker to choose another color.
+  PNG and WebP retain transparency.
+- Exports apply EXIF orientation, remove personal metadata (including EXIF,
+  XMP, and comments), and retain the ICC color profile where the encoder
+  supports it. An export of an animated/multi-frame source uses only its first
+  frame. Original downloads retain all original metadata and frames.
+- Export filenames use `<name>-export-<width>x<height>.png`, `.jpg`, or `.webp`,
+  with unsafe filename characters removed. The response's media type and
+  extension match the encoded file.
+
+Conversion is local to the backend and limited to 40 million decoded pixels,
+8192 pixels per source dimension, and 64 MiB each for source and output files.
+Only one conversion runs at a time per API process; a busy response asks you to
+retry. Invalid settings, unsupported
+original formats, corrupt/missing images, resource limits, and encoder failures
+are reported without replacing the original download or modifying source data.
+The options remain available to correct settings and retry.
+
+The reusable conversion service is `backend/app/image_export.py`; the single-image
+HTTP entry point is `POST /api/assets/{id}/export`, with JSON fields `format`,
+`max_width`, `max_height`, `quality`, `lossless`, and `background`. Omitted bounds
+default to `null`; other defaults are PNG, 90, false, and `#ffffff`.
+The original `GET /api/assets/{id}/file?download=true` path is unchanged.
+Batch download and generative upscaling are not implemented.
+
 ## Persistence and operation
 
 SQLite metadata and uploaded/generated images live in `data/` (override using `DATA_DIR`). Back up this entire directory while the app and worker are stopped. Snapshots store inputs and parameters without API keys. Detached references remain on disk so historical runs stay usable. Alembic owns schema upgrades. Run only one worker per data directory; an exclusive filesystem lock enforces this. In-flight runs become interrupted after a worker restart and require explicit retry. Pending runs resume.
