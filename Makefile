@@ -1,16 +1,45 @@
-.PHONY: run build start start-build stop
+PY := ./.venv/bin/python
+STUDIO := $(PY) ./common/scripts/studio.py
+RUN_TEST := $(PY) ./common/scripts/run_test.py
 
-run:
+.DEFAULT_GOAL := help
+.PHONY: help run build start start-build stop \
+	test \
+	install-deps install-deps-node install-all-deps
+
+help: ## Show this help
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
+
+# Run
+run: ## Start the worker only
 	bash ./run.sh
 
-build:
-	./.venv/bin/python ./common/scripts/studio.py
+build: ## Build frontend, migrate, start the API only
+	$(STUDIO)
 
-start:
-	./.venv/bin/python ./common/scripts/studio.py --with-worker --skip-build
+start: ## Migrate and start API + worker (existing frontend build)
+	$(STUDIO) --with-worker --skip-build
 
-start-build:
-	./.venv/bin/python ./common/scripts/studio.py --with-worker
+start-build: ## Build frontend, migrate, start API + worker
+	$(STUDIO) --with-worker
 
-stop:
+stop: ## Stop this checkout's processes
 	python3 ./common/scripts/stop_studio.py
+
+# Test
+test: ## Run tests: all by default; ARGS="--backend", "--frontend" or file paths
+	$(RUN_TEST) $(ARGS)
+
+# Dependencies
+install-deps: ## Sync Python deps from uv.lock and report issues
+	uv sync --locked
+	uv pip check
+	-uv pip list --outdated
+
+install-deps-node: ## Install frontend deps and report issues
+	cd frontend && npm install
+	-cd frontend && npm outdated
+	-cd frontend && npm audit
+	cd frontend && npm list --depth=0
+
+install-all-deps: install-deps install-deps-node ## Install all dependencies
