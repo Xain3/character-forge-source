@@ -17,11 +17,13 @@ from .domain import *
 from .service import get, settings, snapshot, submit, refresh_dependencies, mark_project_edited, managed_models, effective_openai_default, is_hidden_model, model_preferences
 from . import providers
 from .model_catalog import get_catalog, parameter_definitions
+from .config import load_config
 
 @asynccontextmanager
 async def lifespan(app):
     from alembic.config import Config
     from alembic import command
+    app.state.language_config = load_config()
     command.upgrade(Config(str(ROOT / 'backend' / 'alembic.ini')), 'head')
     yield
 app = FastAPI(title='Character Forge', lifespan=lifespan)
@@ -42,6 +44,9 @@ async def local_origin(request: Request, call_next):
 
 @app.get('/api/health')
 def health(): return {'status': 'ok'}
+@app.get('/api/frontend-config')
+def frontend_config(request: Request):
+    return {'frontend_language': request.app.state.language_config.frontend_language}
 @app.get('/api/presets')
 def presets(): return PRESETS
 @app.get('/api/settings')

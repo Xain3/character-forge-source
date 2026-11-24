@@ -1,5 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Bookmark, ChevronDown, Layers, Tag, Trash2, X} from 'lucide-react';
+import {useTranslation} from 'react-i18next';
+import i18n from './i18n';
 import './selected-card-actions.css';
 
 type Props = {
@@ -14,6 +16,7 @@ type Props = {
 
 type Dialog = 'tag'|'delete'|'save'|'template';
 export function SelectedCardActions({selected,cards,busy,onTag,onDelete,onSaveCards,onSaveTemplate}:Props){
+ const {t}=useTranslation(undefined,{i18n});
  const [open,setOpen]=useState(false),[dialog,setDialog]=useState<Dialog|null>(null);
  const [tag,setTag]=useState(''),[name,setName]=useState(''),[parentPolicy,setParentPolicy]=useState<''|'include'|'disconnect'>(''),[connection,setConnection]=useState<'include'|'omit'|''>(''),[pending,setPending]=useState(false),[error,setError]=useState('');
  const menu=useRef<HTMLDivElement>(null);
@@ -36,32 +39,32 @@ export function SelectedCardActions({selected,cards,busy,onTag,onDelete,onSaveCa
    else if(dialog==='save')await onSaveCards(connection==='include');
    else if(dialog==='template')await onSaveTemplate(name.trim(),externalParents.length?(parentPolicy||'require_selected'):'require_selected');
    setDialog(null);setTag('');setName('');
-  }catch(e){setError(e instanceof Error?e.message:'Could not update selected cards.');}
+  }catch(e){setError(e instanceof Error?e.message:t('selectedActions.updateFailed'));}
   finally{setPending(false);}
  }
  function showDialog(next:Dialog){setOpen(false);setError('');setName('');setParentPolicy('');setConnection('');setDialog(next);}
- const title=dialog==='tag'?'Add tag to selected cards':dialog==='delete'?'Delete selected cards?':dialog==='save'?'Save cards':'Save cards as new template';
- const submitLabel=dialog==='tag'?'Add tag':dialog==='delete'?'Delete cards':dialog==='save'?'Save cards':'Save template';
+ const title=t(dialog==='tag'?'selectedActions.tagTitle':dialog==='delete'?'selectedActions.deleteTitle':dialog==='save'?'selectedActions.save':'selectedActions.templateTitle');
+ const submitLabel=t(dialog==='tag'?'selectedActions.addTag':dialog==='delete'?'selectedActions.deleteCards':dialog==='save'?'selectedActions.save':'selectedActions.saveTemplate');
  const invalid=dialog==='tag'&&!tag.trim()||dialog==='template'&&(!name.trim()||!!externalParents.length&&!parentPolicy)||dialog==='save'&&hasConnections&&!connection;
  return <>
   <div className="selected-actions" ref={menu}>
-   <button type="button" className="secondary selected-actions-trigger" aria-label="Selected card actions" aria-expanded={open} aria-haspopup="menu" disabled={busy||!selected.length} onClick={()=>setOpen(!open)}><ChevronDown size={16}/></button>
+   <button type="button" className="secondary selected-actions-trigger" aria-label={t('selectedActions.actions')} aria-expanded={open} aria-haspopup="menu" disabled={busy||!selected.length} onClick={()=>setOpen(!open)}><ChevronDown size={16}/></button>
    {open&&<div className="selected-actions-menu" role="menu">
-    <button type="button" role="menuitem" onClick={()=>showDialog('tag')}><Tag size={15}/>Add tag</button>
-    <button type="button" role="menuitem" onClick={()=>showDialog('template')}><Layers size={15}/>Save cards as new template</button>
-    <button type="button" role="menuitem" onClick={()=>showDialog('save')}><Bookmark size={15}/>Save cards</button>
-    <button type="button" role="menuitem" onClick={()=>showDialog('delete')}><Trash2 size={15}/>Delete selected</button>
+    <button type="button" role="menuitem" onClick={()=>showDialog('tag')}><Tag size={15}/>{t('selectedActions.addTag')}</button>
+    <button type="button" role="menuitem" onClick={()=>showDialog('template')}><Layers size={15}/>{t('selectedActions.templateTitle')}</button>
+    <button type="button" role="menuitem" onClick={()=>showDialog('save')}><Bookmark size={15}/>{t('selectedActions.save')}</button>
+    <button type="button" role="menuitem" onClick={()=>showDialog('delete')}><Trash2 size={15}/>{t('selectedActions.deleteSelected')}</button>
    </div>}
   </div>
   {dialog&&<div className="overlay"><section className="modal" role="dialog" aria-modal="true" aria-labelledby="selected-actions-title" onKeyDown={e=>{if(e.key==='Escape'&&!pending)setDialog(null);}}>
-   <div className="modal-heading"><h2 id="selected-actions-title">{title}</h2><button type="button" className="icon" aria-label="Close dialog" disabled={pending} onClick={()=>setDialog(null)}><X/></button></div>
-   <p>{dialog==='tag'?`Add a tag to ${selected.length} selected ${selected.length===1?'card':'cards'}.`:dialog==='delete'?`Delete ${selected.length} selected ${selected.length===1?'card':'cards'}? Generated images and run history will remain.`:dialog==='save'?`Save ${selected.length} selected ${selected.length===1?'card':'cards'} to Saved cards.`:'Save the selected cards as a template and add them to Saved cards. Connections within the template are preserved.'}</p>
+   <div className="modal-heading"><h2 id="selected-actions-title">{title}</h2><button type="button" className="icon" aria-label={t('common.closeDialog')} disabled={pending} onClick={()=>setDialog(null)}><X/></button></div>
+   <p>{t(dialog==='tag'?'selectedActions.tagDescription':dialog==='delete'?'selectedActions.deleteDescription':dialog==='save'?'selectedActions.saveDescription':'selectedActions.templateDescription',{count:selected.length})}</p>
    {error&&<div role="alert" className="alert">{error}</div>}
    <form onSubmit={e=>{e.preventDefault();void submit();}}>
-    {dialog==='tag'&&<label>Tag<input autoFocus required maxLength={40} value={tag} onChange={e=>setTag(e.target.value)} placeholder="E.g. favorites"/></label>}
-    {dialog==='template'&&<><label>Template name<input autoFocus required maxLength={120} value={name} onChange={e=>setName(e.target.value)} placeholder="Template name"/></label>{externalParents.length>0&&<label>Unselected parent cards<select required value={parentPolicy} onChange={e=>setParentPolicy(e.target.value as ''|'include'|'disconnect')}><option value="">Choose how to handle parents</option><option value="include">Include and save parents and their ancestors</option><option value="disconnect">Disconnect unselected parents in the template</option></select><span className="muted">Unselected parents of: {externalParents.map(card=>card.title).join(', ')}.</span></label>}</>}
-    {dialog==='save'&&hasConnections&&<label>Save connections<select required value={connection} onChange={e=>setConnection(e.target.value as ''|'include'|'omit')}><option value="">Choose how to save</option><option value="include">Save connections as metadata only (not functional)</option><option value="omit">Save without connections</option></select><span className="muted">Adding a saved card never restores its connection.</span></label>}
-    <div className="modal-actions"><button type="button" disabled={pending} onClick={()=>setDialog(null)}>Cancel</button><button className={dialog==='delete'?'danger':'primary'} disabled={pending||busy||invalid}>{submitLabel}</button></div>
+    {dialog==='tag'&&<label>{t('selectedActions.tag')}<input autoFocus required maxLength={40} value={tag} onChange={e=>setTag(e.target.value)} placeholder={t('selectedActions.tagPlaceholder')}/></label>}
+    {dialog==='template'&&<><label>{t('selectedActions.templateName')}<input autoFocus required maxLength={120} value={name} onChange={e=>setName(e.target.value)} placeholder={t('selectedActions.templateName')}/></label>{externalParents.length>0&&<label>{t('selectedActions.unselectedParents')}<select required value={parentPolicy} onChange={e=>setParentPolicy(e.target.value as ''|'include'|'disconnect')}><option value="">{t('selectedActions.chooseParents')}</option><option value="include">{t('selectedActions.includeParents')}</option><option value="disconnect">{t('selectedActions.disconnectParents')}</option></select><span className="muted">{t('selectedActions.parentsOf',{titles:new Intl.ListFormat(i18n.resolvedLanguage).format(externalParents.map(card=>card.title))})}</span></label>}</>}
+    {dialog==='save'&&hasConnections&&<label>{t('selectedActions.saveConnections')}<select required value={connection} onChange={e=>setConnection(e.target.value as ''|'include'|'omit')}><option value="">{t('cardOptions.chooseSave')}</option><option value="include">{t('selectedActions.connectionsMetadata')}</option><option value="omit">{t('selectedActions.withoutConnections')}</option></select><span className="muted">{t('cardOptions.connectionExplanation')}</span></label>}
+    <div className="modal-actions"><button type="button" disabled={pending} onClick={()=>setDialog(null)}>{t('common.cancel')}</button><button className={dialog==='delete'?'danger':'primary'} disabled={pending||busy||invalid}>{submitLabel}</button></div>
    </form>
   </section></div>}
  </>;

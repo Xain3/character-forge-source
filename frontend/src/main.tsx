@@ -1,4 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
+import i18n, {applyFrontendDefault} from './i18n';
 import {createRoot} from 'react-dom/client';
 import {Flame, Plus, Play, Settings, Layers, Image as ImageIcon, Download, X, Upload, WandSparkles, Check, Trash2, RefreshCw, CircleHelp, Info} from 'lucide-react';
 import {ModelManager} from './ModelManager';
@@ -7,6 +8,8 @@ import {RunAllButton} from './RunAllButton';
 import {ImageViewer} from './ImageViewer';
 import {SelectedCardActions} from './SelectedCardActions';
 import {CardOptions} from './CardOptions';
+import {LanguageSettings} from './LanguageSettings';
+import diagnosticsI18n from './diagnosticsI18n';
 import {cardMainImage, generationSeries, generationVersions} from './versions';
 import {GenerationControls, PromptPreview, VersionHistory} from './GenerationControls';
 import {assetGenerationRun, GenerationDetails} from './GenerationDetails';
@@ -42,7 +45,7 @@ export function App(){
  async function openProject(id:string){const version=++navigation.current;activeProject.current=id;setViewing(null);setSelected([]);setTab('board');await refresh(id);if(version===navigation.current)window.localStorage.setItem(lastCharacterKey,id);}
  function goHome(){navigation.current++;activeProject.current=null;setProject(null);setViewing(null);setSelected([]);setTab('board');setNotice('');}
  useEffect(()=>{const version=navigation.current;void act(async()=>{setPresets(await api('/presets'));setWorkflows(await api('/workflows'));const config:StudioSettings=await api('/settings');setSettings(config);setProviders(await api('/providers'));const p:ProjectSummary[]=await api('/projects');setProjects(p);const page=startupPage(config);if(p.length&&page!=='home'&&version===navigation.current){const lastId=window.localStorage.getItem(lastCharacterKey);const target=page==='last_edited'?p.reduce((latest,item)=>(item.last_edited_at||item.created||'')>(latest.last_edited_at||latest.created||'')?item:latest):p.find(p=>p.id===lastId)||p[0];await openProject(target.id);}});},[]);
- useEffect(()=>{if(!project)return;const es=new EventSource('/api/events/'+project.id);es.onmessage=()=>{if(activeProject.current===project.id)void refresh(project.id).catch(()=>{});};return()=>es.close();},[project?.id]);
+ useEffect(()=>{if(!project)return;const es=new EventSource('/api/events/'+project.id);es.onmessage=()=>{if(activeProject.current===project.id)void refresh(project.id).catch(error=>console.error(diagnosticsI18n.t('projectRefreshFailed'),error));};return()=>es.close();},[project?.id]);
  useEffect(()=>{if(project)setSelected(ids=>ids.filter(id=>project.cards.some(card=>card.id===id)));},[project]);
  function newCard(){const parameters=openaiParameterDefaults(settings.openai_model||defaultModel);setCard({id:'',title:preset,prompt:presets[preset]||'',provider:'openai',parameters,workflow_id:null,parent_id:null});setParams(JSON.stringify(parameters));setModal('card');}
  function editCard(c:Card){const {cleared_output_ids,main_image_id,...editable}=c;setCard(editable);setParams(JSON.stringify(c.parameters,null,2));setModal('card');}
@@ -106,7 +109,7 @@ const preview=!c.main_image_id&&r?.preview&&!r.outputs.length&&['running','queue
  <footer><span>CHARACTER FORGE</span><span>Your imagination, brought to the table.</span></footer></main></div>
  {modal&&<div className="overlay"><section className={'modal '+(modal==='card'||modal==='models'?'wide':'')} role="dialog" aria-modal="true" aria-label={modal}><div className="modal-heading"><h2>{modal==='project'?'Create a character':modal==='card'?card?.id?'Card settings':'Create a new card':modal==='workflow'?'Import ComfyUI workflow':modal==='models'?'Manage models':'Studio settings'}</h2><button className="icon" aria-label="Close dialog" onClick={()=>setModal(null)}><X/></button></div>
  {modal==='models'&&error&&<div role="alert" className="alert">{error}<button aria-label="Dismiss error" onClick={()=>setError('')}><X size={16}/></button></div>}
- {modal==='settings'&&<button type="button" className="secondary manage-models-button" disabled={busy} onClick={()=>setModal('models')}>Manage models</button>}
+ {modal==='settings'&&<><LanguageSettings onError={setError}/><button type="button" className="secondary manage-models-button" disabled={busy} onClick={()=>setModal('models')}>Manage models</button></>}
  {modal==='models'&&<ModelManager models={catalogModels.filter(model=>model.catalogued)} busy={busy} onBack={()=>setModal('settings')} onSave={models=>void act(async()=>{await api('/model-preferences','PUT',{models});const [updatedProviders,updatedSettings]:[ProviderInfo[],StudioSettings]=await Promise.all([api('/providers'),api('/settings')]);setProviders(updatedProviders);setSettings(updatedSettings);setSettingsDraft(draft=>({...draft,openai_model:models.some(model=>model.model_id===draft.openai_model&&!model.active)?null:draft.openai_model}));setModal('settings');setNotice(models.some(model=>!model.active&&(model.model_id===settings.openai_model||model.model_id===defaultModel))?'Model preferences saved. Hidden defaults now use an active fallback.':'Model preferences saved');})}/>}
  {modal==='card'&&card&&(card.provider==='openai'?<div className="card-model-info"><span>Model: <strong>{selectedModel?.alias||selectedModel?.label||selectedModel?.id||'OpenAI model'}</strong>{card.model_override?.trim()&&<span className="model-override-badge">Override</span>}</span><button type="button" className="model-capability-info" aria-label="Model capabilities" title={capabilitySummary}><Info size={15}/></button></div>:<div className="settings-info"><strong>{selectedWorkflow?.label||'ComfyUI workflow'}</strong><p>Reference roles: {Array.isArray(selectedWorkflow?.capabilities.reference_roles)?selectedWorkflow.capabilities.reference_roles.join(', ')||'none':'select a workflow to view mappings'}.</p><p>Mapped parameters: {selectedWorkflow?Object.keys(selectedWorkflow.parameters).join(', ')||'none':'select a workflow to view mappings'}.</p></div>)}
  {modal==='project'&&<form onSubmit={e=>{e.preventDefault();void act(async()=>{const p=await api('/projects','POST',{name,instructions:''});await openProject(p.id);setModal(null);});}}><p className="muted">Start with a name. Add reference images or describe your character in shared instructions.</p><label>Character name<input autoFocus required value={name} onChange={e=>setName(e.target.value)} placeholder="E.g. Thalia, the dusk ranger"/></label><button className="primary" disabled={busy}>Create character</button></form>}
@@ -142,4 +145,18 @@ function TokenEditor({asset,frames,close,save,uploadFrame}:{asset:Asset;frames:A
  useEffect(()=>{let live=true;const image=new window.Image();image.onload=()=>{if(!live)return;const ctx=canvas.current!.getContext('2d')!;ctx.clearRect(0,0,512,512);ctx.save();if(circular){ctx.beginPath();ctx.arc(256,256,256,0,Math.PI*2);ctx.clip();}const side=Math.min(image.width,image.height)/zoom;ctx.drawImage(image,(image.width-side)*x,(image.height-side)*y,side,side,0,0,512,512);ctx.restore();if(width){ctx.strokeStyle=color;ctx.lineWidth=width*512/size;const w=ctx.lineWidth;if(circular){ctx.beginPath();ctx.arc(256,256,256-w,0,Math.PI*2);ctx.stroke();}else ctx.strokeRect(w/2,w/2,512-w,512-w);}if(frame){const f=new window.Image();f.onload=()=>{if(live)ctx.drawImage(f,0,0,512,512);};f.src=file(frame);}};image.src=file(asset.id);return()=>{live=false;};},[asset.id,zoom,x,y,circular,color,width,size,frame]);
  return <div className="overlay"><section className="modal wide" role="dialog" aria-modal="true" aria-label="Token tools"><div className="modal-heading"><h2>Make it table-ready</h2><button className="icon" aria-label="Close token tools" onClick={close}><X/></button></div><div className="token-layout"><canvas className="token-preview" width={512} height={512} ref={canvas}/><form onSubmit={e=>{e.preventDefault();save({zoom,x,y,circular,frame_color:color,frame_width:width,size,format,frame_id:frame||null});}}>{[['Zoom',zoom,1,5,setZoom],['Horizontal position',x,0,1,setX],['Vertical position',y,0,1,setY]] .map(([label,value,min,max,set]:any)=><label key={label}>{label}<input type="range" min={min} max={max} step="0.01" value={value} onChange={e=>set(Number(e.target.value))}/></label>)}<label className="inline"><input type="checkbox" checked={circular} onChange={e=>setCircular(e.target.checked)}/>Circular mask</label><div className="two-col"><label>Frame color<input type="color" value={color} onChange={e=>setColor(e.target.value)}/></label><label>Frame width<input type="number" min={0} max={100} value={width} onChange={e=>setWidth(Number(e.target.value))}/></label></div><label>Custom frame<select value={frame} onChange={e=>setFrame(e.target.value)}><option value="">None</option>{frames.map(f=><option value={f.id} key={f.id}>{f.name}</option>)}</select></label><label className="upload"><Upload size={15}/>Upload transparent frame<input type="file" accept="image/png,image/webp" onChange={e=>{if(e.target.files?.[0])uploadFrame(e.target.files[0]);}}/></label><div className="two-col"><label>Size<select value={size} onChange={e=>setSize(Number(e.target.value))}>{[256,512,1024,2048].map(s=><option key={s}>{s}</option>)}</select></label><label>Format<select value={format} onChange={e=>setFormat(e.target.value)}><option value="png">PNG</option><option value="webp">WebP</option></select></label></div><p className="muted">Transparency is preserved. To remove a background, use a generation card or ComfyUI workflow that supports it.</p><button className="primary">Save token to gallery</button></form></div></section></div>;
 }
-const root=document.getElementById('root');if(root)createRoot(root).render(<App/>);
+const root=document.getElementById('root');
+if(root){
+ const reactRoot=createRoot(root);
+ void (async()=>{
+  try{
+   const config:unknown=await api('/frontend-config');
+   if(!config||typeof config!=='object'||!('frontend_language' in config))throw new Error('Invalid frontend language configuration.');
+   await applyFrontendDefault(config.frontend_language);
+   reactRoot.render(<App/>);
+  }catch(error){
+   console.error(error);
+   reactRoot.render(<div role="alert">{i18n.t('languageSettings.configFailed')}: {error instanceof Error?error.message:String(error)}</div>);
+  }
+ })();
+}

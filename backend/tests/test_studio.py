@@ -539,6 +539,17 @@ def test_startup_preference_persists_with_settings(client):
     settings['startup_page'] = 'invalid'
     assert client.put('/api/settings', json=settings).status_code == 422
 
+def test_backend_language_is_not_editable_from_studio_settings(client):
+    with Session.begin() as s:
+        s.add(Record(id='settings', kind='settings', body={'instructions': 'Legacy', 'comfyui_url': 'http://localhost:8188', 'backend_locale': 'en'}))
+    settings = client.get('/api/settings').json()
+    assert 'backend_locale' not in settings
+    assert client.get('/api/frontend-config').json() == {'frontend_language': 'en'}
+    assert client.put('/api/settings', json=settings).status_code == 200
+    settings['backend_locale'] = 'en'
+    assert client.put('/api/settings', json=settings).status_code == 422
+    assert 'backend_locale' not in client.get('/api/settings').json()
+
 def test_last_edited_tracks_changes_not_views_or_noop_saves(client, monkeypatch):
     p = project(client)
     def edited():

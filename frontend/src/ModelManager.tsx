@@ -1,4 +1,6 @@
 import React, {useState} from 'react';
+import {useTranslation} from 'react-i18next';
+import i18n from './i18n';
 
 type ManagedModel = {
  id:string;
@@ -12,6 +14,7 @@ type ManagedModel = {
 export type ModelPreference = {provider:string;model_id:string;active:boolean;alias:string};
 
 export function ModelManager({models,busy,onSave,onBack}:{models:ManagedModel[];busy:boolean;onSave:(models:ModelPreference[])=>void;onBack:()=>void}){
+ const {t}=useTranslation(undefined,{i18n});
  const [draft,setDraft]=useState(models.map(model=>({...model,active:model.active!==false,alias:model.alias||''})));
  const [query,setQuery]=useState('');
  const [capability,setCapability]=useState('all');
@@ -26,14 +29,14 @@ export function ModelManager({models,busy,onSave,onBack}:{models:ManagedModel[];
  function update(id:string,patch:Partial<ManagedModel>){setDraft(current=>current.map(model=>model.id===id?{...model,...patch}:model));}
  function move(id:string,direction:number){const visibleIndex=filtered.findIndex(model=>model.id===id),neighbor=filtered[visibleIndex+direction];if(!neighbor)return;setDraft(current=>{const index=current.findIndex(model=>model.id===id),target=current.findIndex(model=>model.id===neighbor.id);const result=[...current];[result[index],result[target]]=[result[target],result[index]];return result;});}
  return <form onSubmit={event=>{event.preventDefault();onSave(draft.map(model=>({provider:'openai',model_id:model.id,active:model.active,alias:model.alias})));}}>
-  <p className="muted">Manage catalogued OpenAI models. Changes apply when saved; existing run snapshots are unchanged.</p>
-  <div className="two-col"><label>Search models<input value={query} onChange={event=>setQuery(event.target.value)} placeholder="Name, alias, model ID, or maker"/></label><label>Filter by capability<select value={capability} onChange={event=>setCapability(event.target.value)}><option value="all">All capabilities</option><option value="text_to_image">Text to image</option><option value="image_editing">Image editing</option><option value="transparency">Transparent background</option></select></label></div>
-  {!filtered.length&&<p className="muted">No models match your search.</p>}
+  <p className="muted">{t('modelManager.explanation')}</p>
+  <div className="two-col"><label>{t('modelManager.search')}<input value={query} onChange={event=>setQuery(event.target.value)} placeholder={t('modelManager.searchPlaceholder')}/></label><label>{t('modelManager.filter')}<select value={capability} onChange={event=>setCapability(event.target.value)}><option value="all">{t('modelManager.allCapabilities')}</option><option value="text_to_image">{t('modelManager.textToImage')}</option><option value="image_editing">{t('modelManager.imageEditing')}</option><option value="transparency">{t('modelManager.transparency')}</option></select></label></div>
+  {!filtered.length&&<p className="muted">{t('modelManager.noMatches')}</p>}
   <div className="model-manager-list">{filtered.map((model,index)=>{return <section className="model-manager-row" key={model.id}>
-   <div className="model-manager-heading"><div><strong>{model.alias||model.label}</strong> <span className="model-status">{model.status||'unknown'}</span><p className="muted">{model.id} · OpenAI</p></div><div className="actions"><button type="button" aria-label={'Move '+model.label+' up'} disabled={busy||index===0} onClick={()=>move(model.id,-1)}>↑</button><button type="button" aria-label={'Move '+model.label+' down'} disabled={busy||index===filtered.length-1} onClick={()=>move(model.id,1)}>↓</button></div></div>
-   <label>Friendly alias for {model.label}<input value={model.alias} maxLength={120} placeholder={model.label} onChange={event=>update(model.id,{alias:event.target.value})}/></label>
-   <label className="model-active"><input type="checkbox" checked={model.active} onChange={event=>update(model.id,{active:event.target.checked})}/> Active in model picker</label>
+   <div className="model-manager-heading"><div><strong>{model.alias||model.label}</strong> <span className="model-status">{t(`modelManager.status.${model.status||'unknown'}`)}</span><p className="muted">{model.id} · OpenAI</p></div><div className="actions"><button type="button" aria-label={t('modelManager.moveUp',{model:model.label})} disabled={busy||index===0} onClick={()=>move(model.id,-1)}>↑</button><button type="button" aria-label={t('modelManager.moveDown',{model:model.label})} disabled={busy||index===filtered.length-1} onClick={()=>move(model.id,1)}>↓</button></div></div>
+   <label>{t('modelManager.alias',{model:model.label})}<input value={model.alias} maxLength={120} placeholder={model.label} onChange={event=>update(model.id,{alias:event.target.value})}/></label>
+   <label className="model-active"><input type="checkbox" checked={model.active} onChange={event=>update(model.id,{active:event.target.checked})}/> {t('modelManager.active')}</label>
   </section>;})}</div>
-  <div className="modal-actions"><button type="button" className="secondary" disabled={busy} onClick={onBack}>Back to settings</button><button className="primary" disabled={busy}>Save models</button></div>
+  <div className="modal-actions"><button type="button" className="secondary" disabled={busy} onClick={onBack}>{t('modelManager.back')}</button><button className="primary" disabled={busy}>{t('modelManager.save')}</button></div>
  </form>;
 }

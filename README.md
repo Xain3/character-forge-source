@@ -50,6 +50,34 @@ Alternatively, run `make build` or `.venv/bin/python common/scripts/studio.py` t
 
 For frontend development, run `npm run dev` in `frontend/`; its `/api` proxy connects to port 8000. Restart FastAPI after a production frontend build if it was started before `dist/` existed.
 
+## Localization
+
+The frontend is being migrated to i18next. The English message catalog is in
+`frontend/src/locales/en.json`; migrated components use `useTranslation` with
+the instance in `frontend/src/i18n.ts`. Use complete messages with named
+interpolation and i18next plural forms for new interface text, including
+accessible labels and errors displayed to users. Frontend console and log
+messages use the separate `frontend/src/diagnosticsI18n.ts` instance and
+`frontend/src/locales/diagnostics-en.json` catalog. Interface and frontend
+diagnostic languages are stored independently in the browser and take effect
+immediately. The diagnostic selector is hidden until debug mode is implemented.
+Backend-generated errors and messages remain in the backend language even when
+displayed by the interface. All three currently support only English. Most
+existing screens and backend-generated messages are not yet localized. User
+content and generation prompts are not translated.
+
+Configure `backend_language` and the default `frontend_language` in
+`common/config/config.json`; see `common/config/config.example.json`. If the
+file is absent both default to English. A browser's interface-language choice
+overrides the configured frontend default. The backend language is not editable
+through the interface or studio settings API. Restart both the API and worker
+after changing the file. Set `CHARFORGE_CONFIG_PATH` to an absolute path or a
+path relative to the project root to use a different file; an explicitly
+specified missing file or an invalid configuration stops startup.
+For containers, mount a config file into both services and set
+`CHARFORGE_CONFIG_PATH` to its container path. Backend localization itself is
+not yet implemented.
+
 ## Credentials and model configuration
 
 Credentials have deliberately been deferred. When ready, configure `OPENAI_API_KEY` in the backend environment or an ignored `.env.local` in the repository root. Never put keys in frontend code, chat, commits, or browser forms. `.env.example` documents available variables without credentials. The model dropdown lists GPT Image 2.6 Flare for faster workflows and GPT Image 2.6 Sunburst for more detail and precise edits. Choose an active studio-wide model in Settings or the top bar; individual OpenAI cards may override it. Select the default option in the top bar to use `OPENAI_IMAGE_MODEL` (or `gpt-image-2.6-sunburst`). A custom environment default or previously saved custom model remains available in the selector. Cards with a blank override use the studio setting.

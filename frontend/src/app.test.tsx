@@ -3,6 +3,7 @@ import React from 'react';
 import {describe,it,expect,vi,afterEach} from 'vitest';
 import {render,screen,fireEvent,waitFor,cleanup,act,within} from '@testing-library/react';
 import {App} from './main';
+import diagnosticsI18n from './diagnosticsI18n';
 afterEach(()=>{cleanup();vi.unstubAllGlobals();window.localStorage.clear();});
 describe('character workspace',()=>{
  it.each([
@@ -52,9 +53,17 @@ describe('character workspace',()=>{
   fireEvent.click(screen.getByRole('button',{name:'T Thalia'}));
   await screen.findByRole('heading',{name:'Thalia'});
   fireEvent.click(screen.getByRole('button',{name:'Settings'}));
+  expect((screen.getByLabelText('Interface language') as HTMLSelectElement).value).toBe('en');
+  expect(screen.queryByLabelText('Frontend diagnostic language')).toBeNull();
+  expect(screen.queryByLabelText('Backend language')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Interface language'),{target:{value:'en'}});
+  expect(window.localStorage.getItem('character-forge:frontend-language')).toBe('en');
   fireEvent.change(screen.getByLabelText('On startup'),{target:{value:'home'}});
   fireEvent.click(screen.getByRole('button',{name:'Save settings'}));
   await waitFor(()=>expect(settings.open_character_on_startup).toBe(false));
+  expect(settings).not.toHaveProperty('backend_locale');
+  expect(settings).not.toHaveProperty('frontend_locale');
+  expect(settings).not.toHaveProperty('diagnostic_locale');
   first.unmount();
   render(<App/>);
   await screen.findByRole('button',{name:'T Thalia'});
@@ -89,6 +98,32 @@ describe('character workspace',()=>{
   await act(async()=>{resolveProject(null);});
   expect(screen.getByRole('heading',{name:/One character/})).toBeTruthy();
   expect(screen.queryByRole('heading',{name:'Thalia'})).toBeNull();
+ });
+ it('logs failed background refreshes in the frontend diagnostic language',async()=>{
+  const eventSources:{onmessage:(()=>void)|null}[]=[];
+  let fail=false;
+  const failure=new Error('network unavailable');
+  const log=vi.spyOn(console,'error').mockImplementation(()=>{});
+  diagnosticsI18n.addResourceBundle('fr','translation',{projectRefreshFailed:'Erreur de mise à jour.'},true,true);
+  vi.stubGlobal('EventSource',class{onmessage:(()=>void)|null=null;constructor(){eventSources.push(this);}close(){}});
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+   if(url==='/api/projects/p'&&fail)throw failure;
+   const data=url==='/api/presets'?{}:url==='/api/settings'?{instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:true}:url==='/api/projects'?[{id:'p',name:'Thalia'}]:url==='/api/projects/p'?{id:'p',name:'Thalia',instructions:'',cards:[],assets:[],runs:[]}:[];
+   return {ok:true,json:async()=>data};
+  }));
+  try{
+   await diagnosticsI18n.changeLanguage('fr');
+   render(<App/>);
+   await screen.findByRole('heading',{name:'Thalia'});
+   await waitFor(()=>expect(eventSources[0]?.onmessage).toBeTruthy());
+   fail=true;
+   eventSources[0].onmessage?.();
+   await waitFor(()=>expect(log).toHaveBeenCalledWith('Erreur de mise à jour.',failure));
+  }finally{
+   await diagnosticsI18n.changeLanguage('en');
+   diagnosticsI18n.removeResourceBundle('fr','translation');
+   log.mockRestore();
+  }
  });
  it('saves and applies card templates',async()=>{
   const cards=[{id:'a',title:'Pose',prompt:'Pose prompt',provider:'openai',parameters:{},workflow_id:null,parent_id:null}];

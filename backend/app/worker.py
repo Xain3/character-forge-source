@@ -9,6 +9,7 @@ from sqlalchemy import update
 from .db import Session, Record, DATA, records
 from .service import refresh_dependencies
 from . import providers
+from .config import load_config
 
 def change(id, **fields):
     with Session.begin() as s:
@@ -65,6 +66,7 @@ def recover():
             if r.body['status'] == 'running': r.body = {**r.body, 'status': 'interrupted', 'message': 'Worker restarted. Retry explicitly.'}
 
 def main():
+    load_config()
     with open(DATA / 'worker.lock', 'w') as lock:
         try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError: raise SystemExit('Another worker is already running.')

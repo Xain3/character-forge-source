@@ -70,7 +70,7 @@ describe('card options',()=>{
   fireEvent.click(screen.getByRole('menuitem',{name:'Delete card'}));
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Delete card'}));
   await waitFor(()=>expect(screen.queryByLabelText('Select Pose')).toBeNull());
-  expect((screen.getByRole('button',{name:'Run selected (0)'}) as HTMLButtonElement).disabled).toBe(true);
+  await waitFor(()=>expect((screen.getByRole('button',{name:'Run selected (0)'}) as HTMLButtonElement).disabled).toBe(true));
   expect(requests).toEqual([{url:'/api/saved-cards',method:'POST',body:{card_id:'a',include_connection:false}},{url:'/api/cards/a',method:'DELETE',body:null}]);
  });
 });

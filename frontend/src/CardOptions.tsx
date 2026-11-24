@@ -1,6 +1,8 @@
 import React, {useEffect, useId, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Bookmark, MoreHorizontal, Trash2, X} from 'lucide-react';
+import {useTranslation} from 'react-i18next';
+import i18n from './i18n';
 import './card-options.css';
 
 type Props = {
@@ -12,6 +14,7 @@ type Props = {
 };
 
 export function CardOptions({title,hasParent,busy,onDelete,onSave}:Props){
+ const {t}=useTranslation(undefined,{i18n});
  const [open,setOpen]=useState(false),[dialog,setDialog]=useState<'delete'|'save'|null>(null);
  const [connection,setConnection]=useState<''|'include'|'omit'>(''),[pending,setPending]=useState(false),[error,setError]=useState('');
  const container=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null);
@@ -32,24 +35,24 @@ export function CardOptions({title,hasParent,busy,onDelete,onSave}:Props){
    if(dialog==='delete')await onDelete();
    else if(dialog==='save')await onSave(connection==='include');
    setDialog(null);
-  }catch(e){setError(e instanceof Error?e.message:'Could not update this card.');}
+  }catch(e){setError(e instanceof Error?e.message:t('cardOptions.updateFailed'));}
   finally{setPending(false);}
  }
  return <>
   <div className="card-options" ref={container}>
-   <button ref={trigger} type="button" className="icon" aria-label={'Options for '+title} aria-haspopup="menu" aria-expanded={open} disabled={busy} onClick={()=>setOpen(!open)}><MoreHorizontal size={18}/></button>
+   <button ref={trigger} type="button" className="icon" aria-label={t('cardOptions.optionsFor',{title})} aria-haspopup="menu" aria-expanded={open} disabled={busy} onClick={()=>setOpen(!open)}><MoreHorizontal size={18}/></button>
    {open&&<div className="card-options-menu" role="menu">
-    <button type="button" role="menuitem" onClick={()=>show('save')}><Bookmark size={15}/>Save card</button>
-    <button type="button" role="menuitem" onClick={()=>show('delete')}><Trash2 size={15}/>Delete card</button>
+    <button type="button" role="menuitem" onClick={()=>show('save')}><Bookmark size={15}/>{t('cardOptions.save')}</button>
+    <button type="button" role="menuitem" onClick={()=>show('delete')}><Trash2 size={15}/>{t('cardOptions.delete')}</button>
    </div>}
   </div>
   {dialog&&createPortal(<div className="overlay"><section className="modal" role="dialog" aria-modal="true" aria-labelledby={dialogTitle} onKeyDown={e=>{if(e.key==='Escape'&&!pending)close();}}>
-   <div className="modal-heading"><h2 id={dialogTitle}>{dialog==='delete'?'Delete card?':'Save card'}</h2><button type="button" className="icon" aria-label="Close dialog" disabled={pending} onClick={close}><X/></button></div>
-   <p>{dialog==='delete'?`Delete ${title}? Generated images and run history will remain.`:`Save ${title} to Saved cards.`}</p>
+   <div className="modal-heading"><h2 id={dialogTitle}>{dialog==='delete'?t('cardOptions.deleteTitle'):t('cardOptions.save')}</h2><button type="button" className="icon" aria-label={t('common.closeDialog')} disabled={pending} onClick={close}><X/></button></div>
+   <p>{t(dialog==='delete'?'cardOptions.deleteDescription':'cardOptions.saveDescription',{title})}</p>
    {error&&<div role="alert" className="alert">{error}</div>}
    <form onSubmit={e=>{e.preventDefault();void submit();}}>
-    {dialog==='save'&&hasParent&&<label>Save connection<select autoFocus required value={connection} onChange={e=>setConnection(e.target.value as ''|'include'|'omit')}><option value="">Choose how to save</option><option value="include">Save connection as metadata only (not functional)</option><option value="omit">Save without connection</option></select><span className="muted">Adding a saved card never restores its connection.</span></label>}
-    <div className="modal-actions"><button type="button" autoFocus={dialog==='delete'||!hasParent} disabled={pending} onClick={close}>Cancel</button><button className={dialog==='delete'?'danger':'primary'} disabled={pending||busy||(dialog==='save'&&hasParent&&!connection)}>{dialog==='delete'?'Delete card':'Save card'}</button></div>
+    {dialog==='save'&&hasParent&&<label>{t('cardOptions.saveConnection')}<select autoFocus required value={connection} onChange={e=>setConnection(e.target.value as ''|'include'|'omit')}><option value="">{t('cardOptions.chooseSave')}</option><option value="include">{t('cardOptions.connectionMetadata')}</option><option value="omit">{t('cardOptions.withoutConnection')}</option></select><span className="muted">{t('cardOptions.connectionExplanation')}</span></label>}
+    <div className="modal-actions"><button type="button" autoFocus={dialog==='delete'||!hasParent} disabled={pending} onClick={close}>{t('common.cancel')}</button><button className={dialog==='delete'?'danger':'primary'} disabled={pending||busy||(dialog==='save'&&hasParent&&!connection)}>{t(dialog==='delete'?'cardOptions.delete':'cardOptions.save')}</button></div>
    </form>
   </section></div>,document.body)}
  </>;
