@@ -28,6 +28,8 @@ class ProjectNameIn(Strict):
         return value
 class DuplicateProjectIn(ProjectNameIn):
     include_references: StrictBool
+class ProjectInstructionsIn(Strict):
+    instructions: str
 class CardIn(Strict):
     title: str = Field(min_length=1, max_length=120)
     prompt: str = ''

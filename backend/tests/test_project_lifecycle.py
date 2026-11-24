@@ -119,6 +119,20 @@ def test_lifecycle_rejects_access_without_destroying_saved_data(studio, monkeypa
     assert client.get('/api/projects/trash').json() == []
 
 
+def test_instruction_updates_do_not_overwrite_concurrent_rename(studio):
+    client, session, _ = studio
+    project = new_project(client)
+    with session.begin() as s:
+        row = s.get(Record, project)
+        row.body = {**row.body, 'custom_setting': 'preserve'}
+    assert client.patch(f'/api/projects/{project}/name', json={'name': 'New name'}).status_code == 200
+    result = client.patch(f'/api/projects/{project}/instructions', json={'instructions': 'Updated'}).json()
+    assert result['name'] == 'New name' and result['instructions'] == 'Updated'
+    assert result['custom_setting'] == 'preserve'
+    result = client.put(f'/api/projects/{project}', json={'name': 'New name', 'instructions': 'Again'}).json()
+    assert result['custom_setting'] == 'preserve'
+
+
 def test_duplicate_rolls_back_partial_files_and_database(studio, monkeypatch):
     client, session, assets = studio
     project = new_project(client)
@@ -154,6 +168,51 @@ def test_duplicate_cleans_files_if_commit_fails(studio):
         event.remove(session, 'before_commit', fail_commit)
     assert set(assets.iterdir()) == before
     assert len(client.get('/api/projects').json()) == 1
+
+
+def test_missing_reference_is_reported_and_partial_copy_removed(studio):
+    client, session, assets = studio
+    project = new_project(client)
+    upload(client, project, 'source')
+    frame = upload(client, project, 'frame')
+    (assets / frame['path']).unlink()
+    before = set(assets.iterdir())
+    response = client.post(f'/api/projects/{project}/duplicate', json={'name': 'Copy', 'include_references': True})
+    assert response.status_code == 400 and 'missing' in response.json()['detail']
+    assert set(assets.iterdir()) == before
+    assert len(client.get('/api/projects').json()) == 1
+
+
+def test_startup_copy_cleanup_preserves_assets_and_snapshots(studio):
+    client, session, assets = studio
+    project = new_project(client)
+    orphan = 'project-copy-' + 'a' * 32 + '.png'
+    saved = 'project-copy-' + 'b' * 32 + '.png'
+    reference = 'project-copy-' + 'c' * 32 + '.png'
+    unrelated = 'other-file.png'
+    for path in (orphan, saved, reference, unrelated):
+        (assets / path).write_bytes(b'data')
+    with session.begin() as s:
+        s.add(Record(kind='asset', project_id=project, body={'path': saved, 'role': 'source'}))
+        s.add(Record(kind='run', project_id=project, body={'status': 'completed', 'snapshot': {'references': [{'path': reference}]}}))
+    main.cleanup_incomplete_project_copies()
+    assert not (assets / orphan).exists()
+    assert all((assets / path).exists() for path in (saved, reference, unrelated))
+
+
+def test_revision_does_not_inherit_original_worker_claim(studio, monkeypatch):
+    client, session, _ = studio
+    project = new_project(client)
+    card = new_card(client, project)
+    monkeypatch.setattr(providers, 'generate', lambda *_: [image()])
+    run = client.post(f'/api/projects/{project}/runs', json={'card_ids': [card]}).json()[0]
+    assert worker.tick()
+    with session.begin() as s:
+        original = s.get(Record, run['id'])
+        output = original.body['outputs'][0]
+        original.body = {**original.body, 'worker_in_flight': True}
+    response = client.post(f'/api/runs/{run["id"]}/revise', json={'asset_id': output, 'feedback': 'change'})
+    assert response.status_code == 201 and response.json()['worker_in_flight'] is False
 
 
 def test_submit_refreshes_stale_identity_map_after_trash(studio):

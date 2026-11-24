@@ -27,6 +27,7 @@ async def lifespan(app):
     from alembic import command
     app.state.language_config = load_config()
     command.upgrade(Config(str(ROOT / 'backend' / 'alembic.ini')), 'head')
+    cleanup_incomplete_project_copies()
     yield
 app = FastAPI(title='Character Forge', lifespan=lifespan)
 
@@ -155,6 +156,16 @@ def trashed_projects():
 def create_project(body: ProjectIn):
     with Session.begin() as s:
         r = Record(kind='project', body=body.model_dump()); s.add(r); s.flush(); mark_project_edited(s, r.id); return serialize(r)
+def cleanup_incomplete_project_copies():
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        referenced = {asset.body.get('path') for asset in records(s, 'asset')}
+        for run in records(s, 'run'):
+            referenced.update(ref.get('path') for ref in run.body.get('snapshot', {}).get('references', []))
+            referenced.add(run.body.get('preview'))
+        for path in (DATA / 'assets').iterdir():
+            if (path.is_file() or path.is_symlink()) and re.fullmatch(r'project-copy-[0-9a-f]{32}(?:\.[a-zA-Z0-9]+)?', path.name) and path.name not in referenced:
+                path.unlink(missing_ok=True)
 @app.put('/api/projects/{id}')
 def edit_project(id: str, body: ProjectIn):
     with Session.begin() as s:
@@ -173,6 +184,15 @@ def rename_project(id: str, body: ProjectNameIn):
             r.body = {**r.body, 'name': body.name}
             mark_project_edited(s, id)
         return serialize(r)
+@app.patch('/api/projects/{id}/instructions')
+def edit_project_instructions(id: str, body: ProjectInstructionsIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        project = get(s, id, 'project')
+        if project.body.get('instructions') != body.instructions:
+            project.body = {**project.body, 'instructions': body.instructions}
+            mark_project_edited(s, id)
+        return serialize(project)
 @app.post('/api/projects/{id}/duplicate', status_code=201)
 def duplicate_project(id: str, body: DuplicateProjectIn):
     copied = []
@@ -197,9 +217,13 @@ def duplicate_project(id: str, body: DuplicateProjectIn):
                 for asset in records(s, 'asset', id):
                     if asset.body.get('role') not in ('source', 'character', 'style', 'frame'): continue
                     aid = uuid4().hex
-                    path = aid + Path(asset.body['path']).suffix
+                    path = 'project-copy-' + aid + Path(asset.body['path']).suffix
                     destination = DATA / 'assets' / path
-                    with (DATA / 'assets' / asset.body['path']).open('rb') as src, destination.open('xb') as dst:
+                    try:
+                        src = (DATA / 'assets' / asset.body['path']).open('rb')
+                    except FileNotFoundError:
+                        raise HTTPException(400, 'A reference or frame file is missing. Restore or detach it before duplicating.')
+                    with src, destination.open('xb') as dst:
                         copied.append(destination)
                         shutil.copyfileobj(src, dst)
                     data = {**deepcopy(asset.body), 'path': path}
@@ -582,7 +606,7 @@ def revise(id: str, body: RevisionIn):
         cleared = s.get(Record, 'cleared-preview-' + original.body['card_id'])
         if cleared:
             cleared.body = {**cleared.body, 'output_ids': [output for output in cleared.body['output_ids'] if output != a.id]}
-        r=Record(kind='run',project_id=original.project_id,body={**original.body,'snapshot':snap,'status':'queued','message':'Revision queued','parent_run_id':None,'outputs':[],'selected':None,'preview':None,'revision_of':id,'source_asset_id':a.id})
+        r=Record(kind='run',project_id=original.project_id,body={**original.body,'snapshot':snap,'status':'queued','message':'Revision queued','parent_run_id':None,'outputs':[],'selected':None,'preview':None,'revision_of':id,'source_asset_id':a.id,'worker_in_flight':False})
         s.add(r); s.flush(); return serialize(r)
 @app.get('/api/events/{project_id}')
 async def events(project_id: str, request: Request):
