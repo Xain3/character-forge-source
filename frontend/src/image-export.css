@@ -4,6 +4,8 @@
 .image-download-primary.button{border-radius:7px 0 0 7px}
 .image-download-options{border-radius:0 7px 7px 0;border-left:0;padding:9px}
 .image-download-menu{position:absolute;z-index:200;top:calc(100% + 6px);right:0;min-width:max-content;display:grid;gap:4px;padding:5px;background:#1b222a;border:1px solid #404953;border-radius:7px;box-shadow:0 8px 24px #0008}
+main .gallery > article{overflow:visible}
+main .gallery > article > img{border-radius:9px 9px 0 0}
 .image-download-menu button{justify-content:flex-start;width:100%;border-color:transparent;background:transparent;text-align:left}
 .image-export fieldset{border:0;padding:0;margin:0;min-width:0}
 .image-export .modal-heading{margin-bottom:12px}
