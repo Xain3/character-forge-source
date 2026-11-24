@@ -93,7 +93,7 @@
     "manageModels": "Manage models",
     "studioSettings": "Studio settings",
     "closeDialog": "Close dialog",
-    "modelLabel": "Model: <strong>{{model}}</strong>",
+    "modelLabel": "Model: <model/>",
     "openaiModelFallback": "OpenAI model",
     "override": "Override",
     "modelCapabilities": "Model capabilities",

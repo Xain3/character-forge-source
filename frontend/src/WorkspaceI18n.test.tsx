@@ -15,7 +15,7 @@ afterEach(async()=>{
  window.localStorage.clear();
 });
 
-function workspace(){
+function workspace(modelAlias?:string){
  const card={id:'c',title:'User {{title}}',prompt:'User {{prompt}}',provider:'openai',parameters:{quality:'medium'},workflow_id:null,parent_id:null};
  const snapshot={prompt:'Saved {{prompt}}',parameters:{quality:'medium'}};
  const project={id:'p',name:'User {{character}}',instructions:'User instructions',cards:[card],assets:[] as {id:string;role:string;name:string;path:string}[],runs:[{id:'r',card_id:'c',title:card.title,status:'completed',message:'Complete',outputs:[],selected:null,snapshot}]};
@@ -27,7 +27,7 @@ function workspace(){
   if(url==='/api/presets')data={Pose:'Original preset {{prompt}}',Equipment:'Original equipment prompt'};
   else if(url==='/api/workflows')data=[];
   else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:true};
-  else if(url==='/api/providers')data=[{id:'openai',name:'OpenAI Images',configured:true,default_model:'model',models:[{id:'model',label:'Model {{label}}',catalogued:true,active:true,capabilities:{text_to_image:true,max_reference_images:1,output_formats:['png','webp']},parameters:{
+  else if(url==='/api/providers')data=[{id:'openai',name:'OpenAI Images',configured:true,default_model:'model',models:[{id:'model',label:'Model {{label}}',alias:modelAlias,catalogued:true,active:true,capabilities:{text_to_image:true,max_reference_images:1,output_formats:['png','webp']},parameters:{
    quality:{type:'enum',default:'medium',description:'Rendering detail.',values:['auto','medium','external {{value}}']},
    custom:{type:'enum',description:'External {{description}}',values:['provider {{option}}']},
   }}]}];
@@ -50,7 +50,7 @@ describe('workspace interface localization',()=>{
    cardSettings:'Réglages de carte',presets:{pose:'Pose traduite'},
    parameterDescriptions:{renderingDetail:'Détails du rendu.'},
    parameterEnums:{medium:'moyenne'},
-   modelLabel:'<strong>{{model}}</strong> : modèle',
+   modelLabel:'<model/> : modèle',
    referenceImageCount_one:'{{number}} image de référence',
    textToImage:'Texte vers image',
   }},true,true);
@@ -73,6 +73,21 @@ describe('workspace interface localization',()=>{
   fireEvent.click(within(dialog).getByRole('button',{name:'Save card'}));
   await waitFor(()=>expect(requests.find(request=>request.url==='/api/cards/c')).toBeDefined());
   expect(requests.find(request=>request.url==='/api/cards/c')?.body).toMatchObject({title:'Pose',prompt:'Original preset {{prompt}}',parameters:{quality:'medium'}});
+ });
+
+ it.each(['<strong style="color:red">Fast</strong>','<img src=x onerror=alert(1)>'])('keeps model aliases containing markup verbatim: %s',async(alias)=>{
+  workspace(alias);
+  i18n.addResourceBundle('fr','translation',{workspace:{modelLabel:'<model/> : modèle'}},true,true);
+  render(<App/>);
+  await screen.findByRole('heading',{name:'User {{character}}'});
+  fireEvent.click(screen.getByRole('button',{name:'Edit User {{title}}'}));
+  const info=screen.getByRole('dialog').querySelector('.card-model-info')!;
+  expect(info.querySelector('strong')?.textContent).toBe(alias);
+  expect(info.querySelector('strong')).not.toHaveAttribute('style');
+  expect(info.querySelector('img')).toBeNull();
+  await french();
+  expect(info.querySelector('strong')?.textContent).toBe(alias);
+  expect(info.textContent).toBe(`${alias} : modèle`);
  });
 
  it('updates queued notices and status labels live while preserving backend messages and snapshots',async()=>{

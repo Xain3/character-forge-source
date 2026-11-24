@@ -70,6 +70,8 @@ Frontend-generated failures use interface messages; arbitrary backend/provider
 error details are displayed verbatim, never interpreted as translation keys.
 Store frontend failures as `InterfaceError(key, values)` and render them with
 `interfaceError` so an existing alert updates when the interface locale changes.
+For rich-text messages, pass user-authored content as React text children in
+named components, not as values interpolated into parsed translation markup.
 
 Intentionally untranslated content includes user-authored names, tags, aliases,
 instructions and prompts; built-in generation prompts; saved request snapshots;
