@@ -1,7 +1,7 @@
 import React, {useState} from 'react';
 import {Download, WandSparkles, X} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
-import i18n from './i18n';
+import i18n, {formatNumber, InterfaceError, interfaceError} from './i18n';
 import './run-all.css';
 
 type Props = {
@@ -10,20 +10,20 @@ type Props = {
  runs:{card_id:string;outputs:string[]}[];
  busy:boolean;
  onRun:(missingOnly:boolean)=>Promise<void>;
- onError:(message:string)=>void;
+ onError:(message:unknown)=>void;
 };
 
 export function RunAllButton({projectId,cardIds,runs,busy,onRun,onError}:Props){
  const {t}=useTranslation(undefined,{i18n});
- const [open,setOpen]=useState(false),[pending,setPending]=useState(false),[error,setError]=useState('');
+ const [open,setOpen]=useState(false),[pending,setPending]=useState(false),[error,setError]=useState<{value:unknown}|null>(null);
  const withResults=new Set(runs.filter(run=>run.outputs.length).map(run=>run.card_id));
  const existingCount=cardIds.filter(id=>withResults.has(id)).length;
  async function start(missingOnly:boolean,exportFirst=false){
-  setError('');setPending(true);
+  setError(null);setPending(true);
   try{
    if(exportFirst){
     const response=await fetch('/api/projects/'+projectId+'/export');
-    if(!response.ok)throw new Error(t('runAll.exportFailed'));
+    if(!response.ok)throw new InterfaceError('runAll.exportFailed');
     const blob=await response.blob();
     const url=URL.createObjectURL(blob);
     const link=document.createElement('a');
@@ -33,17 +33,16 @@ export function RunAllButton({projectId,cardIds,runs,busy,onRun,onError}:Props){
    await onRun(missingOnly);
    setOpen(false);
   }catch(e){
-   const message=e instanceof Error?e.message:t('runAll.startFailed');
-   if(open)setError(message);else onError(message);
+   if(open)setError({value:e});else onError(e instanceof Error&&!(e instanceof TypeError)&&!(e instanceof SyntaxError)?e:new InterfaceError('runAll.startFailed'));
   }finally{setPending(false);}
  }
  return <>
   <button className="primary" disabled={busy||pending||!cardIds.length} onClick={()=>existingCount?setOpen(true):void start(false)}><WandSparkles size={16}/>{t('runAll.button')}</button>
   {open&&<div className="overlay"><section className="modal run-all-dialog" role="dialog" aria-modal="true" aria-labelledby="run-all-title">
    <div className="modal-heading"><h2 id="run-all-title">{t('runAll.heading')}</h2><button className="icon" aria-label={t('common.closeDialog')} disabled={pending} onClick={()=>setOpen(false)}><X/></button></div>
-   <p>{t('runAll.existing',{existing:existingCount,count:cardIds.length})}</p>
+   <p>{t('components.runAll.existing',{existing:formatNumber(existingCount),total:formatNumber(cardIds.length),count:cardIds.length})}</p>
    <p className="muted">{t('runAll.explanation')}</p>
-   {error&&<div role="alert" className="alert">{error}</div>}
+   {error&&<div role="alert" className="alert">{interfaceError(error.value,'runAll.startFailed')}</div>}
    <div className="run-all-options">
     <button className="primary" autoFocus disabled={pending||busy} onClick={()=>void start(true)}>{t('runAll.missing')} <span>{t('runAll.recommended')}</span></button>
     <button disabled={pending||busy} onClick={()=>void start(false,true)}><Download size={16}/>{t('runAll.exportAndRun')}</button>

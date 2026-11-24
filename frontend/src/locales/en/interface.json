@@ -1,5 +1,7 @@
 {
   "common": {
+    "pageTitle": "Character Forge — TTRPG asset studio",
+    "unknownDate": "Unknown date",
     "cancel": "Cancel",
     "closeDialog": "Close dialog"
   },
@@ -12,7 +14,15 @@
     "english": "English",
     "unsupportedInterface": "Unsupported interface language: {{language}}",
     "unsupportedDiagnostics": "Unsupported frontend diagnostic language: {{language}}",
-    "configFailed": "Could not load language configuration"
+    "configFailed": "Could not load language configuration",
+    "invalidConfig": "Invalid frontend language configuration.",
+    "unsupportedConfiguredInterface": "Unsupported configured interface language: {{language}}",
+    "changeFailed": "Could not change the language setting."
+  },
+  "errors": {
+    "requestFailed": "Request failed",
+    "invalidParameters": "Additional parameters must be valid JSON.",
+    "invalidWorkflow": "Use API-format JSON"
   },
   "runAll": {
     "button": "Run all",

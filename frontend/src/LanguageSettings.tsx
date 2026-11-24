@@ -1,11 +1,11 @@
 import React from 'react';
 import {useTranslation} from 'react-i18next';
-import i18n, {frontendLanguageKey, frontendLanguages, isFrontendLanguage} from './i18n';
+import i18n, {frontendLanguageKey, frontendLanguages, InterfaceError, isFrontendLanguage} from './i18n';
 import diagnosticsI18n, {diagnosticLanguageKey, diagnosticLanguages, isDiagnosticLanguage} from './diagnosticsI18n';
 
 type Props = {
  debugMode?:boolean;
- onError:(message:string)=>void;
+ onError:(message:InterfaceError)=>void;
 };
 
 export function LanguageSettings({debugMode=false,onError}:Props){
@@ -13,26 +13,26 @@ export function LanguageSettings({debugMode=false,onError}:Props){
  const {i18n:diagnostics}=useTranslation(undefined,{i18n:diagnosticsI18n});
  async function changeFrontend(value:string){
   if(!isFrontendLanguage(value)){
-   onError(t('languageSettings.unsupportedInterface',{language:value}));
+   onError(new InterfaceError('languageSettings.unsupportedInterface',{language:value}));
    return;
   }
   try{
    window.localStorage.setItem(frontendLanguageKey,value);
    await i18n.changeLanguage(value);
   }catch(error){
-   onError(error instanceof Error?error.message:String(error));
+   onError(new InterfaceError('languageSettings.changeFailed'));
   }
  }
  async function changeDiagnostics(value:string){
   if(!isDiagnosticLanguage(value)){
-   onError(t('languageSettings.unsupportedDiagnostics',{language:value}));
+   onError(new InterfaceError('languageSettings.unsupportedDiagnostics',{language:value}));
    return;
   }
   try{
    window.localStorage.setItem(diagnosticLanguageKey,value);
    await diagnostics.changeLanguage(value);
   }catch(error){
-   onError(error instanceof Error?error.message:String(error));
+   onError(new InterfaceError('languageSettings.changeFailed'));
   }
  }
  return <section className="settings-info">

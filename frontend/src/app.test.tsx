@@ -306,7 +306,7 @@ describe('character workspace',()=>{
   fireEvent.change(shortcut,{target:{value:''}});
   await waitFor(()=>expect(shortcut.value).toBe(''));
   fireEvent.click(screen.getByRole('button',{name:'Settings'}));
-  const model=within(screen.getByRole('dialog',{name:'settings'})).getByLabelText('Default OpenAI model') as HTMLSelectElement;
+  const model=within(screen.getByRole('dialog',{name:'Studio settings'})).getByLabelText('Default OpenAI model') as HTMLSelectElement;
   expect(model.value).toBe('env-model');
   expect(Array.from(model.options).map(option=>option.value)).toEqual(['gpt-image-2.6-flare','env-model']);
   expect(model.options[0].textContent).toBe('Fast');
@@ -315,7 +315,7 @@ describe('character workspace',()=>{
   fireEvent.click(screen.getByRole('button',{name:'Close dialog'}));
   expect(shortcut.selectedOptions[0].textContent).toContain('env-model');
   fireEvent.click(screen.getByRole('button',{name:'Settings'}));
-  const reopenedModel=within(screen.getByRole('dialog',{name:'settings'})).getByLabelText('Default OpenAI model') as HTMLSelectElement;
+  const reopenedModel=within(screen.getByRole('dialog',{name:'Studio settings'})).getByLabelText('Default OpenAI model') as HTMLSelectElement;
   expect(reopenedModel.value).toBe('env-model');
   fireEvent.change(reopenedModel,{target:{value:'gpt-image-2.6-flare'}});
   fireEvent.click(screen.getByRole('button',{name:'Save settings'}));
@@ -326,7 +326,7 @@ describe('character workspace',()=>{
   const modelReminder=screen.getByText('Model:').closest('.card-model-info')!;
   expect(modelReminder.textContent).toContain('Fast');
   expect(modelReminder.textContent).not.toContain('Status');
-  expect(screen.getByRole('button',{name:'Model capabilities'}).getAttribute('title')).toBe('Text-to-image · Image editing · Formats: png, webp');
+  expect(screen.getByRole('button',{name:'Model capabilities'}).getAttribute('title')).toBe(new Intl.ListFormat('en',{style:'narrow',type:'unit'}).format(['Text-to-image','Image editing',`Formats: ${new Intl.ListFormat('en').format(['png','webp'])}`]));
   const imageCount=screen.getByLabelText('n (integer)') as HTMLInputElement;
   expect(imageCount.value).toBe('2');
   expect((screen.getByLabelText('output_format (enum)') as HTMLSelectElement).value).toBe('webp');
@@ -350,7 +350,7 @@ describe('character workspace',()=>{
   expect(modelOverride.options[0].textContent).toContain('Use studio default (Fast)');
   fireEvent.change(modelOverride,{target:{value:'gpt-image-2.6-flare'}});
   expect(screen.getByText('Model:').closest('.card-model-info')?.textContent).toContain('Override');
-  expect(screen.getByRole('button',{name:'Model capabilities'}).getAttribute('title')).toBe('Text-to-image · Image editing · Formats: png, webp');
+  expect(screen.getByRole('button',{name:'Model capabilities'}).getAttribute('title')).toBe(new Intl.ListFormat('en',{style:'narrow',type:'unit'}).format(['Text-to-image','Image editing',`Formats: ${new Intl.ListFormat('en').format(['png','webp'])}`]));
   expect((screen.getByLabelText('quality (enum)') as HTMLSelectElement).value).toBe('auto');
   expect((screen.getByLabelText('output_compression (integer)') as HTMLInputElement).value).toBe('100');
   fireEvent.change(screen.getByLabelText('output_format (enum)'),{target:{value:'png'}});
@@ -467,7 +467,7 @@ describe('character workspace',()=>{
   await waitFor(()=>expect(submitted[0]).toEqual({provider:'openai',model_id:'legacy',active:true,alias:'Old friend'}));
   await waitFor(()=>expect(Array.from(shortcut.options).map(option=>option.value)).toEqual(['','legacy','flare']));
   expect(shortcut.options[1].textContent).toContain('Old friend');
-  const defaultSelect=within(screen.getByRole('dialog',{name:'settings'})).getByLabelText('Default OpenAI model') as HTMLSelectElement;
+  const defaultSelect=within(screen.getByRole('dialog',{name:'Studio settings'})).getByLabelText('Default OpenAI model') as HTMLSelectElement;
   expect(Array.from(defaultSelect.options).map(option=>option.value)).toEqual(['legacy','flare']);
   expect(defaultSelect.options[0].textContent).toBe('Old friend');
   fireEvent.change(defaultSelect,{target:{value:'legacy'}});
@@ -475,8 +475,8 @@ describe('character workspace',()=>{
   expect((screen.getByLabelText('Friendly alias for Legacy') as HTMLInputElement).value).toBe('Old friend');
   fireEvent.click(screen.getAllByRole('checkbox',{name:'Active in model picker'})[0]);
   fireEvent.click(screen.getByRole('button',{name:'Save models'}));
-  await waitFor(()=>expect((within(screen.getByRole('dialog',{name:'settings'})).getByLabelText('Default OpenAI model') as HTMLSelectElement).value).toBe('flare'));
-  expect(Array.from((within(screen.getByRole('dialog',{name:'settings'})).getByLabelText('Default OpenAI model') as HTMLSelectElement).options).map(option=>option.value)).toEqual(['flare']);
+  await waitFor(()=>expect((within(screen.getByRole('dialog',{name:'Studio settings'})).getByLabelText('Default OpenAI model') as HTMLSelectElement).value).toBe('flare'));
+  expect(Array.from((within(screen.getByRole('dialog',{name:'Studio settings'})).getByLabelText('Default OpenAI model') as HTMLSelectElement).options).map(option=>option.value)).toEqual(['flare']);
  });
  it('keeps unsaved model changes visible when saving fails',async()=>{
   vi.stubGlobal('fetch',vi.fn(async(url:string)=>{

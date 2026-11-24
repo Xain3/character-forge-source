@@ -52,19 +52,40 @@ For frontend development, run `npm run dev` in `frontend/`; its `/api` proxy con
 
 ## Localization
 
-The frontend is being migrated to i18next. The English message catalog is in
-`frontend/src/locales/en.json`; migrated components use `useTranslation` with
+The frontend interface uses i18next. Catalogs are grouped by language under
+`frontend/src/locales/`, using language-neutral filenames. The English interface
+catalog files are `interface.json`, `workspace.json`, and `components.json` in
+`frontend/src/locales/en/`;
+components use `useTranslation` with
 the instance in `frontend/src/i18n.ts`. Use complete messages with named
 interpolation and i18next plural forms for new interface text, including
 accessible labels and errors displayed to users. Frontend console and log
 messages use the separate `frontend/src/diagnosticsI18n.ts` instance and
-`frontend/src/locales/diagnostics-en.json` catalog. Interface and frontend
+`frontend/src/locales/en/diagnostics.json` catalog. Interface and frontend
 diagnostic languages are stored independently in the browser and take effect
 immediately. The diagnostic selector is hidden until debug mode is implemented.
 Backend-generated errors and messages remain in the backend language even when
-displayed by the interface. All three currently support only English. Most
-existing screens and backend-generated messages are not yet localized. User
-content and generation prompts are not translated.
+displayed by the interface. English is the only shipped interface locale;
+missing interface translations fall back to English. Dates, numbers and lists
+use the selected interface locale through the helpers in `frontend/src/i18n.ts`.
+Frontend-generated failures use interface messages; arbitrary backend/provider
+error details are displayed verbatim, never interpreted as translation keys.
+Store frontend failures as `InterfaceError(key, values)` and render them with
+`interfaceError` so an existing alert updates when the interface locale changes.
+For rich-text messages, pass user-authored content as React text children in
+named components, not as values interpolated into parsed translation markup.
+
+Intentionally untranslated content includes user-authored names, tags, aliases,
+instructions and prompts; built-in generation prompts; saved request snapshots;
+model IDs and product names; file formats, workflow node IDs/class names and
+custom parameter names; and external/provider descriptions and run messages.
+Browser-native file pickers and form-validation messages follow the browser/OS locale.
+Known application-controlled catalog parameter descriptions and status labels
+are mapped explicitly to interface messages. Unknown metadata stays verbatim.
+Backend messages currently remain as supplied (backend localization is not yet
+implemented); a missing/unreadable error detail uses an English-fallback
+interface error. Changing the interface language does not change backend or
+diagnostic preferences, prompts, request payloads or saved data.
 
 Configure `backend_language` and the default `frontend_language` in
 `common/config/config.json`; see `common/config/config.example.json`. If the

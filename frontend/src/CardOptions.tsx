@@ -2,7 +2,7 @@ import React, {useEffect, useId, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Bookmark, MoreHorizontal, Trash2, X} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
-import i18n from './i18n';
+import i18n, {interfaceError} from './i18n';
 import './card-options.css';
 
 type Props = {
@@ -16,7 +16,7 @@ type Props = {
 export function CardOptions({title,hasParent,busy,onDelete,onSave}:Props){
  const {t}=useTranslation(undefined,{i18n});
  const [open,setOpen]=useState(false),[dialog,setDialog]=useState<'delete'|'save'|null>(null);
- const [connection,setConnection]=useState<''|'include'|'omit'>(''),[pending,setPending]=useState(false),[error,setError]=useState('');
+ const [connection,setConnection]=useState<''|'include'|'omit'>(''),[pending,setPending]=useState(false),[error,setError]=useState<{value:unknown}|null>(null);
  const container=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null);
  const dialogTitle=useId();
  useEffect(()=>{
@@ -27,15 +27,15 @@ export function CardOptions({title,hasParent,busy,onDelete,onSave}:Props){
   document.addEventListener('keydown',escape);
   return ()=>{document.removeEventListener('mousedown',dismiss);document.removeEventListener('keydown',escape);};
  },[open]);
- function show(next:'delete'|'save'){setOpen(false);setConnection('');setError('');setDialog(next);}
+ function show(next:'delete'|'save'){setOpen(false);setConnection('');setError(null);setDialog(next);}
  function close(){setDialog(null);trigger.current?.focus();}
  async function submit(){
-  setError('');setPending(true);
+  setError(null);setPending(true);
   try{
    if(dialog==='delete')await onDelete();
    else if(dialog==='save')await onSave(connection==='include');
    setDialog(null);
-  }catch(e){setError(e instanceof Error?e.message:t('cardOptions.updateFailed'));}
+  }catch(e){setError({value:e});}
   finally{setPending(false);}
  }
  return <>
@@ -49,7 +49,7 @@ export function CardOptions({title,hasParent,busy,onDelete,onSave}:Props){
   {dialog&&createPortal(<div className="overlay"><section className="modal" role="dialog" aria-modal="true" aria-labelledby={dialogTitle} onKeyDown={e=>{if(e.key==='Escape'&&!pending)close();}}>
    <div className="modal-heading"><h2 id={dialogTitle}>{dialog==='delete'?t('cardOptions.deleteTitle'):t('cardOptions.save')}</h2><button type="button" className="icon" aria-label={t('common.closeDialog')} disabled={pending} onClick={close}><X/></button></div>
    <p>{t(dialog==='delete'?'cardOptions.deleteDescription':'cardOptions.saveDescription',{title})}</p>
-   {error&&<div role="alert" className="alert">{error}</div>}
+   {error&&<div role="alert" className="alert">{interfaceError(error.value,'cardOptions.updateFailed')}</div>}
    <form onSubmit={e=>{e.preventDefault();void submit();}}>
     {dialog==='save'&&hasParent&&<label>{t('cardOptions.saveConnection')}<select autoFocus required value={connection} onChange={e=>setConnection(e.target.value as ''|'include'|'omit')}><option value="">{t('cardOptions.chooseSave')}</option><option value="include">{t('cardOptions.connectionMetadata')}</option><option value="omit">{t('cardOptions.withoutConnection')}</option></select><span className="muted">{t('cardOptions.connectionExplanation')}</span></label>}
     <div className="modal-actions"><button type="button" autoFocus={dialog==='delete'||!hasParent} disabled={pending} onClick={close}>{t('common.cancel')}</button><button className={dialog==='delete'?'danger':'primary'} disabled={pending||busy||(dialog==='save'&&hasParent&&!connection)}>{t(dialog==='delete'?'cardOptions.delete':'cardOptions.save')}</button></div>

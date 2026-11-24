@@ -1,0 +1,156 @@
+// @vitest-environment jsdom
+import React from 'react';
+import {afterEach,describe,expect,it,vi} from 'vitest';
+import {act,cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
+import '@testing-library/jest-dom/vitest';
+import {App} from './main';
+import i18n from './i18n';
+
+afterEach(async()=>{
+ cleanup();
+ vi.unstubAllGlobals();
+ vi.restoreAllMocks();
+ await i18n.changeLanguage('en');
+ i18n.removeResourceBundle('fr','translation');
+ window.localStorage.clear();
+});
+
+function workspace(modelAlias?:string){
+ const card={id:'c',title:'User {{title}}',prompt:'User {{prompt}}',provider:'openai',parameters:{quality:'medium'},workflow_id:null,parent_id:null};
+ const snapshot={prompt:'Saved {{prompt}}',parameters:{quality:'medium'}};
+ const project={id:'p',name:'User {{character}}',instructions:'User instructions',cards:[card],assets:[] as {id:string;role:string;name:string;path:string}[],runs:[{id:'r',card_id:'c',title:card.title,status:'completed',message:'Complete',outputs:[],selected:null,snapshot}]};
+ const requests:{url:string;body:Record<string,unknown>}[]=[];
+ vi.stubGlobal('EventSource',class{close(){} onmessage:unknown});
+ vi.stubGlobal('fetch',vi.fn(async(url:string,options:RequestInit={})=>{
+  if(options.body&&typeof options.body==='string')requests.push({url,body:JSON.parse(options.body)});
+  let data:unknown={};
+  if(url==='/api/presets')data={Pose:'Original preset {{prompt}}',Equipment:'Original equipment prompt'};
+  else if(url==='/api/workflows')data=[];
+  else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:true};
+  else if(url==='/api/providers')data=[{id:'openai',name:'OpenAI Images',configured:true,default_model:'model',models:[{id:'model',label:'Model {{label}}',alias:modelAlias,catalogued:true,active:true,capabilities:{text_to_image:true,max_reference_images:1,output_formats:['png','webp']},parameters:{
+   quality:{type:'enum',default:'medium',description:'Rendering detail.',values:['auto','medium','external {{value}}']},
+   custom:{type:'enum',description:'External {{description}}',values:['provider {{option}}']},
+  }}]}];
+  else if(url==='/api/projects')data=[{id:project.id,name:project.name}];
+  else if(url==='/api/projects/p')data=project;
+  else if(url==='/api/projects/p/runs')data=[project.runs[0]];
+  return {ok:true,json:async()=>data};
+ }));
+ return {requests,project};
+}
+
+async function french(){
+ await act(async()=>{await i18n.changeLanguage('fr');});
+}
+
+describe('workspace interface localization',()=>{
+ it('translates known metadata and preset labels without translating saved values or external text',async()=>{
+  const {requests}=workspace();
+  i18n.addResourceBundle('fr','translation',{workspace:{
+   cardSettings:'Réglages de carte',presets:{pose:'Pose traduite'},
+   parameterDescriptions:{renderingDetail:'Détails du rendu.'},
+   parameterEnums:{medium:'moyenne'},
+   modelLabel:'<model/> : modèle',
+   referenceImageCount_one:'{{number}} image de référence',
+   textToImage:'Texte vers image',
+  }},true,true);
+  render(<App/>);
+  await screen.findByRole('heading',{name:'User {{character}}'});
+  fireEvent.click(screen.getByRole('button',{name:'Edit User {{title}}'}));
+  await french();
+  const dialog=screen.getByRole('dialog',{name:'Réglages de carte'});
+  expect(within(dialog).getByRole('button',{name:'quality information'})).toHaveAttribute('title','Détails du rendu.');
+  expect(within(dialog).getByRole('button',{name:'custom information'})).toHaveAttribute('title','External {{description}}');
+  expect(within(dialog).getByRole('button',{name:'Model capabilities'}).getAttribute('title')).toContain('1 image de référence');
+  expect(within(dialog).getByRole('option',{name:'moyenne'})).toHaveValue('medium');
+  expect(within(dialog).getByRole('option',{name:'external {{value}}'})).toHaveValue('external {{value}}');
+  expect(within(dialog).getByRole('option',{name:'Pose traduite'})).toHaveValue('Pose');
+  expect(within(dialog).getByLabelText('Card title')).toHaveValue('User {{title}}');
+  expect(within(dialog).getByLabelText('Message prompt')).toHaveValue('User {{prompt}}');
+  expect(dialog.querySelector('.card-model-info strong')).toHaveTextContent('Model {{label}}');
+  expect(dialog.querySelector('.card-model-info')).toHaveTextContent('Model {{label}} : modèle');
+  fireEvent.change(within(dialog).getByLabelText('Start from a preset'),{target:{value:'Pose'}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Save card'}));
+  await waitFor(()=>expect(requests.find(request=>request.url==='/api/cards/c')).toBeDefined());
+  expect(requests.find(request=>request.url==='/api/cards/c')?.body).toMatchObject({title:'Pose',prompt:'Original preset {{prompt}}',parameters:{quality:'medium'}});
+ });
+
+ it.each(['<strong style="color:red">Fast</strong>','<img src=x onerror=alert(1)>'])('keeps model aliases containing markup verbatim: %s',async(alias)=>{
+  workspace(alias);
+  i18n.addResourceBundle('fr','translation',{workspace:{modelLabel:'<model/> : modèle'}},true,true);
+  render(<App/>);
+  await screen.findByRole('heading',{name:'User {{character}}'});
+  fireEvent.click(screen.getByRole('button',{name:'Edit User {{title}}'}));
+  const info=screen.getByRole('dialog').querySelector('.card-model-info')!;
+  expect(info.querySelector('strong')?.textContent).toBe(alias);
+  expect(info.querySelector('strong')).not.toHaveAttribute('style');
+  expect(info.querySelector('img')).toBeNull();
+  await french();
+  expect(info.querySelector('strong')?.textContent).toBe(alias);
+  expect(info.textContent).toBe(`${alias} : modèle`);
+ });
+
+ it('updates queued notices and status labels live while preserving backend messages and snapshots',async()=>{
+  const {project}=workspace();
+  i18n.addResourceBundle('fr','translation',{workspace:{generationQueued:'Génération en attente.',statuses:{completed:'terminée'},messages:{complete:'Ne pas traduire le backend'},generationCardsCount:'{{number}} cartes de génération',assetGalleryCount:'{{number}} images',runHistoryCount:'{{number}} exécutions'}},true,true);
+  render(<App/>);
+  await screen.findByRole('heading',{name:'User {{character}}'});
+  fireEvent.click(screen.getByRole('checkbox',{name:'Select User {{title}}'}));
+  fireEvent.click(screen.getByRole('button',{name:'Run selected (1)'}));
+  await waitFor(()=>expect(screen.getByText('Generation queued. Start the Python worker if it is not running.')).toBeInTheDocument());
+  await french();
+  expect(screen.getByText('Génération en attente.')).toBeInTheDocument();
+  expect(screen.getByText('terminée')).toBeInTheDocument();
+  expect(screen.getByText('Complete')).toBeInTheDocument();
+  expect(screen.getByRole('button',{name:'1 cartes de génération'})).toBeInTheDocument();
+  expect(screen.getByRole('button',{name:'0 images'})).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'1 exécutions'}));
+  expect(screen.getByText('Complete')).toBeInTheDocument();
+  const saved=screen.getByText('Saved request snapshot').parentElement!.querySelector('pre');
+  expect(saved?.textContent).toBe(JSON.stringify(project.runs[0].snapshot,null,2));
+ });
+
+ it('retranslates invalid parameter and workflow JSON errors without leaking parser diagnostics',async()=>{
+  workspace();
+  i18n.addResourceBundle('fr','translation',{errors:{invalidParameters:'Paramètres JSON invalides.',invalidWorkflow:'Workflow JSON invalide.'}},true,true);
+  render(<App/>);
+  await screen.findByRole('heading',{name:'User {{character}}'});
+  fireEvent.click(screen.getByRole('button',{name:'Edit User {{title}}'}));
+  fireEvent.change(screen.getByLabelText('Additional parameters (JSON)'),{target:{value:'{broken'}});
+  fireEvent.click(screen.getByRole('button',{name:'Save card'}));
+  await screen.findByRole('alert');
+  await french();
+  expect(screen.getByRole('alert')).toHaveTextContent('Paramètres JSON invalides.');
+  fireEvent.click(screen.getByRole('button',{name:'Dismiss error'}));
+  fireEvent.click(screen.getByRole('button',{name:'Close dialog'}));
+  fireEvent.click(screen.getByRole('button',{name:'Settings'}));
+  fireEvent.click(screen.getByRole('button',{name:'Import and map workflow'}));
+  const file=new File(['{broken'],'workflow.json',{type:'application/json'});
+  Object.defineProperty(file,'text',{value:async()=>'{broken'});
+  fireEvent.change(screen.getByLabelText('Choose workflow JSON'),{target:{files:[file]}});
+  expect(await screen.findByRole('alert')).toHaveTextContent('Workflow JSON invalide.');
+  await act(async()=>{await i18n.changeLanguage('en');});
+  expect(screen.getByRole('alert')).not.toHaveTextContent('Workflow JSON invalide.');
+  expect(screen.getByRole('alert')).not.toHaveTextContent('Unexpected');
+ });
+
+ it('translates token tools and accessible previews without changing export settings',async()=>{
+  const {project,requests}=workspace();
+  project.assets.push({id:'source',role:'source',name:'User {{asset}}',path:'source.png'});
+  i18n.addResourceBundle('fr','translation',{workspace:{tokenTools:'Outils de jeton',token:{preview:'Aperçu {{name}}',size:'Dimensions',format:'Format traduit',save:'Enregistrer le jeton'},parameterEnums:{tokenPng:'PNG traduit',tokenWebp:'WebP traduit'}}},true,true);
+  render(<App/>);
+  await screen.findByRole('heading',{name:'User {{character}}'});
+  fireEvent.click(screen.getByRole('button',{name:'Asset gallery 0'}));
+  fireEvent.click(screen.getByRole('button',{name:'Token tools'}));
+  await french();
+  const dialog=screen.getByRole('dialog',{name:'Outils de jeton'});
+  expect(within(dialog).getByLabelText('Aperçu User {{asset}}')).toBeInTheDocument();
+  expect(within(dialog).getByLabelText('Upload transparent frame')).toHaveAttribute('type','file');
+  expect(within(dialog).getByRole('option',{name:'WebP traduit'})).toHaveValue('webp');
+  fireEvent.change(within(dialog).getByLabelText('Dimensions'),{target:{value:'2048'}});
+  fireEvent.change(within(dialog).getByLabelText('Format traduit'),{target:{value:'webp'}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Enregistrer le jeton'}));
+  await waitFor(()=>expect(requests.find(request=>request.url==='/api/assets/source/finish')).toBeDefined());
+  expect(requests.find(request=>request.url==='/api/assets/source/finish')?.body).toMatchObject({size:2048,format:'webp'});
+ });
+});
