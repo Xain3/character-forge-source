@@ -26,8 +26,7 @@ The launcher is `common/scripts/studio.py`; for custom options, run `.venv/bin/p
 The original separate-terminal commands remain available:
 
 ```bash
-python -m venv .venv
-.venv/bin/pip install -r backend/requirements.txt
+uv sync
 cd frontend
 npm ci
 npm run build

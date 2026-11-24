@@ -13,8 +13,7 @@
 Requires Python 3.12+ and Node.js 20.19+.
 
 ```bash
-python -m venv .venv
-.venv/bin/pip install -r backend/requirements.txt
+uv sync
 cd frontend && npm ci
 cd ..
 make start-build

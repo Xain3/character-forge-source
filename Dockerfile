@@ -6,8 +6,10 @@ COPY frontend/ ./
 RUN npm run build
 FROM python:3.12-slim
 WORKDIR /app
-COPY backend/requirements.txt backend/requirements.txt
-RUN pip install --no-cache-dir -r backend/requirements.txt
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --no-dev --no-install-project
+ENV PATH=/app/.venv/bin:$PATH
 COPY backend/ backend/
 COPY --from=frontend /build/dist frontend/dist
 ENV DATA_DIR=/app/data
