@@ -350,7 +350,7 @@ describe('character workspace',()=>{
   expect(modelOverride.options[0].textContent).toContain('Use studio default (Fast)');
   fireEvent.change(modelOverride,{target:{value:'gpt-image-2.6-flare'}});
   expect(screen.getByText('Model:').closest('.card-model-info')?.textContent).toContain('Override');
-  expect(screen.getByRole('button',{name:'Model capabilities'}).getAttribute('title')).toBe('Text-to-image · Image editing · Formats: png, webp');
+  expect(screen.getByRole('button',{name:'Model capabilities'}).getAttribute('title')).toBe(new Intl.ListFormat('en',{style:'narrow',type:'unit'}).format(['Text-to-image','Image editing',`Formats: ${new Intl.ListFormat('en').format(['png','webp'])}`]));
   expect((screen.getByLabelText('quality (enum)') as HTMLSelectElement).value).toBe('auto');
   expect((screen.getByLabelText('output_compression (integer)') as HTMLInputElement).value).toBe('100');
   fireEvent.change(screen.getByLabelText('output_format (enum)'),{target:{value:'png'}});
