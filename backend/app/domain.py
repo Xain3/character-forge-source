@@ -18,6 +18,18 @@ class Strict(BaseModel):
 class ProjectIn(Strict):
     name: str = Field(min_length=1, max_length=120)
     instructions: str = ''
+class ProjectNameIn(Strict):
+    name: str = Field(min_length=1, max_length=120)
+    @field_validator('name')
+    @classmethod
+    def normalize_name(cls, value):
+        value = value.strip()
+        if not value: raise ValueError('Project name cannot be blank.')
+        return value
+class DuplicateProjectIn(ProjectNameIn):
+    include_references: StrictBool
+class ProjectInstructionsIn(Strict):
+    instructions: str
 class CardIn(Strict):
     title: str = Field(min_length=1, max_length=120)
     prompt: str = ''

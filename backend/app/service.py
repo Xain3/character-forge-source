@@ -10,8 +10,15 @@ from .providers import validate
 
 ACTIVE = {'queued', 'waiting', 'running', 'blocked'}
 def get(s, id, kind):
-    row = s.get(Record, id)
+    row = s.get(Record, id, populate_existing=True)
     if not row or row.kind != kind: raise HTTPException(404, f'{kind} not found')
+    if kind == 'project':
+        project = row
+    elif row.project_id:
+        project = s.get(Record, row.project_id, populate_existing=True)
+    else:
+        project = None
+    if project and project.body.get('trashed_at'): raise HTTPException(404, f'{kind} not found')
     return row
 
 def mark_project_edited(s, id):
@@ -91,6 +98,8 @@ def snapshot(s, card, source=None, feedback=''):
     return snap
 
 def submit(s, project_id, ids, pipeline=False, missing_only=False, new_series=False):
+    s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+    s.expire_all()
     get(s, project_id, 'project')
     cards = records(s, 'card', project_id)
     validate_graph([serialize(c) for c in cards])
@@ -146,9 +155,17 @@ def submit(s, project_id, ids, pipeline=False, missing_only=False, new_series=Fa
     return [serialize(r) for r in result]
 
 def refresh_dependencies(s):
+    projects = {}
     for r in records(s, 'run'):
-        b = deepcopy(r.body)
-        if b['status'] not in {'waiting', 'blocked'} or not b.get('parent_run_id'): continue
+        b = r.body
+        if b['status'] not in {'waiting', 'blocked'} or not b.get('parent_run_id'):
+            continue
+        if r.project_id not in projects:
+            projects[r.project_id] = s.get(Record, r.project_id, populate_existing=True)
+        project = projects[r.project_id]
+        if not project or project.body.get('trashed_at'):
+            continue
+        b = deepcopy(b)
         parent = get(s, b['parent_run_id'], 'run').body
         if parent['status'] in {'failed', 'cancelled', 'interrupted', 'blocked'}:
             b.update(status='blocked', message='Parent did not complete. Retry the parent to continue.')
@@ -158,4 +175,3 @@ def refresh_dependencies(s):
             b.update(status='queued', message='Queued')
         else: continue
         r.body = b
-    s.commit()

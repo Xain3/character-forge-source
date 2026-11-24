@@ -13,6 +13,26 @@
     "settings": "Settings",
     "characterLibrary": "CHARACTER LIBRARY",
     "newCharacter": "New character",
+    "characterMenu": "Actions for {{name}}",
+    "characterCopyName": "{{name}} copy",
+    "characterVariantUnavailable": "Character variants are not available yet.",
+    "characterActions": {
+      "rename": "Rename",
+      "duplicate": "Duplicate",
+      "createFrom": "Create from",
+      "delete": "Move to trash",
+      "variant": "Create variant"
+    },
+    "characterActionHelp": {
+      "rename": "Rename {{name}} without changing its instructions or cards.",
+      "duplicate": "Copy {{name}} with its instructions, card settings, connections, active reference images, and frames. Archived references, generated images, previews, and run history are not copied.",
+      "createFrom": "Start from {{name}} with its instructions, card settings, and connections. No images, frames, previews, or run history are copied.",
+      "delete": "Move {{name}} to trash? You can restore it later. Stop any active or queued work first."
+    },
+    "trash": "Trash",
+    "trashHelp": "Characters in trash can be restored to your library.",
+    "trashEmpty": "Trash is empty.",
+    "restoreCharacter": "Restore {{name}}",
     "referenceImages": "REFERENCE IMAGES",
     "referenceLimit": "{{number}}/{{limit}}",
     "referenceHelp": "{{title}}: {{help}}",
