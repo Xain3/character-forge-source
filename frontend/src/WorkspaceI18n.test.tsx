@@ -57,6 +57,7 @@ describe('workspace interface localization',()=>{
   render(<App/>);
   await screen.findByRole('heading',{name:'User {{character}}'});
   fireEvent.click(screen.getByRole('button',{name:'Edit User {{title}}'}));
+  fireEvent.click(screen.getByText('Other parameters'));
   await french();
   const dialog=screen.getByRole('dialog',{name:'Réglages de carte'});
   expect(within(dialog).getByRole('button',{name:'quality information'})).toHaveAttribute('title','Détails du rendu.');
