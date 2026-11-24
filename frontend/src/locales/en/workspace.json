@@ -133,8 +133,7 @@
       "preserved": "Existing value “{{value}}” will be preserved unless you change it.",
       "invalid": "Enter a supported resolution: dimensions must be positive multiples of 16 with a ratio between 1:3 and 3:1.",
       "invalidPattern": "Enter a resolution that matches the model's size pattern. Dimensions must be positive multiples of 16 with a ratio between 1:3 and 3:1.",
-      "invalidEnum": "Enter width and height between 2 and 8192 pixels.",
-      "unlisted": "This resolution is not listed for the selected model. You can save it, but generation will reject it unless the model's catalog is updated.",
+      "invalidEnum": "Choose a resolution listed for the selected model.",
       "ratioError": "Width and height must match the selected aspect ratio."
     },
     "projectReferences": "Project reference images",
