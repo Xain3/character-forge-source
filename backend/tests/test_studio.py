@@ -425,6 +425,11 @@ def test_model_catalog_exposes_and_validates_capabilities(client, monkeypatch):
     assert model['catalogued'] is True
     assert model['capabilities']['image_editing'] is True
     assert model['parameters']['quality']['values']==['auto','low','medium','high','xhigh','max']
+    assert model['parameters']['output_format']['default']=='webp'
+    assert model['parameters']['output_compression']['default']==100
+    p=project(client);default_id=card(client,p)
+    defaults=next(item for item in client.get(f'/api/projects/{p}').json()['cards'] if item['id']==default_id)['parameters']
+    assert defaults['output_format']=='webp' and defaults['output_compression']==100
     p=project(client);a=card(client,p,parameters={'quality':'ultra'})
     response=client.post(f'/api/projects/{p}/runs',json={'card_ids':[a]})
     assert response.status_code==400
@@ -627,7 +632,7 @@ def test_openai_generation_uses_saved_model(client, monkeypatch):
         assert request.url.path == '/v1/images/generations'
         payload=json.loads(request.read())
         assert payload['model'] == 'saved-model'
-        assert payload['complexity']=='high' and payload['output_format']=='png'
+        assert payload['complexity']=='high' and payload['output_format']=='webp' and payload['output_compression']==100
         return httpx.Response(200, json={'data': [{'b64_json': base64.b64encode(image_bytes()).decode()}]})
     monkeypatch.setattr(providers.httpx, 'Client', lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
     assert len(providers.generate(snap, lambda *args: None, lambda: False)) == 1

@@ -52,12 +52,13 @@
             },
             "output_format": {
               "type": "enum",
-              "default": "png",
+              "default": "webp",
               "values": ["png", "jpeg", "webp"],
               "description": "Output format supported by Character Forge's image pipeline."
             },
             "output_compression": {
               "type": "integer",
+              "default": 100,
               "minimum": 0,
               "maximum": 100,
               "requires": {
@@ -114,12 +115,13 @@
             },
             "output_format": {
               "type": "enum",
-              "default": "png",
+              "default": "webp",
               "values": ["png", "jpeg", "webp"],
               "description": "Output format supported by Character Forge's image pipeline."
             },
             "output_compression": {
               "type": "integer",
+              "default": 100,
               "minimum": 0,
               "maximum": 100,
               "requires": {
@@ -194,8 +196,8 @@
         "quality": {"type": "enum", "default": "auto", "values": ["auto", "low", "medium", "high", "xhigh", "max"], "description": "Rendering detail."},
         "complexity": {"type": "enum", "default": "high", "values": ["low", "medium", "high"], "description": "How much the model plans before rendering."},
         "background": {"type": "enum", "default": "auto", "values": ["auto", "transparent", "opaque"], "description": "Requested background treatment."},
-        "output_format": {"type": "enum", "default": "png", "values": ["png", "jpeg", "webp"], "description": "Output format supported by Character Forge's image pipeline."},
-        "output_compression": {"type": "integer", "minimum": 0, "maximum": 100, "requires": {"parameter": "output_format", "values": ["jpeg", "webp"]}, "description": "Compression level; only applicable to JPEG and WebP output."}
+        "output_format": {"type": "enum", "default": "webp", "values": ["png", "jpeg", "webp"], "description": "Output format supported by Character Forge's image pipeline."},
+        "output_compression": {"type": "integer", "default": 100, "minimum": 0, "maximum": 100, "requires": {"parameter": "output_format", "values": ["jpeg", "webp"]}, "description": "Compression level; only applicable to JPEG and WebP output."}
       }
     },
     "comfyui": {

@@ -22,7 +22,7 @@ class CardIn(Strict):
     title: str = Field(min_length=1, max_length=120)
     prompt: str = ''
     provider: Literal['openai', 'comfyui'] = 'openai'
-    parameters: dict = Field(default_factory=lambda: {'n': 1, 'size': 'auto', 'quality': 'auto', 'complexity': 'high', 'background': 'auto', 'output_format': 'png'})
+    parameters: dict = Field(default_factory=lambda: {'n': 1, 'size': 'auto', 'quality': 'auto', 'complexity': 'high', 'background': 'auto', 'output_format': 'webp', 'output_compression': 100})
     workflow_id: str | None = None
     parent_id: str | None = None
     model_override: str | None = Field(default=None, max_length=120)
