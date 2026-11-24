@@ -68,6 +68,8 @@ missing interface translations fall back to English. Dates, numbers and lists
 use the selected interface locale through the helpers in `frontend/src/i18n.ts`.
 Frontend-generated failures use interface messages; arbitrary backend/provider
 error details are displayed verbatim, never interpreted as translation keys.
+Store frontend failures as `InterfaceError(key, values)` and render them with
+`interfaceError` so an existing alert updates when the interface locale changes.
 
 Intentionally untranslated content includes user-authored names, tags, aliases,
 instructions and prompts; built-in generation prompts; saved request snapshots;
