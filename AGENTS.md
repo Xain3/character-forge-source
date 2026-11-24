@@ -79,6 +79,14 @@ cd backend
 ../.venv/bin/python -m alembic upgrade head
 ```
 
+Wrapper for both suites (`common/scripts/run_test.py`): `make test` runs everything; pass options through `ARGS`. Files are grouped by extension (`.py` to pytest, frontend files to vitest), and `--pytest-args`/`--vitest-args` forward extra options to each runner:
+
+```bash
+make test ARGS="--backend"
+make test ARGS="backend/tests/test_studio.py frontend/src/SizeControl.test.tsx"
+make test ARGS='--backend --pytest-args "-k name_fragment -x"'
+```
+
 CI runs backend pytest, then `npm ci`, `npm test`, and `npm run build`. There is no separate repository lint command.
 
 Docker:

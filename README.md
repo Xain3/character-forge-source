@@ -176,6 +176,17 @@ npm test
 npm run build
 ```
 
+Or use the wrapper: `make test` runs everything, and `ARGS` selects what to run or passes extra options to the runners:
+
+```bash
+make test ARGS="--backend"
+make test ARGS="backend/tests/test_studio.py frontend/src/SizeControl.test.tsx"
+make test ARGS='--backend --pytest-args "-k lifecycle -x"'
+make test ARGS='--frontend --vitest-args "-t size"'
+```
+
+Files are grouped by extension: `.py` goes to pytest and frontend files go to vitest. Source files map to their matching tests.
+
 Provider generation is mocked in backend tests. Live OpenAI/ComfyUI smoke tests require credentials/a running server and are intentionally deferred.
 
 ## Version control
