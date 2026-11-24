@@ -3,9 +3,11 @@ import io
 import json
 import os
 import re
+import shutil
 import zipfile
 from copy import deepcopy
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from uuid import uuid4
 from pathlib import Path
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
@@ -14,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageDraw, ImageOps, ImageColor
 from .db import Session, Record, records, serialize, DATA, ROOT
 from .domain import *
-from .service import get, settings, snapshot, submit, refresh_dependencies, mark_project_edited, managed_models, effective_openai_default, is_hidden_model, model_preferences
+from .service import ACTIVE, get, settings, snapshot, submit, refresh_dependencies, mark_project_edited, managed_models, effective_openai_default, is_hidden_model, model_preferences
 from . import providers
 from .model_catalog import get_catalog, parameter_definitions
 from .config import load_config
@@ -145,7 +147,10 @@ def save_model_preferences(body: ModelPreferencesIn):
     return {'saved': True}
 @app.get('/api/projects')
 def projects():
-    with Session() as s: return [serialize(p) for p in records(s, 'project')]
+    with Session() as s: return [serialize(p) for p in records(s, 'project') if not p.body.get('trashed_at')]
+@app.get('/api/projects/trash')
+def trashed_projects():
+    with Session() as s: return [serialize(p) for p in records(s, 'project') if p.body.get('trashed_at')]
 @app.post('/api/projects', status_code=201)
 def create_project(body: ProjectIn):
     with Session.begin() as s:
@@ -153,11 +158,77 @@ def create_project(body: ProjectIn):
 @app.put('/api/projects/{id}')
 def edit_project(id: str, body: ProjectIn):
     with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         r = get(s,id,'project')
-        if body.model_dump() != {k: v for k, v in r.body.items() if k != 'last_edited_at'}:
-            r.body = body.model_dump()
+        if any(r.body.get(k) != v for k, v in body.model_dump().items()):
+            r.body = {**r.body, **body.model_dump()}
             mark_project_edited(s, id)
         return serialize(r)
+@app.patch('/api/projects/{id}/name')
+def rename_project(id: str, body: ProjectNameIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        r = get(s, id, 'project')
+        if r.body['name'] != body.name:
+            r.body = {**r.body, 'name': body.name}
+            mark_project_edited(s, id)
+        return serialize(r)
+@app.post('/api/projects/{id}/duplicate', status_code=201)
+def duplicate_project(id: str, body: DuplicateProjectIn):
+    copied = []
+    try:
+        with Session.begin() as s:
+            s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+            source = get(s, id, 'project')
+            project_body = deepcopy(source.body)
+            project_body.pop('trashed_at', None)
+            project_body.pop('last_edited_at', None)
+            project_body['name'] = body.name
+            project = Record(id=uuid4().hex, kind='project', body=project_body)
+            s.add(project)
+            cards = records(s, 'card', id)
+            validate_graph([serialize(card) for card in cards])
+            ids = {card.id: uuid4().hex for card in cards}
+            for card in cards:
+                data = deepcopy(card.body)
+                if data.get('parent_id'): data['parent_id'] = ids[data['parent_id']]
+                s.add(Record(id=ids[card.id], kind='card', project_id=project.id, body=data))
+            if body.include_references:
+                for asset in records(s, 'asset', id):
+                    if asset.body.get('role') not in ('source', 'character', 'style', 'frame'): continue
+                    aid = uuid4().hex
+                    path = aid + Path(asset.body['path']).suffix
+                    destination = DATA / 'assets' / path
+                    with (DATA / 'assets' / asset.body['path']).open('rb') as src, destination.open('xb') as dst:
+                        copied.append(destination)
+                        shutil.copyfileobj(src, dst)
+                    data = {**deepcopy(asset.body), 'path': path}
+                    s.add(Record(id=aid, kind='asset', project_id=project.id, body=data))
+            s.flush()
+            mark_project_edited(s, project.id)
+            result = serialize(project)
+        return result
+    except Exception:
+        for path in copied: path.unlink(missing_ok=True)
+        raise
+@app.delete('/api/projects/{id}')
+def trash_project(id: str):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        project = get(s, id, 'project')
+        if any(run.body.get('status') in ACTIVE or run.body.get('worker_in_flight') for run in records(s, 'run', id)):
+            raise HTTPException(409, 'Cancel or finish active runs before moving this project to trash.')
+        project.body = {**project.body, 'trashed_at': datetime.now(timezone.utc).isoformat()}
+    return {'ok': True}
+@app.post('/api/projects/{id}/restore')
+def restore_project(id: str):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        project = s.get(Record, id, populate_existing=True)
+        if not project or project.kind != 'project' or not project.body.get('trashed_at'):
+            raise HTTPException(404, 'project not found')
+        project.body = {k: v for k, v in project.body.items() if k != 'trashed_at'}
+        return serialize(project)
 @app.get('/api/projects/{id}')
 def project(id: str):
     with Session() as s:
@@ -173,11 +244,13 @@ def project(id: str):
 @app.post('/api/projects/{id}/cards', status_code=201)
 def create_card(id: str, body: CardIn):
     with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         get(s,id,'project'); r = Record(id=uuid4().hex,kind='card',project_id=id,body=body.model_dump())
         validate_graph([serialize(c) for c in records(s,'card',id)] + [{'id': r.id, **r.body}]); mark_project_edited(s, id); s.add(r); s.flush(); return serialize(r)
 @app.put('/api/cards/{id}')
 def edit_card(id: str, body: CardIn):
     with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         r = get(s,id,'card')
         validate_graph([{'id': c.id, **(body.model_dump() if c.id == id else c.body)} for c in records(s,'card',r.project_id)])
         if r.body != body.model_dump(): mark_project_edited(s, r.project_id)
@@ -226,6 +299,7 @@ def generate_card_from_scratch(id: str):
 @app.delete('/api/cards/{id}')
 def delete_card(id: str):
     with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         r = get(s,id,'card')
         if any(c.body.get('parent_id') == id for c in records(s,'card',r.project_id)): raise ValueError('Disconnect dependent cards first.')
         mark_project_edited(s, r.project_id)
@@ -242,6 +316,7 @@ def selected_cards(s, project_id, ids):
 @app.post('/api/projects/{id}/cards/batch-tags')
 def batch_tag_cards(id: str, body: BatchTagIn):
     with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         cards, selected = selected_cards(s, id, body.card_ids)
         changed = False
         for card in cards:
@@ -259,6 +334,7 @@ def batch_tag_cards(id: str, body: BatchTagIn):
 @app.post('/api/projects/{id}/cards/batch-delete')
 def batch_delete_cards(id: str, body: BatchCardsIn):
     with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         cards, selected = selected_cards(s, id, body.card_ids)
         if any(card.id not in selected and card.body.get('parent_id') in selected for card in cards):
             raise ValueError('Disconnect dependent cards first, or select them too.')
@@ -273,6 +349,7 @@ def saved_cards():
 @app.post('/api/saved-cards', status_code=201)
 def save_card(body: SavedCardIn):
     with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         card = get(s, body.card_id, 'card')
         project = get(s, card.project_id, 'project')
         saved = save_card_record(s, project, card, body.include_connection)
@@ -298,6 +375,7 @@ def save_card_record(s, project, card, include_connection):
 @app.post('/api/projects/{id}/cards/batch-save', status_code=201)
 def batch_save_cards(id: str, body: BatchSaveCardsIn):
     with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         cards, selected = selected_cards(s, id, body.card_ids)
         project = get(s, id, 'project')
         saved = [save_card_record(s, project, card, body.include_connection) for card in cards if card.id in selected]
@@ -307,6 +385,7 @@ def batch_save_cards(id: str, body: BatchSaveCardsIn):
 @app.post('/api/projects/{id}/cards/batch-template', status_code=201)
 def batch_save_template(id: str, body: BatchTemplateIn):
     with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         cards, selected = selected_cards(s, id, body.card_ids)
         project = get(s, id, 'project')
         by_id = {card.id: card for card in cards}
@@ -340,6 +419,7 @@ def delete_saved_card(id: str):
 @app.post('/api/projects/{id}/saved-cards/{saved_id}', status_code=201)
 def add_saved_card(id: str, saved_id: str):
     with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         get(s, id, 'project')
         saved = get(s, saved_id, 'saved_card')
         data = CardIn.model_validate(saved.body['card']).model_dump()
@@ -357,6 +437,7 @@ def card_templates():
 @app.post('/api/card-templates', status_code=201)
 def create_card_template(body: TemplateIn):
     with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         get(s, body.project_id, 'project')
         cards = [serialize(c) for c in records(s, 'card', body.project_id)]
         if not cards: raise ValueError('Add at least one card before saving a template.')
@@ -372,6 +453,7 @@ def delete_card_template(id: str):
 @app.post('/api/projects/{id}/card-templates/{template_id}', status_code=201)
 def apply_card_template(id: str, template_id: str):
     with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         get(s, id, 'project')
         if template_id == 'basic':
             cards = [{'id': name, **CardIn(title=name, prompt=prompt).model_dump()} for name, prompt in PRESETS.items()]
@@ -398,6 +480,7 @@ async def upload(id: str, file: UploadFile = File(...), role: str = Form(...)):
     except Exception: raise ValueError('Upload a valid image.')
     if max(image.size)>8192: raise ValueError('Image dimensions exceed 8192 pixels')
     with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         get(s,id,'project'); existing = [a for a in records(s,'asset',id) if a.body['role']==role]
         if role == 'character' and len(existing)>=3: raise ValueError('At most three character references are allowed')
         if role in ['source','style']:
@@ -408,6 +491,7 @@ async def upload(id: str, file: UploadFile = File(...), role: str = Form(...)):
 @app.delete('/api/assets/{id}/reference')
 def detach(id: str):
     with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         a=get(s,id,'asset')
         if a.body['role'] != 'archived': mark_project_edited(s, a.project_id)
         a.body={**a.body,'role':'archived'}
@@ -453,6 +537,7 @@ def preview(id: str):
 @app.post('/api/runs/{id}/cancel')
 def cancel(id: str):
     with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         r=get(s,id,'run')
         if r.body['status'] not in ['queued','waiting','blocked','running']: raise ValueError('Run is no longer active')
         r.body={**r.body,'status':'cancelled','message':'Cancelled locally; active remote work may continue.'}
@@ -460,13 +545,16 @@ def cancel(id: str):
 @app.post('/api/runs/{id}/retry')
 def retry(id: str):
     with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         r=get(s,id,'run')
         if r.body['status'] not in ['failed','cancelled','interrupted']: raise ValueError('Only failed, cancelled, or interrupted runs can be retried')
+        if r.body.get('worker_in_flight'): raise ValueError('Wait for the local worker to finish cancelling this run.')
         r.body={**r.body,'status':'waiting' if r.body.get('parent_run_id') else 'queued','message':'Retry queued'}
     return {'ok':True}
 @app.post('/api/runs/{id}/select/{asset_id}')
 def select(id: str, asset_id: str):
     with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         r=get(s,id,'run')
         if asset_id not in r.body['outputs']: raise ValueError('Image is not an output of this run')
         if r.body.get('selected') and r.body['selected'] != asset_id:
@@ -498,11 +586,14 @@ def revise(id: str, body: RevisionIn):
         s.add(r); s.flush(); return serialize(r)
 @app.get('/api/events/{project_id}')
 async def events(project_id: str, request: Request):
+    with Session() as s:
+        get(s, project_id, 'project')
     async def stream():
         previous=''
         while not await request.is_disconnected():
             with Session() as s:
-                get(s,project_id,'project')
+                try: get(s,project_id,'project')
+                except HTTPException: return
                 payload=json.dumps([serialize(r) for r in records(s,'run',project_id)])
             if payload != previous: yield f'data: {payload}\n\n'; previous=payload
             else: yield ': heartbeat\n\n'
@@ -543,6 +634,7 @@ def export(id: str):
 @app.post('/api/assets/{id}/finish', status_code=201)
 def finish(id: str, body: FinishIn):
     with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         a=get(s,id,'asset'); im=Image.open(DATA/'assets'/a.body['path']).convert('RGBA')
         side=min(im.size)/body.zoom; left=(im.width-side)*body.x; top=(im.height-side)*body.y
         im=im.crop((int(left),int(top),int(left+side),int(top+side))).resize((body.size,body.size),Image.Resampling.LANCZOS)
