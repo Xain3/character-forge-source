@@ -25,8 +25,8 @@
     },
     "characterActionHelp": {
       "rename": "Rename {{name}} without changing its instructions or cards.",
-      "duplicate": "Copy {{name}} with its instructions, cards, connections, and reference images. Generated images and run history are not copied.",
-      "createFrom": "Start from {{name}} with its instructions, cards, and connections. Reference images, generated images, and run history are not copied.",
+      "duplicate": "Copy {{name}} with its instructions, card settings, connections, active reference images, and frames. Archived references, generated images, previews, and run history are not copied.",
+      "createFrom": "Start from {{name}} with its instructions, card settings, and connections. No images, frames, previews, or run history are copied.",
       "delete": "Move {{name}} to trash? You can restore it later. Stop any active or queued work first."
     },
     "trash": "Trash",

@@ -12,29 +12,33 @@ function setup(){
  let instructions='original';
  const requests:{url:string;method:string;body:any}[]=[];
  let releaseSave:(()=>void)|null=null;
+ let releaseRefresh:(()=>void)|null=null,holdRefresh=false;
  let holdSave=false;
- vi.stubGlobal('EventSource',class{onmessage:any;close(){}});
+ let failDelete=false;
+ const sources:{onmessage:(()=>void)|null}[]=[];
+ vi.stubGlobal('EventSource',class{onmessage:(()=>void)|null=null;constructor(){sources.push(this);}close(){}});
  vi.stubGlobal('fetch',vi.fn(async(url:string,opts:any={})=>{
   const method=opts.method||'GET',body=opts.body?JSON.parse(opts.body):null;
   requests.push({url,method,body});
+  if(failDelete&&method==='DELETE')return {ok:false,json:async()=>({detail:'Stop active work first'})};
   let data:any={};
   if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null,startup_page:'last_opened'};
   else if(url==='/api/presets')data={};
   else if(url==='/api/workflows'||url==='/api/providers')data=[];
   else if(url==='/api/projects/trash')data=[...trash];
   else if(url==='/api/projects')data=[...characters];
+  else if(url.endsWith('/instructions')){if(holdSave)await new Promise<void>(resolve=>{releaseSave=resolve;});instructions=body.instructions;}
   else if(url.endsWith('/name')){const item=characters.find(item=>url.includes('/'+item.id+'/'));if(item)item.name=body.name;}
   else if(url.endsWith('/duplicate')){data={id:'copy',name:body.name};characters.push(data);}
   else if(url.endsWith('/restore')){const item=trash.find(item=>url.includes('/'+item.id+'/'));if(item){characters.push(item);trash=trash.filter(c=>c!==item);}}
   else if(url.startsWith('/api/projects/')){
    const id=url.split('/')[3],item=characters.find(c=>c.id===id);
    if(method==='DELETE'&&item){trash.push(item);characters=characters.filter(c=>c!==item);}
-   else if(method==='PUT'){if(holdSave)await new Promise<void>(resolve=>{releaseSave=resolve;});instructions=body.instructions;if(item)item.name=body.name;}
-   else data={...item,instructions,cards:[],assets:[],runs:[]};
+   else{data={...item,instructions,cards:[],assets:[],runs:[]};if(holdRefresh)await new Promise<void>(resolve=>{releaseRefresh=resolve;});}
   }
   return {ok:true,json:async()=>data};
  }));
- return {requests,hold:()=>{holdSave=true;},release:()=>releaseSave?.(),remoteTrash:(id:string)=>{const item=characters.find(c=>c.id===id);if(item){trash.push(item);characters=characters.filter(c=>c!==item);}}};
+ return {requests,hold:()=>{holdSave=true;},release:()=>releaseSave?.(),holdRefresh:()=>{holdRefresh=true;sources[0].onmessage?.();},releaseRefresh:()=>releaseRefresh?.(),failDelete:()=>{failDelete=true;},remoteTrash:(id:string)=>{const item=characters.find(c=>c.id===id);if(item){trash.push(item);characters=characters.filter(c=>c!==item);}}};
 }
 
 describe('character library actions',()=>{
@@ -56,8 +60,26 @@ describe('character library actions',()=>{
   fireEvent.click(screen.getByRole('button',{name:'Rename'}));
   await screen.findByRole('heading',{name:'Renamed'});
   expect((screen.getByLabelText('Character instructions') as HTMLTextAreaElement).value).toBe('my draft');
-  expect(state.requests.find(r=>r.method==='PATCH')?.body).toEqual({name:'Renamed'});
-  expect(state.requests.find(r=>r.method==='PUT')?.body.instructions).toBe('my draft');
+  expect(state.requests.find(r=>r.url.endsWith('/name'))?.body).toEqual({name:'Renamed'});
+  expect(state.requests.find(r=>r.url.endsWith('/instructions'))?.body).toEqual({instructions:'my draft'});
+ });
+ it('waits for the instruction draft to save before switching characters',async()=>{
+  const state=setup();render(<App/>);await screen.findByRole('heading',{name:'Alpha'});
+  fireEvent.change(screen.getByLabelText('Character instructions'),{target:{value:'draft before switch'}});
+  state.hold();fireEvent.blur(screen.getByLabelText('Character instructions'));
+  fireEvent.click(screen.getByRole('button',{name:'B Beta'}));
+  expect(screen.getByRole('heading',{name:'Alpha'})).toBeTruthy();
+  state.release();
+  await screen.findByRole('heading',{name:'Beta'});
+  expect(state.requests.find(r=>r.url==='/api/projects/a/instructions')?.body).toEqual({instructions:'draft before switch'});
+ });
+ it('does not replace a draft with an older pending refresh',async()=>{
+  const state=setup();render(<App/>);await screen.findByRole('heading',{name:'Alpha'});
+  state.holdRefresh();
+  await waitFor(()=>expect(state.requests.filter(r=>r.url==='/api/projects/a').length).toBeGreaterThan(1));
+  fireEvent.change(screen.getByLabelText('Character instructions'),{target:{value:'unsaved draft'}});
+  await act(async()=>{state.releaseRefresh();});
+  expect((screen.getByLabelText('Character instructions') as HTMLTextAreaElement).value).toBe('unsaved draft');
  });
  it.each([['Duplicate',true],['Create from',false]])('sends %s with the right reference policy',async(action,include_references)=>{
   const state=setup();render(<App/>);
@@ -91,5 +113,14 @@ describe('character library actions',()=>{
   await act(async()=>{window.dispatchEvent(new Event('focus'));});
   await screen.findByRole('heading',{name:/One character/});
   expect(localStorage.getItem('character-forge:last-character')).toBeNull();
+ });
+ it('shows deletion failures inside the confirmation dialog',async()=>{
+  const state=setup();state.failDelete();render(<App/>);await screen.findByRole('heading',{name:'Alpha'});
+  fireEvent.click(screen.getByRole('button',{name:'Actions for Alpha'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Move to trash'}));
+  const dialog=screen.getByRole('dialog');
+  fireEvent.click(within(dialog).getByRole('button',{name:'Move to trash'}));
+  expect((await within(dialog).findByRole('alert')).textContent).toBe('Stop active work first');
+  expect(screen.getByRole('heading',{name:'Alpha'})).toBeTruthy();
  });
 });
