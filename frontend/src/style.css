@@ -1,5 +1,4 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
-.manage-models-button{margin-bottom:20px}
 .model-manager-list{display:grid;gap:12px;margin:16px 0}
 .model-manager-row{padding:14px;border:1px solid #3b4652;border-radius:8px}
 .model-manager-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
