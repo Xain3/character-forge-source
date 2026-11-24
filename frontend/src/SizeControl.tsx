@@ -43,7 +43,21 @@ export function SizeControl({definition,value,onChange}:Props){
  const [custom,setCustom]=useState(()=>value!==undefined&&value!=='auto'&&!presets.includes(String(value)));
  const [filter,setFilter]=useState('');
  const [ratio,setRatio]=useState('');
- useEffect(()=>{if(value==='auto'||value===undefined){setCustom(false);setRatio('');}},[value]);
+ const presetKey=presets.join('\0');
+ const previous=useRef({value,presetKey});
+ const pendingValue=useRef<string|null>(null);
+ const updateValue=(next:string)=>{pendingValue.current=next;onChange(next);};
+ useEffect(()=>{
+  const valueChanged=!Object.is(value,previous.current.value);
+  const presetsChanged=presetKey!==previous.current.presetKey;
+  const internalChange=valueChanged&&pendingValue.current===value;
+  if((valueChanged&&!internalChange)||presetsChanged){
+   setCustom(value!==undefined&&value!=='auto'&&!presets.includes(String(value)));
+   setRatio('');
+  }
+  if(internalChange||valueChanged)pendingValue.current=null;
+  previous.current={value,presetKey};
+ },[value,presetKey]);
  const check=useRef<HTMLSelectElement>(null);
  const errorId=useId();
  const parsed=dimensions(value);
@@ -59,7 +73,7 @@ export function SizeControl({definition,value,onChange}:Props){
   <h3>{t('workspace.sizeControl.title')}</h3>
   <div className="two-col">
    <label>{t('workspace.sizeControl.filter')}<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="">{t('workspace.sizeControl.allRatios')}</option>{ratios.map(item=><option key={item} value={item}>{item}</option>)}</select></label>
-   <label>{t('workspace.sizeControl.preset')}<select ref={check} aria-invalid={invalid} aria-describedby={message?errorId:undefined} value={selection} onChange={e=>{if(e.target.value==='custom'){setCustom(true);if(!dimensions(value))onChange('');}else{setCustom(false);onChange(e.target.value);}}}>
+   <label>{t('workspace.sizeControl.preset')}<select ref={check} aria-invalid={invalid} aria-describedby={message?errorId:undefined} value={selection} onChange={e=>{if(e.target.value==='custom'){setCustom(true);if(!dimensions(value))updateValue('');}else{setCustom(false);setRatio('');updateValue(e.target.value);}}}>
     {value===undefined&&<option value="">{t('workspace.sizeControl.notSet')}</option>}
     {validSize('auto',definition)&&<option value="auto">{t('workspace.sizeControl.auto')}</option>}
     {!custom&&typeof value==='string'&&!(value==='auto'&&validSize('auto',definition))&&!displayed.includes(value)&&<option value={value}>{value}</option>}
@@ -69,7 +83,7 @@ export function SizeControl({definition,value,onChange}:Props){
   </div>
   {custom&&<>
    <label>{t('workspace.sizeControl.ratio')}<select value={ratio} onChange={e=>setRatio(e.target.value)}><option value="">{t('workspace.sizeControl.noRatio')}</option>{ratios.map(item=><option key={item} value={item}>{item}</option>)}</select></label>
-   <div className="two-col"><label>{t('workspace.sizeControl.width')}<input type="number" min="1" step="1" value={parts?.[1]||''} onChange={e=>onChange(`${e.target.value}x${parts?.[2]||''}`)}/></label><label>{t('workspace.sizeControl.height')}<input type="number" min="1" step="1" value={parts?.[2]||''} onChange={e=>onChange(`${parts?.[1]||''}x${e.target.value}`)}/></label></div>
+   <div className="two-col"><label>{t('workspace.sizeControl.width')}<input type="number" min="1" step="1" value={parts?.[1]||''} onChange={e=>updateValue(`${e.target.value}x${parts?.[2]||''}`)}/></label><label>{t('workspace.sizeControl.height')}<input type="number" min="1" step="1" value={parts?.[2]||''} onChange={e=>updateValue(`${parts?.[1]||''}x${e.target.value}`)}/></label></div>
   </>}
   {unchangedUnknown&&<p className="muted">{t('workspace.sizeControl.preserved',{value:String(value)})}</p>}
   {message&&<p id={errorId} className="size-error" role="alert">{message}</p>}

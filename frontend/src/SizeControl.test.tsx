@@ -45,6 +45,9 @@ describe('size control',()=>{
   fireEvent.change(width,{target:{value:'768'}});
   fireEvent.change(screen.getByLabelText('Aspect ratio'),{target:{value:'3:4'}});
   expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.change(width,{target:{value:'800'}});
+  expect(screen.getByLabelText('Aspect ratio')).toHaveValue('3:4');
+  fireEvent.change(width,{target:{value:'768'}});
   fireEvent.click(screen.getByText('Save'));
   expect(screen.getByRole('status')).toHaveTextContent('768x1024');
   fireEvent.change(screen.getByLabelText('Aspect ratio'),{target:{value:'1:1'}});
@@ -124,6 +127,16 @@ describe('size control',()=>{
   view.rerender(<SizeControl definition={limited} value="768x1024" onChange={()=>{}}/>);
   expect(screen.getByLabelText('Resolution')).toBeInvalid();
   expect(screen.getByRole('alert')).toHaveTextContent('Choose a resolution listed for the selected model');
+ });
+ it('synchronizes custom mode and ratio when size changes externally',()=>{
+  const view=render(<SizeControl definition={flexible} value="800x1200" onChange={()=>{}}/>);
+  fireEvent.change(screen.getByLabelText('Aspect ratio'),{target:{value:'3:4'}});
+  view.rerender(<SizeControl definition={flexible} value="1024x1024" onChange={()=>{}}/>);
+  expect(screen.queryByLabelText('Width (px)')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Resolution'),{target:{value:'custom'}});
+  expect(screen.getByLabelText('Aspect ratio')).toHaveValue('');
+  view.rerender(<SizeControl definition={flexible} value="provider-specific" onChange={()=>{}}/>);
+  expect(screen.getByLabelText('Width (px)')).toBeInTheDocument();
  });
  it('filters presets and explains constraints encoded in the model pattern',()=>{
   const definition={...flexible,pattern:'^(auto|1024x1024|1024x1536)$'};
