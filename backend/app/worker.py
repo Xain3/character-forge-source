@@ -20,12 +20,16 @@ def change(id, **fields):
 
 def tick():
     with Session() as s:
-        refresh_dependencies(s)
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        row = next((r for r in records(s, 'run') if r.body['status'] == 'queued'), None)
-        if not row: return False
+        refresh_dependencies(s)
+        row = next((r for r in records(s, 'run') if r.body['status'] == 'queued'
+                    and (project := s.get(Record, r.project_id, populate_existing=True))
+                    and not project.body.get('trashed_at')), None)
+        if not row:
+            s.commit()
+            return False
         id, snap = row.id, deepcopy(row.body['snapshot'])
-        row.body = {**row.body, 'status': 'running', 'message': 'Starting generation'}; s.commit()
+        row.body = {**row.body, 'status': 'running', 'message': 'Starting generation', 'worker_in_flight': True}; s.commit()
     def cancelled():
         with Session() as s: return s.get(Record, id).body['status'] == 'cancelled'
     def progress(message, percent, preview=None):
@@ -58,12 +62,22 @@ def tick():
     except Exception as e:
         message = str(e) if isinstance(e, (providers.ProviderError, ValueError)) else f'{type(e).__name__}: generation failed. Check backend connectivity and configuration.'
         change(id, status='failed', message=message)
+    finally:
+        with Session.begin() as s:
+            s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+            r = s.get(Record, id)
+            if r:
+                r.body = {**r.body, 'worker_in_flight': False}
     return True
 
 def recover():
     with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         for r in records(s, 'run'):
-            if r.body['status'] == 'running': r.body = {**r.body, 'status': 'interrupted', 'message': 'Worker restarted. Retry explicitly.'}
+            if r.body['status'] == 'running':
+                r.body = {**r.body, 'status': 'interrupted', 'message': 'Worker restarted. Retry explicitly.', 'worker_in_flight': False}
+            elif r.body.get('worker_in_flight'):
+                r.body = {**r.body, 'worker_in_flight': False}
 
 def main():
     load_config()

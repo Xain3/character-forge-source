@@ -1,0 +1,398 @@
+import asyncio
+import io
+import os
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+
+os.environ['DATA_DIR'] = tempfile.mkdtemp(prefix='forge-test-')
+
+import pytest
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from PIL import Image
+from sqlalchemy import create_engine, event
+from sqlalchemy.orm import sessionmaker
+
+from app import main, providers, service, worker
+from app.db import Base, Record, records
+
+
+@pytest.fixture
+def studio(tmp_path, monkeypatch):
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    engine = create_engine(f'sqlite:///{tmp_path}/studio.db', connect_args={'check_same_thread': False, 'timeout': 10})
+    @event.listens_for(engine, 'connect')
+    def configure(conn, _):
+        conn.execute('PRAGMA journal_mode=WAL')
+    Base.metadata.create_all(engine)
+    session = sessionmaker(engine, expire_on_commit=False)
+    for module in (main, service, worker):
+        monkeypatch.setattr(module, 'Session', session)
+    monkeypatch.setattr(main, 'DATA', tmp_path)
+    monkeypatch.setattr(worker, 'DATA', tmp_path)
+    with TestClient(main.app, raise_server_exceptions=False) as client:
+        yield client, session, assets
+    engine.dispose()
+
+
+def new_project(client):
+    return client.post('/api/projects', json={'name': 'Original', 'instructions': 'Keep markings'}).json()['id']
+
+
+def new_card(client, project, **kwargs):
+    return client.post(f'/api/projects/{project}/cards', json={'title': 'Pose', **kwargs}).json()['id']
+
+
+def image():
+    data = io.BytesIO()
+    Image.new('RGBA', (8, 8), 'red').save(data, format='PNG')
+    return data.getvalue()
+
+
+def upload(client, project, role):
+    response = client.post(f'/api/projects/{project}/assets', files={'file': ('image.png', image(), 'image/png')}, data={'role': role})
+    assert response.status_code == 201
+    return response.json()
+
+
+def test_duplicate_and_create_from_preserve_graph_without_history(studio, monkeypatch):
+    client, session, assets = studio
+    project = new_project(client)
+    parent = new_card(client, project, prompt='Parent', tags=['one'])
+    child = new_card(client, project, parent_id=parent, prompt='Child')
+    archived = upload(client, project, 'source')
+    source = upload(client, project, 'source')
+    refs = [source, upload(client, project, 'character'), upload(client, project, 'style'), upload(client, project, 'frame')]
+    monkeypatch.setattr(providers, 'generate', lambda *_: [image()])
+    run = client.post(f'/api/projects/{project}/runs', json={'card_ids': [parent]}).json()[0]
+    assert worker.tick()
+    output = client.get(f'/api/projects/{project}').json()['runs'][0]['outputs'][0]
+    client.post(f'/api/cards/{parent}/main-image', json={'asset_id': output})
+    client.post(f'/api/cards/{parent}/preview/clear', json={'output_ids': [output]})
+    before = client.get(f'/api/projects/{project}').json()
+
+    for include in (True, False):
+        response = client.post(f'/api/projects/{project}/duplicate', json={'name': ' Copy ', 'include_references': include})
+        assert response.status_code == 201
+        copy = client.get('/api/projects/' + response.json()['id']).json()
+        assert copy['name'] == 'Copy' and copy['instructions'] == 'Keep markings'
+        assert copy['runs'] == []
+        assert len(copy['assets']) == (4 if include else 0)
+        p, c = copy['cards']
+        assert p['id'] != parent and c['id'] != child and c['parent_id'] == p['id']
+        assert p['tags'] == ['one'] and p['prompt'] == 'Parent'
+        assert 'main_image_id' not in p and 'cleared_output_ids' not in p
+        for old, new in zip(refs, copy['assets']):
+            assert new['id'] != old['id'] and new['path'] != old['path']
+            assert (assets / new['path']).read_bytes() == (assets / old['path']).read_bytes()
+        assert all(a['id'] != archived['id'] for a in copy['assets'])
+    assert client.get(f'/api/projects/{project}').json() == before
+    assert client.get(f'/api/runs/{run["id"]}/preview').status_code == 404
+
+
+def test_lifecycle_rejects_access_without_destroying_saved_data(studio, monkeypatch):
+    client, session, assets = studio
+    project = new_project(client)
+    card = new_card(client, project)
+    source = upload(client, project, 'source')
+    saved = client.post('/api/saved-cards', json={'card_id': card, 'include_connection': False}).json()
+    monkeypatch.setattr(providers, 'generate', lambda *_: [image()])
+    run = client.post(f'/api/projects/{project}/runs', json={'card_ids': [card]}).json()[0]
+    assert client.delete(f'/api/projects/{project}').status_code == 409
+    assert worker.tick()
+    before = client.get(f'/api/projects/{project}').json()
+    assert client.patch(f'/api/projects/{project}/name', json={'name': ' Renamed '}).json()['instructions'] == 'Keep markings'
+    assert client.delete(f'/api/projects/{project}').status_code == 200
+    assert client.get('/api/projects').json() == []
+    assert [p['id'] for p in client.get('/api/projects/trash').json()] == [project]
+    assert client.get(f'/api/projects/{project}').status_code == 404
+    assert client.get(f'/api/assets/{source["id"]}/file').status_code == 404
+    assert client.post(f'/api/cards/{card}/generate').status_code == 404
+    assert client.post(f'/api/runs/{run["id"]}/revise', json={'asset_id': before['runs'][0]['outputs'][0], 'feedback': 'edit'}).status_code == 404
+    assert client.post(f'/api/runs/{run["id"]}/retry').status_code == 404
+    assert client.get(f'/api/events/{project}').status_code == 404
+    assert client.post(f'/api/projects/{project}/duplicate', json={'name': 'No', 'include_references': False}).status_code == 404
+    assert client.get('/api/saved-cards').json()[0]['id'] == saved['id']
+    assert (assets / source['path']).is_file()
+    assert client.post(f'/api/projects/{project}/restore').status_code == 200
+    restored = client.get(f'/api/projects/{project}').json()
+    assert restored['name'] == 'Renamed' and restored['cards'] == before['cards']
+    assert restored['runs'] == before['runs'] and restored['assets'] == before['assets']
+    assert client.get(f'/api/assets/{source["id"]}/file').status_code == 200
+    assert client.get('/api/projects/trash').json() == []
+
+
+def test_event_stream_notifies_clients_when_project_is_trashed(studio):
+    client, _, _ = studio
+    project = new_project(client)
+
+    class ConnectedRequest:
+        async def is_disconnected(self):
+            return False
+
+    response = asyncio.run(main.events(project, ConnectedRequest()))
+    assert client.delete(f'/api/projects/{project}').status_code == 200
+
+    async def next_message():
+        return await response.body_iterator.__anext__()
+
+    assert asyncio.run(next_message()) == 'data: []\n\n'
+
+
+def test_instruction_updates_do_not_overwrite_concurrent_rename(studio):
+    client, session, _ = studio
+    project = new_project(client)
+    with session.begin() as s:
+        row = s.get(Record, project)
+        row.body = {**row.body, 'custom_setting': 'preserve'}
+    assert client.patch(f'/api/projects/{project}/name', json={'name': 'New name'}).status_code == 200
+    result = client.patch(f'/api/projects/{project}/instructions', json={'instructions': 'Updated'}).json()
+    assert result['name'] == 'New name' and result['instructions'] == 'Updated'
+    assert result['custom_setting'] == 'preserve'
+    result = client.put(f'/api/projects/{project}', json={'name': 'New name', 'instructions': 'Again'}).json()
+    assert result['custom_setting'] == 'preserve'
+
+
+def test_duplicate_rolls_back_partial_files_and_database(studio, monkeypatch):
+    client, session, assets = studio
+    project = new_project(client)
+    upload(client, project, 'source')
+    upload(client, project, 'frame')
+    before = set(assets.iterdir())
+    real_copy = main.shutil.copyfileobj
+    count = 0
+    def fail_second(src, dst):
+        nonlocal count
+        count += 1
+        real_copy(src, dst)
+        if count == 2: raise OSError('copy failed')
+    monkeypatch.setattr(main.shutil, 'copyfileobj', fail_second)
+    assert client.post(f'/api/projects/{project}/duplicate', json={'name': 'Copy', 'include_references': True}).status_code == 500
+    assert set(assets.iterdir()) == before
+    assert len(client.get('/api/projects').json()) == 1
+    with session() as s:
+        assert len(records(s, 'asset')) == 2
+
+
+def test_duplicate_cleans_files_if_commit_fails(studio):
+    client, session, assets = studio
+    project = new_project(client)
+    upload(client, project, 'source')
+    before = set(assets.iterdir())
+    def fail_commit(_):
+        raise RuntimeError('commit failed')
+    event.listen(session, 'before_commit', fail_commit)
+    try:
+        assert client.post(f'/api/projects/{project}/duplicate', json={'name': 'Copy', 'include_references': True}).status_code == 500
+    finally:
+        event.remove(session, 'before_commit', fail_commit)
+    assert set(assets.iterdir()) == before
+    assert len(client.get('/api/projects').json()) == 1
+
+
+def test_missing_reference_is_reported_and_partial_copy_removed(studio):
+    client, session, assets = studio
+    project = new_project(client)
+    upload(client, project, 'source')
+    frame = upload(client, project, 'frame')
+    (assets / frame['path']).unlink()
+    before = set(assets.iterdir())
+    response = client.post(f'/api/projects/{project}/duplicate', json={'name': 'Copy', 'include_references': True})
+    assert response.status_code == 400 and 'missing' in response.json()['detail']
+    assert set(assets.iterdir()) == before
+    assert len(client.get('/api/projects').json()) == 1
+
+
+def test_startup_copy_cleanup_preserves_assets_and_snapshots(studio):
+    client, session, assets = studio
+    project = new_project(client)
+    orphan = 'project-copy-' + 'a' * 32 + '.png'
+    saved = 'project-copy-' + 'b' * 32 + '.png'
+    reference = 'project-copy-' + 'c' * 32 + '.png'
+    unrelated = 'other-file.png'
+    for path in (orphan, saved, reference, unrelated):
+        (assets / path).write_bytes(b'data')
+    with session.begin() as s:
+        s.add(Record(kind='asset', project_id=project, body={'path': saved, 'role': 'source'}))
+        s.add(Record(kind='run', project_id=project, body={'status': 'completed', 'snapshot': {'references': [{'path': reference}]}}))
+    main.cleanup_incomplete_project_copies()
+    assert not (assets / orphan).exists()
+    assert all((assets / path).exists() for path in (saved, reference, unrelated))
+
+
+def test_revision_does_not_inherit_original_worker_claim(studio, monkeypatch):
+    client, session, _ = studio
+    project = new_project(client)
+    card = new_card(client, project)
+    monkeypatch.setattr(providers, 'generate', lambda *_: [image()])
+    run = client.post(f'/api/projects/{project}/runs', json={'card_ids': [card]}).json()[0]
+    assert worker.tick()
+    with session.begin() as s:
+        original = s.get(Record, run['id'])
+        output = original.body['outputs'][0]
+        original.body = {**original.body, 'worker_in_flight': True}
+    response = client.post(f'/api/runs/{run["id"]}/revise', json={'asset_id': output, 'feedback': 'change'})
+    assert response.status_code == 201 and response.json()['worker_in_flight'] is False
+
+
+def test_submit_refreshes_stale_identity_map_after_trash(studio):
+    client, session, _ = studio
+    project = new_project(client)
+    card = new_card(client, project)
+    with session() as stale:
+        assert service.get(stale, project, 'project')
+        assert service.get(stale, card, 'card')
+        assert client.delete(f'/api/projects/{project}').status_code == 200
+        with pytest.raises(HTTPException) as exc:
+            service.submit(stale, project, [card])
+        assert exc.value.status_code == 404
+    with session() as s:
+        assert records(s, 'run', project) == []
+
+
+def test_refresh_dependencies_skips_project_lookups_for_completed_runs(studio):
+    _, session, _ = studio
+    project = 'completed-run-project'
+    with session.begin() as s:
+        s.add(Record(id=project, kind='project', body={}))
+        s.add_all([
+            Record(id=f'completed-run-{index}', kind='run', project_id=project, body={'status': 'completed'})
+            for index in range(3)
+        ])
+
+    project_lookups = []
+
+    def record_lookup(conn, cursor, statement, parameters, context, executemany):
+        if 'FROM records' in statement and 'WHERE records.id = ?' in statement:
+            project_lookups.append(statement)
+
+    engine = session.kw['bind']
+    event.listen(engine, 'before_cursor_execute', record_lookup)
+    try:
+        with session() as s:
+            service.refresh_dependencies(s)
+    finally:
+        event.remove(engine, 'before_cursor_execute', record_lookup)
+
+    assert project_lookups == []
+
+
+def test_claim_and_submission_serialize_against_trash(studio, monkeypatch):
+    client, session, _ = studio
+    project = new_project(client)
+    card = new_card(client, project)
+    entered, release = Event(), Event()
+    original_validate = service.validate
+    def wait_validate(snapshot):
+        entered.set()
+        assert release.wait(5)
+        original_validate(snapshot)
+    monkeypatch.setattr(service, 'validate', wait_validate)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        submission = pool.submit(client.post, f'/api/projects/{project}/runs', json={'card_ids': [card]})
+        assert entered.wait(5)
+        deletion = pool.submit(client.delete, f'/api/projects/{project}')
+        release.set()
+        assert submission.result(timeout=10).status_code == 201
+        assert deletion.result(timeout=10).status_code == 409
+    entered.clear()
+    release.clear()
+    def generate(*_):
+        entered.set()
+        assert release.wait(5)
+        return [image()]
+    monkeypatch.setattr(providers, 'generate', generate)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        claim = pool.submit(worker.tick)
+        assert entered.wait(5)
+        assert client.delete(f'/api/projects/{project}').status_code == 409
+        release.set()
+        assert claim.result(timeout=10)
+    assert client.delete(f'/api/projects/{project}').status_code == 200
+
+
+def test_cancelled_worker_blocks_trash_and_retry_until_provider_returns(studio, monkeypatch):
+    client, session, _ = studio
+    project = new_project(client)
+    card = new_card(client, project)
+    run = client.post(f'/api/projects/{project}/runs', json={'card_ids': [card]}).json()[0]
+    entered, release = Event(), Event()
+    def generate(_, progress, cancelled):
+        entered.set()
+        assert release.wait(5)
+        assert cancelled()
+        raise providers.Cancelled()
+    monkeypatch.setattr(providers, 'generate', generate)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        claim = pool.submit(worker.tick)
+        assert entered.wait(5)
+        assert client.post(f'/api/runs/{run["id"]}/cancel').status_code == 200
+        assert client.delete(f'/api/projects/{project}').status_code == 409
+        assert client.post(f'/api/runs/{run["id"]}/retry').status_code == 400
+        release.set()
+        assert claim.result(timeout=10)
+    assert client.delete(f'/api/projects/{project}').status_code == 200
+
+
+def test_recover_clears_abandoned_worker_claims(studio):
+    client, session, _ = studio
+    project = new_project(client)
+    with session.begin() as s:
+        s.add_all([
+            Record(id='running', kind='run', project_id=project, body={'status': 'running', 'worker_in_flight': True}),
+            Record(id='cancelled', kind='run', project_id=project, body={'status': 'cancelled', 'worker_in_flight': True}),
+        ])
+    assert client.delete(f'/api/projects/{project}').status_code == 409
+    worker.recover()
+    with session() as s:
+        assert s.get(Record, 'running').body['status'] == 'interrupted'
+        assert not s.get(Record, 'running').body['worker_in_flight']
+        assert s.get(Record, 'cancelled').body['status'] == 'cancelled'
+        assert not s.get(Record, 'cancelled').body['worker_in_flight']
+    assert client.delete(f'/api/projects/{project}').status_code == 200
+
+
+@pytest.mark.parametrize('operation', ['retry', 'revise'])
+def test_retry_and_revision_wait_for_trash_transaction(studio, monkeypatch, operation):
+    client, session, _ = studio
+    project = new_project(client)
+    card = new_card(client, project)
+    monkeypatch.setattr(providers, 'generate', lambda *_: [image()])
+    run = client.post(f'/api/projects/{project}/runs', json={'card_ids': [card]}).json()[0]
+    assert worker.tick()
+    output = client.get(f'/api/projects/{project}').json()['runs'][0]['outputs'][0]
+    with session.begin() as s:
+        row = s.get(Record, run['id'])
+        row.body = {**row.body, 'status': 'failed'}
+    started = Event()
+    def request():
+        started.set()
+        if operation == 'retry':
+            return client.post(f'/api/runs/{run["id"]}/retry')
+        return client.post(f'/api/runs/{run["id"]}/revise', json={'asset_id': output, 'feedback': 'change'})
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with session.begin() as s:
+            s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+            future = pool.submit(request)
+            assert started.wait(5)
+            row = s.get(Record, project)
+            row.body = {**row.body, 'trashed_at': '2026-01-01T00:00:00+00:00'}
+        assert future.result(timeout=10).status_code == 404
+    with session() as s:
+        assert len(records(s, 'run', project)) == 1
+        assert s.get(Record, run['id']).body['status'] == 'failed'
+
+
+def test_worker_ignores_queued_runs_in_trashed_projects(studio, monkeypatch):
+    client, session, _ = studio
+    project = new_project(client)
+    with session.begin() as s:
+        row = s.get(Record, project)
+        row.body = {**row.body, 'trashed_at': '2026-01-01T00:00:00+00:00'}
+        s.add(Record(id='queued', kind='run', project_id=project, body={'status': 'queued'}))
+    monkeypatch.setattr(providers, 'generate', lambda *_: pytest.fail('must not generate'))
+    assert not worker.tick()
+    with session() as s:
+        assert s.get(Record, 'queued').body['status'] == 'queued'
