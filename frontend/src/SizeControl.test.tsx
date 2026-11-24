@@ -43,10 +43,13 @@ describe('size control',()=>{
   fireEvent.click(screen.getByText('Save'));
   expect(screen.getByRole('status')).toHaveTextContent('');
   fireEvent.change(width,{target:{value:'768'}});
+  fireEvent.change(screen.getByLabelText('Aspect ratio'),{target:{value:'3:4'}});
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.click(screen.getByText('Save'));
+  expect(screen.getByRole('status')).toHaveTextContent('768x1024');
   fireEvent.change(screen.getByLabelText('Aspect ratio'),{target:{value:'1:1'}});
   expect(screen.getByRole('alert')).toHaveTextContent('must match');
-  fireEvent.click(screen.getByText('Save'));
-  expect(screen.getByRole('status')).toHaveTextContent('');
+  expect(screen.getByLabelText('Resolution')).toBeInvalid();
   fireEvent.change(screen.getByLabelText('Aspect ratio'),{target:{value:''}});
   expect(screen.queryByRole('alert')).toBeNull();
   fireEvent.click(screen.getByText('Save'));
@@ -71,6 +74,14 @@ describe('size control',()=>{
   expect(validSize('16x1024',flexible)).toBe(false);
   expect(validSize('1024x1024',{...flexible,pattern:'^1024x1024$'})).toBe(true);
   expect(validSize('auto',{...flexible,pattern:'^1024x1024$'})).toBe(false);
+ });
+ it('blocks custom resolutions outside an enum and omits unsupported Auto',()=>{
+  render(<Editor definition={{type:'enum',values:['1024x1024']}} initial="1024x1024"/>);
+  expect(within(screen.getByLabelText('Resolution')).queryByRole('option',{name:'Auto'})).toBeNull();
+  fireEvent.change(screen.getByLabelText('Resolution'),{target:{value:'custom'}});
+  fireEvent.change(screen.getByLabelText('Width (px)'),{target:{value:'768'}});
+  expect(screen.getByRole('alert')).toHaveTextContent('one of the resolutions supported');
+  expect(screen.getByLabelText('Resolution')).toBeInvalid();
  });
  it('edits and saves size through the existing card payload and validates advanced JSON',async()=>{
   const requests:{url:string;body:any}[]=[];
