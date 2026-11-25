@@ -17,7 +17,7 @@ _conversion_slot = BoundedSemaphore(1)
 class ExportSettings(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
-    format: Literal['original', 'png', 'jpeg', 'webp'] = 'png'
+    format: Literal['original', 'png', 'jpeg', 'webp'] = 'original'
     max_width: int | None = Field(default=None, strict=True, ge=1, le=MAX_DIMENSION)
     max_height: int | None = Field(default=None, strict=True, ge=1, le=MAX_DIMENSION)
     quality: int = Field(default=90, strict=True, ge=1, le=100)

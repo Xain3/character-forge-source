@@ -7,7 +7,7 @@ import {ImageViewer} from './ImageViewer';
 import {downloadImageExport} from './imageExport';
 import i18n,{InterfaceError} from './i18n';
 
-vi.mock('./imageExport',()=>({downloadImageExport:vi.fn()}));
+vi.mock('./imageExport',async(importOriginal)=>({...await importOriginal<typeof import('./imageExport')>(),downloadImageExport:vi.fn()}));
 afterEach(async()=>{cleanup();vi.resetAllMocks();await i18n.changeLanguage('en');i18n.removeResourceBundle('fr','translation');});
 function open(){
  const trigger=screen.getByRole('button',{name:'Export options'});trigger.focus();fireEvent.click(trigger);
@@ -21,11 +21,15 @@ describe('image export options',()=>{
   fireEvent.click(screen.getByRole('button',{name:'Export options'}));
   const downloadAs=screen.getByRole('menuitem',{name:'Download as…'});
   const exportOptions=screen.getByRole('menuitem',{name:'Export options'});
+  const original=screen.getByRole('menuitem',{name:'Download original file'});
+  expect(original.getAttribute('href')).toBe('/api/assets/asset/file?download=true');
   expect(document.activeElement).toBe(downloadAs);
   fireEvent.keyDown(downloadAs,{key:'ArrowDown'});
+  expect(document.activeElement).toBe(original);
+  fireEvent.keyDown(original,{key:'ArrowDown'});
   expect(document.activeElement).toBe(exportOptions);
   fireEvent.keyDown(exportOptions,{key:'ArrowUp'});
-  expect(document.activeElement).toBe(downloadAs);
+  expect(document.activeElement).toBe(original);
   fireEvent.click(exportOptions);
   expect(configure).toHaveBeenCalledOnce();
   expect(screen.queryByRole('dialog',{name:'Download as…'})).toBeNull();
@@ -38,9 +42,9 @@ describe('image export options',()=>{
   fireEvent.change(within(dialog).getByRole('slider'),{target:{value:'37'}});
   fireEvent.click(within(dialog).getByRole('checkbox'));
   fireEvent.click(within(dialog).getByRole('button',{name:'Reset'}));
-  expect((within(dialog).getByLabelText('Format') as HTMLSelectElement).value).toBe('png');
+  expect((within(dialog).getByLabelText('Format') as HTMLSelectElement).value).toBe('original');
   expect((within(dialog).getByLabelText('Maximum width (px)') as HTMLInputElement).value).toBe('');
-  expect(within(dialog).queryByRole('slider')).toBeNull();
+  expect((within(dialog).getByRole('slider') as HTMLInputElement).value).toBe('90');
   fireEvent.change(within(dialog).getByLabelText('Format'),{target:{value:'jpeg'}});
   expect((within(dialog).getByRole('slider') as HTMLInputElement).value).toBe('90');
   expect((within(dialog).getByLabelText('JPEG background') as HTMLInputElement).value).toBe('#ffffff');
@@ -51,12 +55,11 @@ describe('image export options',()=>{
   expect(screen.queryByRole('dialog',{name:'Download as…'})).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole('button',{name:'Export options'}));
  });
- it('defaults to PNG, exposes format-specific controls and validates optional bounds',async()=>{
+ it('defaults to original format, exposes format-specific controls and validates optional bounds',async()=>{
   render(<ImageExport id="asset"/>);const dialog=open();
   const format=within(dialog).getByLabelText('Format');
   expect(within(dialog).getByText('These choices apply to this download only. Your card settings stay the same.')).toBeTruthy();
-  expect((format as HTMLSelectElement).value).toBe('png');
-  expect(screen.queryByRole('slider')).toBeNull();
+  expect((format as HTMLSelectElement).value).toBe('original');
   fireEvent.change(format,{target:{value:'jpeg'}});
   expect((screen.getByLabelText('JPEG background') as HTMLInputElement).value).toBe('#ffffff');
   expect((screen.getByRole('slider') as HTMLInputElement).value).toBe('90');
@@ -79,13 +82,29 @@ describe('image export options',()=>{
   fireEvent.click(screen.getByRole('button',{name:'Export image'}));
   await waitFor(()=>expect(downloadImageExport).toHaveBeenCalledWith('asset',{format:'original',max_width:512,max_height:null,quality:71,lossless:true,background:'#112233'},expect.any(AbortSignal)));
  });
- it('submits sensible PNG defaults and closes after success',async()=>{
+ it('submits original format defaults and closes after success',async()=>{
   vi.mocked(downloadImageExport).mockResolvedValue();
   render(<ImageExport id="asset"/>);open();
   fireEvent.click(screen.getByRole('button',{name:'Export image'}));
   await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
-  expect(downloadImageExport).toHaveBeenCalledWith('asset',{format:'png',max_width:null,max_height:null,quality:90,lossless:false,background:'#ffffff'},expect.any(AbortSignal));
+  expect(downloadImageExport).toHaveBeenCalledWith('asset',{format:'original',max_width:null,max_height:null,quality:90,lossless:false,background:'#ffffff'},expect.any(AbortSignal));
   expect(document.activeElement).toBe(screen.getByRole('button',{name:'Export options'}));
+ });
+ it('uses saved options for primary downloads and initializes and resets one-time edits',async()=>{
+  const options={format:'webp' as const,max_width:512,max_height:null,quality:75,lossless:true,background:'#112233'};
+  vi.mocked(downloadImageExport).mockResolvedValue();
+  render(<ImageExport id="asset" options={options}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Download'}));
+  await waitFor(()=>expect(downloadImageExport).toHaveBeenCalledWith('asset',options,expect.any(AbortSignal)));
+  const dialog=open();
+  expect((within(dialog).getByLabelText('Format') as HTMLSelectElement).value).toBe('webp');
+  expect((within(dialog).getByLabelText('Maximum width (px)') as HTMLInputElement).value).toBe('512');
+  fireEvent.change(within(dialog).getByLabelText('Format'),{target:{value:'jpeg'}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Reset'}));
+  expect((within(dialog).getByLabelText('Format') as HTMLSelectElement).value).toBe('webp');
+  fireEvent.click(within(dialog).getByRole('button',{name:'Export image'}));
+  await waitFor(()=>expect(downloadImageExport).toHaveBeenCalledTimes(2));
+  expect(downloadImageExport).toHaveBeenLastCalledWith('asset',options,expect.any(AbortSignal));
  });
  it('keeps settings and backend errors retryable and prevents duplicate submission',async()=>{
   let reject:(error:Error)=>void=()=>{};

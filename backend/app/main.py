@@ -280,9 +280,12 @@ def edit_card(id: str, body: CardIn):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         r = get(s,id,'card')
-        validate_graph([{'id': c.id, **(body.model_dump() if c.id == id else c.body)} for c in records(s,'card',r.project_id)])
-        if r.body != body.model_dump(): mark_project_edited(s, r.project_id)
-        r.body = body.model_dump(); return serialize(r)
+        data = body.model_dump()
+        if 'export_options' not in body.model_fields_set:
+            data['export_options'] = r.body.get('export_options')
+        validate_graph([{'id': c.id, **(data if c.id == id else c.body)} for c in records(s,'card',r.project_id)])
+        if r.body != data: mark_project_edited(s, r.project_id)
+        r.body = data; return serialize(r)
 @app.put('/api/cards/{id}/export-options')
 def edit_card_export_options(id: str, body: ExportSettings):
     with Session.begin() as s:

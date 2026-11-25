@@ -6,6 +6,8 @@
     "brandTagline": "YOUR CHARACTER. EVERY POSSIBILITY.",
     "localStudio": "LOCAL STUDIO",
     "defaultOpenaiModel": "Default OpenAI model",
+    "defaultExportFormat": "Default export format",
+    "originalExportFormat": "Original format",
     "openaiDefault": "OpenAI: {{model}} (default)",
     "openaiModel": "OpenAI: {{model}}",
     "openaiImages": "OpenAI Images",

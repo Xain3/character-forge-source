@@ -154,16 +154,19 @@ The worker follows ComfyUI WebSocket events for node progress and available imag
 
 ## Image downloads and export options
 
-**Download** in the gallery and image viewer still downloads the stored file
-byte-for-byte. Its adjacent menu offers **Download as…** for a one-time export
-and **Export options** to edit the card's persistent settings in a separate
-dialog. The same dialog is available from **Edit export options** in Card
-settings. Saving export options does not save other unsaved card changes or
-change the stored original or generation history. One-time settings are never
-saved.
+**Download** in the gallery and image viewer uses the card's saved export
+settings, or the Studio default for images without a card override. The Studio
+default format is Original format and can be changed in Studio settings. With
+original format and unchanged size and encoding settings, Download preserves the
+stored file byte-for-byte. The adjacent menu always offers **Download original
+file**, plus **Download as…** for a one-time export initialized from the
+applicable settings. **Export options** edits the card's persistent settings in
+a separate dialog, also available from Card settings. Saving export options
+does not save other unsaved card changes or change the stored original or
+generation history. One-time settings are never saved.
 
-- Choose PNG (default), JPEG, WebP, or Original format. Exporting always
-  re-encodes the image, including Original format, which retains the detected
+- Choose PNG, JPEG, WebP, or Original format. Converted exports always
+  re-encode the image, including Original format, which retains the detected
   PNG/JPEG/WebP format rather than the source filename extension. Other source
   formats cannot be retained: choose PNG, JPEG, or WebP instead.
 - Maximum width and height are optional positive whole numbers, up to 8192

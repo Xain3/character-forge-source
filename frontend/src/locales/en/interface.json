@@ -2,6 +2,7 @@
  "imageExport":{
   "options":"Export options",
  "downloadAs":"Download as…",
+  "downloadOriginal":"Download original file",
   "format":"Format",
   "original":"Original format (PNG, JPEG or WebP only)",
   "png":"PNG",

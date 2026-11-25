@@ -40,7 +40,7 @@ class CardIn(Strict):
     parent_id: str | None = None
     model_override: str | None = Field(default=None, max_length=120)
     tags: list[str] = Field(default_factory=list, max_length=50)
-    export_options: ExportSettings = Field(default_factory=ExportSettings)
+    export_options: ExportSettings | None = None
     @field_validator('tags')
     @classmethod
     def normalize_tags(cls, values):
@@ -120,6 +120,7 @@ class SettingsIn(Strict):
     openai_model: str | None = Field(default=None, max_length=120)
     open_character_on_startup: bool = True
     startup_page: Literal['home', 'last_opened', 'last_edited'] | None = None
+    default_export_format: Literal['original', 'png', 'jpeg', 'webp'] = 'original'
     @field_validator('openai_model', mode='before')
     @classmethod
     def normalize_model(cls, value):

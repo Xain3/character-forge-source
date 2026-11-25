@@ -4,19 +4,21 @@ import {useTranslation} from 'react-i18next';
 import i18n, {interfaceError} from './i18n';
 import './image-viewer.css';
 import {ImageExport} from './ImageExport';
+import type {ImageExportOptions} from './imageExport';
 
 type Props = {
  id:string;
  title:string;
  titleAccessory?:React.ReactNode;
  toolbarActions?:React.ReactNode;
+ exportOptions?:ImageExportOptions;
  onConfigureExport?:()=>void;
  onClose:()=>void;
  onClear:()=>Promise<void>;
  onDelete:()=>Promise<void>;
 };
 
-export function ImageViewer({id,title,titleAccessory,toolbarActions,onConfigureExport,onClose,onClear,onDelete}:Props){
+export function ImageViewer({id,title,titleAccessory,toolbarActions,exportOptions,onConfigureExport,onClose,onClear,onDelete}:Props){
  const {t}=useTranslation(undefined,{i18n});
  const [confirm,setConfirm]=useState<'clear'|'delete'|null>(null);
  const [checkered,setCheckered]=useState(false);
@@ -48,7 +50,7 @@ export function ImageViewer({id,title,titleAccessory,toolbarActions,onConfigureE
    <div className="actions">
     <button type="button" aria-label={t('imageViewer.background')} aria-pressed={checkered} title={t(checkered?'imageViewer.darkBackground':'imageViewer.checkeredBackground')} onClick={()=>setCheckered(!checkered)}><Grid2X2 size={16}/>{t('imageViewer.background')}</button>
     {toolbarActions}
-    <ImageExport id={id} onConfigureExport={onConfigureExport}/>
+    <ImageExport id={id} options={exportOptions} onConfigureExport={onConfigureExport}/>
     <button type="button" disabled={pending} onClick={()=>{setError(null);setConfirm('clear');}}><Eraser size={16}/>{t('imageViewer.clear')}</button>
     <button type="button" className="danger" disabled={pending} onClick={()=>{setError(null);setConfirm('delete');}}><Trash2 size={16}/>{t('imageViewer.delete')}</button>
     <button type="button" className="icon" aria-label={t('imageViewer.close')} disabled={pending} onClick={onClose}><X/></button>

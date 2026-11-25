@@ -3,44 +3,55 @@ import {createPortal} from 'react-dom';
 import {ChevronDown,Download,X} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
 import i18n,{InterfaceError,interfaceError} from './i18n';
-import {downloadImageExport,type ImageExportOptions} from './imageExport';
+import {defaultExportOptions,downloadImageExport,type ImageExportOptions} from './imageExport';
 import './image-export.css';
 
-export function ImageExport({id,downloadLabel,onConfigureExport}:{id:string;downloadLabel?:string;onConfigureExport?:()=>void}){
+export function ImageExport({id,downloadLabel,options=defaultExportOptions,onConfigureExport}:{id:string;downloadLabel?:string;options?:ImageExportOptions;onConfigureExport?:()=>void}){
  const {t}=useTranslation(undefined,{i18n});
  const [open,setOpen]=useState(false),[menuOpen,setMenuOpen]=useState(false);
+ const [pending,setPending]=useState(false),[error,setError]=useState<unknown>(null);
  const trigger=useRef<HTMLButtonElement>(null),firstMenuItem=useRef<HTMLButtonElement>(null);
+ const request=useRef<AbortController|null>(null);
  const label=downloadLabel||t('imageViewer.download');
+ const original='/api/assets/'+encodeURIComponent(id)+'/file?download=true';
+ const unchanged=options.format==='original'&&options.max_width===null&&options.max_height===null&&options.quality===90&&!options.lossless&&options.background==='#ffffff';
  useEffect(()=>{if(menuOpen)firstMenuItem.current?.focus();},[menuOpen]);
+ useEffect(()=>()=>request.current?.abort(),[]);
  function showDownloadAs(){setMenuOpen(false);trigger.current?.focus();setOpen(true);}
+ async function download(){
+  if(request.current)return;
+  const controller=new AbortController();request.current=controller;setPending(true);setError(null);
+  try{await downloadImageExport(id,options,controller.signal);}
+  catch(e){if(!controller.signal.aborted)setError(e);}
+  finally{if(!controller.signal.aborted){request.current=null;setPending(false);}}
+ }
  return <><div className="image-download" onKeyDown={e=>{
   if(!menuOpen)return;
-  const items=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+  const items=Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'));
   if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setMenuOpen(false);trigger.current?.focus();}
   else if(e.key==='ArrowDown'||e.key==='ArrowUp'){
    e.preventDefault();
-   const current=items.indexOf(document.activeElement as HTMLButtonElement);
+   const current=items.indexOf(document.activeElement as HTMLElement);
    const direction=e.key==='ArrowDown'?1:-1;
    const next=current<0?(direction>0?0:items.length-1):(current+direction+items.length)%items.length;
    items[next]?.focus();
   }else if(e.key==='Home'||e.key==='End'){e.preventDefault();items[e.key==='Home'?0:items.length-1]?.focus();}
  }} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setMenuOpen(false);}}>
-  <a className="button image-download-primary" href={'/api/assets/'+id+'/file?download=true'} aria-label={label}><Download size={16}/>{label}</a>
+  {unchanged?<a className="button image-download-primary" href={original} aria-label={label}><Download size={16}/>{label}</a>:<button type="button" className="button image-download-primary" disabled={pending} aria-label={label} onClick={()=>void download()}><Download size={16}/>{label}</button>}
   <button ref={trigger} type="button" className="image-download-options" aria-label={t('imageExport.options')} aria-haspopup="menu" aria-expanded={menuOpen} onClick={()=>setMenuOpen(!menuOpen)}><ChevronDown size={16}/></button>
   {menuOpen&&<div className="image-download-menu" role="menu">
    <button ref={firstMenuItem} type="button" role="menuitem" onClick={showDownloadAs}>{t('imageExport.downloadAs')}</button>
+   <a className="button" role="menuitem" href={original}>{t('imageExport.downloadOriginal')}</a>
    {onConfigureExport&&<button type="button" role="menuitem" onClick={()=>{setMenuOpen(false);trigger.current?.focus();onConfigureExport();}}>{t('imageExport.options')}</button>}
   </div>}
- </div>{open&&<ExportDialog id={id} onClose={()=>setOpen(false)}/>}</>;
+ </div>{error!==null&&<span role="alert">{interfaceError(error,'imageExport.failed')}</span>}{open&&<ExportDialog id={id} options={options} onClose={()=>setOpen(false)}/>}</>;
 }
-
-const defaultOptions:ImageExportOptions={format:'png',max_width:null,max_height:null,quality:90,lossless:false,background:'#ffffff'};
 
 export function CardExportOptionsDialog({title,options,onSave,onClose}:{title:string;options:ImageExportOptions;onSave:(options:ImageExportOptions)=>Promise<void>;onClose:()=>void}){
  return <ExportDialog mode="card" title={title} options={options} onSave={onSave} onClose={onClose}/>;
 }
 
-function ExportDialog({id,mode='download',title,options=defaultOptions,onSave,onClose}:{id?:string;mode?:'download'|'card';title?:string;options?:ImageExportOptions;onSave?:(options:ImageExportOptions)=>Promise<void>;onClose:()=>void}){
+function ExportDialog({id,mode='download',title,options=defaultExportOptions,onSave,onClose}:{id?:string;mode?:'download'|'card';title?:string;options?:ImageExportOptions;onSave?:(options:ImageExportOptions)=>Promise<void>;onClose:()=>void}){
  const {t}=useTranslation(undefined,{i18n});
  const labelId=useId(),helpId=useId();
  const dialog=useRef<HTMLElement>(null),request=useRef<AbortController|null>(null);
@@ -62,7 +73,7 @@ function ExportDialog({id,mode='download',title,options=defaultOptions,onSave,on
  },[]);
  function close(){if(mode==='card'&&pending)return;request.current?.abort();onClose();}
  function reset(){
-  setFormat('png');setWidth('');setHeight('');setQuality(90);setLossless(false);setBackground('#ffffff');setError(null);
+  setFormat(options.format);setWidth(options.max_width===null?'':String(options.max_width));setHeight(options.max_height===null?'':String(options.max_height));setQuality(options.quality);setLossless(options.lossless);setBackground(options.background);setError(null);
  }
  async function submit(e:React.FormEvent<HTMLFormElement>){
   e.preventDefault();
@@ -91,7 +102,7 @@ function ExportDialog({id,mode='download',title,options=defaultOptions,onSave,on
   e.stopPropagation();
   if(e.key==='Escape'){e.preventDefault();if(mode==='download'||!pending)close();}
   if(e.key==='Tab'){
-   const controls=Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), select:not(:disabled), input:not(:disabled)')||[]);
+   const controls=Array.from(dialog.current?.querySelectorAll<HTMLElement>('button, select, input')||[]).filter(control=>!control.matches(':disabled'));
    const first=controls[0],last=controls[controls.length-1];
    if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}
    else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}

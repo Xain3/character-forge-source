@@ -539,6 +539,15 @@ def test_startup_preference_persists_with_settings(client):
     settings['startup_page'] = 'invalid'
     assert client.put('/api/settings', json=settings).status_code == 422
 
+def test_default_export_format_persists_and_validates(client):
+    settings = client.get('/api/settings').json()
+    assert settings['default_export_format'] == 'original'
+    settings['default_export_format'] = 'webp'
+    assert client.put('/api/settings', json=settings).status_code == 200
+    assert client.get('/api/settings').json()['default_export_format'] == 'webp'
+    settings['default_export_format'] = 'gif'
+    assert client.put('/api/settings', json=settings).status_code == 422
+
 def test_backend_language_is_not_editable_from_studio_settings(client):
     with Session.begin() as s:
         s.add(Record(id='settings', kind='settings', body={'instructions': 'Legacy', 'comfyui_url': 'http://localhost:8188', 'backend_locale': 'en'}))
@@ -592,10 +601,7 @@ def test_card_model_override_validation_and_clearing(client):
 def test_card_export_options_are_validated_and_persisted(client):
     p = project(client)
     created = client.post(f'/api/projects/{p}/cards', json={'title': 'Pose'}).json()
-    assert created['export_options'] == {
-        'format': 'png', 'max_width': None, 'max_height': None,
-        'quality': 90, 'lossless': False, 'background': '#ffffff',
-    }
+    assert created['export_options'] is None
 
     body = {key: value for key, value in created.items() if key not in ('id', 'created')}
     body['export_options'] = {
@@ -616,6 +622,8 @@ def test_card_export_options_are_validated_and_persisted(client):
     assert saved.status_code == 200
     assert saved.json()['title'] == 'Changed title'
     assert saved.json()['export_options'] == options
+    without_options = {key: value for key, value in body.items() if key != 'export_options'}
+    assert client.put(f"/api/cards/{created['id']}", json=without_options).json()['export_options'] == options
 
     options['max_width'] = 8193
     assert client.put(f"/api/cards/{created['id']}/export-options", json=options).status_code == 422

@@ -9,6 +9,8 @@ export type ImageExportOptions = {
  background:string;
 };
 
+export const defaultExportOptions:ImageExportOptions={format:'original',max_width:null,max_height:null,quality:90,lossless:false,background:'#ffffff'};
+
 function attachmentFilename(header:string|null,fallback:string){
  const extended=header?.match(/(?:^|;)\s*filename\*\s*=\s*(?:"([^"]*)"|([^;]*))/i);
  let name:string|undefined;

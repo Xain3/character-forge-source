@@ -38,10 +38,39 @@ describe('character workspace',()=>{
   expect(document.activeElement).toBe(trigger);
   expect(link.getAttribute('href')).toBe('/api/assets/source/file?download=true');
  });
+ it('persists the Studio default and applies it to images without card overrides',async()=>{
+  let settings={instructions:'',comfyui_url:'http://localhost:8188',openai_model:null,open_character_on_startup:true,default_export_format:'original'};
+  const requests:{url:string;options:any}[]=[];
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options:any={})=>{
+   requests.push({url,options});
+   if(url==='/api/settings'&&options.method==='PUT')settings=JSON.parse(options.body);
+   if(url==='/api/assets/source/export')return {ok:false,status:503,json:async()=>({detail:'Export busy'})};
+   const data=url==='/api/presets'?{}:url==='/api/settings'?settings:url==='/api/projects'?[{id:'p',name:'Thalia'}]:url==='/api/projects/p'?{id:'p',name:'Thalia',instructions:'',cards:[],assets:[{id:'source',name:'Artwork.png',role:'source'}],runs:[]}:[];
+   return {ok:true,json:async()=>data};
+  }));
+  render(<App/>);
+  await screen.findByRole('heading',{name:'Thalia'});
+  fireEvent.click(screen.getByRole('button',{name:'Settings'}));
+  const settingsDialog=screen.getByRole('dialog',{name:'Studio settings'});
+  const format=within(settingsDialog).getByLabelText('Default export format') as HTMLSelectElement;
+  expect(format.value).toBe('original');
+  fireEvent.change(format,{target:{value:'webp'}});
+  fireEvent.submit(settingsDialog.querySelector('form')!);
+  await waitFor(()=>expect(settings.default_export_format).toBe('webp'));
+  await waitFor(()=>expect(screen.queryByRole('dialog',{name:'Studio settings'})).toBeNull());
+  fireEvent.click(screen.getByRole('button',{name:/Asset gallery/}));
+  fireEvent.click(screen.getByRole('button',{name:'Download Artwork.png'}));
+  await screen.findByText('Export busy');
+  expect(JSON.parse(requests.find(request=>request.url==='/api/assets/source/export')!.options.body).format).toBe('webp');
+  fireEvent.click(screen.getByRole('button',{name:'Export options'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Download as…'}));
+  expect((screen.getByLabelText('Format') as HTMLSelectElement).value).toBe('webp');
+ });
  it('opens and persists export settings for a card from the download menu',async()=>{
   const requests:{url:string;options:any}[]=[];
   let card={id:'c',created:'2026-01-01',title:'Pose',prompt:'Pose prompt',provider:'openai',parameters:{n:1},workflow_id:null,parent_id:null,model_override:null,tags:[],export_options:{format:'png',max_width:null,max_height:null,quality:90,lossless:false,background:'#ffffff'}};
-  const projectData=()=>({id:'p',name:'Thalia',instructions:'',cards:[card],assets:[{id:'output',name:'Pose.png',role:'output',path:'output.png'}],runs:[{id:'r',card_id:'c',title:'Pose',status:'completed',message:'Done',outputs:['output'],selected:'output',snapshot:{}}]});
+  const projectData=()=>({id:'p',name:'Thalia',instructions:'',cards:[card],assets:[{id:'output',name:'Pose.png',role:'output',path:'output.png',run_id:'r'}],runs:[{id:'r',card_id:'c',title:'Pose',status:'completed',message:'Done',outputs:['output'],selected:'output',snapshot:{}}]});
   vi.stubGlobal('EventSource',class{close(){} onmessage:any});
   vi.stubGlobal('fetch',vi.fn(async(url:string,options:any={})=>{
    requests.push({url,options});
@@ -50,6 +79,7 @@ describe('character workspace',()=>{
    if(url==='/api/projects')return {ok:true,json:async()=>[{id:'p',name:'Thalia'}]};
    if(url==='/api/projects/p')return {ok:true,json:async()=>projectData()};
    if(url==='/api/providers')return {ok:true,json:async()=>[]};
+   if(url==='/api/assets/output/export')return {ok:false,status:503,json:async()=>({detail:'Export busy'})};
    if(url==='/api/cards/c/export-options'&&options.method==='PUT'){
     card={...card,export_options:JSON.parse(options.body)};
     return {ok:true,json:async()=>card};
@@ -83,6 +113,21 @@ describe('character workspace',()=>{
   expect(saveRequest).toBeTruthy();
   expect(JSON.parse(saveRequest!.options.body)).toEqual(card.export_options);
   expect(requests.some(request=>request.url==='/api/cards/c'&&request.options.method==='PUT')).toBe(false);
+  fireEvent.click(screen.getByRole('button',{name:'Download Pose.png'}));
+  expect((await screen.findByRole('alert')).textContent).toBe('Export busy');
+  expect(JSON.parse(requests.find(request=>request.url==='/api/assets/output/export')!.options.body)).toEqual(card.export_options);
+  fireEvent.click(screen.getByRole('button',{name:'Export options'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Download as…'}));
+  const updatedDialog=screen.getByRole('dialog',{name:'Download as…'});
+  expect((within(updatedDialog).getByLabelText('Format') as HTMLSelectElement).value).toBe('webp');
+  expect((within(updatedDialog).getByLabelText('Maximum width (px)') as HTMLInputElement).value).toBe('512');
+  fireEvent.click(within(updatedDialog).getByRole('button',{name:'Cancel'}));
+  fireEvent.click(screen.getByRole('button',{name:/Generation cards/}));
+  fireEvent.click(screen.getByRole('button',{name:'View image for Pose'}));
+  const viewer=screen.getByRole('dialog',{name:/Pose/});
+  fireEvent.click(within(viewer).getByRole('button',{name:'Download'}));
+  await waitFor(()=>expect(requests.filter(request=>request.url==='/api/assets/output/export')).toHaveLength(2));
+  expect(JSON.parse(requests.filter(request=>request.url==='/api/assets/output/export')[1].options.body)).toEqual(card.export_options);
  });
  it('opens export settings separately from card settings and saves them without saving the card draft',async()=>{
   const requests:{url:string;options:any}[]=[];

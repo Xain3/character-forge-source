@@ -200,7 +200,7 @@ def test_unsupported_original_has_actionable_error():
     source = image_bytes('BMP', 'RGB', color='red')
     with pytest.raises(ImageExportError, match='Choose PNG, JPEG, or WebP'):
         convert(source, format='original')
-    assert decoded(convert(source)).format == 'PNG'
+    assert decoded(convert(source, format='png')).format == 'PNG'
 
 
 def test_dimension_and_pixel_limits_checked_before_decode(monkeypatch):
