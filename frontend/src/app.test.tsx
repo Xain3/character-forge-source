@@ -32,7 +32,7 @@ describe('character workspace',()=>{
   expect(JSON.parse(request.options.body)).toEqual({card_options:{
    pose:{format,max_width:null,max_height:null,quality:90,lossless:false,background:'#ffffff'},
    token:override,
-  }});
+  },excluded_card_ids:[],included_asset_ids:[]});
   expect(requests.some(request=>request.options.method==='PUT')).toBe(false);
  });
  it('groups the original gallery download with its export options',async()=>{
