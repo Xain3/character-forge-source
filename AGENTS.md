@@ -149,3 +149,11 @@ user-facing frontend behavior:
 - Update screenshots after subsequent changes that alter the result.
 - If screenshots cannot be captured, explicitly state why in the PR
   description. Do not claim visual verification was completed.
+
+For screenshot storage, use the
+[screenshot-upload skill](.github/skills/screenshot-upload/SKILL.md) to try the
+configured Google Cloud Storage bucket. Embed a URL that PR reviewers can
+access; a `gs://` path alone is not an embedded image. Do not change bucket
+access policies to make screenshots public. If bucket access or a suitable
+image URL is unavailable, use another approved upload method or explain the
+limitation in the PR description.
