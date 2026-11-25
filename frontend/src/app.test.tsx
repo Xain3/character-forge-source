@@ -6,6 +6,35 @@ import {App} from './main';
 import diagnosticsI18n from './diagnosticsI18n';
 afterEach(()=>{cleanup();vi.unstubAllGlobals();window.localStorage.clear();});
 describe('character workspace',()=>{
+ it.each(['original','webp','jpeg'])('passes the %s Studio default to batch exports',async format=>{
+  const override={format:'png',max_width:512,max_height:null,quality:80,lossless:false,background:'#112233'};
+  const cards=[
+   {id:'pose',title:'Pose',prompt:'',provider:'openai',parameters:{},workflow_id:null,parent_id:null},
+   {id:'token',title:'Token',prompt:'',provider:'openai',parameters:{},workflow_id:null,parent_id:null,export_options:override},
+  ];
+  const requests:{url:string;options:any}[]=[];
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options:any={})=>{
+   requests.push({url,options});
+   if(url==='/api/projects/p/export'&&options.method==='POST')return {ok:false,status:503,json:async()=>({detail:'Export busy'})};
+   const data=url==='/api/presets'?{}:url==='/api/settings'?{open_character_on_startup:true,default_export_format:format}:url==='/api/projects'?[{id:'p',name:'Thalia'}]:url==='/api/projects/p'?{id:'p',name:'Thalia',instructions:'',cards,assets:[],runs:[]}:[];
+   return {ok:true,json:async()=>data};
+  }));
+  render(<App/>);
+  await screen.findByRole('heading',{name:'Thalia'});
+  fireEvent.click(screen.getByRole('button',{name:'More export actions'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Export assets as…'}));
+  expect((screen.getByLabelText('Pose export format') as HTMLSelectElement).value).toBe(format);
+  expect((screen.getByLabelText('Token export format') as HTMLSelectElement).value).toBe('png');
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Export assets'}));
+  expect((await screen.findByRole('alert')).textContent).toBe('Export busy');
+  const request=requests.find(request=>request.url==='/api/projects/p/export'&&request.options.method==='POST')!;
+  expect(JSON.parse(request.options.body)).toEqual({card_options:{
+   pose:{format,max_width:null,max_height:null,quality:90,lossless:false,background:'#ffffff'},
+   token:override,
+  }});
+  expect(requests.some(request=>request.options.method==='PUT')).toBe(false);
+ });
  it('groups the original gallery download with its export options',async()=>{
   const requests:{url:string;options:any}[]=[];
   vi.stubGlobal('EventSource',class{close(){} onmessage:any});

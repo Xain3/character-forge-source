@@ -3,14 +3,12 @@ import {createPortal} from 'react-dom';
 import {ChevronDown,Download,X} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
 import {formatNumber,InterfaceError,interfaceError} from './i18n';
-import {downloadProjectExport,type ImageExportOptions} from './imageExport';
+import {defaultExportOptions,downloadProjectExport,type ImageExportOptions} from './imageExport';
 import './project-export.css';
 
 type ExportCard={id:string;title:string;export_options?:ImageExportOptions|null};
 type ExportAsset={id:string;role:string;run_id?:string;source_id?:string};
 type ExportRun={id:string;card_id:string};
-
-const defaultExportOptions:ImageExportOptions={format:'png',max_width:null,max_height:null,quality:90,lossless:false,background:'#ffffff'};
 
 function exportAssetCounts(cards:ExportCard[],assets:ExportAsset[],runs:ExportRun[]){
  const runCards=new Map(runs.map(run=>[run.id,run.card_id]));
@@ -34,7 +32,7 @@ function exportAssetCounts(cards:ExportCard[],assets:ExportAsset[],runs:ExportRu
  return counts;
 }
 
-export function ProjectExport({projectId,cards,assets,runs}:{projectId:string;cards:ExportCard[];assets:ExportAsset[];runs:ExportRun[]}){
+export function ProjectExport({projectId,cards,assets,runs,defaultOptions=defaultExportOptions}:{projectId:string;cards:ExportCard[];assets:ExportAsset[];runs:ExportRun[];defaultOptions?:ImageExportOptions}){
  const {t}=useTranslation();
  const [menuOpen,setMenuOpen]=useState(false),[dialogOpen,setDialogOpen]=useState(false);
  const trigger=useRef<HTMLButtonElement>(null),firstMenuItem=useRef<HTMLButtonElement>(null);
@@ -59,16 +57,16 @@ export function ProjectExport({projectId,cards,assets,runs}:{projectId:string;ca
     <button ref={firstMenuItem} type="button" role="menuitem" onClick={()=>{setMenuOpen(false);setDialogOpen(true);}}>{t('workspace.exportAssetsAs')}</button>
    </div>}
   </div>
-  {dialogOpen&&<ProjectExportDialog projectId={projectId} cards={cards} assets={assets} runs={runs} onClose={()=>setDialogOpen(false)} onRestoreFocus={restoreFocus}/>}
+  {dialogOpen&&<ProjectExportDialog projectId={projectId} cards={cards} assets={assets} runs={runs} defaultOptions={defaultOptions} onClose={()=>setDialogOpen(false)} onRestoreFocus={restoreFocus}/>}
  </>;
 }
 
-function ProjectExportDialog({projectId,cards,assets,runs,onClose,onRestoreFocus}:{projectId:string;cards:ExportCard[];assets:ExportAsset[];runs:ExportRun[];onClose:()=>void;onRestoreFocus:()=>void}){
+function ProjectExportDialog({projectId,cards,assets,runs,defaultOptions,onClose,onRestoreFocus}:{projectId:string;cards:ExportCard[];assets:ExportAsset[];runs:ExportRun[];defaultOptions:ImageExportOptions;onClose:()=>void;onRestoreFocus:()=>void}){
  const {t}=useTranslation();
  const labelId=useId(),helpId=useId();
  const dialog=useRef<HTMLElement>(null),request=useRef<AbortController|null>(null);
  const counts=exportAssetCounts(cards,assets,runs);
- const [options,setOptions]=useState<Record<string,ImageExportOptions>>(()=>Object.fromEntries(cards.map(card=>[card.id,{...defaultExportOptions,...card.export_options}])));
+ const [options,setOptions]=useState<Record<string,ImageExportOptions>>(()=>Object.fromEntries(cards.map(card=>[card.id,{...defaultOptions,...card.export_options}])));
  const [pending,setPending]=useState(false),[error,setError]=useState<unknown>(null);
  useEffect(()=>{
   const backgroundElements=Array.from(document.body.children).filter((element):element is HTMLElement=>element instanceof HTMLElement&&element!==dialog.current?.parentElement);
@@ -84,7 +82,7 @@ function ProjectExportDialog({projectId,cards,assets,runs,onClose,onRestoreFocus
  },[onRestoreFocus]);
  function close(){if(pending)return;request.current?.abort();onClose();}
  function update(cardId:string,patch:Partial<ImageExportOptions>){
-  setOptions(current=>({...current,[cardId]:{...(current[cardId]||defaultExportOptions),...patch}}));
+  setOptions(current=>({...current,[cardId]:{...(current[cardId]||defaultOptions),...patch}}));
  }
  async function submit(event:React.FormEvent<HTMLFormElement>){
   event.preventDefault();
@@ -117,7 +115,7 @@ function ProjectExportDialog({projectId,cards,assets,runs,onClose,onRestoreFocus
      {cards.length? <div className="project-export-table-scroll"><table className="project-export-table">
       <thead><tr><th scope="col">{t('workspace.cardTitle')}</th><th scope="col">{t('imageExport.format')}</th><th scope="col">{t('imageExport.width')}</th><th scope="col">{t('imageExport.height')}</th><th scope="col">{t('imageExport.moreOptions')}</th></tr></thead>
       <tbody>{cards.map(card=>{
-       const current=options[card.id]||defaultExportOptions;
+       const current=options[card.id]||defaultOptions;
        const count=counts.get(card.id)||0;
        return <tr key={card.id}>
         <th scope="row"><span>{card.title}</span><small>{t('workspace.projectExportImageCount',{count,number:formatNumber(count)})}</small></th>

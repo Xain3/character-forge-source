@@ -3,7 +3,7 @@ import React from 'react';
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {ProjectExport} from './ProjectExport';
-import {downloadProjectExport} from './imageExport';
+import {defaultExportOptions,downloadProjectExport} from './imageExport';
 
 vi.mock('./imageExport',async importOriginal=>{
  const original=await importOriginal<typeof import('./imageExport')>();
@@ -13,6 +13,36 @@ vi.mock('./imageExport',async importOriginal=>{
 afterEach(()=>{cleanup();vi.clearAllMocks();});
 
 describe('project asset export',()=>{
+ it.each(['original','webp','jpeg'] as const)('inherits %s Studio defaults while preserving card overrides and one-time edits',async format=>{
+  const defaults={...defaultExportOptions,format,max_height:768,quality:75,lossless:true,background:'#abcdef'};
+  const override={...defaultExportOptions,format:'png' as const,max_width:512};
+  const cards=[{id:'pose',title:'Pose'},{id:'portrait',title:'Portrait',export_options:null},{id:'token',title:'Token',export_options:override}];
+  render(<ProjectExport projectId="p" cards={cards} assets={[]} runs={[]} defaultOptions={defaults}/>);
+  function open(){
+   fireEvent.click(screen.getByRole('button',{name:'More export actions'}));
+   fireEvent.click(screen.getByRole('menuitem',{name:'Export assets as…'}));
+  }
+  open();
+  expect((screen.getByLabelText('Pose export format') as HTMLSelectElement).value).toBe(format);
+  expect((screen.getByLabelText('Portrait export format') as HTMLSelectElement).value).toBe(format);
+  expect((screen.getByLabelText('Token export format') as HTMLSelectElement).value).toBe('png');
+  expect((screen.getByLabelText('Maximum height for Pose (px)') as HTMLInputElement).value).toBe('768');
+  fireEvent.change(screen.getByLabelText('Pose export format'),{target:{value:'jpeg'}});
+  fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
+  open();
+  expect((screen.getByLabelText('Pose export format') as HTMLSelectElement).value).toBe(format);
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Export assets'}));
+  await waitFor(()=>expect(downloadProjectExport).toHaveBeenCalledOnce());
+  expect(vi.mocked(downloadProjectExport).mock.calls[0][1]).toEqual({pose:defaults,portrait:defaults,token:override});
+  expect(cards[0]).toEqual({id:'pose',title:'Pose'});
+  expect(defaults.format).toBe(format);
+ });
+ it('uses Original format when no Studio defaults or card override are supplied',()=>{
+  render(<ProjectExport projectId="p" cards={[{id:'pose',title:'Pose'}]} assets={[]} runs={[]}/>);
+  fireEvent.click(screen.getByRole('button',{name:'More export actions'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Export assets as…'}));
+  expect((screen.getByLabelText('Pose export format') as HTMLSelectElement).value).toBe('original');
+ });
  it('keeps the original archive as the default and batches one-time settings per card',async()=>{
   const cards=[
    {id:'pose',title:'Pose',export_options:{format:'png' as const,max_width:null,max_height:null,quality:90,lossless:false,background:'#ffffff'}},
