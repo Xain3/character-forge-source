@@ -42,10 +42,14 @@ describe('Run all confirmation',()=>{
  });
  it('downloads the export before running all and stops if export fails',async()=>{
   const onRun=vi.fn().mockResolvedValue(undefined);
-  const fetch=vi.fn().mockResolvedValueOnce({ok:false}).mockResolvedValueOnce({ok:true,blob:async()=>new Blob(['zip'])});
+  const filename='Café_2026-11-25_01-00-33Z_1-card.zip';
+  const fetch=vi.fn().mockResolvedValueOnce({ok:false}).mockResolvedValueOnce({
+   ok:true,headers:new Headers({'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(filename)}),blob:async()=>new Blob(['zip']),
+  });
   vi.stubGlobal('fetch',fetch);
   vi.stubGlobal('URL',Object.assign(URL,{createObjectURL:vi.fn(()=> 'blob:export'),revokeObjectURL:vi.fn()}));
-  const click=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
+  const downloaded:string[]=[];
+  const click=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(function(this:HTMLAnchorElement){downloaded.push(this.download);});
   render(<RunAllButton projectId="p" cardIds={cards} runs={runs} busy={false} onRun={onRun} onError={vi.fn()}/>);
   fireEvent.click(screen.getByRole('button',{name:'Run all'}));
   fireEvent.click(screen.getByRole('button',{name:'Export assets and run all'}));
@@ -55,6 +59,7 @@ describe('Run all confirmation',()=>{
   await waitFor(()=>expect(onRun).toHaveBeenCalledWith(false));
   expect(fetch).toHaveBeenCalledWith('/api/projects/p/export');
   expect(click).toHaveBeenCalledOnce();
+  expect(downloaded).toEqual([filename]);
  });
  it('keeps the dialog open when generation fails',async()=>{
   const onRun=vi.fn().mockRejectedValue(new Error('Select a result in the gallery'));
