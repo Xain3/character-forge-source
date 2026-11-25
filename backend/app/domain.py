@@ -57,6 +57,8 @@ class CardIn(Strict):
     @classmethod
     def normalize_model(cls, value):
         return value.strip() or None if isinstance(value, str) else value
+class ProjectExportIn(Strict):
+    card_options: dict[str, ExportSettings]
 class TemplateIn(Strict):
     name: str = Field(min_length=1, max_length=120)
     project_id: str

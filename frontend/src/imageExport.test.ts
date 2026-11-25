@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
-import {downloadImageExport,type ImageExportOptions} from './imageExport';
+import {downloadImageExport,downloadProjectExport,type ImageExportOptions} from './imageExport';
 import {InterfaceError,interfaceError} from './i18n';
 
 const options:ImageExportOptions={format:'png',max_width:null,max_height:null,quality:90,lossless:false,background:'#ffffff'};
@@ -74,6 +74,25 @@ describe('image export download',()=>{
   vi.mocked(fetch).mockResolvedValue(result as unknown as Response);
   await downloadImageExport('a',options,controller.signal);
   expect(click).not.toHaveBeenCalled();
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
+ });
+ it('posts per-card options and downloads the project ZIP',async()=>{
+  const controller=new AbortController();
+  vi.mocked(fetch).mockResolvedValue({
+   ok:true,
+   headers:new Headers({'Content-Type':'application/zip','Content-Disposition':'attachment; filename="character-assets.zip"'}),
+   blob:vi.fn(async()=>new Blob(['archive'],{type:'application/zip'})),
+  } as unknown as Response);
+  const cardOptions={pose:options};
+  await downloadProjectExport('project/id',cardOptions,controller.signal);
+  expect(fetch).toHaveBeenCalledWith('/api/projects/project%2Fid/export',expect.objectContaining({
+   method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({card_options:cardOptions}),signal:controller.signal,
+  }));
+  expect(downloaded).toEqual([{name:'character-assets.zip',href:'blob:export',connected:true}]);
+ });
+ it('rejects a project export response that is not a ZIP',async()=>{
+  vi.mocked(fetch).mockResolvedValue(response('text/html') as unknown as Response);
+  await expect(downloadProjectExport('project',{},new AbortController().signal)).rejects.toMatchObject({key:'workspace.projectExportInvalidResponse'});
   expect(URL.createObjectURL).not.toHaveBeenCalled();
  });
 });

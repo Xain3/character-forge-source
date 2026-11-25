@@ -702,6 +702,54 @@ def export(id: str):
                 z.write(DATA/'assets'/a.body['path'], f"{safe(p.body['name'])}/{a.body['role']}/{safe(a.body['name'])}-{a.id[:8]}{Path(a.body['path']).suffix}")
         buf.seek(0)
     return StreamingResponse(buf,media_type='application/zip',headers={'Content-Disposition':'attachment; filename="character-assets.zip"'})
+@app.post('/api/projects/{id}/export')
+def export_with_options(id: str, body: ProjectExportIn):
+    with Session() as s:
+        p = get(s, id, 'project')
+        cards = records(s, 'card', id)
+        if set(body.card_options) != {card.id for card in cards}:
+            raise ValueError('Export settings must be provided for every card in this character.')
+        runs = {run.id: run.body['card_id'] for run in records(s, 'run', id)}
+        assets = records(s, 'asset', id)
+        assets_by_id = {asset.id: asset for asset in assets}
+
+        def asset_card_id(asset):
+            seen = set()
+            while asset and asset.id not in seen:
+                seen.add(asset.id)
+                card_id = runs.get(asset.body.get('run_id'))
+                if card_id: return card_id
+                asset = assets_by_id.get(asset.body.get('source_id'))
+            return None
+
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
+            for asset in assets:
+                role = asset.body.get('role')
+                if role not in ['output', 'finished']: continue
+                path = DATA / 'assets' / asset.body['path']
+                card_id = asset_card_id(asset)
+                options = body.card_options.get(card_id)
+                archive_dir = f"{safe(p.body['name'])}/{role}"
+                try:
+                    if options:
+                        with path.open('rb') as source:
+                            result = export_image(source, options)
+                        stem = safe(Path(asset.body.get('name', 'asset').replace('\\', '/')).stem).strip(' .') or 'asset'
+                        filename = f'{stem}-{asset.id[:8]}-export-{result.width}x{result.height}.{result.extension}'
+                        z.writestr(f'{archive_dir}/{filename}', result.data)
+                    else:
+                        z.write(path, f"{archive_dir}/{safe(asset.body['name'])}-{asset.id[:8]}{Path(path).suffix}")
+                except FileNotFoundError:
+                    raise HTTPException(404, 'asset not found')
+                except ImageExportBusy as exc:
+                    raise HTTPException(503, str(exc))
+                except ImageExportError as exc:
+                    raise HTTPException(400, f"Could not export {safe(asset.body.get('name', 'asset'))}: {exc}")
+                except OSError:
+                    raise HTTPException(400, f"Could not read {safe(asset.body.get('name', 'asset'))}.")
+        buf.seek(0)
+    return StreamingResponse(buf, media_type='application/zip', headers={'Content-Disposition':'attachment; filename="character-assets.zip"'})
 @app.post('/api/assets/{id}/finish', status_code=201)
 def finish(id: str, body: FinishIn):
     with Session.begin() as s:

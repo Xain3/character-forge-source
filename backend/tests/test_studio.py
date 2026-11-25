@@ -397,6 +397,49 @@ def test_token_and_export(client):
     assert image.getpixel((256,256))[3]==128
     archive=zipfile.ZipFile(io.BytesIO(client.get(f'/api/projects/{p}/export').content))
     assert len(archive.namelist())==1 and archive.namelist()[0].endswith('.webp')
+def test_project_export_applies_settings_to_all_card_images_without_mutating_sources(client):
+    import zipfile
+    p = project(client)
+    wide = card(client, p, title='Wide')
+    small = card(client, p, title='Small')
+    originals = {}
+    with Session.begin() as session:
+        for asset_id, run_id, card_id, name, role, source_id in [
+            ('wide-output', 'wide-run', wide, 'Wide', 'output', None),
+            ('wide-finished', None, wide, 'Wide token', 'finished', 'wide-output'),
+            ('small-output', 'small-run', small, 'Small', 'output', None),
+            ('unassigned', None, None, 'Unassigned', 'output', None),
+        ]:
+            path = asset_id + '.png'
+            originals[asset_id] = image_bytes()
+            (DATA / 'assets' / path).write_bytes(originals[asset_id])
+            if run_id:
+                session.add(Record(id=run_id, kind='run', project_id=p, body={'card_id':card_id,'outputs':[asset_id]}))
+            body = {'path':path,'name':name,'role':role}
+            if run_id: body['run_id'] = run_id
+            if source_id: body['source_id'] = source_id
+            session.add(Record(id=asset_id, kind='asset', project_id=p, body=body))
+
+    options = {
+        wide: {'format':'jpeg','max_width':20,'max_height':None,'quality':80,'lossless':False,'background':'#ffffff'},
+        small: {'format':'webp','max_width':None,'max_height':30,'quality':90,'lossless':False,'background':'#ffffff'},
+    }
+    response = client.post(f'/api/projects/{p}/export', json={'card_options':options})
+    assert response.status_code == 200 and response.headers['content-type'] == 'application/zip'
+    archive = zipfile.ZipFile(io.BytesIO(response.content))
+    names = archive.namelist()
+    assert len(names) == 4
+    wide_images = [name for name in names if '/output/Wide-' in name or '/finished/Wide token-' in name]
+    assert len(wide_images) == 2 and all('-export-20x30.jpg' in name for name in wide_images)
+    small_image = next(name for name in names if '/output/Small-' in name)
+    assert small_image.endswith('-export-20x30.webp')
+    unassigned_image = next(name for name in names if '/output/Unassigned-' in name)
+    assert unassigned_image.endswith('.png') and archive.read(unassigned_image) == originals['unassigned']
+    for asset_id, data in originals.items():
+        assert (DATA / 'assets' / f'{asset_id}.png').read_bytes() == data
+    raw_archive = zipfile.ZipFile(io.BytesIO(client.get(f'/api/projects/{p}/export').content))
+    assert all(name.endswith('.png') for name in raw_archive.namelist())
+    assert client.post(f'/api/projects/{p}/export', json={'card_options':{wide:options[wide]}}).status_code == 400
 def test_mapping_and_validation(client):
     graph={'1':{'class_type':'CLIPTextEncode','inputs':{'text':''}},'2':{'class_type':'SaveImage','inputs':{'images':['1',0]}}}
     payload={'name':'Flux','graph':graph,'mappings':{'prompt':['1','text']},'outputs':['2']}

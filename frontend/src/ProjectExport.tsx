@@ -1,0 +1,147 @@
+import React,{useCallback,useEffect,useId,useRef,useState} from 'react';
+import {createPortal} from 'react-dom';
+import {ChevronDown,Download,X} from 'lucide-react';
+import {useTranslation} from 'react-i18next';
+import {formatNumber,InterfaceError,interfaceError} from './i18n';
+import {downloadProjectExport,type ImageExportOptions} from './imageExport';
+import './project-export.css';
+
+type ExportCard={id:string;title:string;export_options?:ImageExportOptions|null};
+type ExportAsset={id:string;role:string;run_id?:string;source_id?:string};
+type ExportRun={id:string;card_id:string};
+
+const defaultExportOptions:ImageExportOptions={format:'png',max_width:null,max_height:null,quality:90,lossless:false,background:'#ffffff'};
+
+function exportAssetCounts(cards:ExportCard[],assets:ExportAsset[],runs:ExportRun[]){
+ const runCards=new Map(runs.map(run=>[run.id,run.card_id]));
+ const assetsById=new Map(assets.map(asset=>[asset.id,asset]));
+ const counts=new Map(cards.map(card=>[card.id,0]));
+ for(const asset of assets){
+  if(asset.role!=='output'&&asset.role!=='finished')continue;
+  const seen=new Set<string>();
+  let current:ExportAsset|undefined=asset,cardId:string|undefined;
+  while(current&&!seen.has(current.id)){
+   seen.add(current.id);
+   cardId=current.run_id?runCards.get(current.run_id):undefined;
+   if(cardId)break;
+   current=current.source_id?assetsById.get(current.source_id):undefined;
+  }
+  if(cardId){
+   const count=counts.get(cardId);
+   if(count!==undefined)counts.set(cardId,count+1);
+  }
+ }
+ return counts;
+}
+
+export function ProjectExport({projectId,cards,assets,runs}:{projectId:string;cards:ExportCard[];assets:ExportAsset[];runs:ExportRun[]}){
+ const {t}=useTranslation();
+ const [menuOpen,setMenuOpen]=useState(false),[dialogOpen,setDialogOpen]=useState(false);
+ const trigger=useRef<HTMLButtonElement>(null),firstMenuItem=useRef<HTMLButtonElement>(null);
+ const restoreFocus=useCallback(()=>trigger.current?.focus(),[]);
+ useEffect(()=>{if(menuOpen)firstMenuItem.current?.focus();},[menuOpen]);
+ return <>
+  <div className="project-export-control" onKeyDown={e=>{
+   if(!menuOpen)return;
+   const items=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+   if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setMenuOpen(false);trigger.current?.focus();}
+   else if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+    e.preventDefault();
+    const current=items.indexOf(document.activeElement as HTMLButtonElement);
+    const direction=e.key==='ArrowDown'?1:-1;
+    const next=current<0?(direction>0?0:items.length-1):(current+direction+items.length)%items.length;
+    items[next]?.focus();
+   }else if(e.key==='Home'||e.key==='End'){e.preventDefault();items[e.key==='Home'?0:items.length-1]?.focus();}
+  }} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setMenuOpen(false);}}>
+   <a className="button secondary project-export-primary" href={'/api/projects/'+encodeURIComponent(projectId)+'/export'}><Download size={16}/>{t('workspace.exportAssets')}</a>
+   <button ref={trigger} type="button" className="project-export-options" aria-label={t('workspace.projectExportMenu')} aria-haspopup="menu" aria-expanded={menuOpen} onClick={()=>setMenuOpen(!menuOpen)}><ChevronDown size={16}/></button>
+   {menuOpen&&<div className="project-export-menu" role="menu">
+    <button ref={firstMenuItem} type="button" role="menuitem" onClick={()=>{setMenuOpen(false);setDialogOpen(true);}}>{t('workspace.exportAssetsAs')}</button>
+   </div>}
+  </div>
+  {dialogOpen&&<ProjectExportDialog projectId={projectId} cards={cards} assets={assets} runs={runs} onClose={()=>setDialogOpen(false)} onRestoreFocus={restoreFocus}/>}
+ </>;
+}
+
+function ProjectExportDialog({projectId,cards,assets,runs,onClose,onRestoreFocus}:{projectId:string;cards:ExportCard[];assets:ExportAsset[];runs:ExportRun[];onClose:()=>void;onRestoreFocus:()=>void}){
+ const {t}=useTranslation();
+ const labelId=useId(),helpId=useId();
+ const dialog=useRef<HTMLElement>(null),request=useRef<AbortController|null>(null);
+ const counts=exportAssetCounts(cards,assets,runs);
+ const [options,setOptions]=useState<Record<string,ImageExportOptions>>(()=>Object.fromEntries(cards.map(card=>[card.id,{...defaultExportOptions,...card.export_options}])));
+ const [pending,setPending]=useState(false),[error,setError]=useState<unknown>(null);
+ useEffect(()=>{
+  const backgroundElements=Array.from(document.body.children).filter((element):element is HTMLElement=>element instanceof HTMLElement&&element!==dialog.current?.parentElement);
+  const inertStates=backgroundElements.map(element=>element.inert);
+  backgroundElements.forEach(element=>{element.inert=true;});
+  const first=dialog.current?.querySelector<HTMLElement>('select, input, button');
+  (first||dialog.current?.querySelector<HTMLElement>('[aria-label]'))?.focus();
+  return ()=>{
+   request.current?.abort();
+   backgroundElements.forEach((element,index)=>{element.inert=inertStates[index];});
+   onRestoreFocus();
+  };
+ },[onRestoreFocus]);
+ function close(){if(pending)return;request.current?.abort();onClose();}
+ function update(cardId:string,patch:Partial<ImageExportOptions>){
+  setOptions(current=>({...current,[cardId]:{...(current[cardId]||defaultExportOptions),...patch}}));
+ }
+ async function submit(event:React.FormEvent<HTMLFormElement>){
+  event.preventDefault();
+  if(request.current||!event.currentTarget.reportValidity())return;
+  const controller=new AbortController();request.current=controller;setPending(true);setError(null);
+  try{
+   await downloadProjectExport(projectId,options,controller.signal);
+   if(!controller.signal.aborted)onClose();
+  }catch(exportError){
+   if(!controller.signal.aborted)setError(exportError);
+  }finally{
+   if(!controller.signal.aborted){request.current=null;setPending(false);}
+  }
+ }
+ return createPortal(<div className="overlay project-export-overlay" onKeyDown={e=>{
+  e.stopPropagation();
+  if(e.key==='Escape'){e.preventDefault();if(!pending)close();}
+  if(e.key==='Tab'){
+   const controls=Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), select:not(:disabled), input:not(:disabled), summary')||[]);
+   const first=controls[0],last=controls[controls.length-1];
+   if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}
+   else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}
+  }
+ }}>
+  <section className="modal project-export-dialog" ref={dialog} role="dialog" aria-modal="true" aria-labelledby={labelId} aria-describedby={helpId}>
+   <div className="modal-heading"><h2 id={labelId}>{t('workspace.projectExportTitle')}</h2><button type="button" className="icon" aria-label={t('common.closeDialog')} disabled={pending} onClick={close}><X size={20}/></button></div>
+   <p id={helpId} className="muted">{t('workspace.projectExportHelp')}</p>
+   <form onSubmit={event=>void submit(event)}>
+    <fieldset disabled={pending}>
+     {cards.length? <div className="project-export-table-scroll"><table className="project-export-table">
+      <thead><tr><th scope="col">{t('workspace.cardTitle')}</th><th scope="col">{t('imageExport.format')}</th><th scope="col">{t('imageExport.width')}</th><th scope="col">{t('imageExport.height')}</th><th scope="col">{t('imageExport.moreOptions')}</th></tr></thead>
+      <tbody>{cards.map(card=>{
+       const current=options[card.id]||defaultExportOptions;
+       const count=counts.get(card.id)||0;
+       return <tr key={card.id}>
+        <th scope="row"><span>{card.title}</span><small>{t('workspace.projectExportImageCount',{count,number:formatNumber(count)})}</small></th>
+        <td><select aria-label={t('workspace.projectExportFormatForCard',{title:card.title})} value={current.format} onChange={event=>update(card.id,{format:event.target.value as ImageExportOptions['format']})}>
+         <option value="original">{t('imageExport.original')}</option><option value="png">{t('imageExport.png')}</option><option value="jpeg">{t('imageExport.jpeg')}</option><option value="webp">{t('imageExport.webp')}</option>
+        </select></td>
+        <td><input aria-label={t('workspace.projectExportWidthForCard',{title:card.title})} type="number" min="1" max="8192" step="1" value={current.max_width??''} onChange={event=>update(card.id,{max_width:event.target.value===''?null:Number(event.target.value)})}/></td>
+        <td><input aria-label={t('workspace.projectExportHeightForCard',{title:card.title})} type="number" min="1" max="8192" step="1" value={current.max_height??''} onChange={event=>update(card.id,{max_height:event.target.value===''?null:Number(event.target.value)})}/></td>
+        <td>{current.format==='png'?<span className="project-export-no-options">—</span>:<details className="project-export-more">
+         <summary>{t('imageExport.moreOptions')}</summary>
+         <div className="project-export-more-fields">
+          <label>{t('imageExport.quality',{quality:formatNumber(current.quality)})}<input type="range" min="1" max="100" step="1" disabled={current.format==='webp'&&current.lossless} value={current.quality} onChange={event=>update(card.id,{quality:Number(event.target.value)})}/></label>
+          {(current.format==='webp'||current.format==='original')&&<label className="inline"><input type="checkbox" checked={current.lossless} onChange={event=>update(card.id,{lossless:event.target.checked})}/>{t('imageExport.lossless')}</label>}
+          {(current.format==='jpeg'||current.format==='original')&&<label>{t('imageExport.background')}<input type="color" value={current.background} onChange={event=>update(card.id,{background:event.target.value})}/></label>}
+         </div>
+        </details>}</td>
+       </tr>;
+      })}</tbody>
+     </table></div>:<p className="project-export-empty">{t('workspace.projectExportNoCards')}</p>}
+    </fieldset>
+    {error!==null&&<div role="alert" className="alert">{interfaceError(error,'workspace.projectExportFailed')}</div>}
+    {pending&&<p role="status">{t('workspace.projectExportPending')}</p>}
+    <div className="modal-actions"><button type="button" disabled={pending} onClick={close}>{t('common.cancel')}</button><button type="submit" className="primary" disabled={pending}>{t('workspace.exportAssetsAsAction')}</button></div>
+   </form>
+  </section>
+ </div>,document.body);
+}

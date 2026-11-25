@@ -154,6 +154,13 @@ The worker follows ComfyUI WebSocket events for node progress and available imag
 
 ## Image downloads and export options
 
+The project page's **Export assets** action downloads all generated and finished
+images in their original form. Its adjacent menu offers **Export assets as…**,
+which opens a per-card table for a one-time batch export. Each row starts with
+that card's saved export options and applies its edited choices to every
+generated and finished image for the card. These batch choices are not saved;
+images no longer associated with a current card stay unchanged.
+
 **Download** in the gallery and image viewer uses the card's saved export
 settings, or the Studio default for images without a card override. The Studio
 default format is Original format and can be changed in Studio settings. With
@@ -199,8 +206,10 @@ The reusable conversion service is `backend/app/image_export.py`; the single-ima
 HTTP entry point is `POST /api/assets/{id}/export`, with JSON fields `format`,
 `max_width`, `max_height`, `quality`, `lossless`, and `background`. Omitted bounds
 default to `null`; other defaults are PNG, 90, false, and `#ffffff`.
-The original `GET /api/assets/{id}/file?download=true` path is unchanged.
-Batch download and generative upscaling are not implemented.
+The batch endpoint is `POST /api/projects/{id}/export` with per-card export
+settings in `card_options`. The original `GET /api/projects/{id}/export` archive
+and `GET /api/assets/{id}/file?download=true` paths are unchanged. Generative
+upscaling is not implemented.
 
 ## Persistence and operation
 
