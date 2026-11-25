@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Bookmark, ChevronDown, Layers, Tag, Trash2, X} from 'lucide-react';
+import {Bookmark, ChevronDown, Download, Layers, Tag, Trash2, X} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
 import i18n, {formatList, formatNumber, interfaceError} from './i18n';
 import './selected-card-actions.css';
@@ -12,10 +12,11 @@ type Props = {
  onDelete:()=>Promise<void>;
  onSaveCards:(includeConnection:boolean)=>Promise<void>;
  onSaveTemplate:(name:string,parentPolicy:'include'|'disconnect'|'require_selected')=>Promise<void>;
+ onDownload?:(restoreFocus:()=>void)=>void;
 };
 
 type Dialog = 'tag'|'delete'|'save'|'template';
-export function SelectedCardActions({selected,cards,busy,onTag,onDelete,onSaveCards,onSaveTemplate}:Props){
+export function SelectedCardActions({selected,cards,busy,onTag,onDelete,onSaveCards,onSaveTemplate,onDownload}:Props){
  const {t}=useTranslation(undefined,{i18n});
  const [open,setOpen]=useState(false),[dialog,setDialog]=useState<Dialog|null>(null);
  const [tag,setTag]=useState(''),[name,setName]=useState(''),[parentPolicy,setParentPolicy]=useState<''|'include'|'disconnect'>(''),[connection,setConnection]=useState<'include'|'omit'|''>(''),[pending,setPending]=useState(false),[error,setError]=useState<{value:unknown}|null>(null);
@@ -53,6 +54,7 @@ export function SelectedCardActions({selected,cards,busy,onTag,onDelete,onSaveCa
     <button type="button" role="menuitem" onClick={()=>showDialog('tag')}><Tag size={15}/>{t('selectedActions.addTag')}</button>
     <button type="button" role="menuitem" onClick={()=>showDialog('template')}><Layers size={15}/>{t('selectedActions.templateTitle')}</button>
     <button type="button" role="menuitem" onClick={()=>showDialog('save')}><Bookmark size={15}/>{t('selectedActions.save')}</button>
+    {onDownload&&<button type="button" role="menuitem" onClick={()=>{setOpen(false);onDownload(()=>menu.current?.querySelector('button')?.focus());}}><Download size={15}/>{t('selectedActions.downloadSelected')}</button>}
     <button type="button" role="menuitem" onClick={()=>showDialog('delete')}><Trash2 size={15}/>{t('selectedActions.deleteSelected')}</button>
    </div>}
   </div>

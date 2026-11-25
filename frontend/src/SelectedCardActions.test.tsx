@@ -4,10 +4,46 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {App} from './main';
 import {SelectedCardActions} from './SelectedCardActions';
+import {downloadProjectExport} from './imageExport';
+
+vi.mock('./imageExport',async importOriginal=>{
+ const original=await importOriginal<typeof import('./imageExport')>();
+ return {...original,downloadProjectExport:vi.fn().mockResolvedValue(undefined)};
+});
 
 afterEach(()=>{cleanup();vi.unstubAllGlobals();window.localStorage.clear();});
 
 describe('selected card actions',()=>{
+ it('opens the scoped export from selected actions and downloads only selected card images',async()=>{
+  const cards=[{id:'a',title:'Pose',prompt:'',provider:'openai',parameters:{},workflow_id:null,parent_id:null},{id:'b',title:'Other',prompt:'',provider:'openai',parameters:{},workflow_id:null,parent_id:null}];
+  const runs=[{id:'r1',card_id:'a',outputs:['a1'],status:'succeeded'},{id:'r2',card_id:'b',outputs:['b1'],status:'succeeded'}];
+  const assets=[{id:'a1',name:'Pose image',role:'output',run_id:'r1'},{id:'b1',name:'Other image',role:'output',run_id:'r2'},{id:'orphan',name:'Orphan',role:'finished'}];
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+   let data:unknown={};
+   if(url==='/api/presets')data={};
+   else if(url==='/api/workflows'||url==='/api/providers')data=[];
+   else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null};
+   else if(url==='/api/projects')data=[{id:'p',name:'Hero'}];
+   else if(url==='/api/projects/p')data={id:'p',name:'Hero',instructions:'',cards,assets,runs};
+   return {ok:true,json:async()=>data};
+  }));
+  render(<App/>);
+  await screen.findByRole('heading',{name:'Hero'});
+  fireEvent.click(screen.getByLabelText('Select Pose'));
+  fireEvent.click(screen.getByRole('button',{name:'Selected card actions'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Download selected'}));
+  const dialog=screen.getByRole('dialog',{name:'Download selected cards'});
+  expect(within(dialog).getByRole('row',{name:/Pose/})).toBeTruthy();
+  expect(within(dialog).queryByRole('row',{name:/Other/})).toBeNull();
+  fireEvent.click(within(dialog).getByRole('button',{name:'Download ZIP'}));
+  await waitFor(()=>expect(downloadProjectExport).toHaveBeenCalledOnce());
+  expect(vi.mocked(downloadProjectExport).mock.calls[0][3]).toEqual(['b']);
+  expect(vi.mocked(downloadProjectExport).mock.calls[0][4]).toEqual(['a1']);
+  expect(vi.mocked(downloadProjectExport).mock.calls[0][5]).toBe(false);
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+  expect(document.activeElement).toBe(screen.getByRole('button',{name:'Selected card actions'}));
+ });
  it('prompts about unselected parents and saves a template or individual cards',async()=>{
   const onSaveTemplate=vi.fn().mockResolvedValue(undefined),onSaveCards=vi.fn().mockResolvedValue(undefined);
   const props={cards:[{id:'a',title:'Parent',parent_id:null},{id:'b',title:'Child',parent_id:'a'}],selected:['b'],busy:false,onTag:vi.fn(),onDelete:vi.fn(),onSaveTemplate,onSaveCards};

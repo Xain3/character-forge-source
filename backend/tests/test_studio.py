@@ -484,6 +484,37 @@ def test_project_export_applies_settings_to_all_card_images_without_mutating_sou
     archive = zipfile.ZipFile(io.BytesIO(response.content))
     assert len(archive.namelist()) == 1 and '/output/Unassigned-' in archive.namelist()[0]
     assert client.post(f'/api/projects/{p}/export', json={'card_options':options,'excluded_card_ids':['unknown']}).status_code == 400
+    response = client.post(f'/api/projects/{p}/export', json={
+        'card_options':{wide:options[wide]}, 'excluded_card_ids':[small],
+        'included_asset_ids':['wide-output'], 'include_unassigned':False,
+    })
+    assert response.status_code == 200
+    names = zipfile.ZipFile(io.BytesIO(response.content)).namelist()
+    assert len(names) == 1 and '/output/Wide-' in names[0]
+    assert all((DATA / 'assets' / f'{asset_id}.png').read_bytes() == data for asset_id, data in originals.items())
+    assert client.post(f'/api/projects/{p}/export', json={'card_options':options,'include_unassigned':'false'}).status_code == 422
+
+def test_project_export_identifies_unavailable_images_and_allows_retry(client):
+    import zipfile
+    p = project(client); cid = card(client, p)
+    with Session.begin() as session:
+        session.add(Record(id='run-one', kind='run', project_id=p, body={'card_id':cid,'outputs':['image-one','image-two']}))
+        for image in ['image-one', 'image-two']:
+            session.add(Record(id=image, kind='asset', project_id=p, body={'path':image+'.png','name':'Same name','role':'output','run_id':'run-one'}))
+    (DATA / 'assets' / 'image-one.png').write_bytes(image_bytes())
+    request = {'card_options':{cid:{'format':'png'}}, 'included_asset_ids':['image-one','image-two'], 'include_unassigned':False}
+    response = client.post(f'/api/projects/{p}/export', json=request)
+    assert response.status_code == 404 and 'image-two' in response.json()['detail']
+    (DATA / 'assets' / 'image-two.png').write_bytes(b'not an image')
+    response = client.post(f'/api/projects/{p}/export', json=request)
+    assert response.status_code == 400 and 'image-two' in response.json()['detail']
+    request['included_asset_ids'] = ['image-one']
+    response = client.post(f'/api/projects/{p}/export', json=request)
+    assert response.status_code == 200
+    assert len(zipfile.ZipFile(io.BytesIO(response.content)).namelist()) == 1
+    request['included_asset_ids'] = ['image-one', 'missing-id']
+    response = client.post(f'/api/projects/{p}/export', json=request)
+    assert response.status_code == 400 and 'missing-id' in response.json()['detail']
 
 def test_project_export_version_labels_and_individual_image_selection(client, monkeypatch):
     import zipfile

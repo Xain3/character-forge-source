@@ -811,7 +811,8 @@ def export_with_options(id: str, body: ProjectExportIn):
         included_asset_ids = set(body.included_asset_ids) if body.included_asset_ids is not None else None
         selectable_ids = {asset.id for asset in assets if asset.body.get('role') in ('output', 'finished') and export_asset_card_id(asset, runs, assets_by_id) in card_ids}
         if included_asset_ids is not None and not included_asset_ids <= selectable_ids:
-            raise ValueError('Selected images must belong to cards in this character.')
+            unavailable = sorted(included_asset_ids - selectable_ids)[0]
+            raise ValueError(f'Selected image {safe(unavailable)} is unavailable or does not belong to a card in this character.')
 
         exported_cards = set()
         buf = io.BytesIO()
@@ -821,6 +822,7 @@ def export_with_options(id: str, body: ProjectExportIn):
                 if role not in ['output', 'finished']: continue
                 card_id = export_asset_card_id(asset, runs, assets_by_id)
                 if card_id in excluded_card_ids: continue
+                if card_id not in card_ids and not body.include_unassigned: continue
                 if card_id in card_ids and included_asset_ids is not None and asset.id not in included_asset_ids: continue
                 path = DATA / 'assets' / asset.body['path']
                 options = body.card_options.get(card_id)
@@ -835,13 +837,13 @@ def export_with_options(id: str, body: ProjectExportIn):
                     else:
                         z.write(path, f"{archive_dir}/{safe(asset.body['name'])}-{asset.id[:8]}{labels.get(asset.id, '')}{Path(path).suffix}")
                 except FileNotFoundError:
-                    raise HTTPException(404, 'asset not found')
+                    raise HTTPException(404, f"Could not export {safe(asset.body.get('name', 'asset'))} ({asset.id}): image file not found.")
                 except ImageExportBusy as exc:
-                    raise HTTPException(503, str(exc))
+                    raise HTTPException(503, f"Could not export {safe(asset.body.get('name', 'asset'))} ({asset.id}): {exc}")
                 except ImageExportError as exc:
-                    raise HTTPException(400, f"Could not export {safe(asset.body.get('name', 'asset'))}: {exc}")
+                    raise HTTPException(400, f"Could not export {safe(asset.body.get('name', 'asset'))} ({asset.id}): {exc}")
                 except OSError:
-                    raise HTTPException(400, f"Could not read {safe(asset.body.get('name', 'asset'))}.")
+                    raise HTTPException(400, f"Could not read {safe(asset.body.get('name', 'asset'))} ({asset.id}).")
                 if card_id: exported_cards.add(card_id)
         buf.seek(0)
         disposition = project_export_disposition(p.body['name'], len(exported_cards))

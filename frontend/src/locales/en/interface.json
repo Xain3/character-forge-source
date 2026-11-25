@@ -104,6 +104,7 @@
     "deleteCards": "Delete cards",
     "saveTemplate": "Save template",
     "deleteSelected": "Delete selected",
+    "downloadSelected": "Download selected",
     "tagDescription_one": "Add a tag to {{count}} selected card.",
     "tagDescription_other": "Add a tag to {{count}} selected cards.",
     "deleteDescription_one": "Delete {{count}} selected card? Generated images and run history will remain.",
