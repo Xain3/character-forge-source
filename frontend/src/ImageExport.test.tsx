@@ -104,7 +104,7 @@ describe('image export options',()=>{
   fireEvent.click(screen.getByRole('button',{name:'Export image'}));
   await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
   expect(downloadImageExport).toHaveBeenCalledWith('asset',{format:'original',max_width:null,max_height:null,quality:90,lossless:false,background:'#ffffff'},expect.any(AbortSignal));
-  expect(document.activeElement).toBe(screen.getByRole('button',{name:'Export options'}));
+  await waitFor(()=>expect(document.activeElement).toBe(screen.getByRole('button',{name:'Export options'})));
  });
  it('uses saved options for primary downloads and initializes and resets one-time edits',async()=>{
   const options={format:'webp' as const,max_width:512,max_height:null,quality:75,lossless:true,background:'#112233'};
