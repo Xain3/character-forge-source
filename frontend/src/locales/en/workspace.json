@@ -127,6 +127,7 @@
     "cardExportMaxHeight": "Up to {{height}} px tall",
     "editExportOptions": "Edit export options",
     "exportOptionsForCard": "Export options for {{title}}",
+    "resetToStudioDefault": "Reset to Studio default",
     "saveExportOptions": "Save export options",
     "exportOptionsSaveFailed": "Could not save export settings. Please try again.",
     "savingExportOptions": "Saving export options…",

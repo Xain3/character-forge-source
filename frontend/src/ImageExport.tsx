@@ -47,11 +47,11 @@ export function ImageExport({id,downloadLabel,options=defaultExportOptions,onCon
  </div>{error!==null&&<span role="alert">{interfaceError(error,'imageExport.failed')}</span>}{open&&<ExportDialog id={id} options={options} onClose={()=>setOpen(false)}/>}</>;
 }
 
-export function CardExportOptionsDialog({title,options,onSave,onClose}:{title:string;options:ImageExportOptions;onSave:(options:ImageExportOptions)=>Promise<void>;onClose:()=>void}){
- return <ExportDialog mode="card" title={title} options={options} onSave={onSave} onClose={onClose}/>;
+export function CardExportOptionsDialog({title,options,resetOptions,onSave,onClose}:{title:string;options:ImageExportOptions;resetOptions:ImageExportOptions;onSave:(options:ImageExportOptions)=>Promise<void>;onClose:()=>void}){
+ return <ExportDialog mode="card" title={title} options={options} resetOptions={resetOptions} onSave={onSave} onClose={onClose}/>;
 }
 
-function ExportDialog({id,mode='download',title,options=defaultExportOptions,onSave,onClose}:{id?:string;mode?:'download'|'card';title?:string;options?:ImageExportOptions;onSave?:(options:ImageExportOptions)=>Promise<void>;onClose:()=>void}){
+function ExportDialog({id,mode='download',title,options=defaultExportOptions,resetOptions,onSave,onClose}:{id?:string;mode?:'download'|'card';title?:string;options?:ImageExportOptions;resetOptions?:ImageExportOptions;onSave?:(options:ImageExportOptions)=>Promise<void>;onClose:()=>void}){
  const {t}=useTranslation(undefined,{i18n});
  const labelId=useId(),helpId=useId();
  const dialog=useRef<HTMLElement>(null),request=useRef<AbortController|null>(null);
@@ -72,8 +72,8 @@ function ExportDialog({id,mode='download',title,options=defaultExportOptions,onS
   };
  },[]);
  function close(){if(mode==='card'&&pending)return;request.current?.abort();onClose();}
- function reset(){
-  setFormat(options.format);setWidth(options.max_width===null?'':String(options.max_width));setHeight(options.max_height===null?'':String(options.max_height));setQuality(options.quality);setLossless(options.lossless);setBackground(options.background);setError(null);
+ function reset(toOptions=options){
+  setFormat(toOptions.format);setWidth(toOptions.max_width===null?'':String(toOptions.max_width));setHeight(toOptions.max_height===null?'':String(toOptions.max_height));setQuality(toOptions.quality);setLossless(toOptions.lossless);setBackground(toOptions.background);setError(null);
  }
  async function submit(e:React.FormEvent<HTMLFormElement>){
   e.preventDefault();
@@ -127,7 +127,7 @@ function ExportDialog({id,mode='download',title,options=defaultExportOptions,onS
     {mode==='download'&&<p className="muted">{t('imageExport.processingHelp')}</p>}
     {error!==null&&<div role="alert" className="alert">{interfaceError(error,mode==='download'?'imageExport.failed':'workspace.exportOptionsSaveFailed')}</div>}
     {pending&&<p role="status">{t(mode==='download'?'imageExport.pending':'workspace.savingExportOptions')}</p>}
-    <div className="modal-actions">{mode==='download'&&<button type="button" className="image-export-reset" disabled={pending} onClick={reset}>{t('imageExport.reset')}</button>}<button type="button" disabled={pending&&mode==='card'} onClick={close}>{t('common.cancel')}</button><button type="submit" className="primary" disabled={pending}>{t(mode==='download'?'imageExport.download':'workspace.saveExportOptions')}</button></div>
+    <div className="modal-actions"><button type="button" className="image-export-reset" aria-label={mode==='card'?t('workspace.resetToStudioDefault'):undefined} title={mode==='card'?t('workspace.resetToStudioDefault'):undefined} disabled={pending} onClick={()=>reset(mode==='card'?(resetOptions||options):options)}>{t('imageExport.reset')}</button><button type="button" disabled={pending&&mode==='card'} onClick={close}>{t('common.cancel')}</button><button type="submit" className="primary" disabled={pending}>{t(mode==='download'?'imageExport.download':'workspace.saveExportOptions')}</button></div>
    </form>
   </section>
  </div>,document.body);

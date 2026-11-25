@@ -270,7 +270,7 @@ const preview=!c.main_image_id&&r?.preview&&!r.outputs.length&&['running','queue
  </form>}
  {modal==='workflow'&&<WorkflowEditor busy={busy} onSave={body=>void act(async()=>{await api('/workflows','POST',body);setWorkflows(await api('/workflows'));setModal('settings');})}/>}
  </section></div>}
- {cardExportEditor&&<CardExportOptionsDialog title={cardExportEditor.title} options={cardExportEditor.options} onSave={saveCardExportOptions} onClose={()=>setCardExportEditor(null)}/>}
+ {cardExportEditor&&<CardExportOptionsDialog title={cardExportEditor.title} options={cardExportEditor.options} resetOptions={studioExportOptions} onSave={saveCardExportOptions} onClose={()=>setCardExportEditor(null)}/>}
  {finishing&&project&&<TokenEditor asset={finishing} frames={project.assets.filter(a=>a.role==='frame')} close={()=>setFinishing(null)} save={body=>void act(async()=>{await api('/assets/'+finishing.id+'/finish','POST',body);await refresh();setFinishing(null);setNotice(new InterfaceError('workspace.tokenSaved'));})} uploadFrame={f=>void act(()=>upload('frame',f))}/>}
  </div>;
 }

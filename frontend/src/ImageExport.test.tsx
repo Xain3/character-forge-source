@@ -2,7 +2,7 @@
 import React from 'react';
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {act,cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
-import {ImageExport} from './ImageExport';
+import {CardExportOptionsDialog,ImageExport} from './ImageExport';
 import {ImageViewer} from './ImageViewer';
 import {downloadImageExport} from './imageExport';
 import i18n,{InterfaceError} from './i18n';
@@ -15,6 +15,22 @@ function open(){
  return screen.getByRole('dialog',{name:'Download as…'});
 }
 describe('image export options',()=>{
+ it('resets card settings to the Studio default and saves the reset values',async()=>{
+  const options={format:'webp' as const,max_width:512,max_height:768,quality:65,lossless:true,background:'#112233'};
+  const studioDefault={format:'original' as const,max_width:null,max_height:null,quality:90,lossless:false,background:'#ffffff'};
+  const onSave=vi.fn().mockResolvedValue(undefined),onClose=vi.fn();
+  render(<CardExportOptionsDialog title="Pose" options={options} resetOptions={studioDefault} onSave={onSave} onClose={onClose}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Reset to Studio default'}));
+  expect((screen.getByLabelText('Format') as HTMLSelectElement).value).toBe('original');
+  expect((screen.getByLabelText('Maximum width (px)') as HTMLInputElement).value).toBe('');
+  expect((screen.getByLabelText('Maximum height (px)') as HTMLInputElement).value).toBe('');
+  expect((screen.getByRole('slider') as HTMLInputElement).value).toBe('90');
+  expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
+  expect((screen.getByLabelText('JPEG background') as HTMLInputElement).value).toBe('#ffffff');
+  fireEvent.click(screen.getByRole('button',{name:'Save export options'}));
+  await waitFor(()=>expect(onSave).toHaveBeenCalledWith(studioDefault));
+  expect(onClose).toHaveBeenCalledOnce();
+ });
  it('offers one-time download and card settings as separate menu actions',()=>{
   const configure=vi.fn();
   render(<ImageExport id="asset" onConfigureExport={configure}/>);
