@@ -157,8 +157,12 @@ The worker follows ComfyUI WebSocket events for node progress and available imag
 The project page's **Export assets** action downloads all generated and finished
 images in their original form. Its adjacent menu offers **Export assets as…**,
 which opens a per-card table for a one-time batch export. Each row starts with
-that card's saved export options and applies its edited choices to every
-generated and finished image for the card. These batch choices are not saved;
+that card's saved export options and applies its edited choices to its selected
+generated and finished images. Expand a row's versions to choose individual
+images, or use the shortcuts to select all images, all images from each card's
+latest generation, or only the image currently shown on each card. Finished
+images are included in the latest-generation shortcut when derived from that
+generation; the shown shortcut selects only the displayed image. These batch choices are not saved;
 images no longer associated with a current card stay unchanged.
 
 **Download** in the gallery and image viewer uses the card's saved export
@@ -207,15 +211,18 @@ HTTP entry point is `POST /api/assets/{id}/export`, with JSON fields `format`,
 `max_width`, `max_height`, `quality`, `lossless`, and `background`. Omitted bounds
 default to `null`; other defaults are PNG, 90, false, and `#ffffff`.
 The batch endpoint is `POST /api/projects/{id}/export` with per-card export
-settings for included cards in `card_options` and optional `excluded_card_ids`. In the export
+settings for included cards in `card_options`, optional `excluded_card_ids`, and
+optional `included_asset_ids` (omitted means all card images). In the export
 options dialog, uncheck cards to omit their generated and finished images;
 unassigned images remain included unchanged. Both project export endpoints name ZIP downloads
 `<character>_YYYY-MM-DD_HH-MM-SSZ_<count>-cards.zip` (singular `card` for one).
 The timestamp is UTC; unsafe filename characters are replaced with underscores.
 The count is distinct cards with exported images, not image files or cards without
 results; unassigned images do not increase it.
-The original `GET /api/projects/{id}/export` archive contents
-and `GET /api/assets/{id}/file?download=true` behavior are unchanged. Generative
+Both project archives label associated filenames with their series and version
+(`S1-v2`), and mark the latest generation and displayed image with `latest` and
+`shown` respectively. Unassigned images have no version label.
+`GET /api/assets/{id}/file?download=true` behavior is unchanged. Generative
 upscaling is not implemented.
 
 ## Persistence and operation
