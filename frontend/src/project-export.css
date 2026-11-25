@@ -17,6 +17,7 @@
 .project-export-table thead th{color:#8b96a3;font-size:.7rem;font-weight:600}
 .project-export-table th[scope=row]{min-width:140px;font-weight:500}
 .project-export-table th[scope=row] small{display:block;margin-top:4px;color:#8b96a3;font-size:.7rem;font-weight:400}
+.project-export-excluded th[scope=row] span{text-decoration:line-through;color:#8b96a3}
 .project-export-table select,.project-export-table input:not([type=checkbox]):not([type=range]){margin:0;padding:7px 8px;font-size:.78rem}
 .project-export-table select{min-width:125px}
 .project-export-table input[type=number]{min-width:95px}

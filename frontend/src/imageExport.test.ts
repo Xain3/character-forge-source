@@ -80,15 +80,15 @@ describe('image export download',()=>{
   const controller=new AbortController();
   vi.mocked(fetch).mockResolvedValue({
    ok:true,
-   headers:new Headers({'Content-Type':'application/zip','Content-Disposition':'attachment; filename="character-assets.zip"'}),
+   headers:new Headers({'Content-Type':'application/zip','Content-Disposition':"attachment; filename*=UTF-8''Caf%C3%A9_2026-11-25_01-00-33Z_1-card.zip"}),
    blob:vi.fn(async()=>new Blob(['archive'],{type:'application/zip'})),
   } as unknown as Response);
   const cardOptions={pose:options};
-  await downloadProjectExport('project/id',cardOptions,controller.signal);
+  await downloadProjectExport('project/id',cardOptions,controller.signal,['portrait']);
   expect(fetch).toHaveBeenCalledWith('/api/projects/project%2Fid/export',expect.objectContaining({
-   method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({card_options:cardOptions}),signal:controller.signal,
+   method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({card_options:cardOptions,excluded_card_ids:['portrait']}),signal:controller.signal,
   }));
-  expect(downloaded).toEqual([{name:'character-assets.zip',href:'blob:export',connected:true}]);
+  expect(downloaded).toEqual([{name:'Café_2026-11-25_01-00-33Z_1-card.zip',href:'blob:export',connected:true}]);
  });
  it('rejects a project export response that is not a ZIP',async()=>{
   vi.mocked(fetch).mockResolvedValue(response('text/html') as unknown as Response);

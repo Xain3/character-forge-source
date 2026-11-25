@@ -67,6 +67,7 @@ function ProjectExportDialog({projectId,cards,assets,runs,defaultOptions,onClose
  const dialog=useRef<HTMLElement>(null),request=useRef<AbortController|null>(null);
  const counts=exportAssetCounts(cards,assets,runs);
  const [options,setOptions]=useState<Record<string,ImageExportOptions>>(()=>Object.fromEntries(cards.map(card=>[card.id,{...defaultOptions,...card.export_options}])));
+ const [excludedCardIds,setExcludedCardIds]=useState<string[]>([]);
  const [pending,setPending]=useState(false),[error,setError]=useState<unknown>(null);
  useEffect(()=>{
   const backgroundElements=Array.from(document.body.children).filter((element):element is HTMLElement=>element instanceof HTMLElement&&element!==dialog.current?.parentElement);
@@ -89,7 +90,8 @@ function ProjectExportDialog({projectId,cards,assets,runs,defaultOptions,onClose
   if(request.current||!event.currentTarget.reportValidity())return;
   const controller=new AbortController();request.current=controller;setPending(true);setError(null);
   try{
-   await downloadProjectExport(projectId,options,controller.signal);
+   const includedOptions=Object.fromEntries(Object.entries(options).filter(([id])=>!excludedCardIds.includes(id)));
+   await downloadProjectExport(projectId,includedOptions,controller.signal,excludedCardIds);
    if(!controller.signal.aborted)onClose();
   }catch(exportError){
    if(!controller.signal.aborted)setError(exportError);
@@ -113,18 +115,20 @@ function ProjectExportDialog({projectId,cards,assets,runs,defaultOptions,onClose
    <form onSubmit={event=>void submit(event)}>
     <fieldset disabled={pending}>
      {cards.length? <div className="project-export-table-scroll"><table className="project-export-table">
-      <thead><tr><th scope="col">{t('workspace.cardTitle')}</th><th scope="col">{t('imageExport.format')}</th><th scope="col">{t('imageExport.width')}</th><th scope="col">{t('imageExport.height')}</th><th scope="col">{t('imageExport.moreOptions')}</th></tr></thead>
+      <thead><tr><th scope="col">{t('workspace.projectExportInclude')}</th><th scope="col">{t('workspace.cardTitle')}</th><th scope="col">{t('imageExport.format')}</th><th scope="col">{t('imageExport.width')}</th><th scope="col">{t('imageExport.height')}</th><th scope="col">{t('imageExport.moreOptions')}</th></tr></thead>
       <tbody>{cards.map(card=>{
        const current=options[card.id]||defaultOptions;
        const count=counts.get(card.id)||0;
-       return <tr key={card.id}>
+       const included=!excludedCardIds.includes(card.id);
+       return <tr key={card.id} className={included?undefined:'project-export-excluded'}>
+        <td><input type="checkbox" aria-label={t('workspace.projectExportIncludeCard',{title:card.title})} checked={included} onChange={event=>setExcludedCardIds(current=>event.target.checked?current.filter(id=>id!==card.id):[...current,card.id])}/></td>
         <th scope="row"><span>{card.title}</span><small>{t('workspace.projectExportImageCount',{count,number:formatNumber(count)})}</small></th>
-        <td><select aria-label={t('workspace.projectExportFormatForCard',{title:card.title})} value={current.format} onChange={event=>update(card.id,{format:event.target.value as ImageExportOptions['format']})}>
+        <td><select disabled={!included} aria-label={t('workspace.projectExportFormatForCard',{title:card.title})} value={current.format} onChange={event=>update(card.id,{format:event.target.value as ImageExportOptions['format']})}>
          <option value="original">{t('imageExport.original')}</option><option value="png">{t('imageExport.png')}</option><option value="jpeg">{t('imageExport.jpeg')}</option><option value="webp">{t('imageExport.webp')}</option>
         </select></td>
-        <td><input aria-label={t('workspace.projectExportWidthForCard',{title:card.title})} type="number" min="1" max="8192" step="1" value={current.max_width??''} onChange={event=>update(card.id,{max_width:event.target.value===''?null:Number(event.target.value)})}/></td>
-        <td><input aria-label={t('workspace.projectExportHeightForCard',{title:card.title})} type="number" min="1" max="8192" step="1" value={current.max_height??''} onChange={event=>update(card.id,{max_height:event.target.value===''?null:Number(event.target.value)})}/></td>
-        <td>{current.format==='png'?<span className="project-export-no-options">—</span>:<details className="project-export-more">
+        <td><input disabled={!included} aria-label={t('workspace.projectExportWidthForCard',{title:card.title})} type="number" min="1" max="8192" step="1" value={current.max_width??''} onChange={event=>update(card.id,{max_width:event.target.value===''?null:Number(event.target.value)})}/></td>
+        <td><input disabled={!included} aria-label={t('workspace.projectExportHeightForCard',{title:card.title})} type="number" min="1" max="8192" step="1" value={current.max_height??''} onChange={event=>update(card.id,{max_height:event.target.value===''?null:Number(event.target.value)})}/></td>
+        <td>{!included||current.format==='png'?<span className="project-export-no-options">—</span>:<details className="project-export-more">
          <summary>{t('imageExport.moreOptions')}</summary>
          <div className="project-export-more-fields">
           <label>{t('imageExport.quality',{quality:formatNumber(current.quality)})}<input type="range" min="1" max="100" step="1" disabled={current.format==='webp'&&current.lossless} value={current.quality} onChange={event=>update(card.id,{quality:Number(event.target.value)})}/></label>

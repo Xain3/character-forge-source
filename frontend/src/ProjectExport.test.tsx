@@ -43,6 +43,28 @@ describe('project asset export',()=>{
   fireEvent.click(screen.getByRole('menuitem',{name:'Export assets as…'}));
   expect((screen.getByLabelText('Pose export format') as HTMLSelectElement).value).toBe('original');
  });
+ it('excludes unchecked cards for one export and restores their settings when rechecked',async()=>{
+  const cards=[{id:'pose',title:'Pose'},{id:'portrait',title:'Portrait'}];
+  render(<ProjectExport projectId="p" cards={cards} assets={[]} runs={[]}/>);
+  fireEvent.click(screen.getByRole('button',{name:'More export actions'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Export assets as…'}));
+  const pose=screen.getByRole('checkbox',{name:'Include Pose in export'}) as HTMLInputElement;
+  expect(pose.checked).toBe(true);
+  fireEvent.change(screen.getByLabelText('Maximum width for Pose (px)'),{target:{value:'300'}});
+  fireEvent.click(pose);
+  expect((screen.getByLabelText('Maximum width for Pose (px)') as HTMLInputElement).disabled).toBe(true);
+  fireEvent.click(pose);
+  expect((screen.getByLabelText('Maximum width for Pose (px)') as HTMLInputElement).value).toBe('300');
+  fireEvent.change(screen.getByLabelText('Maximum width for Pose (px)'),{target:{value:'0'}});
+  fireEvent.click(pose);
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Export assets'}));
+  await waitFor(()=>expect(downloadProjectExport).toHaveBeenCalledOnce());
+  expect(vi.mocked(downloadProjectExport).mock.calls[0][1]).toEqual({portrait:defaultExportOptions});
+  expect(vi.mocked(downloadProjectExport).mock.calls[0][3]).toEqual(['pose']);
+  fireEvent.click(screen.getByRole('button',{name:'More export actions'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Export assets as…'}));
+  expect((screen.getByRole('checkbox',{name:'Include Pose in export'}) as HTMLInputElement).checked).toBe(true);
+ });
  it('keeps the original archive as the default and batches one-time settings per card',async()=>{
   const cards=[
    {id:'pose',title:'Pose',export_options:{format:'png' as const,max_width:null,max_height:null,quality:90,lossless:false,background:'#ffffff'}},
