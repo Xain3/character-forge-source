@@ -111,6 +111,33 @@ def with_extra_args(
     return result
 
 
+def parse_args(parser: argparse.ArgumentParser, argv: list[str]) -> argparse.Namespace:
+    """Keep runner options beginning with '-' as values to their wrapper options."""
+    wrapper_options = {
+        "-h",
+        "--help",
+        "-a",
+        "--all",
+        "--backend",
+        "--frontend",
+        "--pytest-args",
+        "--vitest-args",
+    }
+    normalized = []
+    index = 0
+    while index < len(argv):
+        argument = argv[index]
+        if argument in {"--pytest-args", "--vitest-args"} and index + 1 < len(argv):
+            following = argv[index + 1]
+            if following not in wrapper_options:
+                normalized.append(f"{argument}={following}")
+                index += 2
+                continue
+        normalized.append(argument)
+        index += 1
+    return parser.parse_args(normalized)
+
+
 def run(steps: list[tuple[str, list[str], Path]]) -> int:
     failed = []
     for name, command, cwd in steps:
@@ -123,7 +150,7 @@ def run(steps: list[tuple[str, list[str], Path]]) -> int:
     return 0
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run frontend and backend tests.")
     parser.add_argument("-a", "--all", action="store_true", help="run backend and frontend suites")
     parser.add_argument("--backend", action="store_true", help="run the full backend suite")
@@ -131,7 +158,7 @@ def main() -> int:
     parser.add_argument("files", nargs="*", metavar="FILE", help="run tests for specific files")
     parser.add_argument("--pytest-args", default="", metavar="ARGS", help='extra pytest arguments, e.g. "-k name -x"')
     parser.add_argument("--vitest-args", default="", metavar="ARGS", help='extra vitest arguments, e.g. "-t name"')
-    args = parser.parse_args()
+    args = parse_args(parser, sys.argv[1:] if argv is None else argv)
     if not (args.all or args.backend or args.frontend or args.files):
         args.all = True
 
