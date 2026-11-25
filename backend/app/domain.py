@@ -59,6 +59,7 @@ class CardIn(Strict):
         return value.strip() or None if isinstance(value, str) else value
 class ProjectExportIn(Strict):
     card_options: dict[str, ExportSettings]
+    excluded_card_ids: list[str] = Field(default_factory=list)
 class TemplateIn(Strict):
     name: str = Field(min_length=1, max_length=120)
     project_id: str

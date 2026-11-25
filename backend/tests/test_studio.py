@@ -397,7 +397,35 @@ def test_token_and_export(client):
     assert image.getpixel((256,256))[3]==128
     archive=zipfile.ZipFile(io.BytesIO(client.get(f'/api/projects/{p}/export').content))
     assert len(archive.namelist())==1 and archive.namelist()[0].endswith('.webp')
-def test_project_export_applies_settings_to_all_card_images_without_mutating_sources(client):
+@pytest.fixture
+def export_clock(monkeypatch):
+    from datetime import datetime, timezone
+    from app import main
+
+    class ExportDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 11, 25, 1, 0, 33, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(main, 'datetime', ExportDatetime)
+
+@pytest.mark.parametrize(('name', 'safe_name'), [
+    ('Café / Owl:bear"\r\n', 'Café _ Owl_bear___'),
+    (' ... ', 'character'),
+])
+def test_project_export_filename_is_safe_and_counts_no_cards_without_images(client, export_clock, name, safe_name):
+    from urllib.parse import quote
+    p = client.post('/api/projects', json={'name':name,'instructions':''}).json()['id']
+    cid = card(client, p)
+    for response in [
+        client.get(f'/api/projects/{p}/export'),
+        client.post(f'/api/projects/{p}/export', json={'card_options':{cid:{'format':'original'}}}),
+    ]:
+        assert response.status_code == 200
+        filename = f'{safe_name}_2026-11-25_01-00-33Z_0-cards.zip'
+        assert response.headers['content-disposition'] == f"attachment; filename*=UTF-8''{quote(filename, safe='')}"
+
+def test_project_export_applies_settings_to_all_card_images_without_mutating_sources(client, export_clock):
     import zipfile
     p = project(client)
     wide = card(client, p, title='Wide')
@@ -426,6 +454,7 @@ def test_project_export_applies_settings_to_all_card_images_without_mutating_sou
     }
     response = client.post(f'/api/projects/{p}/export', json={'card_options':options})
     assert response.status_code == 200 and response.headers['content-type'] == 'application/zip'
+    assert response.headers['content-disposition'] == "attachment; filename*=UTF-8''Owlbear_2026-11-25_01-00-33Z_2-cards.zip"
     archive = zipfile.ZipFile(io.BytesIO(response.content))
     names = archive.namelist()
     assert len(names) == 4
@@ -437,9 +466,24 @@ def test_project_export_applies_settings_to_all_card_images_without_mutating_sou
     assert unassigned_image.endswith('.png') and archive.read(unassigned_image) == originals['unassigned']
     for asset_id, data in originals.items():
         assert (DATA / 'assets' / f'{asset_id}.png').read_bytes() == data
-    raw_archive = zipfile.ZipFile(io.BytesIO(client.get(f'/api/projects/{p}/export').content))
+    raw_response = client.get(f'/api/projects/{p}/export')
+    assert raw_response.headers['content-disposition'] == "attachment; filename*=UTF-8''Owlbear_2026-11-25_01-00-33Z_2-cards.zip"
+    raw_archive = zipfile.ZipFile(io.BytesIO(raw_response.content))
     assert all(name.endswith('.png') for name in raw_archive.namelist())
     assert client.post(f'/api/projects/{p}/export', json={'card_options':{wide:options[wide]}}).status_code == 400
+    response = client.post(f'/api/projects/{p}/export', json={'card_options':{small:options[small]},'excluded_card_ids':[wide]})
+    assert response.status_code == 200
+    assert response.headers['content-disposition'] == "attachment; filename*=UTF-8''Owlbear_2026-11-25_01-00-33Z_1-card.zip"
+    archive = zipfile.ZipFile(io.BytesIO(response.content))
+    assert len(archive.namelist()) == 2
+    assert any('/output/Small-' in name for name in archive.namelist())
+    assert archive.read(next(name for name in archive.namelist() if '/output/Unassigned-' in name)) == originals['unassigned']
+    response = client.post(f'/api/projects/{p}/export', json={'card_options':{},'excluded_card_ids':[wide,small]})
+    assert response.status_code == 200
+    assert response.headers['content-disposition'] == "attachment; filename*=UTF-8''Owlbear_2026-11-25_01-00-33Z_0-cards.zip"
+    archive = zipfile.ZipFile(io.BytesIO(response.content))
+    assert len(archive.namelist()) == 1 and '/output/Unassigned-' in archive.namelist()[0]
+    assert client.post(f'/api/projects/{p}/export', json={'card_options':options,'excluded_card_ids':['unknown']}).status_code == 400
 def test_mapping_and_validation(client):
     graph={'1':{'class_type':'CLIPTextEncode','inputs':{'text':''}},'2':{'class_type':'SaveImage','inputs':{'images':['1',0]}}}
     payload={'name':'Flux','graph':graph,'mappings':{'prompt':['1','text']},'outputs':['2']}

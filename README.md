@@ -207,8 +207,15 @@ HTTP entry point is `POST /api/assets/{id}/export`, with JSON fields `format`,
 `max_width`, `max_height`, `quality`, `lossless`, and `background`. Omitted bounds
 default to `null`; other defaults are PNG, 90, false, and `#ffffff`.
 The batch endpoint is `POST /api/projects/{id}/export` with per-card export
-settings in `card_options`. The original `GET /api/projects/{id}/export` archive
-and `GET /api/assets/{id}/file?download=true` paths are unchanged. Generative
+settings for included cards in `card_options` and optional `excluded_card_ids`. In the export
+options dialog, uncheck cards to omit their generated and finished images;
+unassigned images remain included unchanged. Both project export endpoints name ZIP downloads
+`<character>_YYYY-MM-DD_HH-MM-SSZ_<count>-cards.zip` (singular `card` for one).
+The timestamp is UTC; unsafe filename characters are replaced with underscores.
+The count is distinct cards with exported images, not image files or cards without
+results; unassigned images do not increase it.
+The original `GET /api/projects/{id}/export` archive contents
+and `GET /api/assets/{id}/file?download=true` behavior are unchanged. Generative
 upscaling is not implemented.
 
 ## Persistence and operation

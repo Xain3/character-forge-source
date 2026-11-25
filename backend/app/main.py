@@ -692,43 +692,65 @@ def validate_workflow(id: str):
     except Exception: raise HTTPException(502,'Could not reach ComfyUI. Check URL and server availability.')
 
 def safe(name): return re.sub(r'[^\w .-]','_',name)[:100] or 'asset'
+
+def export_asset_card_id(asset: Record | None, runs: dict[str, str], assets_by_id: dict[str, Record]) -> str | None:
+    seen = set()
+    while asset and asset.id not in seen:
+        seen.add(asset.id)
+        card_id = runs.get(asset.body.get('run_id'))
+        if card_id: return card_id
+        asset = assets_by_id.get(asset.body.get('source_id'))
+    return None
+
+def project_export_disposition(name: str, card_count: int) -> str:
+    character = safe(name).strip(' .') or 'character'
+    timestamp = datetime.now(timezone.utc).strftime('%Y-%m-%d_%H-%M-%SZ')
+    label = 'card' if card_count == 1 else 'cards'
+    filename = f'{character}_{timestamp}_{card_count}-{label}.zip'
+    return f"attachment; filename*=UTF-8''{quote(filename, safe='')}"
+
 @app.get('/api/projects/{id}/export')
 def export(id: str):
     with Session() as s:
         p=get(s,id,'project'); buf=io.BytesIO()
+        assets = records(s, 'asset', id)
+        assets_by_id = {asset.id: asset for asset in assets}
+        runs = {run.id: run.body['card_id'] for run in records(s, 'run', id)}
+        exported_cards = set()
         with zipfile.ZipFile(buf,'w',zipfile.ZIP_DEFLATED) as z:
-            for a in records(s,'asset',id):
+            for a in assets:
                 if a.body['role'] not in ['output','finished']: continue
                 z.write(DATA/'assets'/a.body['path'], f"{safe(p.body['name'])}/{a.body['role']}/{safe(a.body['name'])}-{a.id[:8]}{Path(a.body['path']).suffix}")
+                card_id = export_asset_card_id(a, runs, assets_by_id)
+                if card_id: exported_cards.add(card_id)
         buf.seek(0)
-    return StreamingResponse(buf,media_type='application/zip',headers={'Content-Disposition':'attachment; filename="character-assets.zip"'})
+        disposition = project_export_disposition(p.body['name'], len(exported_cards))
+    return StreamingResponse(buf,media_type='application/zip',headers={'Content-Disposition':disposition})
 @app.post('/api/projects/{id}/export')
 def export_with_options(id: str, body: ProjectExportIn):
     with Session() as s:
         p = get(s, id, 'project')
         cards = records(s, 'card', id)
-        if set(body.card_options) != {card.id for card in cards}:
-            raise ValueError('Export settings must be provided for every card in this character.')
+        card_ids = {card.id for card in cards}
+        excluded_card_ids = set(body.excluded_card_ids)
+        if not excluded_card_ids <= card_ids:
+            raise ValueError('Excluded cards must belong to this character.')
+        option_card_ids = set(body.card_options)
+        if not option_card_ids <= card_ids or option_card_ids | excluded_card_ids != card_ids:
+            raise ValueError('Export settings must be provided for every included card in this character.')
         runs = {run.id: run.body['card_id'] for run in records(s, 'run', id)}
         assets = records(s, 'asset', id)
         assets_by_id = {asset.id: asset for asset in assets}
 
-        def asset_card_id(asset):
-            seen = set()
-            while asset and asset.id not in seen:
-                seen.add(asset.id)
-                card_id = runs.get(asset.body.get('run_id'))
-                if card_id: return card_id
-                asset = assets_by_id.get(asset.body.get('source_id'))
-            return None
-
+        exported_cards = set()
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
             for asset in assets:
                 role = asset.body.get('role')
                 if role not in ['output', 'finished']: continue
+                card_id = export_asset_card_id(asset, runs, assets_by_id)
+                if card_id in excluded_card_ids: continue
                 path = DATA / 'assets' / asset.body['path']
-                card_id = asset_card_id(asset)
                 options = body.card_options.get(card_id)
                 archive_dir = f"{safe(p.body['name'])}/{role}"
                 try:
@@ -748,8 +770,10 @@ def export_with_options(id: str, body: ProjectExportIn):
                     raise HTTPException(400, f"Could not export {safe(asset.body.get('name', 'asset'))}: {exc}")
                 except OSError:
                     raise HTTPException(400, f"Could not read {safe(asset.body.get('name', 'asset'))}.")
+                if card_id: exported_cards.add(card_id)
         buf.seek(0)
-    return StreamingResponse(buf, media_type='application/zip', headers={'Content-Disposition':'attachment; filename="character-assets.zip"'})
+        disposition = project_export_disposition(p.body['name'], len(exported_cards))
+    return StreamingResponse(buf, media_type='application/zip', headers={'Content-Disposition':disposition})
 @app.post('/api/assets/{id}/finish', status_code=201)
 def finish(id: str, body: FinishIn):
     with Session.begin() as s:
