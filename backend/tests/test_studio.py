@@ -276,6 +276,105 @@ def test_card_templates_persist_and_remap_dependencies(client):
     assert client.post(f"/api/projects/{p}/card-templates/{template['id']}").status_code == 404
     assert len(client.get(f'/api/projects/{p}').json()['cards']) == len(PRESETS)+2
     assert client.post('/api/card-templates',json={'name':'  ', 'project_id':p}).status_code == 422
+
+def test_template_drafts_revisions_validation_and_legacy_templates(client):
+    p = project(client)
+    root = card(client, p, title='Root')
+    child = card(client, p, title='Child', parent_id=root)
+    old = client.post('/api/card-templates', json={'name':'Legacy', 'project_id':p}).json()
+    url = '/api/card-templates/' + old['id']
+    first = client.get(url).json()
+    assert first['revision'] == 1 and first['revisions'] == [{'revision':1, 'cards':first['cards']}]
+    assert first['cards'][1]['parent_id'] == root
+    draft = client.post('/api/card-templates/drafts', json={'name':'Draft', 'cards':first['cards']})
+    assert draft.status_code == 201
+    draft_id = draft.json()['id']
+    assert draft_id != old['id'] and draft.json()['revision'] == 1
+    modified = [dict(c) for c in first['cards']]
+    modified[0]['title'] = 'Updated'
+    updated = client.put(url, json={'name':'Renamed', 'cards':modified, 'base_revision':1}).json()
+    assert updated['revision'] == 2 and updated['cards'][0]['title'] == 'Updated'
+    assert updated['revisions'][0]['cards'] == first['cards']
+    assert client.put(url, json={'name':'Stale', 'cards':first['cards'], 'base_revision':1}).status_code == 409
+    assert client.get(url).json() == updated
+    assert client.put(url, json={'name':'Invalid', 'cards':modified, 'base_revision':True}).status_code == 422
+    assert client.get('/api/card-templates/'+draft_id).json()['cards'] == first['cards']
+    latest = client.post(f"/api/projects/{p}/card-templates/{old['id']}").json()
+    assert latest[0]['title'] == 'Updated' and latest[1]['parent_id'] == latest[0]['id']
+    assert latest[0]['provenance'] == {'template_id':old['id'], 'revision':2}
+    edited = client.put('/api/cards/'+latest[0]['id'], json={'title':'Independent'}).json()
+    assert edited['provenance'] == latest[0]['provenance']
+    assert client.post(url+'/revisions/9/restore').status_code == 404
+    restored = client.post(url+'/revisions/1/restore').json()
+    assert restored['revision'] == 3 and restored['cards'] == first['cards']
+    assert restored['revisions'][1]['cards'] == modified
+    added = client.post(f"/api/projects/{p}/card-templates/{old['id']}").json()
+    assert added[1]['parent_id'] == added[0]['id'] and added[1]['id'] != child
+    assert all(c['provenance'] == {'template_id':old['id'], 'revision':3} for c in added)
+    invalid = [
+        [modified[0], modified[0]],
+        [modified[0], {**modified[1], 'parent_id':'missing'}],
+        [{**modified[0], 'parent_id':child}, modified[1]],
+    ]
+    for cards in invalid:
+        assert client.put(url, json={'name':'Renamed', 'cards':cards}).status_code == 400
+    assert client.get(url).json() == restored
+    assert client.post('/api/card-templates/drafts', json={'name':' renamed ', 'cards':modified}).status_code == 201
+    assert client.post('/api/card-templates', json={'name':' Renamed ', 'project_id':p}).status_code == 201
+    assert client.put(url, json={'name':'Draft', 'cards':modified}).status_code == 200
+    assert client.post('/api/card-templates/drafts', json={'name':'Basic', 'cards':modified}).status_code == 201
+    empty = client.post('/api/card-templates/drafts', json={'name':'Empty', 'cards':[]})
+    assert empty.status_code == 201 and empty.json()['cards'] == []
+    assert client.post(f"/api/projects/{p}/card-templates/{empty.json()['id']}").json() == []
+    assert client.post('/api/card-templates/drafts', json={'name':'Extra', 'cards':[{**modified[0], 'provenance':{}}]}).status_code == 422
+    assert client.get('/api/card-templates/missing').status_code == 404
+
+def test_template_provenance_survives_edit_save_duplicate_and_run(client):
+    p = project(client)
+    basic = client.get('/api/card-templates/basic').json()
+    assert basic['builtin'] and basic['revision'] == 1 and len(basic['cards']) == len(PRESETS)
+    assert basic['revisions'] == [{'revision':1, 'cards':basic['cards']}]
+    assert client.put('/api/card-templates/basic', json={'name':'X', 'cards':basic['cards']}).status_code == 403
+    assert client.post('/api/card-templates/basic/revisions/1/restore').status_code == 403
+    assert client.delete('/api/card-templates/basic').status_code == 403
+    applied = client.post(f'/api/projects/{p}/card-templates/basic').json()[0]
+    provenance = {'template_id':'basic', 'revision':1}
+    assert applied['provenance'] == provenance
+    edited = client.put('/api/cards/'+applied['id'], json={'title':'Edited', 'prompt':'New'})
+    assert edited.status_code == 200 and edited.json()['provenance'] == provenance
+    assert client.put('/api/cards/'+applied['id'], json={'title':'Bad', 'provenance':provenance}).status_code == 422
+    saved = client.post('/api/saved-cards', json={'card_id':applied['id'], 'include_connection':True})
+    assert saved.status_code == 201 and 'provenance' not in saved.json()['card']
+    template = client.post('/api/card-templates', json={'name':'From basic', 'project_id':p})
+    assert template.status_code == 201
+    details = client.get('/api/card-templates/'+template.json()['id']).json()
+    assert all('provenance' not in c for c in details['cards'])
+    batch = client.post(f'/api/projects/{p}/cards/batch-template', json={
+        'name':'Selection', 'card_ids':[applied['id']], 'parent_policy':'include'})
+    assert batch.status_code == 201
+    assert 'provenance' not in client.get('/api/card-templates/'+batch.json()['id']).json()['cards'][0]
+    duplicate = client.post(f'/api/projects/{p}/duplicate', json={'name':'Copy', 'include_references':False})
+    assert duplicate.status_code == 201
+    copied = client.get('/api/projects/'+duplicate.json()['id']).json()['cards'][0]
+    assert copied['provenance'] == provenance
+    run = client.post(f"/api/projects/{p}/runs", json={'card_ids':[applied['id']]})
+    assert run.status_code == 201 and run.json()[0]['snapshot']['card']['provenance'] == provenance
+
+def test_legacy_template_defaults_and_connections_survive_revision(client):
+    with Session.begin() as s:
+        s.add(Record(id='legacy-layout', kind='card_template', body={'name':'Legacy', 'cards':[
+            {'id':'a', 'title':'Parent'}, {'id':'b', 'title':'Child', 'parent_id':'a'}]}))
+    url = '/api/card-templates/legacy-layout'
+    detail = client.get(url).json()
+    assert detail['revision'] == 1 and detail['cards'][0]['provider'] == 'openai'
+    assert detail['cards'][1]['parent_id'] == 'a'
+    revised = client.put(url, json={'name':'Legacy', 'cards':detail['cards']}).json()
+    assert revised['revisions'][0]['cards'] == detail['cards']
+    p = project(client)
+    added = client.post(f'/api/projects/{p}/card-templates/legacy-layout').json()
+    assert added[1]['parent_id'] == added[0]['id']
+    assert added[0]['provenance']['revision'] == 2
+
 def test_saved_cards_preserve_optional_connection_metadata_without_restoring_it(client):
     p = project(client)
     root = card(client, p, title='Parent', prompt='Original parent', parameters={'n':2})
