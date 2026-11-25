@@ -103,4 +103,45 @@ describe('project asset export',()=>{
   });
   expect(screen.queryByRole('dialog')).toBeNull();
  });
+ it('selects individual images and switches between latest and shown versions',async()=>{
+  const cards=[{id:'pose',title:'Pose',main_image_id:'old-1'},{id:'empty',title:'Empty'}];
+  const runs=[
+   {id:'r1',card_id:'pose',outputs:['old-1','old-2']},
+   {id:'r2',card_id:'pose',outputs:['new-1'],series_id:'r2'},
+  ];
+  const assets=[
+   {id:'old-1',name:'Old one',role:'output',run_id:'r1'},
+   {id:'old-2',name:'Old two',role:'output',run_id:'r1'},
+   {id:'old-f',name:'Old token',role:'finished',source_id:'old-1'},
+   {id:'new-1',name:'New one',role:'output',run_id:'r2'},
+  ];
+  render(<ProjectExport projectId="p" cards={cards} assets={assets} runs={runs}/>);
+  fireEvent.click(screen.getByRole('button',{name:'More export actions'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Export assets as…'}));
+  fireEvent.click(screen.getByText('Versions (4 / 4)'));
+  const old=screen.getByRole('checkbox',{name:/v1 · Old one.*Shown on card/}) as HTMLInputElement;
+  const newest=screen.getByRole('checkbox',{name:/S2 · v1 · New one.*Latest/}) as HTMLInputElement;
+  expect(within(old.closest('label')!).getByText('Shown on card').tagName).toBe('STRONG');
+  expect(within(newest.closest('label')!).getByText('Latest').tagName).toBe('STRONG');
+  fireEvent.click(screen.getByRole('button',{name:'Only latest versions'}));
+  expect(old.checked).toBe(false);expect(newest.checked).toBe(true);
+  fireEvent.click(screen.getByRole('button',{name:'Only currently shown'}));
+  expect(old.checked).toBe(true);expect(newest.checked).toBe(false);
+  fireEvent.click(newest);
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Export assets'}));
+  await waitFor(()=>expect(downloadProjectExport).toHaveBeenCalledOnce());
+  expect(vi.mocked(downloadProjectExport).mock.calls[0][4]).toEqual(['old-1','new-1']);
+ });
+ it('treats a finished image as the latest version even when its generated source was deleted',()=>{
+  const cards=[{id:'pose',title:'Pose'}];
+  const runs=[{id:'r1',card_id:'pose',outputs:['old']},{id:'r2',card_id:'pose',outputs:[]}];
+  const assets=[{id:'old',role:'output',run_id:'r1'},{id:'deleted',role:'deleted',run_id:'r2'},{id:'token',name:'Token',role:'finished',source_id:'deleted'}];
+  render(<ProjectExport projectId="p" cards={cards} assets={assets} runs={runs}/>);
+  fireEvent.click(screen.getByRole('button',{name:'More export actions'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Export assets as…'}));
+  fireEvent.click(screen.getByText('Versions (2 / 2)'));
+  fireEvent.click(screen.getByRole('button',{name:'Only latest versions'}));
+  expect((screen.getByRole('checkbox',{name:/Token.*Latest/}) as HTMLInputElement).checked).toBe(true);
+  expect((screen.getByRole('checkbox',{name:/old/}) as HTMLInputElement).checked).toBe(false);
+ });
 });

@@ -5,13 +5,22 @@
 .project-export-menu{position:absolute;z-index:200;top:calc(100% + 6px);right:0;min-width:max-content;display:grid;gap:4px;padding:5px;background:#1b222a;border:1px solid #404953;border-radius:7px;box-shadow:0 8px 24px #0008}
 .project-export-menu button{justify-content:flex-start;width:100%;border-color:transparent;background:transparent;text-align:left}
 .project-export-overlay{z-index:300}
-.project-export-dialog.modal{width:min(980px,94vw)}
-.project-export-dialog .modal-heading{margin-bottom:12px}
-.project-export-dialog fieldset{border:0;padding:0;margin:0;min-width:0}
-.project-export-dialog .modal-actions{margin-top:24px}
+.project-export-dialog.modal{width:min(980px,94vw);display:flex;flex-direction:column;overflow:hidden}
+.project-export-dialog .modal-heading{margin-bottom:12px;flex-shrink:0}
+.project-export-dialog form{display:flex;flex-direction:column;min-height:0}
+.project-export-dialog fieldset{border:0;padding:0;margin:0;min-width:0;min-height:0}
+.project-export-dialog .modal-actions{margin-top:24px;flex-shrink:0}
 .project-export-dialog .alert{position:static;transform:none;max-width:none;margin:12px 0}
 .project-export-dialog :focus-visible{outline:2px solid #e3af5c;outline-offset:3px}
-.project-export-table-scroll{overflow-x:auto;padding-bottom:5px}
+.project-export-shortcuts{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;flex-shrink:0}
+.project-export-shortcuts button{font-size:.75rem;padding:6px 9px}
+.project-export-versions{margin-top:7px;min-width:170px}
+.project-export-versions summary{cursor:pointer;color:#c9d0d7;font-weight:400}
+.project-export-version-list{display:grid;gap:8px;margin-top:8px}
+.project-export-version-list label{display:flex;align-items:flex-start;gap:6px;margin:0;font-size:.75rem;font-weight:400}
+.project-export-version-list input{flex-shrink:0}
+.project-export-scroll-hint{margin:0 0 6px;color:#8b96a3;font-size:.7rem!important;flex-shrink:0}
+.project-export-table-scroll{overflow:auto;min-height:0;padding-bottom:5px}
 .project-export-table{width:100%;min-width:700px;border-collapse:collapse;font-size:.8rem}
 .project-export-table th,.project-export-table td{padding:9px 7px;border-bottom:1px solid #303740;text-align:left;vertical-align:top}
 .project-export-table thead th{color:#8b96a3;font-size:.7rem;font-weight:600}

@@ -4,32 +4,30 @@ import {ChevronDown,Download,X} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
 import {formatNumber,InterfaceError,interfaceError} from './i18n';
 import {defaultExportOptions,downloadProjectExport,type ImageExportOptions} from './imageExport';
+import {cardMainImage,generationSeries,generationVersions} from './versions';
 import './project-export.css';
 
-type ExportCard={id:string;title:string;export_options?:ImageExportOptions|null};
-type ExportAsset={id:string;role:string;run_id?:string;source_id?:string};
-type ExportRun={id:string;card_id:string};
+type ExportCard={id:string;title:string;export_options?:ImageExportOptions|null;main_image_id?:string;cleared_output_ids?:string[]};
+type ExportAsset={id:string;role:string;name?:string;run_id?:string;source_id?:string};
+type ExportRun={id:string;card_id:string;outputs?:string[];series_id?:string|null;source_asset_id?:string};
 
-function exportAssetCounts(cards:ExportCard[],assets:ExportAsset[],runs:ExportRun[]){
- const runCards=new Map(runs.map(run=>[run.id,run.card_id]));
+function exportCardAssets(cards:ExportCard[],assets:ExportAsset[],runs:ExportRun[]){
+ const runsById=new Map(runs.map(run=>[run.id,run]));
  const assetsById=new Map(assets.map(asset=>[asset.id,asset]));
- const counts=new Map(cards.map(card=>[card.id,0]));
+ const grouped=new Map(cards.map(card=>[card.id,[] as {asset:ExportAsset;run:ExportRun}[]]));
  for(const asset of assets){
   if(asset.role!=='output'&&asset.role!=='finished')continue;
   const seen=new Set<string>();
-  let current:ExportAsset|undefined=asset,cardId:string|undefined;
+  let current:ExportAsset|undefined=asset,run:ExportRun|undefined;
   while(current&&!seen.has(current.id)){
    seen.add(current.id);
-   cardId=current.run_id?runCards.get(current.run_id):undefined;
-   if(cardId)break;
+   run=current.run_id?runsById.get(current.run_id):undefined;
+   if(run)break;
    current=current.source_id?assetsById.get(current.source_id):undefined;
   }
-  if(cardId){
-   const count=counts.get(cardId);
-   if(count!==undefined)counts.set(cardId,count+1);
-  }
+  if(run)grouped.get(run.card_id)?.push({asset,run});
  }
- return counts;
+ return grouped;
 }
 
 export function ProjectExport({projectId,cards,assets,runs,defaultOptions=defaultExportOptions}:{projectId:string;cards:ExportCard[];assets:ExportAsset[];runs:ExportRun[];defaultOptions?:ImageExportOptions}){
@@ -65,9 +63,19 @@ function ProjectExportDialog({projectId,cards,assets,runs,defaultOptions,onClose
  const {t}=useTranslation();
  const labelId=useId(),helpId=useId();
  const dialog=useRef<HTMLElement>(null),request=useRef<AbortController|null>(null);
- const counts=exportAssetCounts(cards,assets,runs);
+ const grouped=exportCardAssets(cards,assets,runs);
+ const versions=generationVersions(assets,runs),series=generationSeries(runs);
+ const normalizedRuns=runs.map(run=>({...run,outputs:run.outputs||[]}));
+ const shown=new Map(cards.map(card=>[card.id,cardMainImage(card,normalizedRuns,assets)]));
+ const latest=new Map<string,string>();
+ const exportableRuns=new Set(Array.from(grouped.values()).flat().map(item=>item.run.id));
+ for(const asset of assets)if(['output','archived','deleted'].includes(asset.role)&&asset.run_id&&exportableRuns.has(asset.run_id)){
+  const run=runs.find(item=>item.id===asset.run_id);
+  if(run)latest.set(run.card_id,run.id);
+ }
  const [options,setOptions]=useState<Record<string,ImageExportOptions>>(()=>Object.fromEntries(cards.map(card=>[card.id,{...defaultOptions,...card.export_options}])));
  const [excludedCardIds,setExcludedCardIds]=useState<string[]>([]);
+ const [includedAssetIds,setIncludedAssetIds]=useState<string[]>(()=>Array.from(grouped.values()).flat().map(item=>item.asset.id));
  const [pending,setPending]=useState(false),[error,setError]=useState<unknown>(null);
  useEffect(()=>{
   const backgroundElements=Array.from(document.body.children).filter((element):element is HTMLElement=>element instanceof HTMLElement&&element!==dialog.current?.parentElement);
@@ -91,7 +99,7 @@ function ProjectExportDialog({projectId,cards,assets,runs,defaultOptions,onClose
   const controller=new AbortController();request.current=controller;setPending(true);setError(null);
   try{
    const includedOptions=Object.fromEntries(Object.entries(options).filter(([id])=>!excludedCardIds.includes(id)));
-   await downloadProjectExport(projectId,includedOptions,controller.signal,excludedCardIds);
+   await downloadProjectExport(projectId,includedOptions,controller.signal,excludedCardIds,includedAssetIds);
    if(!controller.signal.aborted)onClose();
   }catch(exportError){
    if(!controller.signal.aborted)setError(exportError);
@@ -103,7 +111,7 @@ function ProjectExportDialog({projectId,cards,assets,runs,defaultOptions,onClose
   e.stopPropagation();
   if(e.key==='Escape'){e.preventDefault();if(!pending)close();}
   if(e.key==='Tab'){
-   const controls=Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), select:not(:disabled), input:not(:disabled), summary')||[]);
+   const controls=Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), select:not(:disabled), input:not(:disabled), summary, [tabindex="0"]')||[]);
    const first=controls[0],last=controls[controls.length-1];
    if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}
    else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}
@@ -113,22 +121,41 @@ function ProjectExportDialog({projectId,cards,assets,runs,defaultOptions,onClose
    <div className="modal-heading"><h2 id={labelId}>{t('workspace.projectExportTitle')}</h2><button type="button" className="icon" aria-label={t('common.closeDialog')} disabled={pending} onClick={close}><X size={20}/></button></div>
    <p id={helpId} className="muted">{t('workspace.projectExportHelp')}</p>
    <form onSubmit={event=>void submit(event)}>
-    <fieldset disabled={pending}>
-     {cards.length? <div className="project-export-table-scroll"><table className="project-export-table">
+     {cards.length? <><div className="project-export-shortcuts" aria-label={t('workspace.projectExportVersionShortcuts')}>
+      <button type="button" disabled={pending} onClick={()=>setIncludedAssetIds(Array.from(grouped.values()).flat().map(item=>item.asset.id))}>{t('workspace.projectExportAllVersions')}</button>
+      <button type="button" disabled={pending} onClick={()=>setIncludedAssetIds(Array.from(grouped.values()).flat().filter(item=>latest.get(item.run.card_id)===item.run.id).map(item=>item.asset.id))}>{t('workspace.projectExportLatestOnly')}</button>
+      <button type="button" disabled={pending} onClick={()=>setIncludedAssetIds(Array.from(shown.values()).filter((id):id is string=>!!id&&assets.some(asset=>asset.id===id&&asset.role==='output')))}>{t('workspace.projectExportShownOnly')}</button>
+     </div><p className="project-export-scroll-hint" id={`${helpId}-scroll`}>{t('workspace.projectExportScrollHint')}</p><fieldset disabled={pending} className="project-export-table-scroll" role="region" aria-label={t('workspace.projectExportTableLabel')} aria-describedby={`${helpId}-scroll`} tabIndex={0}><table className="project-export-table">
       <thead><tr><th scope="col">{t('workspace.projectExportInclude')}</th><th scope="col">{t('workspace.cardTitle')}</th><th scope="col">{t('imageExport.format')}</th><th scope="col">{t('imageExport.width')}</th><th scope="col">{t('imageExport.height')}</th><th scope="col">{t('imageExport.moreOptions')}</th></tr></thead>
       <tbody>{cards.map(card=>{
        const current=options[card.id]||defaultOptions;
-       const count=counts.get(card.id)||0;
+       const cardAssets=grouped.get(card.id)||[],count=cardAssets.length;
        const included=!excludedCardIds.includes(card.id);
        return <tr key={card.id} className={included?undefined:'project-export-excluded'}>
         <td><input type="checkbox" aria-label={t('workspace.projectExportIncludeCard',{title:card.title})} checked={included} onChange={event=>setExcludedCardIds(current=>event.target.checked?current.filter(id=>id!==card.id):[...current,card.id])}/></td>
-        <th scope="row"><span>{card.title}</span><small>{t('workspace.projectExportImageCount',{count,number:formatNumber(count)})}</small></th>
+        <th scope="row"><span>{card.title}</span><small>{t('workspace.projectExportImageCount',{count,number:formatNumber(count)})}</small>
+         {count>0&&<details className="project-export-versions">
+          <summary>{t('workspace.projectExportVersionsSelected',{selected:formatNumber(cardAssets.filter(item=>includedAssetIds.includes(item.asset.id)).length),total:formatNumber(count)})}</summary>
+          <div className="project-export-version-list">{cardAssets.map(({asset,run})=>{
+           const version=versions.get(run.id),seriesNumber=series.get(run.id)||1;
+           const versionLabel=version?t(seriesNumber>1?'workspace.generationSeriesVersion':'workspace.generationVersion',{series:formatNumber(seriesNumber),version:formatNumber(version)}):t('workspace.projectExportUnknownVersion');
+           const markers=[latest.get(card.id)===run.id?t('workspace.projectExportLatest'):null,shown.get(card.id)===asset.id?t('workspace.projectExportShown'):null].filter(Boolean).join(', ');
+           return <label key={asset.id}><input type="checkbox" disabled={!included} checked={includedAssetIds.includes(asset.id)} onChange={event=>setIncludedAssetIds(current=>event.target.checked?[...current,asset.id]:current.filter(id=>id!==asset.id))}/><span>{versionLabel} · {asset.name||asset.id} ({asset.role==='finished'?t('workspace.projectExportFinished'):t('workspace.projectExportOutput')}, {asset.id.slice(0,8)}){markers&&<> — <strong>{markers}</strong></>}</span></label>;
+          })}</div>
+         </details>}
+        </th>
         <td><select disabled={!included} aria-label={t('workspace.projectExportFormatForCard',{title:card.title})} value={current.format} onChange={event=>update(card.id,{format:event.target.value as ImageExportOptions['format']})}>
          <option value="original">{t('imageExport.original')}</option><option value="png">{t('imageExport.png')}</option><option value="jpeg">{t('imageExport.jpeg')}</option><option value="webp">{t('imageExport.webp')}</option>
         </select></td>
         <td><input disabled={!included} aria-label={t('workspace.projectExportWidthForCard',{title:card.title})} type="number" min="1" max="8192" step="1" value={current.max_width??''} onChange={event=>update(card.id,{max_width:event.target.value===''?null:Number(event.target.value)})}/></td>
         <td><input disabled={!included} aria-label={t('workspace.projectExportHeightForCard',{title:card.title})} type="number" min="1" max="8192" step="1" value={current.max_height??''} onChange={event=>update(card.id,{max_height:event.target.value===''?null:Number(event.target.value)})}/></td>
-        <td>{!included||current.format==='png'?<span className="project-export-no-options">—</span>:<details className="project-export-more">
+        <td>{!included||current.format==='png'?<span className="project-export-no-options">—</span>:<details className="project-export-more" onToggle={event=>{
+         const details=event.currentTarget,scroll=details.closest('.project-export-table-scroll');
+         if(details.open&&scroll){
+          const overflow=details.getBoundingClientRect().right-scroll.getBoundingClientRect().right;
+          if(overflow>0)scroll.scrollLeft+=overflow;
+         }
+        }}>
          <summary>{t('imageExport.moreOptions')}</summary>
          <div className="project-export-more-fields">
           <label>{t('imageExport.quality',{quality:formatNumber(current.quality)})}<input type="range" min="1" max="100" step="1" disabled={current.format==='webp'&&current.lossless} value={current.quality} onChange={event=>update(card.id,{quality:Number(event.target.value)})}/></label>
@@ -138,8 +165,7 @@ function ProjectExportDialog({projectId,cards,assets,runs,defaultOptions,onClose
         </details>}</td>
        </tr>;
       })}</tbody>
-     </table></div>:<p className="project-export-empty">{t('workspace.projectExportNoCards')}</p>}
-    </fieldset>
+     </table></fieldset></>:<p className="project-export-empty">{t('workspace.projectExportNoCards')}</p>}
     {error!==null&&<div role="alert" className="alert">{interfaceError(error,'workspace.projectExportFailed')}</div>}
     {pending&&<p role="status">{t('workspace.projectExportPending')}</p>}
     <div className="modal-actions"><button type="button" disabled={pending} onClick={close}>{t('common.cancel')}</button><button type="submit" className="primary" disabled={pending}>{t('workspace.exportAssetsAsAction')}</button></div>

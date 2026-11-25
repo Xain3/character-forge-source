@@ -84,9 +84,9 @@ describe('image export download',()=>{
    blob:vi.fn(async()=>new Blob(['archive'],{type:'application/zip'})),
   } as unknown as Response);
   const cardOptions={pose:options};
-  await downloadProjectExport('project/id',cardOptions,controller.signal,['portrait']);
+  await downloadProjectExport('project/id',cardOptions,controller.signal,['portrait'],['image-1']);
   expect(fetch).toHaveBeenCalledWith('/api/projects/project%2Fid/export',expect.objectContaining({
-   method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({card_options:cardOptions,excluded_card_ids:['portrait']}),signal:controller.signal,
+   method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({card_options:cardOptions,excluded_card_ids:['portrait'],included_asset_ids:['image-1']}),signal:controller.signal,
   }));
   expect(downloaded).toEqual([{name:'Café_2026-11-25_01-00-33Z_1-card.zip',href:'blob:export',connected:true}]);
  });
