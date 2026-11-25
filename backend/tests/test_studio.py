@@ -484,6 +484,44 @@ def test_project_export_applies_settings_to_all_card_images_without_mutating_sou
     archive = zipfile.ZipFile(io.BytesIO(response.content))
     assert len(archive.namelist()) == 1 and '/output/Unassigned-' in archive.namelist()[0]
     assert client.post(f'/api/projects/{p}/export', json={'card_options':options,'excluded_card_ids':['unknown']}).status_code == 400
+
+def test_project_export_version_labels_and_individual_image_selection(client, monkeypatch):
+    import zipfile
+    p = project(client)
+    cid = card(client, p)
+    mock_provider(monkeypatch, 2)
+    client.post(f'/api/projects/{p}/runs', json={'card_ids':[cid]})
+    assert tick()
+    first = client.get(f'/api/projects/{p}').json()['runs'][0]['outputs'][0]
+    finished = client.post(f'/api/assets/{first}/finish', json={'format':'png'}).json()['id']
+    client.post(f'/api/cards/{cid}/generate')
+    assert tick()
+    assert client.post(f'/api/cards/{cid}/main-image', json={'asset_id':first}).status_code == 200
+    data = client.get(f'/api/projects/{p}').json()
+    newest = data['runs'][-1]['outputs'][0]
+    options = {cid: {'format':'original'}}
+    for response in [client.get(f'/api/projects/{p}/export'), client.post(f'/api/projects/{p}/export', json={'card_options':options})]:
+        assert response.status_code == 200
+        names = zipfile.ZipFile(io.BytesIO(response.content)).namelist()
+        assert '-S1-v1-shown' in next(name for name in names if first[:8] in name)
+        assert '-S1-v1' in next(name for name in names if finished[:8] in name)
+        assert '-S2-v1-latest' in next(name for name in names if newest[:8] in name)
+    response = client.post(f'/api/projects/{p}/export', json={'card_options':options,'included_asset_ids':[first, finished]})
+    assert response.status_code == 200
+    names = zipfile.ZipFile(io.BytesIO(response.content)).namelist()
+    assert len(names) == 2 and any(first[:8] in name for name in names) and any(finished[:8] in name for name in names)
+    assert client.post(f'/api/projects/{p}/export', json={'card_options':options,'included_asset_ids':[]}).status_code == 200
+    assert client.post(f'/api/projects/{p}/export', json={'card_options':options,'included_asset_ids':['unknown']}).status_code == 400
+    assert client.post(f'/api/cards/{cid}/preview/clear', json={'output_ids':data['runs'][0]['outputs']}).status_code == 200
+    names = zipfile.ZipFile(io.BytesIO(client.get(f'/api/projects/{p}/export').content)).namelist()
+    assert '-S2-v1-latest-shown' in next(name for name in names if newest[:8] in name)
+    latest_finished = client.post(f'/api/assets/{newest}/finish', json={'format':'png'}).json()['id']
+    for output in data['runs'][-1]['outputs']:
+        assert client.delete(f'/api/assets/{output}').status_code == 200
+    response = client.get(f'/api/projects/{p}/export')
+    names = zipfile.ZipFile(io.BytesIO(response.content)).namelist()
+    assert '-S2-v1-latest' in next(name for name in names if latest_finished[:8] in name)
+
 def test_mapping_and_validation(client):
     graph={'1':{'class_type':'CLIPTextEncode','inputs':{'text':''}},'2':{'class_type':'SaveImage','inputs':{'images':['1',0]}}}
     payload={'name':'Flux','graph':graph,'mappings':{'prompt':['1','text']},'outputs':['2']}

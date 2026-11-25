@@ -60,6 +60,7 @@ class CardIn(Strict):
 class ProjectExportIn(Strict):
     card_options: dict[str, ExportSettings]
     excluded_card_ids: list[str] = Field(default_factory=list)
+    included_asset_ids: list[str] | None = None
 class TemplateIn(Strict):
     name: str = Field(min_length=1, max_length=120)
     project_id: str
