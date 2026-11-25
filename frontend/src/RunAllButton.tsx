@@ -2,6 +2,7 @@ import React, {useState} from 'react';
 import {Download, WandSparkles, X} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
 import i18n, {formatNumber, InterfaceError, interfaceError} from './i18n';
+import {attachmentFilename} from './imageExport';
 import './run-all.css';
 
 type Props = {
@@ -27,7 +28,7 @@ export function RunAllButton({projectId,cardIds,runs,busy,onRun,onError}:Props){
     const blob=await response.blob();
     const url=URL.createObjectURL(blob);
     const link=document.createElement('a');
-    link.href=url;link.download='character-assets.zip';link.click();
+    link.href=url;link.download=attachmentFilename(response.headers.get('Content-Disposition'),'character-assets.zip');link.click();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
    }
    await onRun(missingOnly);

@@ -152,6 +152,79 @@ Only connect actual image-conditioning inputs to image roles; the application ca
 
 The worker follows ComfyUI WebSocket events for node progress and available image previews, with history polling for output retrieval and as a fallback if WebSockets are unavailable. Reported percentages describe the current node, not the entire workflow. Cancelling removes queued ComfyUI jobs by ID, but does not interrupt a shared server’s active generation. Cancelling hosted work also cannot guarantee the provider stops billing/execution.
 
+## Image downloads and export options
+
+The project page's **Export assets** action downloads all generated and finished
+images in their original form. Its adjacent menu offers **Export assets as…**,
+which opens a per-card table for a one-time batch export. Each row starts with
+that card's saved export options and applies its edited choices to its selected
+generated and finished images. Expand a row's versions to choose individual
+images, or use the shortcuts to select all images, all images from each card's
+latest generation, or only the image currently shown on each card. Finished
+images are included in the latest-generation shortcut when derived from that
+generation; the shown shortcut selects only the displayed image. These batch choices are not saved;
+images no longer associated with a current card stay unchanged.
+
+**Download** in the gallery and image viewer uses the card's saved export
+settings, or the Studio default for images without a card override. The Studio
+default format is Original format and can be changed in Studio settings. With
+original format and unchanged size and encoding settings, Download preserves the
+stored file byte-for-byte. The adjacent menu always offers **Download original
+file**, plus **Download as…** for a one-time export initialized from the
+applicable settings. **Export options** edits the card's persistent settings in
+a separate dialog, also available from Card settings. Saving export options
+does not save other unsaved card changes or change the stored original or
+generation history. One-time settings are never saved.
+
+- Choose PNG, JPEG, WebP, or Original format. Converted exports always
+  re-encode the image, including Original format, which retains the detected
+  PNG/JPEG/WebP format rather than the source filename extension. Other source
+  formats cannot be retained: choose PNG, JPEG, or WebP instead.
+- Maximum width and height are optional positive whole numbers, up to 8192
+  pixels each. Leave either blank for no constraint on that axis, or both blank
+  to keep the oriented image's dimensions. Resizing fits the entire image
+  within the supplied bounds while preserving aspect ratio, without cropping,
+  distortion, or upscaling. For example, a 1200×800 image bounded by 600×600
+  exports at 600×400; a 400×800 image bounded by width 1000 stays 400×800.
+- JPEG and lossy WebP use a quality setting from 1–100 (default 90). WebP also
+  offers lossless encoding. PNG is lossless. JPEG composites transparency over
+  white by default; use the background color picker to choose another color.
+  PNG and WebP retain transparency.
+- Exports apply EXIF orientation, remove personal metadata (including EXIF,
+  XMP, and comments), and retain the ICC color profile where the encoder
+  supports it. An export of an animated/multi-frame source uses only its first
+  frame. Original downloads retain all original metadata and frames.
+- Export filenames use `<name>-export-<width>x<height>.png`, `.jpg`, or `.webp`,
+  with unsafe filename characters removed. The response's media type and
+  extension match the encoded file.
+
+Conversion is local to the backend and limited to 40 million decoded pixels,
+8192 pixels per source dimension, and 64 MiB each for source and output files.
+Only one conversion runs at a time per API process; a busy response asks you to
+retry. Invalid settings, unsupported
+original formats, corrupt/missing images, resource limits, and encoder failures
+are reported without replacing the original download or modifying source data.
+The options remain available to correct settings and retry.
+
+The reusable conversion service is `backend/app/image_export.py`; the single-image
+HTTP entry point is `POST /api/assets/{id}/export`, with JSON fields `format`,
+`max_width`, `max_height`, `quality`, `lossless`, and `background`. Omitted bounds
+default to `null`; other defaults are PNG, 90, false, and `#ffffff`.
+The batch endpoint is `POST /api/projects/{id}/export` with per-card export
+settings for included cards in `card_options`, optional `excluded_card_ids`, and
+optional `included_asset_ids` (omitted means all card images). In the export
+options dialog, uncheck cards to omit their generated and finished images;
+unassigned images remain included unchanged. Both project export endpoints name ZIP downloads
+`<character>_YYYY-MM-DD_HH-MM-SSZ_<count>-cards.zip` (singular `card` for one).
+The timestamp is UTC; unsafe filename characters are replaced with underscores.
+The count is distinct cards with exported images, not image files or cards without
+results; unassigned images do not increase it.
+Both project archives label associated filenames with their series and version
+(`S1-v2`), and mark the latest generation and displayed image with `latest` and
+`shown` respectively. Unassigned images have no version label.
+`GET /api/assets/{id}/file?download=true` behavior is unchanged. Generative
+upscaling is not implemented.
+
 ## Persistence and operation
 
 SQLite metadata and uploaded/generated images live in `data/` (override using `DATA_DIR`). Back up this entire directory while the app and worker are stopped. Snapshots store inputs and parameters without API keys. Detached references remain on disk so historical runs stay usable. Alembic owns schema upgrades. Run only one worker per data directory; an exclusive filesystem lock enforces this. In-flight runs become interrupted after a worker restart and require explicit retry. Pending runs resume.

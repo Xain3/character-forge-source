@@ -1,0 +1,17 @@
+.image-export-overlay{z-index:300}
+.image-download{position:relative;display:inline-flex;align-items:center;gap:0;white-space:nowrap}
+.image-download > .button,.image-download > button{height:36px}
+.image-download-primary.button{border-radius:7px 0 0 7px}
+.image-download-options{border-radius:0 7px 7px 0;border-left:0;padding:9px}
+.image-download-menu{position:absolute;z-index:200;top:calc(100% + 6px);right:0;min-width:max-content;display:grid;gap:4px;padding:5px;background:#1b222a;border:1px solid #404953;border-radius:7px;box-shadow:0 8px 24px #0008}
+main .gallery > article{overflow:visible}
+main .gallery > article > img{border-radius:9px 9px 0 0}
+.image-download-menu button,.image-download-menu a{justify-content:flex-start;width:100%;border-color:transparent;background:transparent;text-align:left}
+.image-export fieldset{border:0;padding:0;margin:0;min-width:0}
+.image-export .modal-heading{margin-bottom:12px}
+.image-export-reset{margin-right:auto}
+.image-export input[type=range]{display:block;width:100%;margin-top:10px}
+.image-export input[type=color]{height:42px;padding:4px}
+.image-export .alert{position:static;transform:none;max-width:none;margin:12px 0}
+.image-export :focus-visible{outline:2px solid #e3af5c;outline-offset:3px}
+.image-export .modal-actions{margin-top:24px}

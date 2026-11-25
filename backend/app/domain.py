@@ -1,6 +1,7 @@
 from copy import deepcopy
 from pydantic import BaseModel, Field, ConfigDict, field_validator, StrictBool
 from typing import Literal
+from .image_export import ExportSettings
 
 PRESETS = {
     'Pose': 'Show the same character in a dynamic action pose. Preserve identity, anatomy, proportions, and signature details. Adapt naturally to non-humanoid anatomy.',
@@ -39,6 +40,7 @@ class CardIn(Strict):
     parent_id: str | None = None
     model_override: str | None = Field(default=None, max_length=120)
     tags: list[str] = Field(default_factory=list, max_length=50)
+    export_options: ExportSettings | None = None
     @field_validator('tags')
     @classmethod
     def normalize_tags(cls, values):
@@ -55,6 +57,10 @@ class CardIn(Strict):
     @classmethod
     def normalize_model(cls, value):
         return value.strip() or None if isinstance(value, str) else value
+class ProjectExportIn(Strict):
+    card_options: dict[str, ExportSettings]
+    excluded_card_ids: list[str] = Field(default_factory=list)
+    included_asset_ids: list[str] | None = None
 class TemplateIn(Strict):
     name: str = Field(min_length=1, max_length=120)
     project_id: str
@@ -118,6 +124,7 @@ class SettingsIn(Strict):
     openai_model: str | None = Field(default=None, max_length=120)
     open_character_on_startup: bool = True
     startup_page: Literal['home', 'last_opened', 'last_edited'] | None = None
+    default_export_format: Literal['original', 'png', 'jpeg', 'webp'] = 'original'
     @field_validator('openai_model', mode='before')
     @classmethod
     def normalize_model(cls, value):

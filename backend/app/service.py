@@ -66,7 +66,7 @@ def effective_openai_default(s):
 def settings(s):
     import os
     row = s.get(Record, 'settings')
-    defaults = {'instructions': DEFAULT_INSTRUCTIONS, 'comfyui_url': os.getenv('COMFYUI_URL', 'http://127.0.0.1:8188'), 'openai_model': None, 'open_character_on_startup': True, 'startup_page': None}
+    defaults = {'instructions': DEFAULT_INSTRUCTIONS, 'comfyui_url': os.getenv('COMFYUI_URL', 'http://127.0.0.1:8188'), 'openai_model': None, 'open_character_on_startup': True, 'startup_page': None, 'default_export_format': 'original'}
     config = {**defaults, **deepcopy(row.body)} if row else defaults
     config.pop('backend_locale', None)
     if is_hidden_model(s, 'openai', config['openai_model']):

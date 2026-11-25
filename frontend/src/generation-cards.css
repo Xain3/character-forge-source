@@ -34,3 +34,54 @@
 .gallery-info .generation-version {
   margin-left: 8px;
 }
+
+.card-settings-group {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid #343d46;
+}
+
+.card-settings-group > h3 {
+  margin-bottom: 12px;
+  font-size: 1rem;
+}
+
+.card-settings-group > :not(h3) {
+  width: calc(100% - 12px);
+  margin-left: 12px;
+}
+
+.card-export-options-entry {
+  align-items: flex-start;
+  padding: 14px 16px;
+  border: 1px solid #343d46;
+  border-radius: 8px;
+  background: #171d23;
+}
+
+.card-export-options-content {
+  min-width: 0;
+}
+
+.card-export-options-entry h3 {
+  margin-bottom: 4px;
+}
+
+.card-export-options-entry p {
+  margin: 0;
+  font-size: .78rem;
+  line-height: 1.45;
+}
+
+.card-export-options-help {
+  color: #8b96a3;
+}
+
+.card-export-options-entry .card-export-options-summary {
+  margin-top: 7px;
+  color: #d0b281;
+}
+
+.card-export-options-entry > button {
+  flex-shrink: 0;
+}

@@ -132,7 +132,7 @@ describe('card version controls',()=>{
   expect(historyTrigger.closest('.image-viewer-title')?.querySelector('h2')?.textContent).toBe('Pose');
   expect(historyTrigger.textContent).toBe('v1');
   const editGroup=within(viewer).getByRole('button',{name:'Edit image'}).parentElement!;
-  expect(editGroup.nextElementSibling).toBe(within(viewer).getByRole('link',{name:'Download'}));
+  expect(editGroup.nextElementSibling).toBe(within(viewer).getByRole('link',{name:'Download'}).parentElement);
   expect(within(viewer).queryByRole('button',{name:'Regenerate'})).toBeNull();
   fireEvent.click(within(viewer).getByRole('button',{name:'Version history for Pose'}));
   fireEvent.keyDown(screen.getByRole('dialog',{name:'Version history: Pose'}),{key:'Escape'});
