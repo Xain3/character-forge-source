@@ -1,0 +1,15 @@
+.layout-inspect,.layout-editor{margin:24px 0;padding:20px;border:1px solid #3b4652;border-radius:10px;background:#191f26}
+.layout-inspect h3,.layout-editor>h3{margin-bottom:12px}
+.layout-list{display:grid;gap:12px;padding-left:28px}
+.layout-list li{padding:10px;border:1px solid #3b4652;border-radius:8px;overflow-wrap:anywhere}
+.layout-list p{margin:6px 0;white-space:pre-wrap}
+.layout-list pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.layout-draft-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px;margin:16px 0}
+.layout-draft-card{min-width:0}
+.layout-draft-card h3{margin-bottom:14px;overflow-wrap:anywhere}
+.layout-editor>.actions,.layout-editor>button{margin:12px 0}
+.layout-browser{display:grid;grid-template-columns:minmax(200px,280px) minmax(0,1fr);gap:20px;align-items:start;margin-top:20px}
+.layout-template-list{display:grid;gap:8px;min-width:0}
+.layout-template-list button{justify-content:flex-start;text-align:left;overflow-wrap:anywhere}
+.layout-detail{min-width:0}
+@media(max-width:720px){.layout-browser{grid-template-columns:1fr}.layout-inspect,.layout-editor{padding:14px}.layout-manager .actions{align-items:stretch}}

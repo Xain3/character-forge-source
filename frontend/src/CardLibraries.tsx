@@ -1,10 +1,10 @@
 import React, {useEffect, useState} from 'react';
 import {useTranslation} from 'react-i18next';
-import i18n, {formatNumber, InterfaceError} from './i18n';
+import i18n, {InterfaceError} from './i18n';
+export {LayoutTemplates} from './LayoutTemplates';
 
 type Card = {id:string;title:string;parent_id:string|null};
 type Project = {id:string;cards:Card[]};
-type Template = {id:string;name:string;builtin:boolean;card_count:number};
 type SavedCard = {id:string;card:{title:string;provider:string};connection_metadata:{parent_card:{title:string}}|null};
 type Props = {
  project:Project;
@@ -15,20 +15,6 @@ type Props = {
  notify:(message:InterfaceError)=>void;
  showBoard:()=>void;
 };
-
-export function LayoutTemplates({project,busy,api,act,refresh,notify,showBoard}:Props){
- const {t}=useTranslation(undefined,{i18n});
- const [templates,setTemplates]=useState<Template[]>([]),[chosen,setChosen]=useState('basic'),[name,setName]=useState('');
- async function load(){const items:Template[]=await api('/card-templates');setTemplates(items);}
- useEffect(()=>{void act(load);},[]);
- return <section className="template-controls">
-  <h2>{t('components.layouts.heading')}</h2>
-  <p className="muted">{t('components.layouts.explanation')}</p>
-  <label>{t('components.layouts.choose')}<select value={chosen} onChange={e=>setChosen(e.target.value)}>{templates.map(template=><option value={template.id} key={template.id}>{t('components.layouts.option',{name:template.builtin&&template.id==='basic'?t('components.layouts.basic'):template.name,count:template.card_count,formattedCount:formatNumber(template.card_count)})}</option>)}</select></label>
-  <div className="actions"><button type="button" className="primary" disabled={busy||!templates.some(t=>t.id===chosen)} onClick={()=>void act(async()=>{await api('/projects/'+project.id+'/card-templates/'+chosen,'POST');await refresh();notify(new InterfaceError('components.layouts.added'));showBoard();})}>{t('components.layouts.add')}</button>{templates.some(t=>t.id===chosen&&!t.builtin)&&<button type="button" className="danger" disabled={busy} onClick={()=>{if(window.confirm(t('components.layouts.confirmDelete')))void act(async()=>{await api('/card-templates/'+chosen,'DELETE');await load();setChosen('basic');});}}>{t('components.layouts.delete')}</button>}</div>
-  <form onSubmit={e=>{e.preventDefault();void act(async()=>{const saved:Template=await api('/card-templates','POST',{name,project_id:project.id});await load();setChosen(saved.id);setName('');notify(new InterfaceError('components.layouts.saved'));});}}><label>{t('components.layouts.saveCurrent')}<input value={name} onChange={e=>setName(e.target.value)} maxLength={120} required placeholder={t('components.layouts.name')}/></label><button type="submit" disabled={busy||!project.cards.length||!name.trim()}>{t('components.layouts.save')}</button></form>
- </section>;
-}
 
 export function SavedCards({project,busy,api,act,refresh,notify,showBoard}:Props){
  const {t}=useTranslation(undefined,{i18n});

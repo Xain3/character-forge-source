@@ -354,6 +354,35 @@ describe('character workspace',()=>{
   await screen.findByRole('heading',{name:'Copied pose'});
   expect(requests.some(r=>r.url==='/api/projects/p/card-templates/saved'&&r.method==='POST')).toBe(true);
  });
+ it('protects layout drafts when leaving the tab or switching characters',async()=>{
+  const detail={id:'basic',name:'Basic',builtin:true,card_count:0,revision:1,cards:[],revisions:[{revision:1,cards:[]}]};
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+   let data:any={};
+   if(url==='/api/presets')data={};
+   else if(url==='/api/workflows'||url==='/api/providers'||url==='/api/saved-cards')data=[];
+   else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null};
+   else if(url==='/api/projects')data=[{id:'p',name:'Thalia'},{id:'q',name:'Other'}];
+   else if(url==='/api/projects/p')data={id:'p',name:'Thalia',instructions:'',cards:[],assets:[],runs:[]};
+   else if(url==='/api/projects/q')data={id:'q',name:'Other',instructions:'',cards:[],assets:[],runs:[]};
+   else if(url==='/api/card-templates')data=[detail];
+   else if(url==='/api/card-templates/basic')data=detail;
+   return {ok:true,json:async()=>data};
+  }));
+  const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
+  render(<App/>);
+  await screen.findByRole('heading',{name:'Thalia'});
+  fireEvent.click(screen.getByRole('button',{name:'Layout templates'}));
+  fireEvent.click(await screen.findByRole('button',{name:'New blank draft'}));
+  fireEvent.change(screen.getByLabelText('Draft name'),{target:{value:'Unsaved'}});
+  fireEvent.click(screen.getByRole('button',{name:'Saved cards'}));
+  expect((screen.getByLabelText('Draft name') as HTMLInputElement).value).toBe('Unsaved');
+  await waitFor(()=>expect((screen.getByRole('button',{name:'New blank draft'}) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole('button',{name:'O Other'}));
+  await waitFor(()=>expect(confirm).toHaveBeenCalledTimes(2));
+  expect(screen.getByRole('heading',{name:'Thalia'})).toBeTruthy();
+  expect((screen.getByLabelText('Draft name') as HTMLInputElement).value).toBe('Unsaved');
+ });
  it('saves individual cards with an explicit connection choice and adds them unconnected',async()=>{
   const cards=[{id:'a',title:'Parent',prompt:'Parent',provider:'openai',parameters:{},workflow_id:null,parent_id:null},{id:'b',title:'Child',prompt:'Child',provider:'openai',parameters:{},workflow_id:null,parent_id:'a'}];
   let saved:{id:string;card:typeof cards[number];connection_metadata:{parent_card:{title:string}}|null}[]=[];
