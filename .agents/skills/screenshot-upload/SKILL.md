@@ -39,9 +39,22 @@ key, and do not leave credential files in the workspace.
 ## Local sessions
 
 If an authenticated user has permission to impersonate the service account,
-use `BUCKET_NAME` and `SERVICE_ACCOUNT_EMAIL` from the environment:
+use `BUCKET_NAME` and `SERVICE_ACCOUNT_EMAIL` from the environment. From the
+repository root, load `.env.gcloud` if present; its values override any
+existing environment variables. Only source a file you trust, as it is shell
+code. The file is git-ignored and must not contain credentials or keys.
 
 ```sh
+set +x
+set -eu
+if [ -f .env.gcloud ]; then
+  . ./.env.gcloud
+fi
+: "${BUCKET_NAME:?BUCKET_NAME must be set}"
+: "${SERVICE_ACCOUNT_EMAIL:?SERVICE_ACCOUNT_EMAIL must be set}"
+: "${SCREENSHOT_PATH:?SCREENSHOT_PATH must be set}"
+: "${SCREENSHOT_NAME:?SCREENSHOT_NAME must be set}"
+
 gcloud storage ls "gs://${BUCKET_NAME}/" \
   --impersonate-service-account="$SERVICE_ACCOUNT_EMAIL"
 gcloud storage cp --if-generation-match=0 "$SCREENSHOT_PATH" \
