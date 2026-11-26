@@ -31,7 +31,7 @@ function possibleParent(cards:DraftCard[],child:string,parent:string){
 export function LayoutTemplates({project,busy,api,act,refresh,notify,showBoard,workflows=[],models=[],onDirtyChange,openaiDefaults,countPlacement='right'}:Props){
  const {t}=useTranslation(undefined,{i18n});
  const [templates,setTemplates]=useState<Template[]>([]),[chosen,setChosen]=useState('basic'),[detail,setDetail]=useState<Detail|null>(null),[revision,setRevision]=useState<number|null>(null);
- const [draft,setDraft]=useState<Draft|null>(null),[savedCards,setSavedCards]=useState<{id:string;card:Card}[]>([]),[savedId,setSavedId]=useState(''),[name,setName]=useState(''),[validation,setValidation]=useState('');
+ const [draft,setDraft]=useState<Draft|null>(null),[savedCards,setSavedCards]=useState<{id:string;card:Card}[]>([]),[savedId,setSavedId]=useState(''),[validation,setValidation]=useState('');
  const [savingDraft,setSavingDraft]=useState(false);
  const [filter,setFilter]=useState('');
  useEffect(()=>{onDirtyChange?.(!!draft?.dirty);return ()=>onDirtyChange?.(false);},[draft?.dirty,onDirtyChange]);
@@ -132,6 +132,5 @@ export function LayoutTemplates({project,busy,api,act,refresh,notify,showBoard,w
   </section>}
   </div></div>
   {!detail&&draftEditor}
-  <form onSubmit={e=>{e.preventDefault();if(!discard())return;void act(async()=>{const saved:Template=await api('/card-templates','POST',{name,project_id:project.id});await load();setDraft(null);setFilter('');setChosen(saved.id);setName('');notify(new InterfaceError('components.layouts.saved'));});}}><label>{t('components.layouts.saveCurrent')}<input value={name} onChange={e=>setName(e.target.value)} maxLength={120} required placeholder={t('components.layouts.name')}/></label><button type="submit" disabled={busy||!project.cards.length||!name.trim()}>{t('components.layouts.save')}</button></form>
  </section>;
 }

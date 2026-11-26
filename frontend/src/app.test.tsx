@@ -370,19 +370,24 @@ describe('character workspace',()=>{
    else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null};
    else if(url==='/api/projects')data=[{id:'p',name:'Thalia'}];
    else if(url==='/api/projects/p')data={id:'p',name:'Thalia',instructions:'',cards,assets:[],runs:[]};
-   else if(url==='/api/card-templates'&&method==='POST'){data={id:'saved',name:body.name,builtin:false,card_count:1};templates.push(data);}
+   else if(url==='/api/projects/p/cards/batch-template'&&method==='POST'){data={id:'saved',name:body.name,builtin:false,card_count:1};templates.push(data);}
    else if(url==='/api/card-templates')data=templates;
    else if(url==='/api/projects/p/card-templates/saved'){cards.push({...cards[0],id:'b',title:'Copied pose'});data=[];}
    return {ok:true,json:async()=>data};
   }));
   render(<App/>);
   await screen.findByRole('heading',{name:'Thalia'});
+  fireEvent.click(screen.getByLabelText('Select Pose'));
+  fireEvent.click(screen.getByRole('button',{name:'Selected card actions'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Save cards as new template'}));
+  fireEvent.change(screen.getByLabelText('Template name'),{target:{value:'My cards'}});
+  fireEvent.click(screen.getByRole('button',{name:'Save template'}));
+  await waitFor(()=>expect(requests.find(r=>r.url==='/api/projects/p/cards/batch-template'&&r.method==='POST')?.body).toEqual({name:'My cards',card_ids:['a'],parent_policy:'require_selected'}));
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
   fireEvent.click(screen.getByRole('button',{name:'Layout templates'}));
   expect(await screen.findByRole('button',{name:'Basic (8 cards)'})).toBeTruthy();
-  fireEvent.change(screen.getByLabelText('Save current cards as a layout template'),{target:{value:'My cards'}});
-  fireEvent.click(screen.getByRole('button',{name:'Save template'}));
-  await waitFor(()=>expect(screen.getByRole('button',{name:'My cards (1 card)'}).getAttribute('aria-current')).toBe('true'));
-  expect(requests.find(r=>r.url==='/api/card-templates'&&r.method==='POST')?.body).toEqual({name:'My cards',project_id:'p'});
+  expect(screen.queryByLabelText('Save current cards as a layout template')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'My cards (1 card)'}));
   fireEvent.click(screen.getByRole('button',{name:'Add template cards'}));
   await screen.findByRole('heading',{name:'Copied pose'});
   expect(requests.some(r=>r.url==='/api/projects/p/card-templates/saved'&&r.method==='POST')).toBe(true);
