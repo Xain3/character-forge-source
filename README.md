@@ -49,6 +49,23 @@ Alternatively, run `make build` or `.venv/bin/python common/scripts/studio.py` t
 
 For frontend development, run `npm run dev` in `frontend/`; its `/api` proxy connects to port 8000. Restart FastAPI after a production frontend build if it was started before `dist/` existed.
 
+## Theme colors
+
+Shared theme colors are defined in `:root` in
+[`frontend/src/palette.css`](frontend/src/palette.css), imported by
+[`frontend/src/style.css`](frontend/src/style.css), in two layers:
+
+- `--palette-*` primitives contain literal colors, grouped into charcoal, gold,
+  sand, coral, sage, and translucent shades. Shade numbers increase toward darker
+  colors; they identify the existing shades, not a standardized color scale.
+- `--color-*` semantic tokens reference those primitives for interface roles
+  such as surfaces, text, borders, and status colors. Component styles should
+  use semantic tokens rather than primitives.
+
+Change a primitive to update every semantic token referencing that shade, or
+remap a semantic token to change only that role. Component-specific colors that
+have not been tokenized remain in their stylesheets.
+
 ## Localization
 
 The frontend interface uses i18next. Catalogs are grouped by language under

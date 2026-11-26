@@ -24,10 +24,10 @@
 .generation-version {
   display: inline-block;
   padding: 3px 7px;
-  border: 1px solid #536274;
+  border: 1px solid var(--color-border-emphasis);
   border-radius: 4px;
-  background: #11161ed9;
-  color: #e5e8ea;
+  background: var(--color-generation-overlay);
+  color: var(--color-text-primary);
   font-size: .75rem;
   line-height: 1.2;
 }
@@ -81,12 +81,12 @@
 }
 
 .card-export-options-help {
-  color: #8b96a3;
+  color: var(--color-text-muted);
 }
 
 .card-export-options-entry .card-export-options-summary {
   margin-top: 7px;
-  color: #d0b281;
+  color: var(--color-accent-muted);
 }
 
 .card-export-options-entry > button {
