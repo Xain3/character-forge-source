@@ -105,7 +105,7 @@ export function GenerationControls({title,runs,imageId,busy,onGenerate,onEdit}:P
    {error&&<div role="alert" className="alert">{interfaceError(error.value,'components.generation.startFailed')}</div>}
    <form onSubmit={e=>{e.preventDefault();void submit();}}>
     {dialog==='edit'&&<label>{t('components.generation.instructions')}<textarea autoFocus required rows={4} value={feedback} onChange={e=>setFeedback(e.target.value)} placeholder={t('components.generation.instructionsPlaceholder')}/></label>}
-    <div className="modal-actions"><button type="button" autoFocus={dialog==='generate'} disabled={pending} onClick={close}>{t('common.cancel')}</button><button className="primary" disabled={pending||busy||(dialog==='edit'&&(!source||!feedback.trim()))}>{t(dialog==='generate'?'components.generation.startSeries':'components.generation.applyEdit')}</button></div>
+    <div className="form-actions"><button type="button" autoFocus={dialog==='generate'} disabled={pending} onClick={close}>{t('common.cancel')}</button><button className="primary" disabled={pending||busy||(dialog==='edit'&&(!source||!feedback.trim()))}>{t(dialog==='generate'?'components.generation.startSeries':'components.generation.applyEdit')}</button></div>
    </form>
   </section></div>,document.body)}
  </>;

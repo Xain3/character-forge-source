@@ -87,7 +87,7 @@ export function CharacterLibrary({characters,activeId,busy,onOpen,onAction,loadT
    {dialog?<form onSubmit={event=>{event.preventDefault();void submit();}}>
     <p>{t(`workspace.characterActionHelp.${dialog.action}`,{name:dialog.character.name})}</p>
     {dialog.action!=='delete'&&<label>{t('workspace.characterName')}<input autoFocus required value={name} onChange={event=>setName(event.target.value)} /></label>}
-    <div className="modal-actions"><button type="button" disabled={pending} onClick={()=>setDialog(null)}>{t('workspace.cancel')}</button><button className="primary" disabled={pending||busy||(dialog.action!=='delete'&&!name.trim())}>{title}</button></div>
+    <div className="form-actions"><button type="button" disabled={pending} onClick={()=>setDialog(null)}>{t('workspace.cancel')}</button><button className="primary" disabled={pending||busy||(dialog.action!=='delete'&&!name.trim())}>{title}</button></div>
    </form>:<><p>{t('workspace.trashHelp')}</p>{!trash.length&&!pending&&!error&&<p>{t('workspace.trashEmpty')}</p>}<ul className="trash-list">{trash.map(character=><li key={character.id}><span>{character.name}</span><button disabled={pending} onClick={()=>{setError(null);setPending(true);void onRestore(character.id).then(()=>setTrash(items=>items.filter(item=>item.id!==character.id))).catch(setError).finally(()=>setPending(false));}}>{t('workspace.restoreCharacter',{name:character.name})}</button></li>)}</ul></>}
   </section></div>}
  </>;

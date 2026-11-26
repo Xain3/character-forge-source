@@ -219,7 +219,7 @@ describe('character workspace',()=>{
   const otherSettings=within(cardDialog).getByRole('region',{name:'Other settings'});
   const advanced=within(generationSettings).getByText('Advanced',{selector:'summary'});
   const form=cardDialog.querySelector('form')!;
-  expect(form.lastElementChild?.classList.contains('modal-actions')).toBe(true);
+  expect(form.lastElementChild?.classList.contains('form-actions')).toBe(true);
   expect(within(generationSettings).getByLabelText('Message prompt')).toBeTruthy();
   expect(generationSettings.compareDocumentPosition(otherSettings)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   const editExportOptions=within(otherSettings).getByRole('button',{name:'Edit export options'});

@@ -127,7 +127,7 @@ function ExportDialog({id,mode='download',title,options=defaultExportOptions,res
     {mode==='download'&&<p className="muted">{t('imageExport.processingHelp')}</p>}
     {error!==null&&<div role="alert" className="alert">{interfaceError(error,mode==='download'?'imageExport.failed':'workspace.exportOptionsSaveFailed')}</div>}
     {pending&&<p role="status">{t(mode==='download'?'imageExport.pending':'workspace.savingExportOptions')}</p>}
-    <div className="modal-actions"><button type="button" className="image-export-reset" aria-label={mode==='card'?t('workspace.resetToStudioDefault'):undefined} title={mode==='card'?t('workspace.resetToStudioDefault'):undefined} disabled={pending} onClick={()=>reset(mode==='card'?(resetOptions||options):options)}>{t('imageExport.reset')}</button><button type="button" disabled={pending&&mode==='card'} onClick={close}>{t('common.cancel')}</button><button type="submit" className="primary" disabled={pending}>{t(mode==='download'?'imageExport.download':'workspace.saveExportOptions')}</button></div>
+    <div className="form-actions"><button type="button" className="image-export-reset" aria-label={mode==='card'?t('workspace.resetToStudioDefault'):undefined} title={mode==='card'?t('workspace.resetToStudioDefault'):undefined} disabled={pending} onClick={()=>reset(mode==='card'?(resetOptions||options):options)}>{t('imageExport.reset')}</button><button type="button" disabled={pending&&mode==='card'} onClick={close}>{t('common.cancel')}</button><button type="submit" className="primary" disabled={pending}>{t(mode==='download'?'imageExport.download':'workspace.saveExportOptions')}</button></div>
    </form>
   </section>
  </div>,document.body);
