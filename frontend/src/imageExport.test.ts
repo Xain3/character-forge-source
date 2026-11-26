@@ -95,4 +95,9 @@ describe('image export download',()=>{
   await expect(downloadProjectExport('project',{},new AbortController().signal)).rejects.toMatchObject({key:'workspace.projectExportInvalidResponse'});
   expect(URL.createObjectURL).not.toHaveBeenCalled();
  });
+ it('explicitly excludes unassigned assets only when requested',async()=>{
+  vi.mocked(fetch).mockResolvedValue(response('application/zip') as unknown as Response);
+  await downloadProjectExport('p',{pose:options},new AbortController().signal,['other'],['image'],false);
+  expect(JSON.parse(vi.mocked(fetch).mock.calls[0][1]!.body as string)).toEqual({card_options:{pose:options},excluded_card_ids:['other'],included_asset_ids:['image'],include_unassigned:false});
+ });
 });

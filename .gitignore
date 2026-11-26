@@ -9,4 +9,5 @@ frontend/dist/
 data/
 *.db
 .playwright-mcp
-.tmp/
+.tmp/*
+!.tmp/README.md

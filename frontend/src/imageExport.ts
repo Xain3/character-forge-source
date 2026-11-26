@@ -60,11 +60,11 @@ export async function downloadImageExport(id:string,options:ImageExportOptions,s
  }
 }
 
-export async function downloadProjectExport(projectId:string,cardOptions:Record<string,ImageExportOptions>,signal:AbortSignal,excludedCardIds:string[]=[],includedAssetIds?:string[]){
+export async function downloadProjectExport(projectId:string,cardOptions:Record<string,ImageExportOptions>,signal:AbortSignal,excludedCardIds:string[]=[],includedAssetIds?:string[],includeUnassigned=true){
  let response:Response;
  try{
   response=await fetch('/api/projects/'+encodeURIComponent(projectId)+'/export',{
-   method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({card_options:cardOptions,excluded_card_ids:excludedCardIds,included_asset_ids:includedAssetIds}),signal,
+   method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({card_options:cardOptions,excluded_card_ids:excludedCardIds,included_asset_ids:includedAssetIds,...(!includeUnassigned?{include_unassigned:false}:{})}),signal,
   });
  }catch{
   if(signal.aborted)return;

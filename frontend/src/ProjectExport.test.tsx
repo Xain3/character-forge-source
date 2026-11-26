@@ -2,7 +2,7 @@
 import React from 'react';
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
-import {ProjectExport} from './ProjectExport';
+import {ProjectExport,ProjectExportDialog} from './ProjectExport';
 import {defaultExportOptions,downloadProjectExport} from './imageExport';
 
 vi.mock('./imageExport',async importOriginal=>{
@@ -36,6 +36,151 @@ describe('project asset export',()=>{
   expect(vi.mocked(downloadProjectExport).mock.calls[0][1]).toEqual({pose:defaults,portrait:defaults,token:override});
   expect(cards[0]).toEqual({id:'pose',title:'Pose'});
   expect(defaults.format).toBe(format);
+ });
+
+ describe('selected card export',()=>{
+  const saved={...defaultExportOptions,format:'jpeg' as const,max_width:600,quality:71};
+  const defaults={...defaultExportOptions,format:'webp' as const,max_height:900};
+  const cards=[{id:'a',title:'Pose',main_image_id:'old',export_options:saved},{id:'b',title:'Preview'},{id:'c',title:'Other'}];
+  const runs=[
+   {id:'r1',card_id:'a',outputs:['old','new']},
+   {id:'r2',card_id:'b',outputs:['prior']},
+   {id:'r3',card_id:'b',outputs:[],status:'running',preview:'live'},
+   {id:'r4',card_id:'c',outputs:['other']},
+  ];
+  const assets=[
+   {id:'old',name:'Old',role:'output',run_id:'r1'},
+   {id:'new',name:'New',role:'output',run_id:'r1'},
+   {id:'finished',name:'Token',role:'finished',source_id:'old'},
+   {id:'prior',name:'Prior',role:'output',run_id:'r2'},
+   {id:'other',name:'Other',role:'output',run_id:'r4'},
+   {id:'unassigned',name:'Unassigned',role:'finished'},
+  ];
+  function open(){
+   return render(<ProjectExportDialog projectId="p" cards={cards} assets={assets} runs={runs} defaultOptions={defaults} selectedIds={['a','b']} onClose={vi.fn()} onRestoreFocus={vi.fn()}/>);
+  }
+  it('preselects only displayed saved images, allows changes and applies temporary shared overrides',async()=>{
+   open();
+   expect(screen.queryByRole('row',{name:/Other/})).toBeNull();
+   const pose=screen.getByRole('row',{name:/Pose/}),preview=screen.getByRole('row',{name:/Preview/});
+   expect(within(preview).getByText('No image selected')).toBeTruthy();
+   expect((screen.getByLabelText('Pose export format') as HTMLSelectElement).value).toBe('jpeg');
+   expect((screen.getByLabelText('Preview export format') as HTMLSelectElement).value).toBe('webp');
+   fireEvent.click(within(pose).getByText('Versions (1 / 3)'));
+   fireEvent.click(within(preview).getByText('Versions (0 / 1)'));
+   const old=screen.getByRole('checkbox',{name:/Old.*Shown on card/}) as HTMLInputElement;
+   expect(old.checked).toBe(true);
+   expect((screen.getByRole('checkbox',{name:/Prior/}) as HTMLInputElement).checked).toBe(false);
+   fireEvent.click(old);
+   fireEvent.click(screen.getByRole('checkbox',{name:/Token/}));
+   fireEvent.click(screen.getByRole('checkbox',{name:/Prior/}));
+   fireEvent.change(screen.getByLabelText('Shared format'),{target:{value:'png'}});
+   fireEvent.click(screen.getByLabelText('Override size for all cards'));
+   fireEvent.change(screen.getByLabelText('Shared maximum width (px)'),{target:{value:'256'}});
+   fireEvent.click(screen.getByRole('button',{name:'Download ZIP'}));
+   await waitFor(()=>expect(downloadProjectExport).toHaveBeenCalledOnce());
+   expect(vi.mocked(downloadProjectExport).mock.calls[0]).toEqual(['p',{
+    a:{...saved,format:'png',max_width:256,max_height:null},
+    b:{...defaults,format:'png',max_width:256,max_height:null},
+   },expect.any(AbortSignal),['c'],['finished','prior'],false]);
+   expect(saved).toEqual({...defaultExportOptions,format:'jpeg',max_width:600,quality:71});
+  });
+  it('disables per-card size validation when shared size override is active',async()=>{
+   open();
+   const poseWidth=screen.getByLabelText('Maximum width for Pose (px)') as HTMLInputElement;
+   fireEvent.change(poseWidth,{target:{value:'0'}});
+   fireEvent.click(screen.getByLabelText('Override size for all cards'));
+   fireEvent.change(screen.getByLabelText('Shared maximum width (px)'),{target:{value:'512'}});
+   expect(poseWidth.disabled).toBe(true);
+   fireEvent.click(screen.getByRole('button',{name:'Download ZIP'}));
+   await waitFor(()=>expect(downloadProjectExport).toHaveBeenCalledOnce());
+   expect(vi.mocked(downloadProjectExport).mock.calls[0][1]).toEqual({
+    a:{...saved,max_width:512,max_height:null},
+    b:{...defaults,max_width:512,max_height:null},
+   });
+  });
+  it('uses shared format to drive per-card option visibility and enabled states',()=>{
+   open();
+   const previewRow=screen.getByRole('row',{name:/Preview/});
+   fireEvent.click(within(previewRow).getByText('More'));
+   fireEvent.click(within(previewRow).getByLabelText('Lossless WebP (WebP only; ignores quality)'));
+   expect((within(previewRow).getByLabelText(/Lossy quality:/) as HTMLInputElement).disabled).toBe(true);
+   fireEvent.change(screen.getByLabelText('Shared format'),{target:{value:'jpeg'}});
+   if(!within(previewRow).queryByLabelText('JPEG background'))fireEvent.click(within(previewRow).getByText('More'));
+   expect((within(previewRow).getByLabelText(/Lossy quality:/) as HTMLInputElement).disabled).toBe(false);
+   expect(within(previewRow).queryByLabelText('Lossless WebP (WebP only; ignores quality)')).toBeNull();
+   expect(within(previewRow).getByLabelText('JPEG background')).toBeTruthy();
+  });
+  it('disables empty downloads and keeps selections and overrides after an error for retry',async()=>{
+   vi.mocked(downloadProjectExport).mockRejectedValueOnce(new Error('Unavailable image')).mockResolvedValueOnce(undefined);
+   open();
+   fireEvent.click(screen.getByRole('button',{name:'Only latest versions'}));
+   fireEvent.click(screen.getByRole('button',{name:'Only currently shown'}));
+   const pose=screen.getByRole('row',{name:/Pose/});
+   fireEvent.click(within(pose).getByText('Versions (1 / 3)'));
+   fireEvent.click(screen.getByRole('checkbox',{name:/Old/}));
+   expect((screen.getByRole('button',{name:'Download ZIP'}) as HTMLButtonElement).disabled).toBe(true);
+   expect(within(pose).getByText('No image selected')).toBeTruthy();
+   fireEvent.click(screen.getByRole('checkbox',{name:/New/}));
+   fireEvent.change(screen.getByLabelText('Shared format'),{target:{value:'webp'}});
+   fireEvent.click(screen.getByRole('button',{name:'Download ZIP'}));
+   expect((await screen.findByRole('alert')).textContent).toContain('Unavailable image');
+   expect((screen.getByRole('checkbox',{name:/New/}) as HTMLInputElement).checked).toBe(true);
+   expect((screen.getByLabelText('Shared format') as HTMLSelectElement).value).toBe('webp');
+   fireEvent.click(screen.getByRole('button',{name:'Download ZIP'}));
+   await waitFor(()=>expect(downloadProjectExport).toHaveBeenCalledTimes(2));
+   expect(vi.mocked(downloadProjectExport).mock.calls[1][4]).toEqual(['new']);
+  });
+  it('excludes a deselected card and its images from the request',async()=>{
+   open();
+   fireEvent.click(screen.getByText('Versions (0 / 1)'));
+   fireEvent.click(screen.getByRole('checkbox',{name:/Prior/}));
+   fireEvent.click(screen.getByLabelText('Include Pose in export'));
+   fireEvent.click(screen.getByRole('button',{name:'Download ZIP'}));
+   await waitFor(()=>expect(downloadProjectExport).toHaveBeenCalledOnce());
+   const call=vi.mocked(downloadProjectExport).mock.calls[0];
+   expect(call[1]).toEqual({b:defaults});
+   expect(call[3]).toEqual(['a','c']);
+   expect(call[4]).toEqual(['prior']);
+   expect(call[5]).toBe(false);
+  });
+  it('retains a selected image after refresh so the server can report it unavailable and the user can retry',async()=>{
+   vi.mocked(downloadProjectExport).mockRejectedValueOnce(new Error('Unavailable image: old')).mockResolvedValueOnce(undefined);
+   const props={projectId:'p',cards,assets,runs,defaultOptions:defaults,selectedIds:['a','b'],onClose:vi.fn(),onRestoreFocus:vi.fn()};
+   const view=render(<ProjectExportDialog {...props}/>);
+   view.rerender(<ProjectExportDialog {...props} assets={assets.filter(asset=>asset.id!=='old')}/>);
+   fireEvent.click(screen.getByRole('button',{name:'Download ZIP'}));
+   expect((await screen.findByRole('alert')).textContent).toContain('Unavailable image: old');
+   expect(vi.mocked(downloadProjectExport).mock.calls[0][4]).toEqual(['old']);
+   fireEvent.click(screen.getByText('Versions (1 / 3)'));
+   fireEvent.click(screen.getByRole('checkbox',{name:/Old/}));
+   fireEvent.click(screen.getByRole('checkbox',{name:/New/}));
+   fireEvent.click(screen.getByRole('button',{name:'Download ZIP'}));
+   await waitFor(()=>expect(downloadProjectExport).toHaveBeenCalledTimes(2));
+   expect(vi.mocked(downloadProjectExport).mock.calls[1][4]).toEqual(['new']);
+  });
+  it('reconciles added and deleted cards while retaining deleted-card images for retry',async()=>{
+   vi.mocked(downloadProjectExport).mockRejectedValueOnce(new Error('Unavailable image: old')).mockResolvedValueOnce(undefined);
+   const props={projectId:'p',cards,assets,runs,defaultOptions:defaults,selectedIds:['a','b'],onClose:vi.fn(),onRestoreFocus:vi.fn()};
+   const view=render(<ProjectExportDialog {...props}/>);
+   view.rerender(<ProjectExportDialog {...props} cards={[cards[1],cards[2],{id:'d',title:'Added'}]}/>);
+   fireEvent.click(screen.getByRole('button',{name:'Download ZIP'}));
+   expect((await screen.findByRole('alert')).textContent).toContain('Unavailable image: old');
+   const first=vi.mocked(downloadProjectExport).mock.calls[0];
+   expect(first[1]).toEqual({b:defaults});
+   expect(first[3]).toEqual(['c','d']);
+   expect(first[4]).toEqual(['old']);
+   fireEvent.click(screen.getByText('Versions (1 / 3)'));
+   fireEvent.click(screen.getByRole('checkbox',{name:/Old/}));
+   fireEvent.click(screen.getByText('Versions (0 / 1)'));
+   fireEvent.click(screen.getByRole('checkbox',{name:/Prior/}));
+   fireEvent.click(screen.getByRole('button',{name:'Download ZIP'}));
+   await waitFor(()=>expect(downloadProjectExport).toHaveBeenCalledTimes(2));
+   const retry=vi.mocked(downloadProjectExport).mock.calls[1];
+   expect(retry[1]).toEqual({b:defaults});
+   expect(retry[3]).toEqual(['c','d']);
+   expect(retry[4]).toEqual(['prior']);
+  });
  });
  it('uses Original format when no Studio defaults or card override are supplied',()=>{
   render(<ProjectExport projectId="p" cards={[{id:'pose',title:'Pose'}]} assets={[]} runs={[]}/>);
