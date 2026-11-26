@@ -2,6 +2,7 @@
 import React from 'react';
 import {describe,it,expect,vi,afterEach} from 'vitest';
 import {render,screen,fireEvent,waitFor,cleanup,act,within} from '@testing-library/react';
+import '@testing-library/jest-dom/vitest';
 import {App} from './main';
 import diagnosticsI18n from './diagnosticsI18n';
 afterEach(()=>{cleanup();vi.unstubAllGlobals();window.localStorage.clear();});
@@ -95,6 +96,38 @@ describe('character workspace',()=>{
   fireEvent.click(screen.getByRole('button',{name:'Export options'}));
   fireEvent.click(screen.getByRole('menuitem',{name:'Download as…'}));
   expect((screen.getByLabelText('Format') as HTMLSelectElement).value).toBe('webp');
+ });
+ it('saves and restores the template card count position',async()=>{
+  let settings={instructions:'',comfyui_url:'http://localhost:8188',openai_model:null,open_character_on_startup:true,template_count_placement:'right'};
+  const basic={id:'basic',name:'Basic',builtin:true,card_count:0,revision:1,cards:[],revisions:[]};
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options:any={})=>{
+   if(url==='/api/settings'&&options.method==='PUT')settings=JSON.parse(options.body);
+   const data=url==='/api/settings'?settings:url==='/api/presets'?{}:url==='/api/projects'?[{id:'p',name:'Thalia'}]:url==='/api/projects/p'?{id:'p',name:'Thalia',instructions:'',cards:[],assets:[],runs:[]}:url==='/api/card-templates'?[basic]:url==='/api/card-templates/basic'?basic:[];
+   return {ok:true,json:async()=>data};
+  }));
+  const view=render(<App/>);
+  await screen.findByRole('heading',{name:'Thalia'});
+  fireEvent.click(screen.getByRole('button',{name:'Layout templates'}));
+  const list=await screen.findByRole('navigation',{name:'Available templates'});
+  expect(list).not.toHaveClass('count-below');
+  fireEvent.click(screen.getByRole('button',{name:'Settings'}));
+  const dialog=screen.getByRole('dialog',{name:'Studio settings'});
+  fireEvent.change(within(dialog).getByLabelText('Template card count position'),{target:{value:'below'}});
+  fireEvent.submit(dialog.querySelector('form')!);
+  await waitFor(()=>expect(settings.template_count_placement).toBe('below'));
+  await waitFor(()=>expect(list).toHaveClass('count-below'));
+  view.unmount();
+  render(<App/>);
+  await screen.findByRole('heading',{name:'Thalia'});
+  fireEvent.click(screen.getByRole('button',{name:'Layout templates'}));
+  expect(await screen.findByRole('navigation',{name:'Available templates'})).toHaveClass('count-below');
+  fireEvent.click(screen.getByRole('button',{name:'Settings'}));
+  const reopened=screen.getByRole('dialog',{name:'Studio settings'});
+  expect(within(reopened).getByLabelText('Template card count position')).toHaveValue('below');
+  fireEvent.change(within(reopened).getByLabelText('Template card count position'),{target:{value:'right'}});
+  fireEvent.submit(reopened.querySelector('form')!);
+  await waitFor(()=>expect(screen.getByRole('navigation',{name:'Available templates'})).not.toHaveClass('count-below'));
  });
  it('opens and persists export settings for a card from the download menu',async()=>{
   const requests:{url:string;options:any}[]=[];
