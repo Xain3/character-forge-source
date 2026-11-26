@@ -26,10 +26,10 @@
 .image-viewer-toolbar h2 { margin: 0; overflow-wrap: anywhere; }
 .image-viewer-title { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; }
 .image-viewer-title button.generation-version { background: none; border: 0; padding: 3px 0; color: #aeb8c4; }
-.image-viewer-title button.generation-version:hover { color: #e5e8ea; text-decoration: underline; }
+.image-viewer-title button.generation-version:hover { color: var(--color-text-primary); text-decoration: underline; }
 .image-viewer-toolbar .actions { flex-wrap: wrap; }
 .image-viewer-confirm { margin-top: 12px; }
-.image-viewer-image { min-height: 0; overflow: auto; margin-top: 16px; text-align: center; background: #101419; }
+.image-viewer-image { min-height: 0; overflow: auto; margin-top: 16px; text-align: center; background: var(--color-canvas); }
 .image-viewer-image.checkered {
   background-color: #eee;
   background-image: conic-gradient(#bbb 25%, #eee 0 50%, #bbb 0 75%, #eee 0);

@@ -55,7 +55,7 @@ export function SelectedCardActions({selected,cards,busy,onTag,onDelete,onSaveCa
     <button type="button" role="menuitem" onClick={()=>showDialog('template')}><Layers size={15}/>{t('selectedActions.templateTitle')}</button>
     <button type="button" role="menuitem" onClick={()=>showDialog('save')}><Bookmark size={15}/>{t('selectedActions.save')}</button>
     {onDownload&&<button type="button" role="menuitem" onClick={()=>{setOpen(false);onDownload(()=>menu.current?.querySelector('button')?.focus());}}><Download size={15}/>{t('selectedActions.downloadSelected')}</button>}
-    <button type="button" role="menuitem" onClick={()=>showDialog('delete')}><Trash2 size={15}/>{t('selectedActions.deleteSelected')}</button>
+    <button type="button" className="selected-actions-delete" role="menuitem" onClick={()=>showDialog('delete')}><Trash2 size={15}/>{t('selectedActions.deleteSelected')}</button>
    </div>}
   </div>
   {dialog&&<div className="overlay"><section className="modal" role="dialog" aria-modal="true" aria-labelledby="selected-actions-title" onKeyDown={e=>{if(e.key==='Escape'&&!pending)setDialog(null);}}>
