@@ -1,8 +1,13 @@
 .git
 .env*
+!.env.example
 .venv
-frontend/node_modules
+**/node_modules
 frontend/dist
 data
 **/__pycache__
 **/.pytest_cache
+*.pyc
+*.db
+.playwright-mcp
+.tmp/
