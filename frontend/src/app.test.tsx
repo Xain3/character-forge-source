@@ -345,10 +345,10 @@ describe('character workspace',()=>{
   render(<App/>);
   await screen.findByRole('heading',{name:'Thalia'});
   fireEvent.click(screen.getByRole('button',{name:'Layout templates'}));
-  expect(await screen.findByRole('option',{name:'Basic (8 cards)'})).toBeTruthy();
+  expect(await screen.findByRole('button',{name:'Basic (8 cards)'})).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Save current cards as a layout template'),{target:{value:'My cards'}});
   fireEvent.click(screen.getByRole('button',{name:'Save template'}));
-  await waitFor(()=>expect((screen.getByLabelText('Choose template') as HTMLSelectElement).value).toBe('saved'));
+  await waitFor(()=>expect(screen.getByRole('button',{name:'My cards (1 card)'}).getAttribute('aria-current')).toBe('true'));
   expect(requests.find(r=>r.url==='/api/card-templates'&&r.method==='POST')?.body).toEqual({name:'My cards',project_id:'p'});
   fireEvent.click(screen.getByRole('button',{name:'Add template cards'}));
   await screen.findByRole('heading',{name:'Copied pose'});

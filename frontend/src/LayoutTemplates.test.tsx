@@ -10,6 +10,23 @@ const card=(id:string,title:string,parent_id:string|null=null)=>({id,title,promp
 const props={project:{id:'p',cards:[]},busy:false,act:async(fn:()=>Promise<unknown>)=>{await fn();},refresh:vi.fn(),notify:vi.fn(),showBoard:vi.fn(),models:[{id:'model',label:'Model'}],workflows:[{id:'workflow',name:'Workflow'}]};
 
 describe('layout template manager',()=>{
+ it('filters template names while keeping Basic pinned and selection intact',async()=>{
+  const templates=[{id:'custom',name:'Custom Layout',builtin:false,card_count:2},{id:'basic',name:'Basic',builtin:true,card_count:8},{id:'other',name:'Other',builtin:false,card_count:1}];
+  const api=vi.fn(async(path:string)=>path==='/card-templates'?templates:{});
+  render(<LayoutTemplates {...props} api={api}/>);
+  const list=await screen.findByRole('navigation',{name:'Available templates'});
+  await within(list).findByRole('button',{name:'Custom Layout (2 cards)'});
+  expect(within(list).getAllByRole('button')[0]).toHaveAccessibleName('Basic (8 cards)');
+  fireEvent.click(within(list).getByRole('button',{name:'Custom Layout (2 cards)'}));
+  fireEvent.change(within(list).getByRole('searchbox',{name:'Filter templates'}),{target:{value:'  OTHER  '}});
+  expect(within(list).getByRole('button',{name:'Basic (8 cards)'})).toBeInTheDocument();
+  expect(within(list).getByRole('button',{name:'Other (1 card)'})).toBeInTheDocument();
+  expect(within(list).queryByRole('button',{name:'Custom Layout (2 cards)'})).not.toBeInTheDocument();
+  fireEvent.change(within(list).getByRole('searchbox',{name:'Filter templates'}),{target:{value:'nothing'}});
+  expect(within(list).getAllByRole('button')).toHaveLength(1);
+  fireEvent.change(within(list).getByRole('searchbox',{name:'Filter templates'}),{target:{value:''}});
+  expect(within(list).getByRole('button',{name:'Custom Layout (2 cards)'})).toHaveAttribute('aria-current','true');
+ });
  it('inspects revisions, edits a separate copy with connections, and saves a revision',async()=>{
   const first=card('a','First'),second=card('b','Second','a');
   let detail={id:'custom',name:'Custom',builtin:false,card_count:2,revision:2,cards:[first,second],revisions:[{revision:1,cards:[first]},{revision:2,cards:[first,second]}]};

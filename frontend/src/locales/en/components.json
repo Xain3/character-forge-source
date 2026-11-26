@@ -4,7 +4,7 @@
       "basic": "Basic",
       "heading": "Layout templates",
       "explanation": "Browse reusable layouts, or create and revise one independently of this character.",
-      "choose": "Choose template",
+      "filter": "Filter templates",
       "list": "Available templates",
       "option_one": "{{name}} ({{formattedCount}} card)",
       "option_other": "{{name}} ({{formattedCount}} cards)",
