@@ -12,6 +12,10 @@ if [ ! -e "$worktree_root/.env.local" ] && [ -f "$source_root/.env.local" ]; the
     cp -p "$source_root/.env.local" "$worktree_root/.env.local"
 fi
 
+if [ ! -e "$worktree_root/.env.gcloud" ] && [ -f "$source_root/.env.gcloud" ]; then
+    cp -p "$source_root/.env.gcloud" "$worktree_root/.env.gcloud"
+fi
+
 if [ ! -e "$worktree_root/.venv" ] && [ -d "$source_root/.venv" ]; then
     ln -s "$source_root/.venv" "$worktree_root/.venv"
 fi
