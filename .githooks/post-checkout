@@ -1,0 +1,21 @@
+#!/bin/sh
+
+set -eu
+
+worktree_root=$(git rev-parse --show-toplevel)
+source_root=$(git config --local --get charforge.worktreeSource || true)
+
+[ -n "$source_root" ] || exit 0
+[ "$worktree_root" != "$source_root" ] || exit 0
+
+if [ ! -e "$worktree_root/.env.local" ] && [ -f "$source_root/.env.local" ]; then
+    cp -p "$source_root/.env.local" "$worktree_root/.env.local"
+fi
+
+if [ ! -e "$worktree_root/.venv" ] && [ -d "$source_root/.venv" ]; then
+    ln -s "$source_root/.venv" "$worktree_root/.venv"
+fi
+
+if [ ! -e "$worktree_root/frontend/node_modules" ] && [ -d "$source_root/frontend/node_modules" ]; then
+    ln -s "$source_root/frontend/node_modules" "$worktree_root/frontend/node_modules"
+fi
