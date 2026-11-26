@@ -8,8 +8,12 @@ import './saved-cards.css';
 
 export function SavedIndicators({status,count}:{status?:SavedStatus|null;count?:number}){
  const {t}=useTranslation(undefined,{i18n});
- if(count!==undefined)return count>0?<span role="img" className="saved-aggregate" title={t('components.savedHistory.aggregate',{count,number:formatNumber(count)})} aria-label={t('components.savedHistory.aggregate',{count,number:formatNumber(count)})}><GitBranch size={13}/></span>:null;
- return <span className="saved-indicators">{status?.overridden&&<span role="img" className="saved-indicator overrides" title={t('components.savedHistory.overridden')} aria-label={t('components.savedHistory.overridden')}><Pencil size={12}/></span>}{status?.outdated&&<span role="img" className="saved-indicator older" title={t('components.savedHistory.outdated')} aria-label={t('components.savedHistory.outdated')}><History size={12}/></span>}{status?.archived&&<span className="saved-indicator" role="img" title={t('components.savedHistory.archived')} aria-label={t('components.savedHistory.archived')}><GitBranch size={12}/></span>}</span>;
+ if(count!==undefined){
+  const description=t('components.savedHistory.aggregate',{count,number:formatNumber(count)});
+  return count>0?<span role="img" className="saved-aggregate" title={description} aria-label={description}><GitBranch size={13} aria-hidden="true"/></span>:null;
+ }
+ const overridden=t('components.savedHistory.overridden'),outdated=t('components.savedHistory.outdated'),archived=t('components.savedHistory.archived');
+ return <span className="saved-indicators">{status?.overridden&&<span role="img" className="saved-indicator overrides" title={t('components.savedHistory.overriddenTitle')} aria-label={overridden}><Pencil size={12} aria-hidden="true"/></span>}{status?.outdated&&<span role="img" className="saved-indicator older" title={t('components.savedHistory.outdatedTitle')} aria-label={outdated}><History size={12} aria-hidden="true"/></span>}{status?.archived&&<span className="saved-indicator" role="img" title={t('components.savedHistory.archivedTitle')} aria-label={archived}><GitBranch size={12} aria-hidden="true"/></span>}</span>;
 }
 
 type Props={card:SavedCopy;api:LibraryApi;boardCardId?:string;libraryMode?:boolean;templateDraft?:boolean;onClose:()=>void;onApply?:(card:SavedCopy)=>Promise<void>;onSaved:(card:SavedCopy)=>Promise<void>};
