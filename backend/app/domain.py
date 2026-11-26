@@ -144,6 +144,7 @@ class SettingsIn(Strict):
     open_character_on_startup: bool = True
     startup_page: Literal['home', 'last_opened', 'last_edited'] | None = None
     default_export_format: Literal['original', 'png', 'jpeg', 'webp'] = 'original'
+    template_count_placement: Literal['right', 'below'] = 'right'
     @field_validator('openai_model', mode='before')
     @classmethod
     def normalize_model(cls, value):

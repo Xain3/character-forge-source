@@ -33,12 +33,11 @@ describe('component interface localization',()=>{
   ]);
   i18n.addResourceBundle('fr','translation',{components:{layouts:{heading:'Modèles',basic:'Basique',option_one:'{{formattedCount}} carte : {{name}}',option_other:'{{formattedCount}} cartes : {{name}}',confirmDelete:'Supprimer le modèle ?'}}},true,true);
   render(<LayoutTemplates {...libraryProps} api={api}/>);
-  await screen.findByRole('option',{name:'Basic (1 card)'});
+  await screen.findByRole('button',{name:'Basic (1 card)'});
   await changeLanguage('fr');
   expect(screen.getByRole('heading',{name:'Modèles'})).toBeInTheDocument();
-  expect(screen.getByRole('option',{name:'1 carte : Basique'})).toBeInTheDocument();
-  expect(screen.getByRole('option',{name:`${new Intl.NumberFormat('fr').format(2000)} cartes : User {{title}}`})).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('Choose template'),{target:{value:'saved'}});
+  expect(screen.getByRole('button',{name:'1 carte : Basique'})).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:`${new Intl.NumberFormat('fr').format(2000)} cartes : User {{title}}`}));
   const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
   fireEvent.click(screen.getByRole('button',{name:'Delete template'}));
   expect(confirm).toHaveBeenCalledWith('Supprimer le modèle ?');

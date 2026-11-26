@@ -803,6 +803,15 @@ def test_default_export_format_persists_and_validates(client):
     settings['default_export_format'] = 'gif'
     assert client.put('/api/settings', json=settings).status_code == 422
 
+def test_template_count_placement_persists_and_validates(client):
+    settings = client.get('/api/settings').json()
+    assert settings['template_count_placement'] == 'right'
+    settings['template_count_placement'] = 'below'
+    assert client.put('/api/settings', json=settings).status_code == 200
+    assert client.get('/api/settings').json()['template_count_placement'] == 'below'
+    settings['template_count_placement'] = 'invalid'
+    assert client.put('/api/settings', json=settings).status_code == 422
+
 def test_backend_language_is_not_editable_from_studio_settings(client):
     with Session.begin() as s:
         s.add(Record(id='settings', kind='settings', body={'instructions': 'Legacy', 'comfyui_url': 'http://localhost:8188', 'backend_locale': 'en'}))
