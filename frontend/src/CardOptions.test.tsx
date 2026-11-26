@@ -40,8 +40,23 @@ describe('card options',()=>{
   expect((screen.getByRole('button',{name:'Save card'}) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.change(screen.getByLabelText(/Save connection/),{target:{value:'include'}});
   fireEvent.click(screen.getByRole('button',{name:'Save card'}));
-  await waitFor(()=>expect(onSave).toHaveBeenCalledWith(true));
+  await waitFor(()=>expect(onSave).toHaveBeenCalledWith(true,'Child'));
   await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+ });
+ it('prefills the saved name, rejects blank names, and resets cancelled renames',async()=>{
+  const onSave=vi.fn().mockResolvedValue(undefined);
+  render(<CardOptions title="Portrait" hasParent={false} busy={false} onManage={vi.fn()} onDelete={vi.fn()} onSave={onSave}/>);
+  const open=()=>{fireEvent.click(screen.getByRole('button',{name:'Options for Portrait'}));fireEvent.click(screen.getByRole('menuitem',{name:'Save as new card'}));};
+  open();
+  const input=screen.getByLabelText('Saved card name') as HTMLInputElement;
+  expect(input.value).toBe('Portrait');expect(input.maxLength).toBe(120);
+  fireEvent.change(input,{target:{value:'   '}});
+  expect((screen.getByRole('button',{name:'Save as new card'}) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(input,{target:{value:'Cancelled rename'}});
+  fireEvent.click(screen.getByRole('button',{name:'Cancel'}));expect(onSave).not.toHaveBeenCalled();
+  open();expect((screen.getByLabelText('Saved card name') as HTMLInputElement).value).toBe('Portrait');
+  fireEvent.click(screen.getByRole('button',{name:'Save as new card'}));
+  await waitFor(()=>expect(onSave).toHaveBeenCalledWith(false,'Portrait'));
  });
  it('uses the single-card endpoints and clears a deleted card from the selection',async()=>{
   let cards=[{id:'a',title:'Pose',prompt:'',provider:'openai',parameters:{},workflow_id:null,parent_id:null}];
@@ -64,6 +79,8 @@ describe('card options',()=>{
   fireEvent.click(screen.getByLabelText('Select Pose'));
   fireEvent.click(screen.getByRole('button',{name:'Options for Pose'}));
   fireEvent.click(screen.getByRole('menuitem',{name:'Save as new card'}));
+  expect((screen.getByLabelText('Saved card name') as HTMLInputElement).value).toBe('Pose');
+  fireEvent.change(screen.getByLabelText('Saved card name'),{target:{value:'  Reusable portrait  '}});
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Save as new card'}));
   await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
   fireEvent.click(screen.getByRole('button',{name:'Options for Pose'}));
@@ -71,6 +88,6 @@ describe('card options',()=>{
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Delete card'}));
   await waitFor(()=>expect(screen.queryByLabelText('Select Pose')).toBeNull());
   await waitFor(()=>expect((screen.getByRole('button',{name:'Run selected (0)'}) as HTMLButtonElement).disabled).toBe(true));
-  expect(requests).toEqual([{url:'/api/saved-cards',method:'POST',body:{card_id:'a',include_connection:false}},{url:'/api/cards/a',method:'DELETE',body:null}]);
+  expect(requests).toEqual([{url:'/api/saved-cards',method:'POST',body:{card_id:'a',include_connection:false,title:'Reusable portrait'}},{url:'/api/cards/a',method:'DELETE',body:null}]);
  });
 });

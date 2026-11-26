@@ -101,6 +101,11 @@ class TemplateUpdateIn(TemplateDraftIn):
 class SavedCardIn(Strict):
     card_id: str
     include_connection: StrictBool
+    title: str | None = Field(default=None, min_length=1, max_length=120)
+    @field_validator('title', mode='before')
+    @classmethod
+    def normalize_title(cls, value):
+        return value.strip() if isinstance(value, str) else value
 class SavedDraftIn(Strict):
     card: CardIn
     card_id: str | None = None

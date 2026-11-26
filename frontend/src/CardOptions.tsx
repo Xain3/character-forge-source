@@ -13,11 +13,12 @@ type Props = {
  onSaveRevision?:()=>void;
  canRevise?:boolean;
  onDelete:()=>Promise<void>;
- onSave:(includeConnection:boolean)=>Promise<void>;
+ onSave:(includeConnection:boolean,savedTitle:string)=>Promise<void>;
 };
 
 export function CardOptions({title,hasParent,busy,onDelete,onSave,onManage,onSaveRevision,canRevise}:Props){
  const {t}=useTranslation(undefined,{i18n});
+ const [savedTitle,setSavedTitle]=useState(title);
  const [open,setOpen]=useState(false),[dialog,setDialog]=useState<'delete'|'save'|null>(null);
  const [connection,setConnection]=useState<''|'include'|'omit'>(''),[pending,setPending]=useState(false),[error,setError]=useState<{value:unknown}|null>(null);
  const container=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null);
@@ -31,13 +32,13 @@ export function CardOptions({title,hasParent,busy,onDelete,onSave,onManage,onSav
   document.addEventListener('keydown',escape);
   return ()=>{document.removeEventListener('mousedown',dismiss);document.removeEventListener('keydown',escape);};
  },[open]);
- function show(next:'delete'|'save'){setOpen(false);setConnection('');setError(null);setDialog(next);}
+ function show(next:'delete'|'save'){setOpen(false);setConnection('');setSavedTitle(title);setError(null);setDialog(next);}
  function close(){setDialog(null);trigger.current?.focus();}
  async function submit(){
   setError(null);setPending(true);
   try{
    if(dialog==='delete')await onDelete();
-   else if(dialog==='save')await onSave(connection==='include');
+   else if(dialog==='save')await onSave(connection==='include',savedTitle.trim());
    setDialog(null);
   }catch(e){setError({value:e});}
   finally{setPending(false);}
@@ -57,8 +58,9 @@ export function CardOptions({title,hasParent,busy,onDelete,onSave,onManage,onSav
    <p>{t(dialog==='delete'?'cardOptions.deleteDescription':'cardOptions.saveDescription',{title})}</p>
    {error&&<div role="alert" className="alert">{interfaceError(error.value,'cardOptions.updateFailed')}</div>}
    <form onSubmit={e=>{e.preventDefault();void submit();}}>
-    {dialog==='save'&&hasParent&&<label>{t('cardOptions.saveConnection')}<select autoFocus required value={connection} onChange={e=>setConnection(e.target.value as ''|'include'|'omit')}><option value="">{t('cardOptions.chooseSave')}</option><option value="include">{t('cardOptions.connectionMetadata')}</option><option value="omit">{t('cardOptions.withoutConnection')}</option></select><span className="muted">{t('cardOptions.connectionExplanation')}</span></label>}
-    <div className="form-actions"><button type="button" autoFocus={dialog==='delete'||!hasParent} disabled={pending} onClick={close}>{t('common.cancel')}</button><button className={dialog==='delete'?'danger':'primary'} disabled={pending||busy||(dialog==='save'&&hasParent&&!connection)}>{dialog==='delete'?t('cardOptions.delete'):saveLabel}</button></div>
+    {dialog==='save'&&<label>{t('cardOptions.savedName')}<input autoFocus required maxLength={120} value={savedTitle} disabled={pending} onChange={e=>setSavedTitle(e.target.value)}/></label>}
+    {dialog==='save'&&hasParent&&<label>{t('cardOptions.saveConnection')}<select required disabled={pending} value={connection} onChange={e=>setConnection(e.target.value as ''|'include'|'omit')}><option value="">{t('cardOptions.chooseSave')}</option><option value="include">{t('cardOptions.connectionMetadata')}</option><option value="omit">{t('cardOptions.withoutConnection')}</option></select><span className="muted">{t('cardOptions.connectionExplanation')}</span></label>}
+    <div className="form-actions"><button type="button" autoFocus={dialog==='delete'} disabled={pending} onClick={close}>{t('common.cancel')}</button><button className={dialog==='delete'?'danger':'primary'} disabled={pending||busy||(dialog==='save'&&(!savedTitle.trim()||hasParent&&!connection))}>{dialog==='delete'?t('cardOptions.delete'):saveLabel}</button></div>
    </form>
   </section></div>,document.body)}
  </>;

@@ -75,7 +75,8 @@
     "connectionMetadata": "Save connection as metadata only (not functional)",
     "withoutConnection": "Save without connection",
     "connectionExplanation": "Adding a saved card never restores its connection.",
-    "updateFailed": "Could not update this card."
+    "updateFailed": "Could not update this card.",
+    "savedName": "Saved card name"
   },
   "imageViewer": {
     "label": "Image: {{title}}",

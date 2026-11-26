@@ -257,3 +257,28 @@ def test_export_save_returns_current_token_without_bypassing_concurrent_edits(st
     stale_card = client.put('/api/cards/' + cid, json={**content(current),
         'title': 'Overwrite', 'base_version': exported['edit_version']})
     assert stale_card.status_code == 409
+
+
+def test_save_new_card_can_name_the_library_copy_without_renaming_the_working_card(studio):
+    client, _, _ = studio
+    project = new_project(client)
+    parent = new_card(client, project, title='Parent')
+    cid = new_card(client, project, title='Working portrait', parent_id=parent, prompt='Keep the prompt')
+    response = client.post('/api/saved-cards', json={
+        'card_id': cid, 'include_connection': True, 'title': '  Library portrait  '})
+    assert response.status_code == 201
+    saved = response.json()
+    assert saved['card']['title'] == 'Library portrait'
+    assert saved['revisions'][0]['card']['title'] == 'Library portrait'
+    assert saved['connection_metadata']['parent_card']['id'] == parent
+    working = copy(client, project, cid)
+    assert working['title'] == 'Working portrait' and working['parent_id'] == parent
+    assert working['prompt'] == saved['card']['prompt'] == 'Keep the prompt'
+    assert working['saved_source'] == {'saved_card_id': saved['id'], 'revision': 1}
+    added = client.post(f"/api/projects/{project}/saved-cards/{saved['id']}").json()
+    assert added['title'] == 'Library portrait' and added['parent_id'] is None
+    for title in ['', '   ', 'x' * 121]:
+        invalid = client.post('/api/saved-cards', json={
+            'card_id': cid, 'include_connection': False, 'title': title})
+        assert invalid.status_code == 422
+    assert len(client.get('/api/saved-cards').json()) == 1

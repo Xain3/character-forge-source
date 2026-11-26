@@ -78,9 +78,9 @@ export function LayoutTemplates({project,busy,api,act,refresh,notify,showBoard,w
  function changeCard(id:string,patch:Partial<DraftCard>){update(current=>({...current,cards:current.cards.map(card=>card.id===id?{...card,...patch}:card)}));}
  function manageCard(card:DraftCard){try{setEditingCard(parseDraftCard(card));}catch{setValidation(t('components.layouts.invalidJson'));}}
  function statusFor(card:DraftCard){try{return copyStatus(parseDraftCard(card),savedCards.find(item=>item.id===card.saved_source?.saved_card_id));}catch{return copyStatus(card,savedCards.find(item=>item.id===card.saved_source?.saved_card_id));}}
- async function saveSeparate(card:DraftCard,include_connection:boolean){
+ async function saveSeparate(card:DraftCard,include_connection:boolean,savedTitle:string){
   let next:Card;try{next=parseDraftCard(card);}catch{throw new InterfaceError('components.layouts.invalidJson');}
-  const result=await api('/saved-cards/drafts','POST',{card:cardContent(next),include_connection});
+  const result=await api('/saved-cards/drafts','POST',{card:cardContent({...next,title:savedTitle}),include_connection});
   changeCard(card.id,{saved_source:{saved_card_id:result.id,revision:result.revision}});await load();
  }
  function moveCard(cards:DraftCard[],id:string,position:number){
@@ -126,7 +126,7 @@ export function LayoutTemplates({project,busy,api,act,refresh,notify,showBoard,w
       onManage={()=>manageCard(card)} onSaveRevision={()=>manageCard(card)}
       canRevise={!!card.saved_source&&!statusFor(card)?.archived&&!!(statusFor(card)?.overridden||statusFor(card)?.outdated)}
       onDelete={async()=>{update(d=>({...d,cards:d.cards.filter(item=>item.id!==card.id).map(item=>item.parent_id===card.id?{...item,parent_id:null}:item)}));}}
-      onSave={include=>saveSeparate(card,include)}/>
+      onSave={(include,savedTitle)=>saveSeparate(card,include,savedTitle)}/>
      <div className="layout-card-order"><button type="button" className="layout-drag-handle" draggable aria-label={t('components.layouts.dragFor',{title:card.title})} title={t('components.layouts.dragFor',{title:card.title})} onDragStart={event=>{event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',card.id);}}>⠿</button><label>{t('components.layouts.position')}<input key={`${card.id}-${index}`} type="number" min={1} max={draft.cards.length} defaultValue={index+1} aria-label={t('components.layouts.positionFor',{title:card.title})} onBlur={event=>{const position=Number(event.currentTarget.value);if(Number.isInteger(position)&&position>=1&&position<=draft.cards.length){if(position!==index+1)update(d=>({...d,cards:moveCard(d.cards,card.id,position)}));}else event.currentTarget.value=String(index+1);}} onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur();}} /></label></div><button type="button" className="icon layout-remove-card" aria-label={t('components.layouts.removeFor',{title:card.title})} title={t('components.layouts.remove')} onClick={()=>update(d=>({...d,cards:d.cards.filter(item=>item.id!==card.id).map(item=>item.parent_id===card.id?{...item,parent_id:null}:item)}))}>×</button></div>
     <label>{t('components.layouts.cardTitle')}<input maxLength={120} value={card.title} onChange={e=>changeCard(card.id,{title:e.target.value})}/></label>
     <label>{t('components.layouts.prompt')}<textarea rows={3} value={card.prompt} onChange={e=>changeCard(card.id,{prompt:e.target.value})}/></label>

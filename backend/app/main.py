@@ -420,14 +420,15 @@ def save_card(body: SavedCardIn):
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         card = get(s, body.card_id, 'card')
         project = get(s, card.project_id, 'project')
-        saved = save_card_record(s, project, card, body.include_connection)
+        saved = save_card_record(s, project, card, body.include_connection, body.title)
         s.flush()
         return library.detail(saved)
 def card_data(card):
     return CardIn.model_validate({k: v for k, v in card.body.items() if k not in ('cleared_output_ids', 'provenance', 'saved_source')}).model_dump()
 
-def save_card_record(s, project, card, include_connection):
+def save_card_record(s, project, card, include_connection, title=None):
     data = card_data(card)
+    if title is not None: data['title'] = title
     connection = None
     if include_connection and data['parent_id']:
         parent = get(s, data['parent_id'], 'card')

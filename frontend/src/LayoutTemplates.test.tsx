@@ -293,3 +293,31 @@ it('writes saved revisions immediately from a template draft and keeps them afte
  expect(saved.revision).toBe(2);expect(detail.cards[0].prompt).toBe('Linked prompt');
  expect(api.mock.calls.some(([path,method])=>path==='/card-templates/custom'&&method==='PUT')).toBe(false);
 });
+
+
+it('uses the confirmation name for the saved copy of a layout draft card',async()=>{
+ const original=card('a','Portrait');
+ const detail={id:'custom',name:'Custom',builtin:false,card_count:1,revision:1,cards:[original],revisions:[{revision:1,cards:[original]}]};
+ const sources:any[]=[];
+ const api=vi.fn(async(path:string,method?:string,body?:any)=>{
+  if(path==='/card-templates')return [detail];
+  if(path==='/card-templates/custom')return detail;
+  if(path==='/saved-cards?include_archived=true')return sources;
+  if(path==='/saved-cards/drafts'&&method==='POST'){
+   const saved={id:'saved-copy',revision:1,card:body.card,archived:false,revisions:[{revision:1,card:body.card}]};
+   sources.push(saved);return saved;
+  }
+  return {};
+ });
+ render(<LayoutTemplates {...props} api={api}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Custom (1 card)'}));
+ fireEvent.click(await screen.findByRole('button',{name:'Edit layout'}));
+ fireEvent.click(screen.getByRole('button',{name:'Options for Portrait'}));
+ fireEvent.click(screen.getByRole('menuitem',{name:'Save as new card'}));
+ fireEvent.change(screen.getByLabelText('Saved card name'),{target:{value:'  Library portrait  '}});
+ fireEvent.click(screen.getByRole('button',{name:'Save as new card'}));
+ await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+ expect(api).toHaveBeenCalledWith('/saved-cards/drafts','POST',expect.objectContaining({card:expect.objectContaining({title:'Library portrait',prompt:'Portrait prompt'}),include_connection:false}));
+ const editor=screen.getByRole('region',{name:'Layout draft editor'});
+ expect((within(editor).getByLabelText('Card title') as HTMLInputElement).value).toBe('Portrait');
+});
