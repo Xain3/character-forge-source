@@ -1,0 +1,86 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Run generation worker",
+      "type": "process",
+      "command": "make",
+      "args": ["run"],
+      "problemMatcher": [],
+      "presentation": { "reveal": "never" }
+    },
+    {
+      "label": "Build frontend and start API",
+      "type": "process",
+      "command": "make",
+      "args": ["build"],
+      "problemMatcher": [],
+      "presentation": { "reveal": "never" }
+    },
+    {
+      "label": "Start API and worker",
+      "type": "process",
+      "command": "make",
+      "args": ["start"],
+      "problemMatcher": [],
+      "presentation": { "reveal": "never" }
+    },
+    {
+      "label": "Build and start API and worker",
+      "type": "process",
+      "command": "make",
+      "args": ["start-build"],
+      "problemMatcher": [],
+      "presentation": { "reveal": "never" }
+    },
+    {
+      "label": "Stop Character Forge",
+      "type": "process",
+      "command": "make",
+      "args": ["stop"],
+      "problemMatcher": [],
+      "presentation": { "reveal": "never" }
+    },
+    {
+      "label": "Stop everything and restart",
+      "type": "process",
+      "command": "make",
+      "args": ["clean-start"],
+      "problemMatcher": [],
+      "presentation": { "reveal": "never" }
+    },
+    {
+      "label": "Run all tests",
+      "type": "process",
+      "command": "make",
+      "args": ["test"],
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": [],
+      "presentation": { "reveal": "never" }
+    },
+    {
+      "label": "Install Python dependencies",
+      "type": "process",
+      "command": "make",
+      "args": ["install-deps"],
+      "problemMatcher": [],
+      "presentation": { "reveal": "never" }
+    },
+    {
+      "label": "Install frontend dependencies",
+      "type": "process",
+      "command": "make",
+      "args": ["install-deps-node"],
+      "problemMatcher": [],
+      "presentation": { "reveal": "never" }
+    },
+    {
+      "label": "Install all dependencies",
+      "type": "process",
+      "command": "make",
+      "args": ["install-all-deps"],
+      "problemMatcher": [],
+      "presentation": { "reveal": "never" }
+    }
+  ]
+}
