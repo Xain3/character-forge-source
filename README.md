@@ -165,6 +165,14 @@ images are included in the latest-generation shortcut when derived from that
 generation; the shown shortcut selects only the displayed image. These batch choices are not saved;
 images no longer associated with a current card stay unchanged.
 
+On the generation board, select cards and choose **Download selected** from
+the selected-card actions menu to export a single ZIP containing only images
+chosen from those cards. Saved images shown on the cards are preselected; live
+previews are not. You can select other saved outputs or finished images and
+apply shared format and size overrides without changing saved card settings.
+If an image fails to export, the dialog remains open so you can adjust the
+settings or remove that image and retry.
+
 **Download** in the gallery and image viewer uses the card's saved export
 settings, or the Studio default for images without a card override. The Studio
 default format is Original format and can be changed in Studio settings. With
@@ -212,7 +220,8 @@ HTTP entry point is `POST /api/assets/{id}/export`, with JSON fields `format`,
 default to `null`; other defaults are PNG, 90, false, and `#ffffff`.
 The batch endpoint is `POST /api/projects/{id}/export` with per-card export
 settings for included cards in `card_options`, optional `excluded_card_ids`, and
-optional `included_asset_ids` (omitted means all card images). In the export
+optional `included_asset_ids` (omitted means all card images). Set
+`include_unassigned` to `false` to omit images not associated with a card. In the export
 options dialog, uncheck cards to omit their generated and finished images;
 unassigned images remain included unchanged. Both project export endpoints name ZIP downloads
 `<character>_YYYY-MM-DD_HH-MM-SSZ_<count>-cards.zip` (singular `card` for one).
