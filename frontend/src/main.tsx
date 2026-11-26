@@ -252,7 +252,7 @@ const preview=!c.main_image_id&&r?.preview&&!r.outputs.length&&['running','queue
     <button type="button" className="secondary" onClick={()=>openCardExportOptions(card)}>{t('workspace.editExportOptions')}</button>
    </section>
   </section>
-   <div className="modal-actions">{card.id&&<button type="button" className="danger" onClick={()=>void act(async()=>{await api('/cards/'+card.id,'DELETE');await refresh();setModal(null);})}><Trash2 size={16}/>{t('workspace.delete')}</button>}<button type="button" disabled={busy} onClick={()=>setModal(null)}>{t('common.cancel')}</button><button className="primary" disabled={busy}>{t('workspace.saveCard')}</button></div>
+   <div className="form-actions">{card.id&&<button type="button" className="danger" onClick={()=>void act(async()=>{await api('/cards/'+card.id,'DELETE');await refresh();setModal(null);})}><Trash2 size={16}/>{t('workspace.delete')}</button>}<button type="button" disabled={busy} onClick={()=>setModal(null)}>{t('common.cancel')}</button><button className="primary" disabled={busy}>{t('workspace.saveCard')}</button></div>
  </form>}
  {modal==='settings'&&<form onSubmit={e=>{e.preventDefault();void act(async()=>{const saved:StudioSettings=await api('/settings','PUT',settingsDraft);setSettings(saved);setModal(null);setNotice(new InterfaceError('workspace.studioSettingsSaved'));});}}>
   <div className="studio-settings-grid">

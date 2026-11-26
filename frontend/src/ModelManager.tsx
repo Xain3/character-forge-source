@@ -37,6 +37,6 @@ export function ModelManager({models,busy,onSave,onBack}:{models:ManagedModel[];
    <label>{t('modelManager.alias',{model:model.label})}<input value={model.alias} maxLength={120} placeholder={model.label} onChange={event=>update(model.id,{alias:event.target.value})}/></label>
    <label className="model-active"><input type="checkbox" checked={model.active} onChange={event=>update(model.id,{active:event.target.checked})}/> {t('modelManager.active')}</label>
   </section>;})}</div>
-  <div className="modal-actions"><button type="button" className="secondary" disabled={busy} onClick={onBack}>{t('modelManager.back')}</button><button className="primary" disabled={busy}>{t('modelManager.save')}</button></div>
+  <div className="form-actions"><button type="button" className="secondary" disabled={busy} onClick={onBack}>{t('modelManager.back')}</button><button className="primary" disabled={busy}>{t('modelManager.save')}</button></div>
  </form>;
 }

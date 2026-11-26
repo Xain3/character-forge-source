@@ -52,7 +52,7 @@ export function CardOptions({title,hasParent,busy,onDelete,onSave}:Props){
    {error&&<div role="alert" className="alert">{interfaceError(error.value,'cardOptions.updateFailed')}</div>}
    <form onSubmit={e=>{e.preventDefault();void submit();}}>
     {dialog==='save'&&hasParent&&<label>{t('cardOptions.saveConnection')}<select autoFocus required value={connection} onChange={e=>setConnection(e.target.value as ''|'include'|'omit')}><option value="">{t('cardOptions.chooseSave')}</option><option value="include">{t('cardOptions.connectionMetadata')}</option><option value="omit">{t('cardOptions.withoutConnection')}</option></select><span className="muted">{t('cardOptions.connectionExplanation')}</span></label>}
-    <div className="modal-actions"><button type="button" autoFocus={dialog==='delete'||!hasParent} disabled={pending} onClick={close}>{t('common.cancel')}</button><button className={dialog==='delete'?'danger':'primary'} disabled={pending||busy||(dialog==='save'&&hasParent&&!connection)}>{t(dialog==='delete'?'cardOptions.delete':'cardOptions.save')}</button></div>
+    <div className="form-actions"><button type="button" autoFocus={dialog==='delete'||!hasParent} disabled={pending} onClick={close}>{t('common.cancel')}</button><button className={dialog==='delete'?'danger':'primary'} disabled={pending||busy||(dialog==='save'&&hasParent&&!connection)}>{t(dialog==='delete'?'cardOptions.delete':'cardOptions.save')}</button></div>
    </form>
   </section></div>,document.body)}
  </>;

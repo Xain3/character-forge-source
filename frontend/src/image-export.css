@@ -14,4 +14,3 @@ main .gallery > article > img{border-radius:9px 9px 0 0}
 .image-export input[type=color]{height:42px;padding:4px}
 .image-export .alert{position:static;transform:none;max-width:none;margin:12px 0}
 .image-export :focus-visible{outline:2px solid var(--color-focus);outline-offset:3px}
-.image-export .modal-actions{margin-top:24px}

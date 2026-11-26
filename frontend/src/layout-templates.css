@@ -29,7 +29,6 @@
 .layout-add-card strong{font-size:.85rem;font-weight:500}
 .layout-add-saved{margin:14px 0}
 .layout-add-saved summary{cursor:pointer;color:var(--color-text-muted);font-size:.85rem}
-.layout-save-actions{justify-content:flex-end;margin-top:16px}
 .layout-browser{display:grid;grid-template-columns:minmax(200px,280px) minmax(0,1fr);gap:20px;align-items:start;margin-top:20px}
 .layout-template-list{display:grid;gap:8px;min-width:0}
 .layout-template-list button{justify-content:flex-start;text-align:left;overflow-wrap:anywhere}

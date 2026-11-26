@@ -194,7 +194,7 @@ export function ProjectExportDialog({projectId,cards:currentCards,assets:current
      </table></fieldset></>:<p className="project-export-empty">{t('workspace.projectExportNoCards')}</p>}
     {error!==null&&<div role="alert" className="alert">{interfaceError(error,'workspace.projectExportFailed')}</div>}
     {pending&&<p role="status">{t('workspace.projectExportPending')}</p>}
-    <div className="modal-actions"><button type="button" disabled={pending} onClick={close}>{t('common.cancel')}</button><button type="submit" className="primary" disabled={pending||selectedMode&&!cards.some(card=>!excludedCardIds.includes(card.id)&&(grouped.get(card.id)||[]).some(item=>includedAssetIds.includes(item.asset.id)))}>{t(selectedMode?'workspace.selectedExportDownload':'workspace.exportAssetsAsAction')}</button></div>
+    <div className="form-actions"><button type="button" disabled={pending} onClick={close}>{t('common.cancel')}</button><button type="submit" className="primary" disabled={pending||selectedMode&&!cards.some(card=>!excludedCardIds.includes(card.id)&&(grouped.get(card.id)||[]).some(item=>includedAssetIds.includes(item.asset.id)))}>{t(selectedMode?'workspace.selectedExportDownload':'workspace.exportAssetsAsAction')}</button></div>
    </form>
   </section>
  </div>,document.body);

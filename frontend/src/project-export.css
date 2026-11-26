@@ -8,7 +8,6 @@
 .project-export-dialog.modal{width:min(980px,94vw);overflow:auto}
 .project-export-dialog .modal-heading{margin-bottom:12px}
 .project-export-dialog fieldset{border:0;padding:0;margin:0;min-width:0;min-height:0}
-.project-export-dialog .modal-actions{margin-top:24px}
 .project-export-dialog .alert{position:static;transform:none;max-width:none;margin:12px 0}
 .project-export-dialog :focus-visible{outline:2px solid var(--color-focus);outline-offset:3px}
 .project-export-shortcuts{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
