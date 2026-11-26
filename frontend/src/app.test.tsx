@@ -2,6 +2,7 @@
 import React from 'react';
 import {describe,it,expect,vi,afterEach} from 'vitest';
 import {render,screen,fireEvent,waitFor,cleanup,act,within} from '@testing-library/react';
+import '@testing-library/jest-dom/vitest';
 import {App} from './main';
 import diagnosticsI18n from './diagnosticsI18n';
 afterEach(()=>{cleanup();vi.unstubAllGlobals();window.localStorage.clear();});
@@ -95,6 +96,38 @@ describe('character workspace',()=>{
   fireEvent.click(screen.getByRole('button',{name:'Export options'}));
   fireEvent.click(screen.getByRole('menuitem',{name:'Download as…'}));
   expect((screen.getByLabelText('Format') as HTMLSelectElement).value).toBe('webp');
+ });
+ it('saves and restores the template card count position',async()=>{
+  let settings={instructions:'',comfyui_url:'http://localhost:8188',openai_model:null,open_character_on_startup:true,template_count_placement:'right'};
+  const basic={id:'basic',name:'Basic',builtin:true,card_count:0,revision:1,cards:[],revisions:[]};
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options:any={})=>{
+   if(url==='/api/settings'&&options.method==='PUT')settings=JSON.parse(options.body);
+   const data=url==='/api/settings'?settings:url==='/api/presets'?{}:url==='/api/projects'?[{id:'p',name:'Thalia'}]:url==='/api/projects/p'?{id:'p',name:'Thalia',instructions:'',cards:[],assets:[],runs:[]}:url==='/api/card-templates'?[basic]:url==='/api/card-templates/basic'?basic:[];
+   return {ok:true,json:async()=>data};
+  }));
+  const view=render(<App/>);
+  await screen.findByRole('heading',{name:'Thalia'});
+  fireEvent.click(screen.getByRole('button',{name:'Layout templates'}));
+  const list=await screen.findByRole('navigation',{name:'Available templates'});
+  expect(list).not.toHaveClass('count-below');
+  fireEvent.click(screen.getByRole('button',{name:'Settings'}));
+  const dialog=screen.getByRole('dialog',{name:'Studio settings'});
+  fireEvent.change(within(dialog).getByLabelText('Template card count position'),{target:{value:'below'}});
+  fireEvent.submit(dialog.querySelector('form')!);
+  await waitFor(()=>expect(settings.template_count_placement).toBe('below'));
+  await waitFor(()=>expect(list).toHaveClass('count-below'));
+  view.unmount();
+  render(<App/>);
+  await screen.findByRole('heading',{name:'Thalia'});
+  fireEvent.click(screen.getByRole('button',{name:'Layout templates'}));
+  expect(await screen.findByRole('navigation',{name:'Available templates'})).toHaveClass('count-below');
+  fireEvent.click(screen.getByRole('button',{name:'Settings'}));
+  const reopened=screen.getByRole('dialog',{name:'Studio settings'});
+  expect(within(reopened).getByLabelText('Template card count position')).toHaveValue('below');
+  fireEvent.change(within(reopened).getByLabelText('Template card count position'),{target:{value:'right'}});
+  fireEvent.submit(reopened.querySelector('form')!);
+  await waitFor(()=>expect(screen.getByRole('navigation',{name:'Available templates'})).not.toHaveClass('count-below'));
  });
  it('opens and persists export settings for a card from the download menu',async()=>{
   const requests:{url:string;options:any}[]=[];
@@ -337,22 +370,115 @@ describe('character workspace',()=>{
    else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null};
    else if(url==='/api/projects')data=[{id:'p',name:'Thalia'}];
    else if(url==='/api/projects/p')data={id:'p',name:'Thalia',instructions:'',cards,assets:[],runs:[]};
-   else if(url==='/api/card-templates'&&method==='POST'){data={id:'saved',name:body.name,builtin:false,card_count:1};templates.push(data);}
+   else if(url==='/api/projects/p/cards/batch-template'&&method==='POST'){data={id:'saved',name:body.name,builtin:false,card_count:1};templates.push(data);}
    else if(url==='/api/card-templates')data=templates;
+   else if(url==='/api/card-templates/basic')data={...templates[0],revision:1,cards:[],revisions:[]};
+   else if(url==='/api/card-templates/saved')data={...templates[1],revision:1,cards:[cards[0]],revisions:[{revision:1,cards:[cards[0]]}]};
    else if(url==='/api/projects/p/card-templates/saved'){cards.push({...cards[0],id:'b',title:'Copied pose'});data=[];}
    return {ok:true,json:async()=>data};
   }));
   render(<App/>);
   await screen.findByRole('heading',{name:'Thalia'});
-  fireEvent.click(screen.getByRole('button',{name:'Layout templates'}));
-  expect(await screen.findByRole('option',{name:'Basic (8 cards)'})).toBeTruthy();
-  fireEvent.change(screen.getByLabelText('Save current cards as a layout template'),{target:{value:'My cards'}});
+  fireEvent.click(screen.getByLabelText('Select Pose'));
+  fireEvent.click(screen.getByRole('button',{name:'Selected card actions'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Save cards as new template'}));
+  fireEvent.change(screen.getByLabelText('Template name'),{target:{value:'My cards'}});
   fireEvent.click(screen.getByRole('button',{name:'Save template'}));
-  await waitFor(()=>expect((screen.getByLabelText('Choose template') as HTMLSelectElement).value).toBe('saved'));
-  expect(requests.find(r=>r.url==='/api/card-templates'&&r.method==='POST')?.body).toEqual({name:'My cards',project_id:'p'});
+  await waitFor(()=>expect(requests.find(r=>r.url==='/api/projects/p/cards/batch-template'&&r.method==='POST')?.body).toEqual({name:'My cards',card_ids:['a'],parent_policy:'require_selected'}));
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+  fireEvent.click(screen.getByRole('button',{name:'Layout templates'}));
+  expect(await screen.findByRole('button',{name:'Basic (8 cards)'})).toBeTruthy();
+  expect(screen.queryByLabelText('Save current cards as a layout template')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'My cards (1 card)'}));
+  await screen.findByText('Pose prompt');
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Add template cards'})).toBeEnabled());
   fireEvent.click(screen.getByRole('button',{name:'Add template cards'}));
   await screen.findByRole('heading',{name:'Copied pose'});
   expect(requests.some(r=>r.url==='/api/projects/p/card-templates/saved'&&r.method==='POST')).toBe(true);
+ });
+ it('protects layout drafts when leaving the tab or switching characters',async()=>{
+  const detail={id:'basic',name:'Basic',builtin:true,card_count:0,revision:1,cards:[],revisions:[{revision:1,cards:[]}]};
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+   let data:any={};
+   if(url==='/api/presets')data={};
+   else if(url==='/api/workflows'||url==='/api/providers'||url==='/api/saved-cards')data=[];
+   else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null};
+   else if(url==='/api/projects')data=[{id:'p',name:'Thalia'},{id:'q',name:'Other'}];
+   else if(url==='/api/projects/p')data={id:'p',name:'Thalia',instructions:'',cards:[],assets:[],runs:[]};
+   else if(url==='/api/projects/q')data={id:'q',name:'Other',instructions:'',cards:[],assets:[],runs:[]};
+   else if(url==='/api/card-templates')data=[detail];
+   else if(url==='/api/card-templates/basic')data=detail;
+   return {ok:true,json:async()=>data};
+  }));
+  const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
+  render(<App/>);
+  await screen.findByRole('heading',{name:'Thalia'});
+  fireEvent.click(screen.getByRole('button',{name:'Layout templates'}));
+  fireEvent.click(await screen.findByRole('button',{name:'New blank draft'}));
+  fireEvent.change(screen.getByLabelText('Draft name'),{target:{value:'Unsaved'}});
+  fireEvent.click(screen.getByRole('button',{name:'Saved cards'}));
+  expect((screen.getByLabelText('Draft name') as HTMLInputElement).value).toBe('Unsaved');
+  await waitFor(()=>expect((screen.getByRole('button',{name:'New blank draft'}) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole('button',{name:'O Other'}));
+  await waitFor(()=>expect(confirm).toHaveBeenCalledTimes(2));
+  expect(screen.getByRole('heading',{name:'Thalia'})).toBeTruthy();
+  expect((screen.getByLabelText('Draft name') as HTMLInputElement).value).toBe('Unsaved');
+ });
+ it('protects a layout draft when storage refresh tries to navigate home',async()=>{
+  const detail={id:'basic',name:'Basic',builtin:true,card_count:0,revision:1,cards:[],revisions:[{revision:1,cards:[]}]};
+  let projectExists=true;
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+   let data:any={};
+   if(url==='/api/presets')data={};
+   else if(url==='/api/workflows'||url==='/api/providers'||url==='/api/saved-cards')data=[];
+   else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:true};
+   else if(url==='/api/projects')data=projectExists?[{id:'p',name:'Thalia'}]:[];
+   else if(url==='/api/projects/p')data={id:'p',name:'Thalia',instructions:'',cards:[],assets:[],runs:[]};
+   else if(url==='/api/card-templates')data=[detail];
+   else if(url==='/api/card-templates/basic')data=detail;
+   return {ok:true,json:async()=>data};
+  }));
+  const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
+  render(<App/>);
+  await screen.findByRole('heading',{name:'Thalia'});
+  fireEvent.click(screen.getByRole('button',{name:'Layout templates'}));
+  fireEvent.click(await screen.findByRole('button',{name:'New blank draft'}));
+  fireEvent.change(screen.getByLabelText('Draft name'),{target:{value:'Unsaved'}});
+  projectExists=false;
+  act(()=>{window.dispatchEvent(new Event('storage'));});
+  await waitFor(()=>expect(confirm).toHaveBeenCalledWith('Discard unsaved draft changes?'));
+  expect(screen.getByRole('heading',{name:'Thalia'})).toBeTruthy();
+  expect((screen.getByLabelText('Draft name') as HTMLInputElement).value).toBe('Unsaved');
+ });
+ it('hides inactive OpenAI models in the layout draft editor',async()=>{
+  const templateCard={id:'a',title:'Pose',prompt:'',provider:'openai',parameters:{},workflow_id:null,parent_id:null,model_override:null,tags:[],export_options:null};
+  const detail={id:'basic',name:'Basic',builtin:true,card_count:1,revision:1,cards:[templateCard],revisions:[{revision:1,cards:[templateCard]}]};
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+   let data:any={};
+   if(url==='/api/presets')data={};
+   else if(url==='/api/workflows')data=[];
+   else if(url==='/api/providers')data=[{id:'openai',name:'OpenAI Images',configured:true,default_model:'active-model',models:[
+    {id:'active-model',label:'Active model',catalogued:true,active:true,capabilities:{},parameters:{}},
+    {id:'inactive-model',label:'Inactive model',catalogued:true,active:false,capabilities:{},parameters:{}},
+   ]}];
+   else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:'active-model',open_character_on_startup:true};
+   else if(url==='/api/projects')data=[{id:'p',name:'Thalia'}];
+   else if(url==='/api/projects/p')data={id:'p',name:'Thalia',instructions:'',cards:[],assets:[],runs:[]};
+   else if(url==='/api/card-templates')data=[detail];
+   else if(url==='/api/card-templates/basic')data=detail;
+   else if(url==='/api/saved-cards')data=[];
+   return {ok:true,json:async()=>data};
+  }));
+  render(<App/>);
+  await screen.findByRole('heading',{name:'Thalia'});
+  fireEvent.click(screen.getByRole('button',{name:'Layout templates'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Copy Basic to draft'}));
+  const modelSelect=screen.getByLabelText('OpenAI model override');
+  expect(within(modelSelect).getByRole('option',{name:'Active model'})).toBeTruthy();
+  expect(within(modelSelect).queryByRole('option',{name:'Inactive model'})).toBeNull();
  });
  it('saves individual cards with an explicit connection choice and adds them unconnected',async()=>{
   const cards=[{id:'a',title:'Parent',prompt:'Parent',provider:'openai',parameters:{},workflow_id:null,parent_id:null},{id:'b',title:'Child',prompt:'Child',provider:'openai',parameters:{},workflow_id:null,parent_id:'a'}];

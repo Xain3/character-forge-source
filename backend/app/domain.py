@@ -71,6 +71,24 @@ class TemplateIn(Strict):
         value = value.strip()
         if not value: raise ValueError('Template name cannot be blank.')
         return value
+class TemplateCardIn(CardIn):
+    id: str = Field(min_length=1)
+    @field_validator('id')
+    @classmethod
+    def valid_id(cls, value):
+        if not value.strip(): raise ValueError('Card ID cannot be blank.')
+        return value
+class TemplateDraftIn(Strict):
+    name: str = Field(min_length=1, max_length=120)
+    cards: list[TemplateCardIn]
+    @field_validator('name')
+    @classmethod
+    def normalize_name(cls, value):
+        value = value.strip()
+        if not value: raise ValueError('Template name cannot be blank.')
+        return value
+class TemplateUpdateIn(TemplateDraftIn):
+    base_revision: int | None = Field(default=None, ge=1, strict=True)
 class SavedCardIn(Strict):
     card_id: str
     include_connection: StrictBool
@@ -126,6 +144,7 @@ class SettingsIn(Strict):
     open_character_on_startup: bool = True
     startup_page: Literal['home', 'last_opened', 'last_edited'] | None = None
     default_export_format: Literal['original', 'png', 'jpeg', 'webp'] = 'original'
+    template_count_placement: Literal['right', 'below'] = 'right'
     @field_validator('openai_model', mode='before')
     @classmethod
     def normalize_model(cls, value):
@@ -154,6 +173,7 @@ class FinishIn(Strict):
 
 def validate_graph(cards):
     parents = {c['id']: c.get('parent_id') for c in cards}
+    if len(parents) != len(cards): raise ValueError('Card IDs must be unique.')
     for start in parents:
         seen = set()
         cur = start
