@@ -372,6 +372,8 @@ describe('character workspace',()=>{
    else if(url==='/api/projects/p')data={id:'p',name:'Thalia',instructions:'',cards,assets:[],runs:[]};
    else if(url==='/api/projects/p/cards/batch-template'&&method==='POST'){data={id:'saved',name:body.name,builtin:false,card_count:1};templates.push(data);}
    else if(url==='/api/card-templates')data=templates;
+   else if(url==='/api/card-templates/basic')data={...templates[0],revision:1,cards:[],revisions:[]};
+   else if(url==='/api/card-templates/saved')data={...templates[1],revision:1,cards:[cards[0]],revisions:[{revision:1,cards:[cards[0]]}]};
    else if(url==='/api/projects/p/card-templates/saved'){cards.push({...cards[0],id:'b',title:'Copied pose'});data=[];}
    return {ok:true,json:async()=>data};
   }));
@@ -388,6 +390,8 @@ describe('character workspace',()=>{
   expect(await screen.findByRole('button',{name:'Basic (8 cards)'})).toBeTruthy();
   expect(screen.queryByLabelText('Save current cards as a layout template')).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'My cards (1 card)'}));
+  await screen.findByText('Pose prompt');
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Add template cards'})).toBeEnabled());
   fireEvent.click(screen.getByRole('button',{name:'Add template cards'}));
   await screen.findByRole('heading',{name:'Copied pose'});
   expect(requests.some(r=>r.url==='/api/projects/p/card-templates/saved'&&r.method==='POST')).toBe(true);
