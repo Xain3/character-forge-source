@@ -154,9 +154,11 @@ user-facing frontend behavior:
   description. Do not claim visual verification was completed.
 
 For screenshot storage, use the
-[screenshot-upload skill](.agents/skills/screenshot-upload/SKILL.md) to try the
-configured Google Cloud Storage bucket. Embed a URL that PR reviewers can
-access; a `gs://` path alone is not an embedded image. Do not change bucket
-access policies to make screenshots public. If bucket access or a suitable
-image URL is unavailable, use another approved upload method or explain the
+[screenshot-upload skill](.agents/skills/screenshot-upload/SKILL.md). Prefer
+GitHub CLI's `--attach` flag to upload screenshots directly into the PR
+description. Use the configured Google Cloud Storage bucket only if GitHub CLI
+attachment is unavailable or cannot provide a reviewer-accessible image. Embed
+a URL that PR reviewers can access; a `gs://` path alone is not an embedded
+image. Do not change bucket access policies to make screenshots public. If no
+approved upload method can provide an accessible image URL, explain the
 limitation in the PR description.
