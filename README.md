@@ -2,7 +2,7 @@
 
 A local FastAPI + React studio for tabletop character variations, expressions, equipment, portraits, tokens, and 2D miniature artwork. Supports OpenAI Images and imported ComfyUI API workflows, including Flux. No credentials are shipped or required to start the application.
 
-The app is currently usable but is not optimised for mobile. Mobile responsiveness and usability will be improved in a later follow-up.
+The app is currently usable but is not optimised for mobile. Mobile responsiveness and usability will be improved in a later follow-up; see [issue #27](https://github.com/Xain3/character-forge-source/issues/27).
 
 ## Commit messages
 
