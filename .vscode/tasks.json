@@ -7,7 +7,7 @@
       "command": "make",
       "args": ["run"],
       "problemMatcher": [],
-      "presentation": { "reveal": "never" }
+      "presentation": { "reveal": "always" }
     },
     {
       "label": "Build frontend and start API",
@@ -15,7 +15,7 @@
       "command": "make",
       "args": ["build"],
       "problemMatcher": [],
-      "presentation": { "reveal": "never" }
+      "presentation": { "reveal": "always" }
     },
     {
       "label": "Start API and worker",
@@ -23,7 +23,7 @@
       "command": "make",
       "args": ["start"],
       "problemMatcher": [],
-      "presentation": { "reveal": "never" }
+      "presentation": { "reveal": "always" }
     },
     {
       "label": "Build and start API and worker",
@@ -31,7 +31,7 @@
       "command": "make",
       "args": ["start-build"],
       "problemMatcher": [],
-      "presentation": { "reveal": "never" }
+      "presentation": { "reveal": "always" }
     },
     {
       "label": "Stop Character Forge",
@@ -39,7 +39,7 @@
       "command": "make",
       "args": ["stop"],
       "problemMatcher": [],
-      "presentation": { "reveal": "never" }
+      "presentation": { "reveal": "silent" }
     },
     {
       "label": "Stop everything and restart",
@@ -47,7 +47,7 @@
       "command": "make",
       "args": ["clean-start"],
       "problemMatcher": [],
-      "presentation": { "reveal": "never" }
+      "presentation": { "reveal": "always" }
     },
     {
       "label": "Run all tests",
@@ -56,7 +56,7 @@
       "args": ["test"],
       "group": { "kind": "test", "isDefault": true },
       "problemMatcher": [],
-      "presentation": { "reveal": "never" }
+      "presentation": { "reveal": "silent" }
     },
     {
       "label": "Install Python dependencies",
@@ -64,7 +64,7 @@
       "command": "make",
       "args": ["install-deps"],
       "problemMatcher": [],
-      "presentation": { "reveal": "never" }
+      "presentation": { "reveal": "silent" }
     },
     {
       "label": "Install frontend dependencies",
@@ -72,7 +72,7 @@
       "command": "make",
       "args": ["install-deps-node"],
       "problemMatcher": [],
-      "presentation": { "reveal": "never" }
+      "presentation": { "reveal": "silent" }
     },
     {
       "label": "Install all dependencies",
@@ -80,7 +80,7 @@
       "command": "make",
       "args": ["install-all-deps"],
       "problemMatcher": [],
-      "presentation": { "reveal": "never" }
+      "presentation": { "reveal": "silent" }
     }
   ]
 }
