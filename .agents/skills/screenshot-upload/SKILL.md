@@ -66,4 +66,8 @@ gcloud storage cp --if-generation-match=0 "$SCREENSHOT_PATH" \
 Embed a URL that PR reviewers can access; a `gs://` path alone is not an
 embedded image. Do not change bucket access policies to make screenshots
 public. If bucket access or a suitable image URL is unavailable, use another
-approved upload method or explain the limitation in the PR description.
+approved upload method or explain the limitation in the PR description. If all
+available authentication routes fail, ask the user whether they want to retry
+authentication or manually configure the required credentials and settings
+through an appropriate secure local secret mechanism. Never ask them to paste
+service-account keys or other secrets into chat, logs, or the repository.
