@@ -1,5 +1,12 @@
 .card-grid {
-  grid-template-columns: repeat(auto-fill, min(100%, 252px));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: clamp(20px, 2vw, 36px);
+}
+
+@media (max-width: 720px) {
+  .card-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .card-art {

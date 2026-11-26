@@ -1,0 +1,9 @@
+.toolbar {
+  align-items: flex-start;
+}
+
+@media (min-width: 851px) and (max-width: 1050px) {
+  .toolbar {
+    flex-direction: row;
+  }
+}

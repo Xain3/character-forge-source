@@ -30,6 +30,12 @@ describe('selected card actions',()=>{
   }));
   render(<App/>);
   await screen.findByRole('heading',{name:'Hero'});
+  const runAll=screen.getByRole('button',{name:'Run all'});
+  const runSelected=screen.getByRole('button',{name:'Run selected (0)'});
+  const selectedRunGroup=runSelected.closest('.selected-run-actions');
+  expect(selectedRunGroup?.previousElementSibling).toBe(runAll);
+  expect(selectedRunGroup?.children).toHaveLength(2);
+  expect(selectedRunGroup?.lastElementChild?.contains(screen.getByRole('button',{name:'Selected card actions'}))).toBe(true);
   fireEvent.click(screen.getByLabelText('Select Pose'));
   fireEvent.click(screen.getByRole('button',{name:'Selected card actions'}));
   fireEvent.click(screen.getByRole('menuitem',{name:'Download selected'}));
