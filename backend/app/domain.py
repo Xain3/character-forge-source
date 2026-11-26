@@ -77,6 +77,8 @@ class SavedSource(Strict):
 class CardEditIn(CardIn):
     base_version: str | None = None
     saved_revision: int | None = Field(default=None, ge=1, strict=True)
+class CardExportOptionsIn(ExportSettings):
+    base_version: str | None = None
 class TemplateCardIn(CardIn):
     saved_source: SavedSource | None = None
     id: str = Field(min_length=1)

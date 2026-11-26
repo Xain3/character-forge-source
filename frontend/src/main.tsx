@@ -83,7 +83,7 @@ export function App(){
  const [layoutDirty,setLayoutDirty]=useState(false);
  const layoutDirtyRef=useRef(false);
  const [busy,setBusy]=useState(false),[settings,setSettings]=useState<StudioSettings>({instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:true}),[settingsDraft,setSettingsDraft]=useState<StudioSettings>({instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:true}),[name,setName]=useState(''),[params,setParams]=useState('{}');
- const [cardExportEditor,setCardExportEditor]=useState<{cardId:string|null;title:string;options:ImageExportOptions}|null>(null);
+ const [cardExportEditor,setCardExportEditor]=useState<{cardId:string|null;title:string;options:ImageExportOptions;baseVersion?:string}|null>(null);
  const [selectedExport,setSelectedExport]=useState<{projectId:string;ids:string[];restoreFocus:()=>void}|null>(null);
  const [viewing,setViewing]=useState<{id:string;title:string;cardId:string;projectId:string;outputIds:string[]}|null>(null);
  const studioExportOptions={...defaultExportOptions,format:settings.default_export_format||'original'};
@@ -111,16 +111,17 @@ export function App(){
  useEffect(()=>{setSelectedExport(current=>current&&current.projectId!==project?.id?null:current);},[project?.id]);
  function newCard(){const parameters=openaiParameterDefaults(settings.openai_model||defaultModel);setCard({id:'',title:preset,prompt:presets[preset]||'',provider:'openai',parameters,workflow_id:null,parent_id:null});setParams(JSON.stringify(parameters));setModal('card');}
  function editCard(c:Card){const {cleared_output_ids,main_image_id,provenance,saved_source,saved_status,edit_version,...editable}=c;setCard({...editable,edit_version});setParams(JSON.stringify(c.parameters,null,2));setModal('card');}
- function openCardExportOptions(target:Card){setCardExportEditor({cardId:target.id||null,title:target.title,options:{...studioExportOptions,...target.export_options}});}
+ function openCardExportOptions(target:Card){setCardExportEditor({cardId:target.id||null,title:target.title,baseVersion:target.edit_version,options:{...studioExportOptions,...target.export_options}});}
  function editCardExportOptions(cardId:string){const target=project?.cards.find(item=>item.id===cardId);if(target)openCardExportOptions(target);}
  async function saveCardExportOptions(options:ImageExportOptions){
   if(!cardExportEditor)return;
-  const {cardId}=cardExportEditor;
+  const {cardId,baseVersion}=cardExportEditor;
   if(cardId){
-   const saved:Card=await api('/cards/'+cardId+'/export-options','PUT',options);
+   const saved:Card=await api('/cards/'+cardId+'/export-options','PUT',{...options,...(baseVersion?{base_version:baseVersion}:{})});
    const savedOptions=saved.export_options||options;
-   setProject(current=>current&&current.id===project?.id?{...current,cards:current.cards.map(item=>item.id===cardId?{...item,export_options:savedOptions}:item)}:current);
-   setCard(current=>current?.id===cardId?{...current,export_options:savedOptions}:current);
+   setProject(current=>current&&current.id===project?.id?{...current,cards:current.cards.map(item=>item.id===cardId?{...item,export_options:savedOptions,edit_version:saved.edit_version??item.edit_version,saved_status:saved.saved_status??item.saved_status}:item)}:current);
+   setCard(current=>current?.id===cardId&&current.edit_version===baseVersion?{...current,export_options:savedOptions,edit_version:saved.edit_version??current.edit_version}:current);
+   await refresh();
   }else setCard(current=>current?{...current,export_options:options}:current);
   setCardExportEditor(null);
  }

@@ -307,15 +307,18 @@ def edit_card(id: str, body: CardEditIn):
         if r.body != data: mark_project_edited(s, r.project_id)
         r.body = data; return serialize(r)
 @app.put('/api/cards/{id}/export-options')
-def edit_card_export_options(id: str, body: ExportSettings):
+def edit_card_export_options(id: str, body: CardExportOptionsIn):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         card = get(s, id, 'card')
-        options = body.model_dump()
+        if body.base_version is not None: library.check_card(card, body.base_version)
+        options = body.model_dump(exclude={'base_version'})
         if card.body.get('export_options') != options:
             mark_project_edited(s, card.project_id)
             card.body = {**card.body, 'export_options': options}
-        return serialize(card)
+        sources = {row.id: row for row in records(s, 'saved_card')}
+        return {**serialize(card), 'edit_version': library.version(card.body),
+                'saved_status': library.status(card.body, sources)}
 @app.post('/api/cards/{id}/preview/clear')
 def clear_card_preview(id: str, body: ClearPreviewIn):
     with Session.begin() as s:

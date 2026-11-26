@@ -191,10 +191,11 @@ describe('character workspace',()=>{
   await waitFor(()=>expect(requests.filter(request=>request.url==='/api/assets/output/export')).toHaveLength(2));
   expect(JSON.parse(requests.filter(request=>request.url==='/api/assets/output/export')[1].options.body)).toEqual(card.export_options);
  });
- it('opens export settings separately from card settings and saves them without saving the card draft',async()=>{
+ it('preserves card edits across export saving and saves with the refreshed concurrency token',async()=>{
   const requests:{url:string;options:any}[]=[];
+  let version='before-export';
   let card={id:'c',created:'2026-01-01',title:'Pose',prompt:'Pose prompt',provider:'openai',parameters:{n:1},workflow_id:null,parent_id:null,model_override:null,tags:[],export_options:{format:'png',max_width:null,max_height:null,quality:90,lossless:false,background:'#ffffff'}};
-  const projectData=()=>({id:'p',name:'Thalia',instructions:'',cards:[card],assets:[],runs:[]});
+  const projectData=()=>({id:'p',name:'Thalia',instructions:'',cards:[{...card,edit_version:version}],assets:[],runs:[]});
   vi.stubGlobal('EventSource',class{close(){} onmessage:any});
   vi.stubGlobal('fetch',vi.fn(async(url:string,options:any={})=>{
    requests.push({url,options});
@@ -204,8 +205,16 @@ describe('character workspace',()=>{
    if(url==='/api/projects/p')return {ok:true,json:async()=>projectData()};
    if(url==='/api/providers')return {ok:true,json:async()=>[]};
    if(url==='/api/cards/c/export-options'&&options.method==='PUT'){
-    card={...card,export_options:JSON.parse(options.body)};
-    return {ok:true,json:async()=>card};
+    const {base_version,...export_options}=JSON.parse(options.body);
+    if(base_version!==version)return {ok:false,json:async()=>({detail:'Concurrent card edit'})};
+    version='after-export';
+    card={...card,export_options};
+    return {ok:true,json:async()=>({...card,edit_version:version})};
+   }
+   if(url==='/api/cards/c'&&options.method==='PUT'){
+    const {base_version,...draft}=JSON.parse(options.body);
+    if(base_version!==version)return {ok:false,json:async()=>({detail:'Concurrent card edit'})};
+    card={...card,...draft};version='after-card-save';return {ok:true,json:async()=>card};
    }
    return {ok:true,json:async()=>[]};
   }));
@@ -215,6 +224,7 @@ describe('character workspace',()=>{
   const cardDialog=screen.getByRole('dialog',{name:'Card settings'});
   const cardTitle=within(cardDialog).getByLabelText('Card title') as HTMLInputElement;
   fireEvent.change(cardTitle,{target:{value:'Unsaved title'}});
+  fireEvent.change(within(cardDialog).getByLabelText('Message prompt'),{target:{value:'Unsaved prompt'}});
   const generationSettings=within(cardDialog).getByRole('region',{name:'Model and AI generation'});
   const otherSettings=within(cardDialog).getByRole('region',{name:'Other settings'});
   const advanced=within(generationSettings).getByText('Advanced',{selector:'summary'});
@@ -236,7 +246,13 @@ describe('character workspace',()=>{
   expect(card.title).toBe('Pose');
   expect(cardTitle.value).toBe('Unsaved title');
   expect(requests.some(request=>request.url==='/api/cards/c'&&request.options.method==='PUT')).toBe(false);
-  fireEvent.click(within(cardDialog).getByRole('button',{name:'Cancel'}));
+  fireEvent.click(within(cardDialog).getByRole('button',{name:'Save card'}));
+  await waitFor(()=>expect(screen.queryByRole('dialog',{name:'Card settings'})).toBeNull());
+  const submitted=JSON.parse(requests.find(request=>request.url==='/api/cards/c'&&request.options.method==='PUT')!.options.body);
+  expect(submitted.base_version).toBe('after-export');
+  expect(submitted.title).toBe('Unsaved title');expect(submitted.prompt).toBe('Unsaved prompt');
+  expect(card.title).toBe('Unsaved title');expect(card.prompt).toBe('Unsaved prompt');
+  expect(card.export_options.format).toBe('webp');expect(card.export_options.max_width).toBe(512);
  });
  it.each([
   ['last_opened','second','Second'],

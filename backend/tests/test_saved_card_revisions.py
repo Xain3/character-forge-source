@@ -224,3 +224,36 @@ def test_library_edit_and_restore_preserve_informational_connection_history(stud
     restored = client.post(f"/api/saved-cards/{saved['id']}/revisions/1/restore", json={'base_revision':2}).json()
     assert restored['connection_metadata'] == saved['connection_metadata']
     assert restored['revisions'][0] == saved['revisions'][0]
+
+
+def test_export_save_returns_current_token_without_bypassing_concurrent_edits(studio):
+    client, _, _ = studio
+    project = new_project(client)
+    cid = new_card(client, project, title='Original', prompt='Original prompt')
+    save(client, cid)
+    before = copy(client, project, cid)
+    exported = client.put('/api/cards/' + cid + '/export-options', json={
+        'format': 'webp', 'max_width': 512, 'base_version': before['edit_version']})
+    assert exported.status_code == 200
+    exported = exported.json()
+    assert exported['edit_version'] != before['edit_version']
+    assert exported['edit_version'] == copy(client, project, cid)['edit_version']
+    assert exported['saved_status']['overridden']
+    assert 'base_version' not in exported['export_options']
+    unchanged = client.put('/api/cards/' + cid + '/export-options', json={
+        **exported['export_options'], 'base_version': exported['edit_version']})
+    assert unchanged.status_code == 200 and unchanged.json()['edit_version'] == exported['edit_version']
+    edited = client.put('/api/cards/' + cid, json={**content(before),
+        'title': 'Draft title', 'prompt': 'Draft prompt', 'export_options': exported['export_options'],
+        'base_version': exported['edit_version']})
+    assert edited.status_code == 200
+    current = copy(client, project, cid)
+    assert current['title'] == 'Draft title' and current['prompt'] == 'Draft prompt'
+    assert current['export_options']['max_width'] == 512
+    stale_export = client.put('/api/cards/' + cid + '/export-options', json={
+        'format': 'jpeg', 'base_version': exported['edit_version']})
+    assert stale_export.status_code == 409
+    assert copy(client, project, cid) == current
+    stale_card = client.put('/api/cards/' + cid, json={**content(current),
+        'title': 'Overwrite', 'base_version': exported['edit_version']})
+    assert stale_card.status_code == 409
