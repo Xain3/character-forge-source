@@ -106,4 +106,40 @@ describe('layout template manager',()=>{
   await waitFor(()=>expect(api).toHaveBeenCalledWith('/card-templates/custom','PUT',expect.objectContaining({base_revision:2,cards:[expect.objectContaining({title:'Earlier'})]})));
   expect(screen.getByLabelText('Draft name')).toHaveValue('Unsaved');
  });
+ it('disables draft controls while a save is in flight',async()=>{
+  const detail={id:'custom',name:'Custom',builtin:false,card_count:1,revision:1,cards:[card('a','First')],revisions:[{revision:1,cards:[card('a','First')]}]};
+  let release:()=>void=()=>{};
+  const savePending=new Promise<void>(resolve=>{release=resolve;});
+  const api=vi.fn(async(path:string,method?:string)=>{
+   if(path==='/card-templates')return [detail];
+   if(path==='/saved-cards')return [];
+   if(path==='/card-templates/custom'&&method==='PUT'){await savePending;return {...detail,revision:2};}
+   if(path==='/card-templates/custom')return detail;
+   return {};
+  });
+  render(<LayoutTemplates {...props} api={api}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Custom (1 card)'}));
+  await screen.findByLabelText('Inspect revision');
+  fireEvent.click(screen.getByRole('button',{name:'Edit as draft'}));
+  fireEvent.change(screen.getByLabelText('Draft name'),{target:{value:'Pending save'}});
+  fireEvent.click(screen.getByRole('button',{name:'Save new revision'}));
+  await waitFor(()=>expect(api).toHaveBeenCalledWith('/card-templates/custom','PUT',expect.anything()));
+  expect(screen.getByLabelText('Draft name')).toBeDisabled();
+  expect(screen.getByRole('button',{name:'Add blank card'})).toBeDisabled();
+  release();
+  await waitFor(()=>expect(screen.queryByRole('region',{name:'Layout draft editor'})).toBeNull());
+ });
+ it('does not inject extra spaces while editing tags',async()=>{
+  const tagged={...card('a','First'),tags:['First','Second'] as string[]};
+  const detail={id:'custom',name:'Custom',builtin:false,card_count:1,revision:1,cards:[tagged],revisions:[{revision:1,cards:[tagged]}]};
+  const api=vi.fn(async(path:string)=>path==='/card-templates'?[detail]:path==='/saved-cards'?[]:path==='/card-templates/custom'?detail:{});
+  render(<LayoutTemplates {...props} api={api}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Custom (1 card)'}));
+  await screen.findByLabelText('Inspect revision');
+  fireEvent.click(screen.getByRole('button',{name:'Edit as draft'}));
+  const tags=screen.getByLabelText('Tags (comma separated)') as HTMLInputElement;
+  expect(tags.value).toBe('First,Second');
+  fireEvent.change(tags,{target:{value:'First, Secon'}});
+  expect(tags.value).toBe('First, Secon');
+ });
 });

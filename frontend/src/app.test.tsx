@@ -383,6 +383,61 @@ describe('character workspace',()=>{
   expect(screen.getByRole('heading',{name:'Thalia'})).toBeTruthy();
   expect((screen.getByLabelText('Draft name') as HTMLInputElement).value).toBe('Unsaved');
  });
+ it('protects a layout draft when storage refresh tries to navigate home',async()=>{
+  const detail={id:'basic',name:'Basic',builtin:true,card_count:0,revision:1,cards:[],revisions:[{revision:1,cards:[]}]};
+  let projectExists=true;
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+   let data:any={};
+   if(url==='/api/presets')data={};
+   else if(url==='/api/workflows'||url==='/api/providers'||url==='/api/saved-cards')data=[];
+   else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:true};
+   else if(url==='/api/projects')data=projectExists?[{id:'p',name:'Thalia'}]:[];
+   else if(url==='/api/projects/p')data={id:'p',name:'Thalia',instructions:'',cards:[],assets:[],runs:[]};
+   else if(url==='/api/card-templates')data=[detail];
+   else if(url==='/api/card-templates/basic')data=detail;
+   return {ok:true,json:async()=>data};
+  }));
+  const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
+  render(<App/>);
+  await screen.findByRole('heading',{name:'Thalia'});
+  fireEvent.click(screen.getByRole('button',{name:'Layout templates'}));
+  fireEvent.click(await screen.findByRole('button',{name:'New blank draft'}));
+  fireEvent.change(screen.getByLabelText('Draft name'),{target:{value:'Unsaved'}});
+  projectExists=false;
+  act(()=>{window.dispatchEvent(new Event('storage'));});
+  await waitFor(()=>expect(confirm).toHaveBeenCalledWith('Discard unsaved draft changes?'));
+  expect(screen.getByRole('heading',{name:'Thalia'})).toBeTruthy();
+  expect((screen.getByLabelText('Draft name') as HTMLInputElement).value).toBe('Unsaved');
+ });
+ it('hides inactive OpenAI models in the layout draft editor',async()=>{
+  const templateCard={id:'a',title:'Pose',prompt:'',provider:'openai',parameters:{},workflow_id:null,parent_id:null,model_override:null,tags:[],export_options:null};
+  const detail={id:'basic',name:'Basic',builtin:true,card_count:1,revision:1,cards:[templateCard],revisions:[{revision:1,cards:[templateCard]}]};
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+   let data:any={};
+   if(url==='/api/presets')data={};
+   else if(url==='/api/workflows')data=[];
+   else if(url==='/api/providers')data=[{id:'openai',name:'OpenAI Images',configured:true,default_model:'active-model',models:[
+    {id:'active-model',label:'Active model',catalogued:true,active:true,capabilities:{},parameters:{}},
+    {id:'inactive-model',label:'Inactive model',catalogued:true,active:false,capabilities:{},parameters:{}},
+   ]}];
+   else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:'active-model',open_character_on_startup:true};
+   else if(url==='/api/projects')data=[{id:'p',name:'Thalia'}];
+   else if(url==='/api/projects/p')data={id:'p',name:'Thalia',instructions:'',cards:[],assets:[],runs:[]};
+   else if(url==='/api/card-templates')data=[detail];
+   else if(url==='/api/card-templates/basic')data=detail;
+   else if(url==='/api/saved-cards')data=[];
+   return {ok:true,json:async()=>data};
+  }));
+  render(<App/>);
+  await screen.findByRole('heading',{name:'Thalia'});
+  fireEvent.click(screen.getByRole('button',{name:'Layout templates'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Copy Basic to draft'}));
+  const modelSelect=screen.getByLabelText('OpenAI model override');
+  expect(within(modelSelect).getByRole('option',{name:'Active model'})).toBeTruthy();
+  expect(within(modelSelect).queryByRole('option',{name:'Inactive model'})).toBeNull();
+ });
  it('saves individual cards with an explicit connection choice and adds them unconnected',async()=>{
   const cards=[{id:'a',title:'Parent',prompt:'Parent',provider:'openai',parameters:{},workflow_id:null,parent_id:null},{id:'b',title:'Child',prompt:'Child',provider:'openai',parameters:{},workflow_id:null,parent_id:'a'}];
   let saved:{id:string;card:typeof cards[number];connection_metadata:{parent_card:{title:string}}|null}[]=[];
