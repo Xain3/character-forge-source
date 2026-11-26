@@ -144,7 +144,7 @@ For every pull request that changes the rendered interface or
 user-facing frontend behavior:
 
 - Run the application and exercise the affected screens in a browser.
-- Prefer the VS Code integrated browser for browser checks. Use Playwright with Chrome only when the integrated browser is unavailable or Playwright/Chrome provides capabilities or resources that are relevant to the task.
+- Prefer the current IDE or harness's integrated browser for browser checks when one is available and can exercise the app. Use Playwright with Chrome when no suitable integrated browser is available, or when Playwright/Chrome provides capabilities or resources that are relevant to the task.
 - Capture screenshots showing the implemented outcome.
 - Upload and embed the screenshots in the pull request description
   under a "Screenshots" heading; local file paths are not sufficient.
