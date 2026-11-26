@@ -161,3 +161,101 @@ describe('layout template manager',()=>{
   expect(tags.value).toBe('First, Secon');
  });
 });
+
+const taggedCard=(tags:string[])=>({id:'card-1',title:'Portrait',prompt:'Portrait prompt',provider:'openai',parameters:{},workflow_id:null,parent_id:null,model_override:null,tags,export_options:null});
+const tagTemplate=(id:string,name:string,tags:string[])=>({id,name,builtin:false,card_count:1,revision:1,cards:[taggedCard(tags)],revisions:[{revision:1,cards:[taggedCard(tags)]}]});
+
+describe('layout template tag serialization',()=>{
+ it('preserves comma-containing tags and backslashes across a rename',async()=>{
+  const originalTags=['Face, smiling','slashes \\ stay literal','trailing\\','padded, value','comma, and \\ together'];
+  let capturedBody:any;
+  const api=vi.fn(async(path:string,method='GET',body?:any)=>{
+   if(path==='/card-templates/template-1'&&method==='PUT'){capturedBody=body;return tagTemplate('template-1',body.name,body.cards[0].tags);}
+   if(path==='/card-templates')return [{id:'basic',name:'Basic',builtin:true,card_count:0},tagTemplate('template-1','Portrait layout',originalTags)];
+   if(path==='/card-templates/basic')return {id:'basic',name:'Basic',builtin:true,card_count:0,revision:1,cards:[],revisions:[{revision:1,cards:[]}]};
+   if(path==='/card-templates/template-1')return tagTemplate('template-1','Portrait layout',originalTags);
+   if(path==='/saved-cards')return [];
+   return [];
+  });
+  render(<LayoutTemplates {...props} api={api}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Portrait layout (1 card)'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Edit layout'}));
+  fireEvent.click(screen.getByText('Advanced preferences (JSON)'));
+  const tagsInput=screen.getByLabelText('Tags (comma separated)') as HTMLInputElement;
+  expect(tagsInput.value).toBe('Face\\, smiling,slashes \\\\ stay literal,trailing\\\\,padded\\, value,comma\\, and \\\\ together');
+  fireEvent.change(screen.getByLabelText('Draft name'),{target:{value:'Renamed layout'}});
+  fireEvent.click(screen.getByRole('button',{name:'Save new revision'}));
+
+  await waitFor(()=>expect(capturedBody).toBeDefined());
+  expect(capturedBody.name).toBe('Renamed layout');
+  expect(capturedBody.cards[0].tags).toEqual(originalTags);
+ });
+
+ it('treats escaped commas as tag content and unescaped commas as separators',async()=>{
+  let savedTags:string[]|undefined;
+  const api=vi.fn(async(path:string,method='GET',body?:any)=>{
+   if(path==='/card-templates/template-1'&&method==='PUT'){savedTags=body.cards[0].tags;return tagTemplate('template-1',body.name,savedTags!);}
+   if(path==='/card-templates')return [{id:'basic',name:'Basic',builtin:true,card_count:0},tagTemplate('template-1','Portrait layout',[])];
+   if(path==='/card-templates/basic')return {id:'basic',name:'Basic',builtin:true,card_count:0,revision:1,cards:[],revisions:[{revision:1,cards:[]}]};
+   if(path==='/card-templates/template-1')return tagTemplate('template-1','Portrait layout',[]);
+   if(path==='/saved-cards')return [];
+   return [];
+  });
+  render(<LayoutTemplates {...props} api={api}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Portrait layout (1 card)'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Edit layout'}));
+  fireEvent.click(screen.getByText('Advanced preferences (JSON)'));
+  fireEvent.change(screen.getByLabelText('Tags (comma separated)'),{target:{value:'single\\, tag, literal \\\\ slash, plain tag'}});
+  fireEvent.change(screen.getByLabelText('Draft name'),{target:{value:'Updated tags'}});
+  fireEvent.click(screen.getByRole('button',{name:'Save new revision'}));
+
+  await waitFor(()=>expect(savedTags).toEqual(['single, tag','literal \\ slash','plain tag']));
+ });
+});
+
+describe('layout template late mutation responses',()=>{
+ it.each(['save','restore','delete'] as const)('does not overwrite B after A %s completes late',async operation=>{
+  const a={...tagTemplate('a','A',[]),revision:2,revisions:[
+   {revision:1,cards:[taggedCard([])]},{revision:2,cards:[taggedCard([])]},
+  ]};
+  let resolveMutation!:(value:any)=>void;
+  const mutation=new Promise<any>(resolve=>{resolveMutation=resolve;});
+  const api=vi.fn(async(path:string,method='GET',body?:any)=>{
+   if(path==='/card-templates')return [{id:'basic',name:'Basic',builtin:true,card_count:0},a,tagTemplate('b','B',[])];
+   if(path==='/card-templates/basic')return {id:'basic',name:'Basic',builtin:true,card_count:0,revision:1,cards:[],revisions:[{revision:1,cards:[]}]};
+   if(path==='/card-templates/a'&&method==='PUT')return mutation;
+   if(path==='/card-templates/a/revisions/1/restore'&&method==='POST')return mutation;
+   if(path==='/card-templates/a'&&method==='DELETE')return mutation;
+   if(path==='/card-templates/a')return a;
+   if(path==='/card-templates/b')return tagTemplate('b','B',[]);
+   if(path==='/saved-cards')return [];
+   return [];
+  });
+  vi.spyOn(window,'confirm').mockReturnValue(true);
+  render(<LayoutTemplates {...props} api={api}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'A (1 card)'}));
+  await screen.findByRole('button',{name:'Edit layout'});
+
+  if(operation==='save'){
+   fireEvent.click(screen.getByRole('button',{name:'Edit layout'}));
+   fireEvent.change(screen.getByLabelText('Draft name'),{target:{value:'A changed'}});
+   fireEvent.click(screen.getByRole('button',{name:'Save new revision'}));
+   await waitFor(()=>expect(api.mock.calls.some(([path,method])=>path==='/card-templates/a'&&method==='PUT')).toBe(true));
+  }else if(operation==='restore'){
+   fireEvent.change(screen.getByLabelText('Inspect revision'),{target:{value:'1'}});
+   fireEvent.click(screen.getByRole('button',{name:'Restore this revision'}));
+   await waitFor(()=>expect(api.mock.calls.some(([path,method])=>path==='/card-templates/a/revisions/1/restore'&&method==='POST')).toBe(true));
+  }else{
+   fireEvent.click(screen.getByRole('button',{name:'Delete template'}));
+   await waitFor(()=>expect(api.mock.calls.some(([path,method])=>path==='/card-templates/a'&&method==='DELETE')).toBe(true));
+  }
+
+  fireEvent.click(screen.getByRole('button',{name:'B (1 card)'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Edit layout'}));
+  fireEvent.change(screen.getByLabelText('Draft name'),{target:{value:'B draft'}});
+  resolveMutation(operation==='delete'?{ok:true}:tagTemplate('a','A',[]));
+
+  await waitFor(()=>expect(screen.getByLabelText('Draft name')).toHaveValue('B draft'));
+  expect(screen.getByRole('button',{name:'B (1 card)'})).toHaveAttribute('aria-current','true');
+ });
+});
