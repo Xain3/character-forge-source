@@ -266,10 +266,18 @@ def project(id: str):
     with Session() as s:
         p = get(s,id,'project')
         data = {kind+'s': [serialize(r) for r in records(s, kind, id)] for kind in ['card','asset','run']}
+        archived_cards = records(s, 'archived_card', id)
+        data['archived_cards'] = []
         sources = {row.id: row for row in records(s, 'saved_card')}
         for card, row in zip(data['cards'], records(s, 'card', id)):
             card['edit_version'] = library.version(row.body)
             card['saved_status'] = library.status(row.body, sources)
+        for row in archived_cards:
+            card = {**row.body, 'id': row.body['archived_card_id'],
+                    'created': row.body.get('archived_card_created', row.created.isoformat())}
+            card['edit_version'] = library.version(row.body)
+            card['saved_status'] = library.status(row.body, sources)
+            data['archived_cards'].append(card)
         cleared = {r.body['card_id']: r.body['output_ids'] for r in records(s, 'cleared_preview', id)}
         for card in data['cards']:
             if card['id'] in cleared: card['cleared_output_ids'] = cleared[card['id']]
@@ -367,8 +375,68 @@ def delete_card(id: str):
         r = get(s,id,'card')
         if any(c.body.get('parent_id') == id for c in records(s,'card',r.project_id)): raise ValueError('Disconnect dependent cards first.')
         mark_project_edited(s, r.project_id)
-        s.delete(r)
+        archive_card(s, r)
     return {'ok': True}
+
+def archive_card(s, card):
+    s.add(Record(kind='archived_card', project_id=card.project_id,
+                 body={**card.body, 'archived_card_id': card.id,
+                       'archived_card_created': card.created.isoformat(),
+                       'archived_at': datetime.now(timezone.utc).isoformat()}))
+    s.delete(card)
+
+@app.post('/api/projects/{id}/archived-cards/{card_id}/save', status_code=201)
+def save_archived_card(id: str, card_id: str):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        project = get(s, id, 'project')
+        archived = next((row for row in records(s, 'archived_card', id)
+                         if row.body.get('archived_card_id') == card_id), None)
+        if archived is None: raise HTTPException(404, 'archived card not found')
+        saved = save_card_record(s, project, archived, False)
+        s.flush()
+        return library.detail(saved)
+
+@app.post('/api/projects/{id}/archived-cards/{card_id}/restore')
+def restore_archived_card(id: str, card_id: str):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        get(s, id, 'project')
+        archived = next((row for row in records(s, 'archived_card', id)
+                         if row.body.get('archived_card_id') == card_id), None)
+        if archived is None: raise HTTPException(404, 'archived card not found')
+        body = {key: value for key, value in archived.body.items()
+                if key not in ('archived_card_id', 'archived_card_created', 'archived_at')}
+        active = records(s, 'card', id)
+        if body.get('parent_id') and not any(card.id == body['parent_id'] for card in active):
+            body['parent_id'] = None
+        validate_graph([serialize(card) for card in active] + [{'id': card_id, **body}])
+        created = datetime.fromisoformat(archived.body['archived_card_created'])
+        s.add(Record(id=card_id, kind='card', project_id=id, body=body, created=created))
+        s.delete(archived)
+        mark_project_edited(s, id)
+    return {'ok': True}
+
+@app.delete('/api/projects/{id}/archived-cards/{card_id}')
+def permanently_delete_archived_card(id: str, card_id: str):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        get(s, id, 'project')
+        archived = next((row for row in records(s, 'archived_card', id)
+                         if row.body.get('archived_card_id') == card_id), None)
+        if archived is None: raise HTTPException(404, 'archived card not found')
+        dependents = [row for row in records(s, 'archived_card', id)
+                      if row.body.get('parent_id') == card_id]
+        if dependents:
+            raise HTTPException(409, 'Permanently delete or restore dependent archived cards first.')
+        if any(run.body.get('card_id') == card_id and
+               (run.body.get('status') in ACTIVE or run.body.get('worker_in_flight'))
+               for run in records(s, 'run', id)):
+            raise HTTPException(409, 'Finish or cancel active runs before permanently deleting this card.')
+        s.delete(archived)
+        mark_project_edited(s, id)
+    return {'ok': True}
+
 def selected_cards(s, project_id, ids):
     get(s, project_id, 'project')
     cards = records(s, 'card', project_id)
@@ -403,7 +471,7 @@ def batch_delete_cards(id: str, body: BatchCardsIn):
         if any(card.id not in selected and card.body.get('parent_id') in selected for card in cards):
             raise ValueError('Disconnect dependent cards first, or select them too.')
         for card in cards:
-            if card.id in selected: s.delete(card)
+            if card.id in selected: archive_card(s, card)
         mark_project_edited(s, id)
     return {'ok': True}
 @app.get('/api/saved-cards')
