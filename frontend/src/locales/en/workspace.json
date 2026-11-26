@@ -112,6 +112,8 @@
     "runHistory": "Run history",
     "runHistoryCount": "Run history {{number}}",
     "creativeToolkit": "Your creative toolkit",
+    "selectAllCards": "Select all",
+    "deselectAllCards": "Deselect all",
     "variationDirection": "Give each variation its own direction.",
     "runSelected": "Run selected ({{number}})",
     "previewOf": "Preview of {{title}}",
