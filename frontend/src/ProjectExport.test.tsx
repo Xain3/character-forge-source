@@ -85,6 +85,32 @@ describe('project asset export',()=>{
    },expect.any(AbortSignal),['c'],['finished','prior'],false]);
    expect(saved).toEqual({...defaultExportOptions,format:'jpeg',max_width:600,quality:71});
   });
+  it('disables per-card size validation when shared size override is active',async()=>{
+   open();
+   const poseWidth=screen.getByLabelText('Maximum width for Pose (px)') as HTMLInputElement;
+   fireEvent.change(poseWidth,{target:{value:'0'}});
+   fireEvent.click(screen.getByLabelText('Override size for all cards'));
+   fireEvent.change(screen.getByLabelText('Shared maximum width (px)'),{target:{value:'512'}});
+   expect(poseWidth.disabled).toBe(true);
+   fireEvent.click(screen.getByRole('button',{name:'Download ZIP'}));
+   await waitFor(()=>expect(downloadProjectExport).toHaveBeenCalledOnce());
+   expect(vi.mocked(downloadProjectExport).mock.calls[0][1]).toEqual({
+    a:{...saved,max_width:512,max_height:null},
+    b:{...defaults,max_width:512,max_height:null},
+   });
+  });
+  it('uses shared format to drive per-card option visibility and enabled states',()=>{
+   open();
+   const previewRow=screen.getByRole('row',{name:/Preview/});
+   fireEvent.click(within(previewRow).getByText('More'));
+   fireEvent.click(within(previewRow).getByLabelText('Lossless WebP (WebP only; ignores quality)'));
+   expect((within(previewRow).getByLabelText(/Lossy quality:/) as HTMLInputElement).disabled).toBe(true);
+   fireEvent.change(screen.getByLabelText('Shared format'),{target:{value:'jpeg'}});
+   if(!within(previewRow).queryByLabelText('JPEG background'))fireEvent.click(within(previewRow).getByText('More'));
+   expect((within(previewRow).getByLabelText(/Lossy quality:/) as HTMLInputElement).disabled).toBe(false);
+   expect(within(previewRow).queryByLabelText('Lossless WebP (WebP only; ignores quality)')).toBeNull();
+   expect(within(previewRow).getByLabelText('JPEG background')).toBeTruthy();
+  });
   it('disables empty downloads and keeps selections and overrides after an error for retry',async()=>{
    vi.mocked(downloadProjectExport).mockRejectedValueOnce(new Error('Unavailable image')).mockResolvedValueOnce(undefined);
    open();
