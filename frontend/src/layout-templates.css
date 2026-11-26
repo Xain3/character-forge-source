@@ -1,15 +1,37 @@
 .layout-inspect,.layout-editor{margin:24px 0;padding:20px;border:1px solid var(--color-border-control);border-radius:10px;background:var(--color-card)}
 .layout-inspect h3,.layout-editor>h3{margin-bottom:12px}
+.layout-inspect-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.layout-inspect-heading h3{margin:0}
 .layout-list{display:grid;gap:12px;padding-left:28px}
 .layout-list li{padding:10px;border:1px solid var(--color-border-control);border-radius:8px;overflow-wrap:anywhere}
 .layout-list p{margin:6px 0;white-space:pre-wrap}
 .layout-list pre{white-space:pre-wrap;overflow-wrap:anywhere}
-.layout-draft-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px;margin:16px 0}
+.layout-draft-grid{display:grid;grid-template-columns:1fr;gap:10px;margin:16px 0}
 .layout-draft-card{min-width:0}
-.layout-draft-card h3{margin-bottom:14px;overflow-wrap:anywhere}
-.layout-editor>.actions,.layout-editor>button{margin:12px 0}
+.layout-editor-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:16px}
+.layout-editor-heading h3{margin-bottom:6px}
+.layout-editor-heading p{margin:0}
+.layout-edit-button{width:40px;height:40px;flex:none;padding:7px}
+.layout-edit-button svg{width:20px;height:20px}
+.layout-close-draft{width:38px;height:38px;flex:none;padding:7px}
+.layout-card-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.layout-card-order{display:flex;align-items:center;gap:10px}
+.layout-card-order label{display:flex;align-items:center;gap:7px;margin:0;font-size:.75rem}
+.layout-card-order input{width:68px;padding:7px;margin:0!important}
+.layout-drag-handle{cursor:grab;padding:7px 10px;font-size:1.2rem;line-height:1}
+.layout-drag-handle:active{cursor:grabbing}
+.layout-remove-card{font-size:1.2rem;line-height:1}
+.layout-advanced{margin:14px 0;padding:12px;border:1px solid var(--color-border-control);border-radius:7px}
+.layout-advanced summary{cursor:pointer;color:var(--color-text-muted);font-size:.85rem}
+.layout-advanced p{margin:8px 0}
+.layout-add-card{min-height:112px;display:flex;flex-direction:column;gap:8px;align-items:center;justify-content:center;border:1px dashed #59616b;background:transparent;color:var(--color-text-muted)}
+.layout-add-card>span{display:grid;place-items:center;width:44px;height:44px;border:1px solid currentColor;border-radius:50%;font-size:1.7rem;font-weight:300;line-height:1}
+.layout-add-card strong{font-size:.85rem;font-weight:500}
+.layout-add-saved{margin:14px 0}
+.layout-add-saved summary{cursor:pointer;color:var(--color-text-muted);font-size:.85rem}
+.layout-save-actions{justify-content:flex-end;margin-top:16px}
 .layout-browser{display:grid;grid-template-columns:minmax(200px,280px) minmax(0,1fr);gap:20px;align-items:start;margin-top:20px}
 .layout-template-list{display:grid;gap:8px;min-width:0}
 .layout-template-list button{justify-content:flex-start;text-align:left;overflow-wrap:anywhere}
 .layout-detail{min-width:0}
-@media(max-width:720px){.layout-browser{grid-template-columns:1fr}.layout-inspect,.layout-editor{padding:14px}.layout-manager .actions{align-items:stretch}}
+@media(max-width:720px){.layout-browser{grid-template-columns:1fr}.layout-inspect,.layout-editor{padding:14px}.layout-manager .actions{align-items:stretch}.layout-editor-heading{align-items:flex-start}.layout-card-order{gap:4px}}
