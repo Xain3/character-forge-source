@@ -3,7 +3,7 @@ STUDIO := $(PY) ./common/scripts/studio.py
 RUN_TEST := $(PY) ./common/scripts/run_test.py
 
 .DEFAULT_GOAL := help
-.PHONY: help run build start start-build stop \
+.PHONY: help run build start start-build stop clean-start \
 	test \
 	install-deps install-deps-node install-all-deps
 
@@ -25,6 +25,10 @@ start-build: ## Build frontend, migrate, start API + worker
 
 stop: ## Stop this checkout's processes
 	python3 ./common/scripts/stop_studio.py
+
+clean-start: ## Stop all processes and start fresh
+	$(MAKE) stop
+	$(MAKE) start-build
 
 # Test
 test: ## Run tests: all by default; ARGS="--backend", "--frontend" or file paths
