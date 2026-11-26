@@ -130,7 +130,7 @@ describe('selected card actions',()=>{
  });
  it('tags and deletes selected cards, reports errors, and keeps selection in sync',async()=>{
   let cards=[
-   {id:'a',created:'2026-01-01',title:'Parent',prompt:'Prompt',provider:'openai',parameters:{},workflow_id:null,parent_id:null as string|null,tags:[] as string[]},
+   {id:'a',created:'2026-01-01',title:'Parent',prompt:'Prompt',provider:'openai',parameters:{},workflow_id:null,parent_id:null as string|null,tags:[] as string[],provenance:{template_id:'layout',revision:1}},
    {id:'b',created:'2026-01-01',title:'Child',prompt:'Prompt',provider:'openai',parameters:{},workflow_id:null,parent_id:'a' as string|null,tags:[] as string[]},
   ];
   const requests:{url:string;body:any}[]=[];
@@ -174,6 +174,7 @@ describe('selected card actions',()=>{
   await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
   expect(requests[1].body.tags).toEqual(['Favorite']);
   expect(requests[1].body).not.toHaveProperty('created');
+  expect(requests[1].body).not.toHaveProperty('provenance');
   fireEvent.click(screen.getByLabelText('Remove tag Favorite from Parent'));
   await waitFor(()=>expect(screen.queryByLabelText('Remove tag Favorite from Parent')).toBeNull());
   fireEvent.click(trigger);

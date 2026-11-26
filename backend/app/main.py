@@ -283,6 +283,8 @@ def edit_card(id: str, body: CardIn):
         data = body.model_dump()
         if 'export_options' not in body.model_fields_set:
             data['export_options'] = r.body.get('export_options')
+        if 'provenance' in r.body:
+            data['provenance'] = r.body['provenance']
         validate_graph([{'id': c.id, **(data if c.id == id else c.body)} for c in records(s,'card',r.project_id)])
         if r.body != data: mark_project_edited(s, r.project_id)
         r.body = data; return serialize(r)
@@ -397,7 +399,7 @@ def save_card(body: SavedCardIn):
         s.flush()
         return serialize(saved)
 def card_data(card):
-    return CardIn.model_validate({k: v for k, v in card.body.items() if k != 'cleared_output_ids'}).model_dump()
+    return CardIn.model_validate({k: v for k, v in card.body.items() if k not in ('cleared_output_ids', 'provenance')}).model_dump()
 
 def save_card_record(s, project, card, include_connection):
     data = card_data(card)
@@ -475,6 +477,78 @@ def card_templates():
     with Session() as s:
         return [{'id': 'basic', 'name': 'Basic', 'builtin': True, 'card_count': len(PRESETS)},
                 *[{'id': t.id, 'name': t.body['name'], 'builtin': False, 'card_count': len(t.body['cards'])} for t in records(s, 'card_template')]]
+
+def basic_template_cards():
+    return [{'id': name, **CardIn(title=name, prompt=prompt).model_dump()} for name, prompt in PRESETS.items()]
+
+def normalized_template_cards(cards):
+    return [{'id': card['id'], **CardIn.model_validate(
+        {k: v for k, v in card.items() if k not in ('id', 'provenance', 'cleared_output_ids')}
+    ).model_dump()} for card in cards]
+
+def template_revisions(template):
+    revisions = template.body.get('revisions') or [{'revision': 1, 'cards': template.body['cards']}]
+    return [{'revision': item['revision'], 'cards': normalized_template_cards(item['cards'])} for item in revisions]
+
+def template_detail(template):
+    if template is None:
+        cards = basic_template_cards()
+        return {'id': 'basic', 'name': 'Basic', 'builtin': True, 'card_count': len(cards),
+                'revision': 1, 'cards': cards, 'revisions': [{'revision': 1, 'cards': deepcopy(cards)}]}
+    revisions = template_revisions(template)
+    cards = normalized_template_cards(template.body['cards'])
+    return {'id': template.id, 'name': template.body['name'], 'builtin': False,
+            'card_count': len(cards), 'revision': revisions[-1]['revision'],
+            'cards': cards, 'revisions': revisions}
+
+def editable_template(s, id):
+    if id == 'basic': raise HTTPException(403, 'Basic is read-only.')
+    return get(s, id, 'card_template')
+
+@app.get('/api/card-templates/{id}')
+def get_card_template(id: str):
+    with Session() as s:
+        return template_detail(None if id == 'basic' else get(s, id, 'card_template'))
+
+@app.post('/api/card-templates/drafts', status_code=201)
+def create_card_template_draft(body: TemplateDraftIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        cards = [card.model_dump() for card in body.cards]
+        validate_graph(cards)
+        template = Record(kind='card_template', body={'name': body.name, 'cards': cards,
+                                                       'revisions': [{'revision': 1, 'cards': deepcopy(cards)}]})
+        s.add(template); s.flush()
+        return template_detail(template)
+
+@app.put('/api/card-templates/{id}')
+def update_card_template(id: str, body: TemplateUpdateIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        template = editable_template(s, id)
+        revisions = template_revisions(template)
+        if body.base_revision is not None and body.base_revision != revisions[-1]['revision']:
+            raise HTTPException(409, 'Template has changed. Reload it before saving.')
+        cards = [card.model_dump() for card in body.cards]
+        validate_graph(cards)
+        revisions.append({'revision': revisions[-1]['revision'] + 1, 'cards': deepcopy(cards)})
+        template.body = {**template.body, 'name': body.name, 'cards': cards, 'revisions': revisions}
+        return template_detail(template)
+
+@app.post('/api/card-templates/{id}/revisions/{revision}/restore')
+def restore_card_template_revision(id: str, revision: int):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        template = editable_template(s, id)
+        revisions = template_revisions(template)
+        restored = next((item for item in revisions if item['revision'] == revision), None)
+        if restored is None: raise HTTPException(404, 'Template revision not found.')
+        cards = deepcopy(restored['cards'])
+        validate_graph(cards)
+        revisions.append({'revision': revisions[-1]['revision'] + 1, 'cards': deepcopy(cards)})
+        template.body = {**template.body, 'cards': cards, 'revisions': revisions}
+        return template_detail(template)
+
 @app.post('/api/card-templates', status_code=201)
 def create_card_template(body: TemplateIn):
     with Session.begin() as s:
@@ -489,7 +563,7 @@ def create_card_template(body: TemplateIn):
         return {'id': r.id, 'name': body.name, 'builtin': False, 'card_count': len(template_cards)}
 @app.delete('/api/card-templates/{id}')
 def delete_card_template(id: str):
-    with Session.begin() as s: s.delete(get(s, id, 'card_template'))
+    with Session.begin() as s: s.delete(editable_template(s, id))
     return {'ok': True}
 @app.post('/api/projects/{id}/card-templates/{template_id}', status_code=201)
 def apply_card_template(id: str, template_id: str):
@@ -497,18 +571,20 @@ def apply_card_template(id: str, template_id: str):
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         get(s, id, 'project')
         if template_id == 'basic':
-            cards = [{'id': name, **CardIn(title=name, prompt=prompt).model_dump()} for name, prompt in PRESETS.items()]
+            detail = template_detail(None)
         else:
-            cards = get(s, template_id, 'card_template').body['cards']
+            detail = template_detail(get(s, template_id, 'card_template'))
+        cards = detail['cards']
         validate_graph(cards)
         ids = {card['id']: uuid4().hex for card in cards}
         new_cards = []
         for card in cards:
             data = CardIn.model_validate({k: v for k, v in card.items() if k != 'id'}).model_dump()
             if data['parent_id']: data['parent_id'] = ids[data['parent_id']]
+            data['provenance'] = {'template_id': template_id, 'revision': detail['revision']}
             new_cards.append(Record(id=ids[card['id']], kind='card', project_id=id, body=data))
         validate_graph([serialize(c) for c in records(s, 'card', id)] + [{'id': c.id, **c.body} for c in new_cards])
-        mark_project_edited(s, id)
+        if new_cards: mark_project_edited(s, id)
         s.add_all(new_cards); s.flush()
         return [serialize(c) for c in new_cards]
 @app.post('/api/projects/{id}/assets', status_code=201)

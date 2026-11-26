@@ -1,0 +1,154 @@
+import React, {useEffect, useRef, useState} from 'react';
+import {Layers, Pencil, X} from 'lucide-react';
+import {useTranslation} from 'react-i18next';
+import i18n, {formatNumber, InterfaceError} from './i18n';
+import './layout-templates.css';
+
+type Card = {id:string;title:string;prompt:string;provider:string;parameters:Record<string,unknown>;workflow_id:string|null;parent_id:string|null;model_override?:string|null;tags?:string[];export_options?:unknown};
+type Template = {id:string;name:string;builtin:boolean;card_count:number};
+type Detail = Template & {revision:number;cards:Card[];revisions:{revision:number;cards:Card[]}[]};
+type DraftCard = Card & {parametersText:string;exportText:string;tagsText:string};
+type Draft = {name:string;cards:DraftCard[];sourceId:string|null;baseRevision:number|null;dirty:boolean};
+type Props = {
+ project:{id:string;cards:{id:string;title:string;parent_id:string|null}[]};
+ busy:boolean;api:(path:string,method?:string,body?:unknown)=>Promise<any>;
+ act:(fn:()=>Promise<unknown>)=>Promise<void>;refresh:()=>Promise<void>;
+ notify:(message:InterfaceError)=>void;showBoard:()=>void;
+ workflows?:{id:string;name:string}[];models?:{id:string;label:string;alias?:string}[];
+ onDirtyChange?:(dirty:boolean)=>void;openaiDefaults?:(model:string|null)=>Record<string,unknown>;
+ countPlacement?:'right'|'below';
+};
+const serializeTags=(tags:string[])=>tags.map(tag=>tag.replace(/\\/g,'\\\\').replace(/,/g,'\\,')).join(',');
+function parseTags(text:string){
+ const tags:string[]=[];let tag='',escaped=false;
+ for(const character of text){
+  if(escaped){tag+=character;escaped=false;}
+  else if(character==='\\')escaped=true;
+  else if(character===','){if(tag.trim())tags.push(tag.trim());tag='';}
+  else tag+=character;
+ }
+ if(escaped)tag+='\\';
+ if(tag.trim())tags.push(tag.trim());
+ return tags;
+}
+const draftCard=(card:Card):DraftCard=>({...card,parametersText:JSON.stringify(card.parameters||{},null,2),exportText:JSON.stringify(card.export_options??null,null,2),tagsText:serializeTags(card.tags||[])});
+const newId=()=>globalThis.crypto.randomUUID();
+function isObject(value:unknown):value is Record<string,unknown>{return !!value&&typeof value==='object'&&!Array.isArray(value);}
+function possibleParent(cards:DraftCard[],child:string,parent:string){
+ let cursor:string|null=parent;
+ const seen=new Set<string>();
+ while(cursor){if(cursor===child||seen.has(cursor))return false;seen.add(cursor);cursor=cards.find(card=>card.id===cursor)?.parent_id||null;}
+ return true;
+}
+
+export function LayoutTemplates({project,busy,api,act,refresh,notify,showBoard,workflows=[],models=[],onDirtyChange,openaiDefaults,countPlacement='right'}:Props){
+ const {t}=useTranslation(undefined,{i18n});
+ const [templates,setTemplates]=useState<Template[]>([]),[chosen,setChosen]=useState('basic'),[detail,setDetail]=useState<Detail|null>(null),[revision,setRevision]=useState<number|null>(null);
+ const selectedTemplateRef=useRef(chosen);
+ const [draft,setDraft]=useState<Draft|null>(null),[savedCards,setSavedCards]=useState<{id:string;card:Card}[]>([]),[savedId,setSavedId]=useState(''),[validation,setValidation]=useState('');
+ const [savingDraft,setSavingDraft]=useState(false);
+ const [filter,setFilter]=useState('');
+ useEffect(()=>{onDirtyChange?.(!!draft?.dirty);return ()=>onDirtyChange?.(false);},[draft?.dirty,onDirtyChange]);
+ async function load(){const items:Template[]=await api('/card-templates');setTemplates(items);}
+ async function loadDetail(id:string){const result:Detail=await api('/card-templates/'+encodeURIComponent(id));return result&&Array.isArray(result.cards)&&Array.isArray(result.revisions)?result:null;}
+ function chooseTemplate(id:string){selectedTemplateRef.current=id;setChosen(id);}
+ useEffect(()=>{void act(async()=>{await load();});},[]);
+ useEffect(()=>{
+  let active=true;setDetail(null);setRevision(null);
+  if(chosen)void act(async()=>{const result=await loadDetail(chosen);if(active){setDetail(result);setRevision(result?.revision??null);}});
+  return ()=>{active=false;};
+ },[chosen]);
+ const selected=templates.find(item=>item.id===chosen);
+ const templateName=(template:Template)=>template.builtin&&template.id==='basic'?t('components.layouts.basic'):template.name;
+ const visibleTemplates=[...templates.filter(template=>template.id==='basic'),...templates.filter(template=>template.id!=='basic'&&templateName(template).toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()))];
+ const viewed=detail&&(revision===detail.revision?detail.cards:detail.revisions.find(item=>item.revision===revision)?.cards);
+ const draftDisabled=busy||savingDraft;
+ function discard(){return !draft?.dirty||window.confirm(t('components.layouts.discardDraft'));}
+ function begin(cards:Card[],draftName:string,sourceId:string|null,baseRevision:number|null=null){if(!discard())return;setValidation('');setDraft({name:draftName,cards:cards.map(draftCard),sourceId,baseRevision,dirty:false});void act(async()=>{const items=await api('/saved-cards');setSavedCards(Array.isArray(items)?items:[]);});}
+ function update(fn:(draft:Draft)=>Draft){setDraft(current=>current?{...fn(current),dirty:true}:current);setValidation('');}
+ function changeCard(id:string,patch:Partial<DraftCard>){update(current=>({...current,cards:current.cards.map(card=>card.id===id?{...card,...patch}:card)}));}
+ function moveCard(cards:DraftCard[],id:string,position:number){
+  const from=cards.findIndex(card=>card.id===id);
+  if(from<0||!Number.isInteger(position)||position<1||position>cards.length||from===position-1)return cards;
+  const reordered=[...cards], [card]=reordered.splice(from,1);
+  reordered.splice(position-1,0,card);
+  return reordered;
+ }
+ function moveCardBefore(cards:DraftCard[],id:string,targetId:string){
+  const from=cards.findIndex(card=>card.id===id),target=cards.findIndex(card=>card.id===targetId);
+  if(from<0||target<0||from===target)return cards;
+  return moveCard(cards,id,from<target?target:target+1);
+ }
+ async function save(asNew:boolean){
+  if(!draft||savingDraft)return;
+  const pendingDraft=draft;
+  let cards:Card[];
+  try{
+   cards=pendingDraft.cards.map(({parametersText,exportText,tagsText,...card})=>{
+    const parameters:unknown=JSON.parse(parametersText),export_options:unknown=JSON.parse(exportText);
+    if(!isObject(parameters)||(export_options!==null&&!isObject(export_options)))throw new Error();
+    return {id:card.id,title:card.title,prompt:card.prompt,provider:card.provider,parameters,workflow_id:card.workflow_id,parent_id:card.parent_id,model_override:card.model_override??null,tags:parseTags(tagsText),export_options};
+   });
+  }catch{setValidation(t('components.layouts.invalidJson'));return;}
+  if(!pendingDraft.name.trim()||cards.some(card=>!card.title.trim())){setValidation(t('components.layouts.requiredFields'));return;}
+  setSavingDraft(true);
+  const selectedAtStart=selectedTemplateRef.current;
+  try{
+   await act(async()=>{
+    const result=await api(asNew?'/card-templates/drafts':'/card-templates/'+encodeURIComponent(pendingDraft.sourceId!),asNew?'POST':'PUT',asNew?{name:pendingDraft.name.trim(),cards}:{name:pendingDraft.name.trim(),cards,base_revision:pendingDraft.baseRevision});
+    const id=asNew?result.id:pendingDraft.sourceId!;
+    await load();
+    if(selectedTemplateRef.current===selectedAtStart){setDraft(current=>current===pendingDraft?null:current);setFilter('');chooseTemplate(id);
+     if(id===selectedAtStart){const next=await loadDetail(id);if(selectedTemplateRef.current===id){setDetail(next);setRevision(next?.revision??null);}}
+    }
+    notify(new InterfaceError('components.layouts.saved'));
+   });
+  }finally{setSavingDraft(false);}
+ }
+ const draftEditor=draft&&<section className="layout-editor" aria-label={t('components.layouts.editor')}>
+  <div className="layout-editor-heading"><div><h3>{t('components.layouts.editor')}</h3><p className="muted">{t('components.layouts.draftExplanation')}</p></div><button type="button" className="icon layout-close-draft" aria-label={t('components.layouts.closeDraft')} disabled={draftDisabled} onClick={()=>{if(discard())setDraft(null);}}><X size={20}/></button></div>
+  <fieldset disabled={draftDisabled}>
+   <label>{t('components.layouts.draftName')}<input maxLength={120} value={draft.name} onChange={e=>update(d=>({...d,name:e.target.value}))}/></label>
+   <div className="layout-draft-grid">{draft.cards.map((card,index)=><article className="model-manager-row layout-draft-card" key={card.id} onDragOver={event=>event.preventDefault()} onDrop={event=>{event.preventDefault();const dragged=event.dataTransfer.getData('text/plain');if(dragged)update(d=>({...d,cards:moveCardBefore(d.cards,dragged,card.id)}));}}>
+    <div className="layout-card-heading"><div className="layout-card-order"><button type="button" className="layout-drag-handle" draggable aria-label={t('components.layouts.dragFor',{title:card.title})} title={t('components.layouts.dragFor',{title:card.title})} onDragStart={event=>{event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',card.id);}}>⠿</button><label>{t('components.layouts.position')}<input key={`${card.id}-${index}`} type="number" min={1} max={draft.cards.length} defaultValue={index+1} aria-label={t('components.layouts.positionFor',{title:card.title})} onBlur={event=>{const position=Number(event.currentTarget.value);if(Number.isInteger(position)&&position>=1&&position<=draft.cards.length){if(position!==index+1)update(d=>({...d,cards:moveCard(d.cards,card.id,position)}));}else event.currentTarget.value=String(index+1);}} onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur();}} /></label></div><button type="button" className="icon layout-remove-card" aria-label={t('components.layouts.removeFor',{title:card.title})} title={t('components.layouts.remove')} onClick={()=>update(d=>({...d,cards:d.cards.filter(item=>item.id!==card.id).map(item=>item.parent_id===card.id?{...item,parent_id:null}:item)}))}>×</button></div>
+    <label>{t('components.layouts.cardTitle')}<input maxLength={120} value={card.title} onChange={e=>changeCard(card.id,{title:e.target.value})}/></label>
+    <label>{t('components.layouts.prompt')}<textarea rows={3} value={card.prompt} onChange={e=>changeCard(card.id,{prompt:e.target.value})}/></label>
+    <details className="layout-advanced"><summary>{t('components.layouts.advancedPreferences')}</summary><p className="muted">{t('components.layouts.advancedExplanation')}</p>
+     <label>{t('components.layouts.provider')}<select value={card.provider} onChange={e=>{const provider=e.target.value,parameters=provider==='comfyui'?{}:openaiDefaults?.(card.model_override||null)||{};changeCard(card.id,{provider,parameters,parametersText:JSON.stringify(parameters,null,2)});}}><option value="openai">OpenAI Images</option><option value="comfyui">ComfyUI</option></select></label>
+     {card.provider==='openai'?<label>{t('components.layouts.model')}<select value={card.model_override||''} onChange={e=>{const model_override=e.target.value||null,parameters=openaiDefaults?.(model_override)||{};changeCard(card.id,{model_override,parameters,parametersText:JSON.stringify(parameters,null,2)});}}><option value="">{t('components.layouts.defaultModel')}</option>{card.model_override&&!models.some(model=>model.id===card.model_override)&&<option value={card.model_override}>{card.model_override}</option>}{models.map(model=><option key={model.id} value={model.id}>{model.alias||model.label}</option>)}</select></label>:<label>{t('components.layouts.workflow')}<select value={card.workflow_id||''} onChange={e=>changeCard(card.id,{workflow_id:e.target.value||null})}><option value="">{t('components.layouts.none')}</option>{card.workflow_id&&!workflows.some(workflow=>workflow.id===card.workflow_id)&&<option value={card.workflow_id}>{card.workflow_id}</option>}{workflows.map(workflow=><option key={workflow.id} value={workflow.id}>{workflow.name}</option>)}</select></label>}
+     <label>{t('components.layouts.parent')}<select value={card.parent_id||''} onChange={e=>changeCard(card.id,{parent_id:e.target.value||null})}><option value="">{t('components.layouts.noConnection')}</option>{draft.cards.filter(parent=>possibleParent(draft.cards,card.id,parent.id)).map(parent=><option value={parent.id} key={parent.id}>{parent.title}</option>)}</select></label>
+     <label>{t('components.layouts.tags')}<input value={card.tagsText} onChange={e=>changeCard(card.id,{tagsText:e.target.value})}/></label>
+     <label>{t('components.layouts.parameters')}<textarea className="code" rows={4} value={card.parametersText} onChange={e=>changeCard(card.id,{parametersText:e.target.value})}/></label>
+     <label>{t('components.layouts.exportOptions')}<textarea className="code" rows={3} value={card.exportText} onChange={e=>changeCard(card.id,{exportText:e.target.value})}/></label>
+    </details>
+   </article>)}<button type="button" className="layout-add-card" aria-label={t('components.layouts.addBlankCard')} onClick={()=>update(d=>({...d,cards:[...d.cards,draftCard({id:newId(),title:t('components.layouts.newCard'),prompt:'',provider:'openai',parameters:openaiDefaults?.(null)||{},workflow_id:null,parent_id:null,model_override:null,tags:[],export_options:null})]}))}><span aria-hidden="true">+</span><strong>{t('components.layouts.addBlankCard')}</strong></button></div>
+   <details className="layout-add-saved"><summary>{t('components.layouts.addSaved')}</summary><label>{t('components.layouts.savedCard')}<select value={savedId} onChange={e=>setSavedId(e.target.value)}><option value="">{t('components.layouts.chooseSaved')}</option>{savedCards.map(item=><option key={item.id} value={item.id}>{item.card.title}</option>)}</select></label><button type="button" disabled={!savedCards.some(item=>item.id===savedId)} onClick={()=>{const item=savedCards.find(item=>item.id===savedId);if(item){update(d=>({...d,cards:[...d.cards,draftCard({...item.card,id:newId(),parent_id:null})]}));setSavedId('');}}}>{t('components.layouts.addSaved')}</button><p className="muted">{t('components.layouts.savedConnection')}</p></details>
+   {validation&&<p role="alert">{validation}</p>}
+   <div className="actions layout-save-actions">{draft.sourceId&&<button type="button" disabled={busy||!draft.dirty} onClick={()=>void save(false)}>{t('components.layouts.saveRevision')}</button>}<button type="button" className="primary" disabled={busy} onClick={()=>void save(true)}>{t('components.layouts.saveAsNew')}</button></div>
+  </fieldset>
+ </section>;
+ return <section className="template-controls layout-manager">
+  <h2>{t('components.layouts.heading')}</h2>
+  <p className="muted">{t('components.layouts.explanation')}</p>
+  <div className="layout-browser"><nav className={'layout-template-list'+(countPlacement==='below'?' count-below':'')} aria-label={t('components.layouts.list')}>
+   <h3>{t('components.layouts.list')}</h3>
+   <input type="search" aria-label={t('components.layouts.filter')} placeholder={t('components.layouts.filter')} value={filter} onChange={e=>setFilter(e.target.value)}/>
+   {visibleTemplates.map(template=><button type="button" className={chosen===template.id?'selected':''} aria-current={chosen===template.id?'true':undefined} aria-label={t('components.layouts.option',{name:templateName(template),count:template.card_count,formattedCount:formatNumber(template.card_count)})} key={template.id} onClick={()=>{if(chosen!==template.id&&discard()){setDraft(null);chooseTemplate(template.id);}}}><span className="layout-template-name">{templateName(template)}</span><span className="layout-template-count" aria-hidden="true">{formatNumber(template.card_count)} <Layers size={15}/></span></button>)}
+  </nav><div className="layout-detail">
+  <div className="actions">
+   <button type="button" className="primary" disabled={busy||!selected} onClick={()=>{if(discard())void act(async()=>{await api('/projects/'+project.id+'/card-templates/'+encodeURIComponent(chosen),'POST');await refresh();notify(new InterfaceError('components.layouts.added'));showBoard();});}}>{t('components.layouts.add')}</button>
+   <button type="button" disabled={busy} onClick={()=>begin([],'',null)}>{t('components.layouts.blank')}</button>
+   {selected&&!selected.builtin&&<button type="button" className="danger" disabled={busy} onClick={()=>{if(discard()&&window.confirm(t('components.layouts.confirmDelete')))void act(async()=>{const selectedAtStart=selectedTemplateRef.current;await api('/card-templates/'+encodeURIComponent(chosen),'DELETE');await load();if(selectedTemplateRef.current===selectedAtStart){setDraft(null);chooseTemplate('basic');}});}}>{t('components.layouts.delete')}</button>}
+  </div>
+  <p className="muted">{t('components.layouts.applyExplanation')}</p>
+  {detail&&draft?draftEditor:detail&&<section className="layout-inspect" aria-label={t('components.layouts.inspect')}>
+   <div className="layout-inspect-heading"><h3>{t('components.layouts.inspect')}</h3><button type="button" className="icon layout-edit-button" aria-label={t(detail.builtin?'components.layouts.copyBasic':'components.layouts.editLayout')} disabled={busy||!viewed} onClick={()=>begin(viewed||[],detail.name,detail.builtin?null:detail.id,detail.builtin?null:detail.revision)}><Pencil size={20}/></button></div>
+   <label>{t('components.layouts.revision')}<select value={revision??''} onChange={e=>setRevision(Number(e.target.value))}>{[...new Set([detail.revision,...detail.revisions.map(item=>item.revision)])].sort((a,b)=>b-a).map(value=><option key={value} value={value}>{t('components.layouts.revisionNumber',{number:formatNumber(value)})}</option>)}</select></label>
+   <ol className="layout-list">{viewed?.map(card=><li key={card.id}><strong>{card.title}</strong><p>{card.prompt}</p><p className="muted">{t('components.layouts.cardSummary',{provider:card.provider,model:card.model_override||t('components.layouts.defaultModel'),workflow:card.workflow_id||t('components.layouts.none')})}</p><p className="muted">{card.parent_id?t('components.layouts.connectedTo',{title:viewed.find(parent=>parent.id===card.parent_id)?.title||card.parent_id}):t('components.layouts.noConnection')}</p><details><summary>{t('components.layouts.configuration')}</summary><pre>{JSON.stringify({parameters:card.parameters,tags:card.tags||[],export_options:card.export_options??null},null,2)}</pre></details></li>)}</ol>
+   {!viewed?.length&&<p className="muted">{t('components.layouts.empty')}</p>}
+   {!detail.builtin&&revision!==detail.revision&&<div className="actions"><button type="button" disabled={busy} onClick={()=>{if(discard()&&window.confirm(t('components.layouts.confirmRestore')))void act(async()=>{const selectedAtStart=selectedTemplateRef.current;const restoredId=chosen;await api('/card-templates/'+encodeURIComponent(restoredId)+'/revisions/'+revision+'/restore','POST');const next=await loadDetail(restoredId);await load();if(selectedTemplateRef.current===selectedAtStart){setDetail(next);setRevision(next?.revision??null);setDraft(null);notify(new InterfaceError('components.layouts.restored'));}});}}>{t('components.layouts.restore')}</button></div>}
+  </section>}
+  </div></div>
+  {!detail&&draftEditor}
+ </section>;
+}
