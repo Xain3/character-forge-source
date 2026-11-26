@@ -28,15 +28,16 @@ describe('layout template manager',()=>{
   fireEvent.change(screen.getByLabelText('Inspect revision'),{target:{value:'1'}});
   expect(screen.queryByText('Uses output from First')).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Inspect revision'),{target:{value:'2'}});
-  fireEvent.click(screen.getByRole('button',{name:'Edit as draft'}));
+  fireEvent.click(screen.getByRole('button',{name:'Edit layout'}));
   await screen.findByRole('option',{name:'Saved'});
   const editor=screen.getByRole('region',{name:'Layout draft editor'});
   fireEvent.change(within(editor).getByLabelText('Draft name'),{target:{value:'Revised'}});
   fireEvent.change(within(editor).getByLabelText('Saved card'),{target:{value:'s'}});
   fireEvent.click(within(editor).getByRole('button',{name:'Add saved card to draft'}));
-  fireEvent.click(within(editor).getByRole('button',{name:'Move Saved up'}));
-  const savedHeading=within(editor).getByRole('heading',{name:'Card 2: Saved'});
-  const savedArticle=savedHeading.closest('article')!;
+  const savedPosition=within(editor).getByLabelText('Position for Saved');
+  fireEvent.change(savedPosition,{target:{value:'2'}});
+  fireEvent.blur(savedPosition);
+  const savedArticle=within(editor).getByLabelText('Position for Saved').closest('article')!;
   fireEvent.change(within(savedArticle).getByLabelText('Parent card'),{target:{value:'a'}});
   fireEvent.change(within(savedArticle).getByLabelText('Provider'),{target:{value:'comfyui'}});
   fireEvent.change(within(savedArticle).getByLabelText('ComfyUI workflow'),{target:{value:'workflow'}});
@@ -100,7 +101,7 @@ describe('layout template manager',()=>{
   fireEvent.click(await screen.findByRole('button',{name:'Custom (1 card)'}));
   await screen.findByLabelText('Inspect revision');
   fireEvent.change(screen.getByLabelText('Inspect revision'),{target:{value:'1'}});
-  fireEvent.click(screen.getByRole('button',{name:'Edit as draft'}));
+  fireEvent.click(screen.getByRole('button',{name:'Edit layout'}));
   fireEvent.change(screen.getByLabelText('Draft name'),{target:{value:'Unsaved'}});
   fireEvent.click(screen.getByRole('button',{name:'Save new revision'}));
   await waitFor(()=>expect(api).toHaveBeenCalledWith('/card-templates/custom','PUT',expect.objectContaining({base_revision:2,cards:[expect.objectContaining({title:'Earlier'})]})));
@@ -120,7 +121,7 @@ describe('layout template manager',()=>{
   render(<LayoutTemplates {...props} api={api}/>);
   fireEvent.click(await screen.findByRole('button',{name:'Custom (1 card)'}));
   await screen.findByLabelText('Inspect revision');
-  fireEvent.click(screen.getByRole('button',{name:'Edit as draft'}));
+  fireEvent.click(screen.getByRole('button',{name:'Edit layout'}));
   fireEvent.change(screen.getByLabelText('Draft name'),{target:{value:'Pending save'}});
   fireEvent.click(screen.getByRole('button',{name:'Save new revision'}));
   await waitFor(()=>expect(api).toHaveBeenCalledWith('/card-templates/custom','PUT',expect.anything()));
@@ -136,7 +137,7 @@ describe('layout template manager',()=>{
   render(<LayoutTemplates {...props} api={api}/>);
   fireEvent.click(await screen.findByRole('button',{name:'Custom (1 card)'}));
   await screen.findByLabelText('Inspect revision');
-  fireEvent.click(screen.getByRole('button',{name:'Edit as draft'}));
+  fireEvent.click(screen.getByRole('button',{name:'Edit layout'}));
   const tags=screen.getByLabelText('Tags (comma separated)') as HTMLInputElement;
   expect(tags.value).toBe('First,Second');
   fireEvent.change(tags,{target:{value:'First, Secon'}});
