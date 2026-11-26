@@ -34,7 +34,7 @@ describe('layout template manager',()=>{
   const api=vi.fn(async(path:string,method?:string,body?:any)=>{
    requests.push({path,method,body});
    if(path==='/card-templates')return [{id:'custom',name:'Custom',builtin:false,card_count:2}];
-   if(path==='/saved-cards')return [{id:'s',card:card('source','Saved')}];
+   if(path==='/saved-cards?include_archived=true')return [{id:'s',card:card('source','Saved')}];
    if(path==='/card-templates/custom'&&method==='PUT'){detail={...detail,name:body.name,cards:body.cards,revision:3};return detail;}
    if(path==='/card-templates/custom')return detail;
    return {};
@@ -70,7 +70,7 @@ describe('layout template manager',()=>{
  });
  it('copies Basic as new, protects dirty drafts when applying, and validates JSON',async()=>{
   const basic={id:'basic',name:'Basic',builtin:true,card_count:1,revision:1,cards:[card('a','Basic card')],revisions:[{revision:1,cards:[card('a','Basic card')]}]};
-  const api=vi.fn(async(path:string,method?:string)=>path==='/card-templates'?[basic]:path==='/saved-cards'?[]:path==='/card-templates/basic'?basic:method==='POST'?{id:'new'}:{});
+  const api=vi.fn(async(path:string,method?:string)=>path==='/card-templates'?[basic]:path==='/saved-cards?include_archived=true'?[]:path==='/card-templates/basic'?basic:method==='POST'?{id:'new'}:{});
   const showBoard=vi.fn();
   render(<LayoutTemplates {...props} showBoard={showBoard} api={api}/>);
   fireEvent.click(await screen.findByRole('button',{name:'Copy Basic to draft'}));
@@ -108,7 +108,7 @@ describe('layout template manager',()=>{
   const detail={id:'custom',name:'Custom',builtin:false,card_count:1,revision:2,cards:[card('b','Current')],revisions:[{revision:1,cards:[card('a','Earlier')]},{revision:2,cards:[card('b','Current')]}]};
   const api=vi.fn(async(path:string,method?:string)=>{
    if(path==='/card-templates')return [detail];
-   if(path==='/saved-cards')return [];
+   if(path==='/saved-cards?include_archived=true')return [];
    if(path==='/card-templates/custom'&&method==='PUT')throw new Error('Revision conflict');
    if(path==='/card-templates/custom')return detail;
    return {};
@@ -130,7 +130,7 @@ describe('layout template manager',()=>{
   const savePending=new Promise<void>(resolve=>{release=resolve;});
   const api=vi.fn(async(path:string,method?:string)=>{
    if(path==='/card-templates')return [detail];
-   if(path==='/saved-cards')return [];
+   if(path==='/saved-cards?include_archived=true')return [];
    if(path==='/card-templates/custom'&&method==='PUT'){await savePending;return {...detail,revision:2};}
    if(path==='/card-templates/custom')return detail;
    return {};
@@ -150,7 +150,7 @@ describe('layout template manager',()=>{
  it('does not inject extra spaces while editing tags',async()=>{
   const tagged={...card('a','First'),tags:['First','Second'] as string[]};
   const detail={id:'custom',name:'Custom',builtin:false,card_count:1,revision:1,cards:[tagged],revisions:[{revision:1,cards:[tagged]}]};
-  const api=vi.fn(async(path:string)=>path==='/card-templates'?[detail]:path==='/saved-cards'?[]:path==='/card-templates/custom'?detail:{});
+  const api=vi.fn(async(path:string)=>path==='/card-templates'?[detail]:path==='/saved-cards?include_archived=true'?[]:path==='/card-templates/custom'?detail:{});
   render(<LayoutTemplates {...props} api={api}/>);
   fireEvent.click(await screen.findByRole('button',{name:'Custom (1 card)'}));
   await screen.findByLabelText('Inspect revision');
@@ -174,7 +174,7 @@ describe('layout template tag serialization',()=>{
    if(path==='/card-templates')return [{id:'basic',name:'Basic',builtin:true,card_count:0},tagTemplate('template-1','Portrait layout',originalTags)];
    if(path==='/card-templates/basic')return {id:'basic',name:'Basic',builtin:true,card_count:0,revision:1,cards:[],revisions:[{revision:1,cards:[]}]};
    if(path==='/card-templates/template-1')return tagTemplate('template-1','Portrait layout',originalTags);
-   if(path==='/saved-cards')return [];
+   if(path==='/saved-cards?include_archived=true')return [];
    return [];
   });
   render(<LayoutTemplates {...props} api={api}/>);
@@ -198,7 +198,7 @@ describe('layout template tag serialization',()=>{
    if(path==='/card-templates')return [{id:'basic',name:'Basic',builtin:true,card_count:0},tagTemplate('template-1','Portrait layout',[])];
    if(path==='/card-templates/basic')return {id:'basic',name:'Basic',builtin:true,card_count:0,revision:1,cards:[],revisions:[{revision:1,cards:[]}]};
    if(path==='/card-templates/template-1')return tagTemplate('template-1','Portrait layout',[]);
-   if(path==='/saved-cards')return [];
+   if(path==='/saved-cards?include_archived=true')return [];
    return [];
   });
   render(<LayoutTemplates {...props} api={api}/>);
@@ -228,7 +228,7 @@ describe('layout template late mutation responses',()=>{
    if(path==='/card-templates/a'&&method==='DELETE')return mutation;
    if(path==='/card-templates/a')return a;
    if(path==='/card-templates/b')return tagTemplate('b','B',[]);
-   if(path==='/saved-cards')return [];
+   if(path==='/saved-cards?include_archived=true')return [];
    return [];
   });
   vi.spyOn(window,'confirm').mockReturnValue(true);
@@ -258,4 +258,38 @@ describe('layout template late mutation responses',()=>{
   await waitFor(()=>expect(screen.getByLabelText('Draft name')).toHaveValue('B draft'));
   expect(screen.getByRole('button',{name:'B (1 card)'})).toHaveAttribute('aria-current','true');
  });
+});
+
+
+it('writes saved revisions immediately from a template draft and keeps them after discard',async()=>{
+ const linked={...card('copy','Linked'),saved_source:{saved_card_id:'saved',revision:1}};
+ const detail={id:'custom',name:'Custom',builtin:false,card_count:1,revision:1,cards:[linked],revisions:[{revision:1,cards:[linked]}]};
+ let saved={id:'saved',card:{...linked,parent_id:null},archived:false,revision:1,revisions:[{revision:1,card:{...linked,parent_id:null}}]};
+ const api=vi.fn(async(path:string,method?:string,body?:any)=>{
+  if(path==='/card-templates')return [detail];
+  if(path==='/card-templates/custom')return detail;
+  if(path==='/saved-cards?include_archived=true')return [saved];
+  if(path==='/saved-cards/saved'&&method==='PUT'){saved={...saved,revision:2,card:body.card,revisions:[...saved.revisions,{revision:2,card:body.card}]};return saved;}
+  if(path==='/saved-cards/saved')return saved;
+  return {};
+ });
+ vi.spyOn(window,'confirm').mockReturnValue(true);
+ const refresh=vi.fn(async()=>{});
+ render(<LayoutTemplates {...props} refresh={refresh} api={api}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Custom (1 card)'}));
+ fireEvent.click(await screen.findByRole('button',{name:'Edit layout'}));
+ fireEvent.click(screen.getByRole('button',{name:'Options for Linked'}));
+ fireEvent.click(screen.getByRole('menuitem',{name:'Edit card and saved history'}));
+ const dialog=await screen.findByRole('dialog',{name:'Edit card and saved history'});
+ await within(dialog).findByText('Using revision 1 · Latest revision 1');
+ fireEvent.change(within(dialog).getByLabelText('Prompt'),{target:{value:'Immediate library revision'}});
+ fireEvent.click(within(dialog).getByRole('button',{name:'Save as new revision'}));
+ await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+ expect(saved.revision).toBe(2);expect(saved.card.prompt).toBe('Immediate library revision');
+ expect(refresh).toHaveBeenCalled();
+ expect(api).toHaveBeenCalledWith('/saved-cards/saved','PUT',expect.objectContaining({base_revision:1,source_revision:1}));
+ fireEvent.click(screen.getByRole('button',{name:'Close draft'}));
+ expect(screen.queryByRole('region',{name:'Layout draft editor'})).not.toBeInTheDocument();
+ expect(saved.revision).toBe(2);expect(detail.cards[0].prompt).toBe('Linked prompt');
+ expect(api.mock.calls.some(([path,method])=>path==='/card-templates/custom'&&method==='PUT')).toBe(false);
 });

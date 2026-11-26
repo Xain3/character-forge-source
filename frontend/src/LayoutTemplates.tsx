@@ -3,9 +3,12 @@ import {Layers, Pencil, X} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
 import i18n, {formatNumber, InterfaceError} from './i18n';
 import './layout-templates.css';
+import {CardOptions} from './CardOptions';
+import {SavedCardEditor, SavedIndicators} from './SavedCardEditor';
+import {cardContent, copyStatus, type SavedCopy, type SavedDetail} from './savedCards';
 
-type Card = {id:string;title:string;prompt:string;provider:string;parameters:Record<string,unknown>;workflow_id:string|null;parent_id:string|null;model_override?:string|null;tags?:string[];export_options?:unknown};
-type Template = {id:string;name:string;builtin:boolean;card_count:number};
+type Card = SavedCopy;
+type Template = {id:string;name:string;builtin:boolean;card_count:number;saved_card_changes?:number};
 type Detail = Template & {revision:number;cards:Card[];revisions:{revision:number;cards:Card[]}[]};
 type DraftCard = Card & {parametersText:string;exportText:string;tagsText:string};
 type Draft = {name:string;cards:DraftCard[];sourceId:string|null;baseRevision:number|null;dirty:boolean};
@@ -34,6 +37,11 @@ function parseTags(text:string){
 const draftCard=(card:Card):DraftCard=>({...card,parametersText:JSON.stringify(card.parameters||{},null,2),exportText:JSON.stringify(card.export_options??null,null,2),tagsText:serializeTags(card.tags||[])});
 const newId=()=>globalThis.crypto.randomUUID();
 function isObject(value:unknown):value is Record<string,unknown>{return !!value&&typeof value==='object'&&!Array.isArray(value);}
+function parseDraftCard({parametersText,exportText,tagsText,...card}:DraftCard):Card{
+ const parameters:unknown=JSON.parse(parametersText),export_options:unknown=JSON.parse(exportText);
+ if(!isObject(parameters)||(export_options!==null&&!isObject(export_options)))throw new Error();
+ return {...card,parameters,export_options:export_options as Card['export_options'],tags:parseTags(tagsText)};
+}
 function possibleParent(cards:DraftCard[],child:string,parent:string){
  let cursor:string|null=parent;
  const seen=new Set<string>();
@@ -45,11 +53,12 @@ export function LayoutTemplates({project,busy,api,act,refresh,notify,showBoard,w
  const {t}=useTranslation(undefined,{i18n});
  const [templates,setTemplates]=useState<Template[]>([]),[chosen,setChosen]=useState('basic'),[detail,setDetail]=useState<Detail|null>(null),[revision,setRevision]=useState<number|null>(null);
  const selectedTemplateRef=useRef(chosen);
- const [draft,setDraft]=useState<Draft|null>(null),[savedCards,setSavedCards]=useState<{id:string;card:Card}[]>([]),[savedId,setSavedId]=useState(''),[validation,setValidation]=useState('');
+ const [draft,setDraft]=useState<Draft|null>(null),[savedCards,setSavedCards]=useState<SavedDetail[]>([]),[savedId,setSavedId]=useState(''),[validation,setValidation]=useState('');
+ const [editingCard,setEditingCard]=useState<Card|null>(null),[savedRevision,setSavedRevision]=useState(0);
  const [savingDraft,setSavingDraft]=useState(false);
  const [filter,setFilter]=useState('');
  useEffect(()=>{onDirtyChange?.(!!draft?.dirty);return ()=>onDirtyChange?.(false);},[draft?.dirty,onDirtyChange]);
- async function load(){const items:Template[]=await api('/card-templates');setTemplates(items);}
+ async function load(){const items:Template[]=await api('/card-templates');setTemplates(items);const saved=await api('/saved-cards?include_archived=true');setSavedCards(Array.isArray(saved)?saved:[]);}
  async function loadDetail(id:string){const result:Detail=await api('/card-templates/'+encodeURIComponent(id));return result&&Array.isArray(result.cards)&&Array.isArray(result.revisions)?result:null;}
  function chooseTemplate(id:string){selectedTemplateRef.current=id;setChosen(id);}
  useEffect(()=>{void act(async()=>{await load();});},[]);
@@ -64,9 +73,16 @@ export function LayoutTemplates({project,busy,api,act,refresh,notify,showBoard,w
  const viewed=detail&&(revision===detail.revision?detail.cards:detail.revisions.find(item=>item.revision===revision)?.cards);
  const draftDisabled=busy||savingDraft;
  function discard(){return !draft?.dirty||window.confirm(t('components.layouts.discardDraft'));}
- function begin(cards:Card[],draftName:string,sourceId:string|null,baseRevision:number|null=null){if(!discard())return;setValidation('');setDraft({name:draftName,cards:cards.map(draftCard),sourceId,baseRevision,dirty:false});void act(async()=>{const items=await api('/saved-cards');setSavedCards(Array.isArray(items)?items:[]);});}
+ function begin(cards:Card[],draftName:string,sourceId:string|null,baseRevision:number|null=null){if(!discard())return;setValidation('');setDraft({name:draftName,cards:cards.map(draftCard),sourceId,baseRevision,dirty:false});void act(async()=>{const items=await api('/saved-cards?include_archived=true');setSavedCards(Array.isArray(items)?items:[]);});}
  function update(fn:(draft:Draft)=>Draft){setDraft(current=>current?{...fn(current),dirty:true}:current);setValidation('');}
  function changeCard(id:string,patch:Partial<DraftCard>){update(current=>({...current,cards:current.cards.map(card=>card.id===id?{...card,...patch}:card)}));}
+ function manageCard(card:DraftCard){try{setEditingCard(parseDraftCard(card));}catch{setValidation(t('components.layouts.invalidJson'));}}
+ function statusFor(card:DraftCard){try{return copyStatus(parseDraftCard(card),savedCards.find(item=>item.id===card.saved_source?.saved_card_id));}catch{return copyStatus(card,savedCards.find(item=>item.id===card.saved_source?.saved_card_id));}}
+ async function saveSeparate(card:DraftCard,include_connection:boolean){
+  let next:Card;try{next=parseDraftCard(card);}catch{throw new InterfaceError('components.layouts.invalidJson');}
+  const result=await api('/saved-cards/drafts','POST',{card:cardContent(next),include_connection});
+  changeCard(card.id,{saved_source:{saved_card_id:result.id,revision:result.revision}});await load();
+ }
  function moveCard(cards:DraftCard[],id:string,position:number){
   const from=cards.findIndex(card=>card.id===id);
   if(from<0||!Number.isInteger(position)||position<1||position>cards.length||from===position-1)return cards;
@@ -83,13 +99,8 @@ export function LayoutTemplates({project,busy,api,act,refresh,notify,showBoard,w
   if(!draft||savingDraft)return;
   const pendingDraft=draft;
   let cards:Card[];
-  try{
-   cards=pendingDraft.cards.map(({parametersText,exportText,tagsText,...card})=>{
-    const parameters:unknown=JSON.parse(parametersText),export_options:unknown=JSON.parse(exportText);
-    if(!isObject(parameters)||(export_options!==null&&!isObject(export_options)))throw new Error();
-    return {id:card.id,title:card.title,prompt:card.prompt,provider:card.provider,parameters,workflow_id:card.workflow_id,parent_id:card.parent_id,model_override:card.model_override??null,tags:parseTags(tagsText),export_options};
-   });
-  }catch{setValidation(t('components.layouts.invalidJson'));return;}
+  try{cards=pendingDraft.cards.map(parseDraftCard);}
+  catch{setValidation(t('components.layouts.invalidJson'));return;}
   if(!pendingDraft.name.trim()||cards.some(card=>!card.title.trim())){setValidation(t('components.layouts.requiredFields'));return;}
   setSavingDraft(true);
   const selectedAtStart=selectedTemplateRef.current;
@@ -110,7 +121,13 @@ export function LayoutTemplates({project,busy,api,act,refresh,notify,showBoard,w
   <fieldset disabled={draftDisabled}>
    <label>{t('components.layouts.draftName')}<input maxLength={120} value={draft.name} onChange={e=>update(d=>({...d,name:e.target.value}))}/></label>
    <div className="layout-draft-grid">{draft.cards.map((card,index)=><article className="model-manager-row layout-draft-card" key={card.id} onDragOver={event=>event.preventDefault()} onDrop={event=>{event.preventDefault();const dragged=event.dataTransfer.getData('text/plain');if(dragged)update(d=>({...d,cards:moveCardBefore(d.cards,dragged,card.id)}));}}>
-    <div className="layout-card-heading"><div className="layout-card-order"><button type="button" className="layout-drag-handle" draggable aria-label={t('components.layouts.dragFor',{title:card.title})} title={t('components.layouts.dragFor',{title:card.title})} onDragStart={event=>{event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',card.id);}}>⠿</button><label>{t('components.layouts.position')}<input key={`${card.id}-${index}`} type="number" min={1} max={draft.cards.length} defaultValue={index+1} aria-label={t('components.layouts.positionFor',{title:card.title})} onBlur={event=>{const position=Number(event.currentTarget.value);if(Number.isInteger(position)&&position>=1&&position<=draft.cards.length){if(position!==index+1)update(d=>({...d,cards:moveCard(d.cards,card.id,position)}));}else event.currentTarget.value=String(index+1);}} onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur();}} /></label></div><button type="button" className="icon layout-remove-card" aria-label={t('components.layouts.removeFor',{title:card.title})} title={t('components.layouts.remove')} onClick={()=>update(d=>({...d,cards:d.cards.filter(item=>item.id!==card.id).map(item=>item.parent_id===card.id?{...item,parent_id:null}:item)}))}>×</button></div>
+    <div className="layout-card-heading"><SavedIndicators status={statusFor(card)}/>
+     <CardOptions title={card.title} hasParent={!!card.parent_id} busy={draftDisabled}
+      onManage={()=>manageCard(card)} onSaveRevision={()=>manageCard(card)}
+      canRevise={!!card.saved_source&&!statusFor(card)?.archived&&!!(statusFor(card)?.overridden||statusFor(card)?.outdated)}
+      onDelete={async()=>{update(d=>({...d,cards:d.cards.filter(item=>item.id!==card.id).map(item=>item.parent_id===card.id?{...item,parent_id:null}:item)}));}}
+      onSave={include=>saveSeparate(card,include)}/>
+     <div className="layout-card-order"><button type="button" className="layout-drag-handle" draggable aria-label={t('components.layouts.dragFor',{title:card.title})} title={t('components.layouts.dragFor',{title:card.title})} onDragStart={event=>{event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',card.id);}}>⠿</button><label>{t('components.layouts.position')}<input key={`${card.id}-${index}`} type="number" min={1} max={draft.cards.length} defaultValue={index+1} aria-label={t('components.layouts.positionFor',{title:card.title})} onBlur={event=>{const position=Number(event.currentTarget.value);if(Number.isInteger(position)&&position>=1&&position<=draft.cards.length){if(position!==index+1)update(d=>({...d,cards:moveCard(d.cards,card.id,position)}));}else event.currentTarget.value=String(index+1);}} onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur();}} /></label></div><button type="button" className="icon layout-remove-card" aria-label={t('components.layouts.removeFor',{title:card.title})} title={t('components.layouts.remove')} onClick={()=>update(d=>({...d,cards:d.cards.filter(item=>item.id!==card.id).map(item=>item.parent_id===card.id?{...item,parent_id:null}:item)}))}>×</button></div>
     <label>{t('components.layouts.cardTitle')}<input maxLength={120} value={card.title} onChange={e=>changeCard(card.id,{title:e.target.value})}/></label>
     <label>{t('components.layouts.prompt')}<textarea rows={3} value={card.prompt} onChange={e=>changeCard(card.id,{prompt:e.target.value})}/></label>
     <details className="layout-advanced"><summary>{t('components.layouts.advancedPreferences')}</summary><p className="muted">{t('components.layouts.advancedExplanation')}</p>
@@ -122,7 +139,7 @@ export function LayoutTemplates({project,busy,api,act,refresh,notify,showBoard,w
      <label>{t('components.layouts.exportOptions')}<textarea className="code" rows={3} value={card.exportText} onChange={e=>changeCard(card.id,{exportText:e.target.value})}/></label>
     </details>
    </article>)}<button type="button" className="layout-add-card" aria-label={t('components.layouts.addBlankCard')} onClick={()=>update(d=>({...d,cards:[...d.cards,draftCard({id:newId(),title:t('components.layouts.newCard'),prompt:'',provider:'openai',parameters:openaiDefaults?.(null)||{},workflow_id:null,parent_id:null,model_override:null,tags:[],export_options:null})]}))}><span aria-hidden="true">+</span><strong>{t('components.layouts.addBlankCard')}</strong></button></div>
-   <details className="layout-add-saved"><summary>{t('components.layouts.addSaved')}</summary><label>{t('components.layouts.savedCard')}<select value={savedId} onChange={e=>setSavedId(e.target.value)}><option value="">{t('components.layouts.chooseSaved')}</option>{savedCards.map(item=><option key={item.id} value={item.id}>{item.card.title}</option>)}</select></label><button type="button" disabled={!savedCards.some(item=>item.id===savedId)} onClick={()=>{const item=savedCards.find(item=>item.id===savedId);if(item){update(d=>({...d,cards:[...d.cards,draftCard({...item.card,id:newId(),parent_id:null})]}));setSavedId('');}}}>{t('components.layouts.addSaved')}</button><p className="muted">{t('components.layouts.savedConnection')}</p></details>
+   <details className="layout-add-saved"><summary>{t('components.layouts.addSaved')}</summary><label>{t('components.layouts.savedCard')}<select value={savedId} onChange={e=>{setSavedId(e.target.value);setSavedRevision(0);}}><option value="">{t('components.layouts.chooseSaved')}</option>{savedCards.filter(item=>!item.archived).map(item=><option key={item.id} value={item.id}>{item.card.title}</option>)}</select></label>{savedId&&<label>{t('components.savedHistory.revision')}<select value={savedRevision||savedCards.find(item=>item.id===savedId)?.revision||1} onChange={e=>setSavedRevision(Number(e.target.value))}>{[...(savedCards.find(item=>item.id===savedId)?.revisions||[])].reverse().map(item=><option key={item.revision} value={item.revision}>{t('components.layouts.revisionNumber',{number:formatNumber(item.revision)})}</option>)}</select></label>}<button type="button" disabled={!savedCards.some(item=>item.id===savedId)} onClick={()=>{const item=savedCards.find(item=>item.id===savedId);if(item){update(d=>({...d,cards:[...d.cards,draftCard({...((savedRevision?item.revisions?.find(rev=>rev.revision===savedRevision)?.card:null)||item.card),id:newId(),parent_id:null,saved_source:{saved_card_id:item.id,revision:savedRevision||item.revision||1}})]}));setSavedId('');}}}>{t('components.layouts.addSaved')}</button><p className="muted">{t('components.layouts.savedConnection')}</p></details>
    {validation&&<p role="alert">{validation}</p>}
    <div className="form-actions">{draft.sourceId&&<button type="button" disabled={busy||!draft.dirty} onClick={()=>void save(false)}>{t('components.layouts.saveRevision')}</button>}<button type="button" className="primary" disabled={busy} onClick={()=>void save(true)}>{t('components.layouts.saveAsNew')}</button></div>
   </fieldset>
@@ -133,7 +150,7 @@ export function LayoutTemplates({project,busy,api,act,refresh,notify,showBoard,w
   <div className="layout-browser"><nav className={'layout-template-list'+(countPlacement==='below'?' count-below':'')} aria-label={t('components.layouts.list')}>
    <h3>{t('components.layouts.list')}</h3>
    <input type="search" aria-label={t('components.layouts.filter')} placeholder={t('components.layouts.filter')} value={filter} onChange={e=>setFilter(e.target.value)}/>
-   {visibleTemplates.map(template=><button type="button" className={chosen===template.id?'selected':''} aria-current={chosen===template.id?'true':undefined} aria-label={t('components.layouts.option',{name:templateName(template),count:template.card_count,formattedCount:formatNumber(template.card_count)})} key={template.id} onClick={()=>{if(chosen!==template.id&&discard()){setDraft(null);chooseTemplate(template.id);}}}><span className="layout-template-name">{templateName(template)}</span><span className="layout-template-count" aria-hidden="true">{formatNumber(template.card_count)} <Layers size={15}/></span></button>)}
+   {visibleTemplates.map(template=><button type="button" className={chosen===template.id?'selected':''} aria-description={template.saved_card_changes?t('components.savedHistory.aggregate',{count:template.saved_card_changes,number:formatNumber(template.saved_card_changes)}):undefined} aria-current={chosen===template.id?'true':undefined} aria-label={t('components.layouts.option',{name:templateName(template),count:template.card_count,formattedCount:formatNumber(template.card_count)})} key={template.id} onClick={()=>{if(chosen!==template.id&&discard()){setDraft(null);chooseTemplate(template.id);}}}><span className="layout-template-name">{templateName(template)}<SavedIndicators count={template.saved_card_changes}/></span><span className="layout-template-count" aria-hidden="true">{formatNumber(template.card_count)} <Layers size={15}/></span></button>)}
   </nav><div className="layout-detail">
   <div className="actions">
    <button type="button" className="primary" disabled={busy||!selected} onClick={()=>{if(discard())void act(async()=>{await api('/projects/'+project.id+'/card-templates/'+encodeURIComponent(chosen),'POST');await refresh();notify(new InterfaceError('components.layouts.added'));showBoard();});}}>{t('components.layouts.add')}</button>
@@ -144,11 +161,12 @@ export function LayoutTemplates({project,busy,api,act,refresh,notify,showBoard,w
   {detail&&draft?draftEditor:detail&&<section className="layout-inspect" aria-label={t('components.layouts.inspect')}>
    <div className="layout-inspect-heading"><h3>{t('components.layouts.inspect')}</h3><button type="button" className="icon layout-edit-button" aria-label={t(detail.builtin?'components.layouts.copyBasic':'components.layouts.editLayout')} disabled={busy||!viewed} onClick={()=>begin(viewed||[],detail.name,detail.builtin?null:detail.id,detail.builtin?null:detail.revision)}><Pencil size={20}/></button></div>
    <label>{t('components.layouts.revision')}<select value={revision??''} onChange={e=>setRevision(Number(e.target.value))}>{[...new Set([detail.revision,...detail.revisions.map(item=>item.revision)])].sort((a,b)=>b-a).map(value=><option key={value} value={value}>{t('components.layouts.revisionNumber',{number:formatNumber(value)})}</option>)}</select></label>
-   <ol className="layout-list">{viewed?.map(card=><li key={card.id}><strong>{card.title}</strong><p>{card.prompt}</p><p className="muted">{t('components.layouts.cardSummary',{provider:card.provider,model:card.model_override||t('components.layouts.defaultModel'),workflow:card.workflow_id||t('components.layouts.none')})}</p><p className="muted">{card.parent_id?t('components.layouts.connectedTo',{title:viewed.find(parent=>parent.id===card.parent_id)?.title||card.parent_id}):t('components.layouts.noConnection')}</p><details><summary>{t('components.layouts.configuration')}</summary><pre>{JSON.stringify({parameters:card.parameters,tags:card.tags||[],export_options:card.export_options??null},null,2)}</pre></details></li>)}</ol>
+   <ol className="layout-list">{viewed?.map(card=><li key={card.id}><strong>{card.title}<SavedIndicators status={copyStatus(card,savedCards.find(item=>item.id===card.saved_source?.saved_card_id))}/></strong><p>{card.prompt}</p><p className="muted">{t('components.layouts.cardSummary',{provider:card.provider,model:card.model_override||t('components.layouts.defaultModel'),workflow:card.workflow_id||t('components.layouts.none')})}</p><p className="muted">{card.parent_id?t('components.layouts.connectedTo',{title:viewed.find(parent=>parent.id===card.parent_id)?.title||card.parent_id}):t('components.layouts.noConnection')}</p><details><summary>{t('components.layouts.configuration')}</summary><pre>{JSON.stringify({parameters:card.parameters,tags:card.tags||[],export_options:card.export_options??null},null,2)}</pre></details></li>)}</ol>
    {!viewed?.length&&<p className="muted">{t('components.layouts.empty')}</p>}
    {!detail.builtin&&revision!==detail.revision&&<div className="actions"><button type="button" disabled={busy} onClick={()=>{if(discard()&&window.confirm(t('components.layouts.confirmRestore')))void act(async()=>{const selectedAtStart=selectedTemplateRef.current;const restoredId=chosen;await api('/card-templates/'+encodeURIComponent(restoredId)+'/revisions/'+revision+'/restore','POST');const next=await loadDetail(restoredId);await load();if(selectedTemplateRef.current===selectedAtStart){setDetail(next);setRevision(next?.revision??null);setDraft(null);notify(new InterfaceError('components.layouts.restored'));}});}}>{t('components.layouts.restore')}</button></div>}
   </section>}
   </div></div>
   {!detail&&draftEditor}
+  {editingCard&&<SavedCardEditor card={editingCard} api={api} templateDraft onClose={()=>setEditingCard(null)} onApply={async next=>{changeCard(next.id,draftCard(next));}} onSaved={async next=>{changeCard(next.id,draftCard(next));await load();await refresh();notify(new InterfaceError('components.savedHistory.saved'));}}/>}
  </section>;
 }

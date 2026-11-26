@@ -63,8 +63,8 @@ describe('card options',()=>{
   await screen.findByRole('heading',{name:'Hero'});
   fireEvent.click(screen.getByLabelText('Select Pose'));
   fireEvent.click(screen.getByRole('button',{name:'Options for Pose'}));
-  fireEvent.click(screen.getByRole('menuitem',{name:'Save card'}));
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Save card'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Save as new card'}));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Save as new card'}));
   await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
   fireEvent.click(screen.getByRole('button',{name:'Options for Pose'}));
   fireEvent.click(screen.getByRole('menuitem',{name:'Delete card'}));

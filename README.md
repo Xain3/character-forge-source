@@ -305,3 +305,23 @@ git push -u origin main
 ## Current boundaries
 
 Single-user local use; one active generation job; 2D output only; manual Foundry import. Google/Nano Banana, 3D meshes, public hosting, authentication, billing, a ComfyUI node editor, and full image painting are outside this release.
+
+
+### Saved-card history
+
+Saved cards keep a stable identity and numbered revisions. Existing saved cards start at revision 1;
+existing independent copies stay unlinked. Use **Edit card and saved history** in a character card's
+menu or a layout draft's card menu to load a revision into a draft, apply changes to that copy,
+save a new revision, or save a separate card. Applying a revision keeps the card's connection,
+images and run history. Saving to the library advances only the initiating copy; other copies
+retain their selected revisions. Connections are excluded from override indicators.
+
+The Saved cards view lets you choose revisions when adding copies, edit library cards, and restore
+an older revision as a new latest revision. Deleting a saved card archives it with its history;
+turn on **Show archived cards** to recover it. Linked copies can still inspect and load archived
+revisions. Restore the source before saving a new revision.
+
+Saving a library revision from a layout draft takes effect immediately, even if the layout draft
+is later discarded. Concurrent revision or character-card changes are rejected while the editor
+keeps the draft available. History and provenance use the existing JSON records; no database schema
+migration is required.
