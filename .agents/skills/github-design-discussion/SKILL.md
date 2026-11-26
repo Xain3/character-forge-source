@@ -1,6 +1,7 @@
 ---
 name: github-design-discussion
 description: Examine a required GitHub PR or issue for design decisions and blind spots, discuss tradeoffs interactively, recommend useful research, and record agreed outcomes or deferred questions in comments and linked subissues. Use for design clarification rather than routine code fixes or review-comment implementation.
+version: 2.0
 ---
 
 # GitHub Design Discussion

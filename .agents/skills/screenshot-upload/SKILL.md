@@ -1,6 +1,7 @@
 ---
 name: screenshot-upload
 description: Upload screenshots to the configured Google Cloud Storage bucket for pull request descriptions, using cloud-agent credentials or local service-account impersonation.
+version: 1.0
 ---
 
 # Screenshot upload
