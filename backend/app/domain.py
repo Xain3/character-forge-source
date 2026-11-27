@@ -71,7 +71,16 @@ class TemplateIn(Strict):
         value = value.strip()
         if not value: raise ValueError('Template name cannot be blank.')
         return value
+class SavedSource(Strict):
+    saved_card_id: str = Field(min_length=1)
+    revision: int = Field(ge=1, strict=True)
+class CardEditIn(CardIn):
+    base_version: str | None = None
+    saved_revision: int | None = Field(default=None, ge=1, strict=True)
+class CardExportOptionsIn(ExportSettings):
+    base_version: str | None = None
 class TemplateCardIn(CardIn):
+    saved_source: SavedSource | None = None
     id: str = Field(min_length=1)
     @field_validator('id')
     @classmethod
@@ -92,10 +101,31 @@ class TemplateUpdateIn(TemplateDraftIn):
 class SavedCardIn(Strict):
     card_id: str
     include_connection: StrictBool
+    title: str | None = Field(default=None, min_length=1, max_length=120)
+    @field_validator('title', mode='before')
+    @classmethod
+    def normalize_title(cls, value):
+        return value.strip() if isinstance(value, str) else value
+class SavedDraftIn(Strict):
+    card: CardIn
+    card_id: str | None = None
+    base_card_version: str | None = None
+    include_connection: StrictBool = False
+    parent_title: str | None = Field(default=None, max_length=120)
+class SavedRevisionIn(SavedDraftIn):
+    base_revision: int = Field(ge=1, strict=True)
+    source_revision: int = Field(ge=1, strict=True)
+    allow_stale: StrictBool = False
+class SavedRestoreIn(Strict):
+    base_revision: int = Field(ge=1, strict=True)
+class SavedAddIn(Strict):
+    revision: int | None = Field(default=None, ge=1, strict=True)
 class BatchCardsIn(Strict):
     card_ids: list[str] = Field(min_length=1)
 class BatchSaveCardsIn(BatchCardsIn):
     include_connection: StrictBool
+class TemplateSavedCardsIn(BatchCardsIn):
+    revision: int = Field(ge=1, strict=True)
 class BatchTemplateIn(BatchCardsIn):
     name: str = Field(min_length=1, max_length=120)
     parent_policy: Literal['include', 'disconnect', 'require_selected']

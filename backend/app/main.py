@@ -21,7 +21,7 @@ from .image_export import ExportSettings, ImageExportError, ImageExportBusy, exp
 from .db import Session, Record, records, serialize, DATA, ROOT
 from .domain import *
 from .service import ACTIVE, get, settings, snapshot, submit, refresh_dependencies, mark_project_edited, managed_models, effective_openai_default, is_hidden_model, model_preferences
-from . import providers
+from . import providers, saved_cards as library
 from .model_catalog import get_catalog, parameter_definitions
 from .config import load_config
 
@@ -152,7 +152,11 @@ def save_model_preferences(body: ModelPreferencesIn):
     return {'saved': True}
 @app.get('/api/projects')
 def projects():
-    with Session() as s: return [serialize(p) for p in records(s, 'project') if not p.body.get('trashed_at')]
+    with Session() as s:
+        sources = {row.id: row for row in records(s, 'saved_card')}
+        cards = records(s, 'card')
+        return [{**serialize(p), 'saved_card_changes': library.changed_count([c.body for c in cards if c.project_id == p.id], sources)}
+                for p in records(s, 'project') if not p.body.get('trashed_at')]
 @app.get('/api/projects/trash')
 def trashed_projects():
     with Session() as s: return [serialize(p) for p in records(s, 'project') if p.body.get('trashed_at')]
@@ -262,6 +266,18 @@ def project(id: str):
     with Session() as s:
         p = get(s,id,'project')
         data = {kind+'s': [serialize(r) for r in records(s, kind, id)] for kind in ['card','asset','run']}
+        archived_cards = records(s, 'archived_card', id)
+        data['archived_cards'] = []
+        sources = {row.id: row for row in records(s, 'saved_card')}
+        for card, row in zip(data['cards'], records(s, 'card', id)):
+            card['edit_version'] = library.version(row.body)
+            card['saved_status'] = library.status(row.body, sources)
+        for row in archived_cards:
+            card = {**row.body, 'id': row.body['archived_card_id'],
+                    'created': row.body.get('archived_card_created', row.created.isoformat())}
+            card['edit_version'] = library.version(row.body)
+            card['saved_status'] = library.status(row.body, sources)
+            data['archived_cards'].append(card)
         cleared = {r.body['card_id']: r.body['output_ids'] for r in records(s, 'cleared_preview', id)}
         for card in data['cards']:
             if card['id'] in cleared: card['cleared_output_ids'] = cleared[card['id']]
@@ -276,11 +292,21 @@ def create_card(id: str, body: CardIn):
         get(s,id,'project'); r = Record(id=uuid4().hex,kind='card',project_id=id,body=body.model_dump())
         validate_graph([serialize(c) for c in records(s,'card',id)] + [{'id': r.id, **r.body}]); mark_project_edited(s, id); s.add(r); s.flush(); return serialize(r)
 @app.put('/api/cards/{id}')
-def edit_card(id: str, body: CardIn):
+def edit_card(id: str, body: CardEditIn):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         r = get(s,id,'card')
-        data = body.model_dump()
+        if body.base_version is not None: library.check_card(r, body.base_version)
+        data = body.model_dump(exclude={'base_version', 'saved_revision'})
+        if r.body.get('saved_source'):
+            source = deepcopy(r.body['saved_source'])
+            if body.saved_revision is not None:
+                saved = get(s, source['saved_card_id'], 'saved_card')
+                library.revision(saved, body.saved_revision)
+                source['revision'] = body.saved_revision
+            data['saved_source'] = source
+        elif body.saved_revision is not None:
+            raise ValueError('This card has no saved source.')
         if 'export_options' not in body.model_fields_set:
             data['export_options'] = r.body.get('export_options')
         if 'provenance' in r.body:
@@ -289,15 +315,18 @@ def edit_card(id: str, body: CardIn):
         if r.body != data: mark_project_edited(s, r.project_id)
         r.body = data; return serialize(r)
 @app.put('/api/cards/{id}/export-options')
-def edit_card_export_options(id: str, body: ExportSettings):
+def edit_card_export_options(id: str, body: CardExportOptionsIn):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         card = get(s, id, 'card')
-        options = body.model_dump()
+        if body.base_version is not None: library.check_card(card, body.base_version)
+        options = body.model_dump(exclude={'base_version'})
         if card.body.get('export_options') != options:
             mark_project_edited(s, card.project_id)
             card.body = {**card.body, 'export_options': options}
-        return serialize(card)
+        sources = {row.id: row for row in records(s, 'saved_card')}
+        return {**serialize(card), 'edit_version': library.version(card.body),
+                'saved_status': library.status(card.body, sources)}
 @app.post('/api/cards/{id}/preview/clear')
 def clear_card_preview(id: str, body: ClearPreviewIn):
     with Session.begin() as s:
@@ -346,8 +375,68 @@ def delete_card(id: str):
         r = get(s,id,'card')
         if any(c.body.get('parent_id') == id for c in records(s,'card',r.project_id)): raise ValueError('Disconnect dependent cards first.')
         mark_project_edited(s, r.project_id)
-        s.delete(r)
+        archive_card(s, r)
     return {'ok': True}
+
+def archive_card(s, card):
+    s.add(Record(kind='archived_card', project_id=card.project_id,
+                 body={**card.body, 'archived_card_id': card.id,
+                       'archived_card_created': card.created.isoformat(),
+                       'archived_at': datetime.now(timezone.utc).isoformat()}))
+    s.delete(card)
+
+@app.post('/api/projects/{id}/archived-cards/{card_id}/save', status_code=201)
+def save_archived_card(id: str, card_id: str):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        project = get(s, id, 'project')
+        archived = next((row for row in records(s, 'archived_card', id)
+                         if row.body.get('archived_card_id') == card_id), None)
+        if archived is None: raise HTTPException(404, 'archived card not found')
+        saved = save_card_record(s, project, archived, False)
+        s.flush()
+        return library.detail(saved)
+
+@app.post('/api/projects/{id}/archived-cards/{card_id}/restore')
+def restore_archived_card(id: str, card_id: str):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        get(s, id, 'project')
+        archived = next((row for row in records(s, 'archived_card', id)
+                         if row.body.get('archived_card_id') == card_id), None)
+        if archived is None: raise HTTPException(404, 'archived card not found')
+        body = {key: value for key, value in archived.body.items()
+                if key not in ('archived_card_id', 'archived_card_created', 'archived_at')}
+        active = records(s, 'card', id)
+        if body.get('parent_id') and not any(card.id == body['parent_id'] for card in active):
+            body['parent_id'] = None
+        validate_graph([serialize(card) for card in active] + [{'id': card_id, **body}])
+        created = datetime.fromisoformat(archived.body['archived_card_created'])
+        s.add(Record(id=card_id, kind='card', project_id=id, body=body, created=created))
+        s.delete(archived)
+        mark_project_edited(s, id)
+    return {'ok': True}
+
+@app.delete('/api/projects/{id}/archived-cards/{card_id}')
+def permanently_delete_archived_card(id: str, card_id: str):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        get(s, id, 'project')
+        archived = next((row for row in records(s, 'archived_card', id)
+                         if row.body.get('archived_card_id') == card_id), None)
+        if archived is None: raise HTTPException(404, 'archived card not found')
+        dependents = [row for row in records(s, 'archived_card', id)
+                      if row.body.get('parent_id') == card_id]
+        if dependents:
+            raise HTTPException(409, 'Permanently delete or restore dependent archived cards first.')
+        if any(run.body.get('card_id') == card_id and
+               (run.body.get('status') in ACTIVE or run.body.get('worker_in_flight'))
+               for run in records(s, 'run', id)):
+            raise HTTPException(409, 'Finish or cancel active runs before permanently deleting this card.')
+        s.delete(archived)
+        mark_project_edited(s, id)
+    return {'ok': True}
+
 def selected_cards(s, project_id, ids):
     get(s, project_id, 'project')
     cards = records(s, 'card', project_id)
@@ -382,27 +471,32 @@ def batch_delete_cards(id: str, body: BatchCardsIn):
         if any(card.id not in selected and card.body.get('parent_id') in selected for card in cards):
             raise ValueError('Disconnect dependent cards first, or select them too.')
         for card in cards:
-            if card.id in selected: s.delete(card)
+            if card.id in selected: archive_card(s, card)
         mark_project_edited(s, id)
     return {'ok': True}
 @app.get('/api/saved-cards')
-def saved_cards():
+def saved_cards(include_archived: bool = False):
     with Session() as s:
-        return [serialize(card) for card in records(s, 'saved_card')]
+        return [library.detail(card) for card in records(s, 'saved_card') if include_archived or not card.body.get('archived_at')]
+
+@app.get('/api/saved-cards/{id}')
+def saved_card_detail(id: str):
+    with Session() as s: return library.detail(get(s, id, 'saved_card'))
 @app.post('/api/saved-cards', status_code=201)
 def save_card(body: SavedCardIn):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         card = get(s, body.card_id, 'card')
         project = get(s, card.project_id, 'project')
-        saved = save_card_record(s, project, card, body.include_connection)
+        saved = save_card_record(s, project, card, body.include_connection, body.title)
         s.flush()
-        return serialize(saved)
+        return library.detail(saved)
 def card_data(card):
-    return CardIn.model_validate({k: v for k, v in card.body.items() if k not in ('cleared_output_ids', 'provenance')}).model_dump()
+    return CardIn.model_validate({k: v for k, v in card.body.items() if k in CardIn.model_fields}).model_dump()
 
-def save_card_record(s, project, card, include_connection):
+def save_card_record(s, project, card, include_connection, title=None):
     data = card_data(card)
+    if title is not None: data['title'] = title
     connection = None
     if include_connection and data['parent_id']:
         parent = get(s, data['parent_id'], 'card')
@@ -412,7 +506,9 @@ def save_card_record(s, project, card, include_connection):
                       'source_card_id': card.id, 'parent_card': serialize(parent)}
     data['parent_id'] = None
     saved = Record(kind='saved_card', body={'card': data, 'connection_metadata': connection})
-    s.add(saved)
+    s.add(saved); s.flush()
+    card.body = {**card.body, 'saved_source': {'saved_card_id': saved.id, 'revision': 1}}
+    mark_project_edited(s, card.project_id)
     return saved
 
 @app.post('/api/projects/{id}/cards/batch-save', status_code=201)
@@ -448,25 +544,116 @@ def batch_save_template(id: str, body: BatchTemplateIn):
             if external_parent and body.parent_policy == 'require_selected':
                 raise ValueError('A selected card has an unselected parent. Choose how to handle it.')
             if external_parent: data['parent_id'] = None
-            template_cards.append({'id': card.id, **data})
             save_card_record(s, project, card, bool(data['parent_id']))
+            template_cards.append({'id': card.id, **data, 'saved_source': deepcopy(card.body['saved_source'])})
         validate_graph(template_cards)
         template = Record(kind='card_template', body={'name': body.name, 'cards': template_cards})
         s.add(template); s.flush()
         return {'id': template.id, 'name': body.name, 'builtin': False, 'card_count': len(template_cards)}
+def saved_draft_card(s, body):
+    if not body.card_id: return None
+    card = get(s, body.card_id, 'card')
+    library.check_card(card, body.base_card_version)
+    if body.card.parent_id != card.body.get('parent_id'):
+        raise ValueError('Saved-card editing must preserve the card connection.')
+    return card
+
+
+def saved_connection(s, body, card):
+    if not body.include_connection or not body.card.parent_id: return None
+    if card:
+        parent = get(s, body.card.parent_id, 'card')
+        project = get(s, card.project_id, 'project')
+        if parent.project_id != card.project_id: raise ValueError('Parent card must belong to this project.')
+        return {'source_project_id': project.id, 'source_project_name': project.body['name'],
+                'source_card_id': card.id, 'parent_card': serialize(parent)}
+    # Template-local IDs are informational, never looked up as project cards.
+    return {'parent_card': {'id': body.card.parent_id, 'title': body.parent_title or body.card.parent_id}}
+
+
+def link_saved_draft(s, card, body, saved, number):
+    if card:
+        data = {**card.body, **body.card.model_dump(), 'saved_source': {'saved_card_id': saved.id, 'revision': number}}
+        validate_graph([{'id': c.id, **(data if c.id == card.id else c.body)} for c in records(s, 'card', card.project_id)])
+        card.body = data
+        mark_project_edited(s, card.project_id)
+
+
+@app.post('/api/saved-cards/drafts', status_code=201)
+def save_card_draft(body: SavedDraftIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        card = saved_draft_card(s, body)
+        saved = Record(kind='saved_card', body={'card': library.content(body.card.model_dump()),
+                       'connection_metadata': saved_connection(s, body, card)})
+        s.add(saved); s.flush()
+        link_saved_draft(s, card, body, saved, 1)
+        return library.detail(saved)
+
+
+@app.put('/api/saved-cards/{id}')
+def save_card_revision(id: str, body: SavedRevisionIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        saved = get(s, id, 'saved_card')
+        if saved.body.get('archived_at'): raise HTTPException(409, 'Restore the archived saved card before saving a revision.')
+        library.check_base(saved, body.base_revision)
+        library.revision(saved, body.source_revision)
+        card = saved_draft_card(s, body)
+        if card and card.body.get('saved_source', {}).get('saved_card_id') != id:
+            raise HTTPException(409, 'The card source has changed. Reopen it before saving.')
+        stale = body.source_revision != body.base_revision or (card and card.body['saved_source']['revision'] != body.base_revision)
+        if stale and not body.allow_stale: raise HTTPException(409, 'Confirm saving an older copy as the latest revision.')
+        data = library.content(body.card.model_dump())
+        if not stale and data == library.content(saved.body['card']): raise ValueError('This copy already matches the latest saved revision.')
+        connection = saved_connection(s, body, card)
+        if not card and not body.card.parent_id and body.include_connection:
+            connection = library.revision(saved, body.source_revision).get('connection_metadata')
+        number = library.append(saved, data, connection)
+        link_saved_draft(s, card, body, saved, number)
+        return library.detail(saved)
+
+
+@app.post('/api/saved-cards/{id}/revisions/{revision}/restore')
+def restore_saved_revision(id: str, revision: int, body: SavedRestoreIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        saved = get(s, id, 'saved_card')
+        if saved.body.get('archived_at'): raise HTTPException(409, 'Restore the archived saved card first.')
+        library.check_base(saved, body.base_revision)
+        item = library.revision(saved, revision)
+        library.append(saved, item['card'], item.get('connection_metadata'))
+        return library.detail(saved)
+
+
 @app.delete('/api/saved-cards/{id}')
 def delete_saved_card(id: str):
     with Session.begin() as s:
-        s.delete(get(s, id, 'saved_card'))
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        saved = get(s, id, 'saved_card')
+        saved.body = {**saved.body, 'archived_at': datetime.now(timezone.utc).isoformat()}
     return {'ok': True}
+
+
+@app.post('/api/saved-cards/{id}/restore')
+def restore_saved_card(id: str):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        saved = get(s, id, 'saved_card')
+        saved.body = {k: v for k, v in saved.body.items() if k != 'archived_at'}
+        return library.detail(saved)
+
+
 @app.post('/api/projects/{id}/saved-cards/{saved_id}', status_code=201)
-def add_saved_card(id: str, saved_id: str):
+def add_saved_card(id: str, saved_id: str, body: SavedAddIn = Body(default_factory=SavedAddIn)):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         get(s, id, 'project')
         saved = get(s, saved_id, 'saved_card')
-        data = CardIn.model_validate(saved.body['card']).model_dump()
-        data['parent_id'] = None
+        if saved.body.get('archived_at'): raise HTTPException(404, 'Restore the archived saved card before adding copies.')
+        number = body.revision or library.revisions(saved)[-1]['revision']
+        data = library.content(library.revision(saved, number)['card'])
+        data['saved_source'] = {'saved_card_id': saved.id, 'revision': number}
         card = Record(id=uuid4().hex, kind='card', project_id=id, body=data)
         validate_graph([serialize(c) for c in records(s, 'card', id)] + [{'id': card.id, **data}])
         mark_project_edited(s, id)
@@ -475,16 +662,23 @@ def add_saved_card(id: str, saved_id: str):
 @app.get('/api/card-templates')
 def card_templates():
     with Session() as s:
+        sources = {row.id: row for row in records(s, 'saved_card')}
         return [{'id': 'basic', 'name': 'Basic', 'builtin': True, 'card_count': len(PRESETS)},
-                *[{'id': t.id, 'name': t.body['name'], 'builtin': False, 'card_count': len(t.body['cards'])} for t in records(s, 'card_template')]]
+                *[{'id': t.id, 'name': t.body['name'], 'builtin': False, 'card_count': len(t.body['cards']),
+                   'saved_card_changes': library.changed_count(t.body['cards'], sources)} for t in records(s, 'card_template')]]
 
 def basic_template_cards():
     return [{'id': name, **CardIn(title=name, prompt=prompt).model_dump()} for name, prompt in PRESETS.items()]
 
 def normalized_template_cards(cards):
-    return [{'id': card['id'], **CardIn.model_validate(
-        {k: v for k, v in card.items() if k not in ('id', 'provenance', 'cleared_output_ids')}
-    ).model_dump()} for card in cards]
+    return [{'id': card['id'], **library.content(card), 'parent_id': card.get('parent_id'),
+             **({'saved_source': deepcopy(card['saved_source'])} if card.get('saved_source') else {})} for card in cards]
+
+
+def validate_template_sources(s, cards):
+    sources = {row.id: row for row in records(s, 'saved_card')}
+    for card in cards: library.validate_source(card.get('saved_source'), sources)
+
 
 def template_revisions(template):
     revisions = template.body.get('revisions') or [{'revision': 1, 'cards': template.body['cards']}]
@@ -508,14 +702,31 @@ def editable_template(s, id):
 @app.get('/api/card-templates/{id}')
 def get_card_template(id: str):
     with Session() as s:
-        return template_detail(None if id == 'basic' else get(s, id, 'card_template'))
+        detail = template_detail(None if id == 'basic' else get(s, id, 'card_template'))
+        return detail
+
+@app.post('/api/card-templates/{id}/saved-cards', status_code=201)
+def save_template_cards(id: str, body: TemplateSavedCardsIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        detail = template_detail(None if id == 'basic' else get(s, id, 'card_template'))
+        revision = next((item for item in detail['revisions'] if item['revision'] == body.revision), None)
+        if revision is None: raise HTTPException(404, 'Template revision not found.')
+        selected = set(body.card_ids)
+        if len(selected) != len(body.card_ids) or not selected.issubset({card['id'] for card in revision['cards']}):
+            raise ValueError('Selected cards must be unique and belong to this template revision.')
+        saved = [Record(kind='saved_card', body={'card': library.content(card), 'connection_metadata': None})
+                 for card in revision['cards'] if card['id'] in selected]
+        s.add_all(saved); s.flush()
+        return [library.detail(card) for card in saved]
 
 @app.post('/api/card-templates/drafts', status_code=201)
 def create_card_template_draft(body: TemplateDraftIn):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        cards = [card.model_dump() for card in body.cards]
+        cards = [card.model_dump(exclude_none=False) for card in body.cards]
         validate_graph(cards)
+        validate_template_sources(s, cards)
         template = Record(kind='card_template', body={'name': body.name, 'cards': cards,
                                                        'revisions': [{'revision': 1, 'cards': deepcopy(cards)}]})
         s.add(template); s.flush()
@@ -529,8 +740,9 @@ def update_card_template(id: str, body: TemplateUpdateIn):
         revisions = template_revisions(template)
         if body.base_revision is not None and body.base_revision != revisions[-1]['revision']:
             raise HTTPException(409, 'Template has changed. Reload it before saving.')
-        cards = [card.model_dump() for card in body.cards]
+        cards = [card.model_dump(exclude_none=False) for card in body.cards]
         validate_graph(cards)
+        validate_template_sources(s, cards)
         revisions.append({'revision': revisions[-1]['revision'] + 1, 'cards': deepcopy(cards)})
         template.body = {**template.body, 'name': body.name, 'cards': cards, 'revisions': revisions}
         return template_detail(template)
@@ -557,10 +769,10 @@ def create_card_template(body: TemplateIn):
         cards = [serialize(c) for c in records(s, 'card', body.project_id)]
         if not cards: raise ValueError('Add at least one card before saving a template.')
         validate_graph(cards)
-        template_cards = [{'id': c.id, **card_data(c)} for c in records(s, 'card', body.project_id)]
+        template_cards = [{'id': c.id, **card_data(c), **({'saved_source': deepcopy(c.body['saved_source'])} if c.body.get('saved_source') else {})} for c in records(s, 'card', body.project_id)]
         r = Record(kind='card_template', body={'name': body.name, 'cards': template_cards})
         s.add(r); s.flush()
-        return {'id': r.id, 'name': body.name, 'builtin': False, 'card_count': len(template_cards)}
+        return {'id': r.id, 'name': body.name, 'builtin': False, 'card_count': len(template_cards), 'saved_card_changes': library.changed_count(template_cards, {r.id:r for r in records(s, 'saved_card')})}
 @app.delete('/api/card-templates/{id}')
 def delete_card_template(id: str):
     with Session.begin() as s: s.delete(editable_template(s, id))
@@ -579,7 +791,8 @@ def apply_card_template(id: str, template_id: str):
         ids = {card['id']: uuid4().hex for card in cards}
         new_cards = []
         for card in cards:
-            data = CardIn.model_validate({k: v for k, v in card.items() if k != 'id'}).model_dump()
+            data = {**library.content(card), 'parent_id': card.get('parent_id')}
+            if card.get('saved_source'): data['saved_source'] = deepcopy(card['saved_source'])
             if data['parent_id']: data['parent_id'] = ids[data['parent_id']]
             data['provenance'] = {'template_id': template_id, 'revision': detail['revision']}
             new_cards.append(Record(id=ids[card['id']], kind='card', project_id=id, body=data))

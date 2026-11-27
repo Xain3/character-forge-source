@@ -2,9 +2,10 @@ import React, {useEffect, useRef, useState} from 'react';
 import {MoreHorizontal, X} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
 import {interfaceError} from './i18n';
+import {SavedIndicators} from './SavedCardEditor';
 import './character-library.css';
 
-export type CharacterSummary = {id:string;name:string;created?:string;last_edited_at?:string};
+export type CharacterSummary = {id:string;name:string;created?:string;last_edited_at?:string;saved_card_changes?:number};
 type Action = 'rename'|'duplicate'|'createFrom'|'delete';
 type Props = {
  characters:CharacterSummary[]; activeId?:string; busy:boolean;
@@ -71,7 +72,7 @@ export function CharacterLibrary({characters,activeId,busy,onOpen,onAction,loadT
  const title=dialog?t(`workspace.characterActions.${dialog.action}`):t('workspace.trash');
  return <>
   <div className="project-list">{characters.map(character=><div className="project-row" key={character.id}>
-   <button className={'project '+(activeId===character.id?'active':'')} onClick={()=>onOpen(character.id)}><span className="avatar">{character.name.charAt(0).toUpperCase()}</span>{' '}<span className="project-name">{character.name}</span></button>
+   <button className={'project '+(activeId===character.id?'active':'')} onClick={()=>onOpen(character.id)}><span className="avatar">{character.name.charAt(0).toUpperCase()}</span>{' '}<span className="project-name">{character.name}<SavedIndicators count={character.saved_card_changes}/></span></button>
    <div className="character-menu" ref={menu===character.id?menuRef:undefined}>
     <button className="icon character-menu-trigger" aria-label={t('workspace.characterMenu',{name:character.name})} aria-haspopup="menu" aria-expanded={menu===character.id} onClick={event=>{triggerRef.current=event.currentTarget;setMenu(menu===character.id?null:character.id);}} onKeyDown={event=>{if(event.key==='ArrowDown'){event.preventDefault();triggerRef.current=event.currentTarget;setMenu(character.id);}}}><MoreHorizontal size={18}/></button>
     {menu===character.id&&<div className="character-menu-popup" role="menu" onKeyDown={event=>{const items=Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role=menuitem]:not(:disabled)'));const index=items.indexOf(document.activeElement as HTMLButtonElement);if(event.key==='Escape'){event.preventDefault();setMenu(null);triggerRef.current?.focus();}else if(event.key==='Tab'){setMenu(null);}else if(event.key==='ArrowDown'||event.key==='ArrowUp'||event.key==='Home'||event.key==='End'){event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?items.length-1:event.key==='ArrowDown'?(index+1)%items.length:(index<=0?items.length-1:index-1);items[next]?.focus();}}}>

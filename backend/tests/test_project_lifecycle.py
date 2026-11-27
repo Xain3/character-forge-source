@@ -57,6 +57,29 @@ def upload(client, project, role):
     return response.json()
 
 
+def test_save_selected_template_revision_cards_atomically(studio):
+    client, _, _ = studio
+    cards = [
+        {'id': 'parent', 'title': 'Parent', 'prompt': 'Original'},
+        {'id': 'child', 'title': 'Child', 'prompt': 'Child', 'parent_id': 'parent'},
+    ]
+    created = client.post('/api/card-templates/drafts', json={'name': 'Layout', 'cards': cards})
+    assert created.status_code == 201
+    template = created.json()['id']
+    cards[0]['prompt'] = 'Updated'
+    assert client.put(f'/api/card-templates/{template}', json={'name': 'Layout', 'cards': cards, 'base_revision': 1}).status_code == 200
+    url = f'/api/card-templates/{template}/saved-cards'
+    assert client.post(url, json={'card_ids': ['parent', 'missing'], 'revision': 1}).status_code == 400
+    assert client.get('/api/saved-cards').json() == []
+    response = client.post(url, json={'card_ids': ['parent', 'child'], 'revision': 1})
+    assert response.status_code == 201
+    saved = response.json()
+    assert [card['card']['prompt'] for card in saved] == ['Original', 'Child']
+    assert all(card['card']['parent_id'] is None for card in saved)
+    assert all(card['connection_metadata'] is None for card in saved)
+    assert client.post(url, json={'card_ids': ['parent'], 'revision': 9}).status_code == 404
+
+
 def test_duplicate_and_create_from_preserve_graph_without_history(studio, monkeypatch):
     client, session, assets = studio
     project = new_project(client)
