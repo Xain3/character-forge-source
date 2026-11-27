@@ -282,3 +282,16 @@ def test_save_new_card_can_name_the_library_copy_without_renaming_the_working_ca
             'card_id': cid, 'include_connection': False, 'title': title})
         assert invalid.status_code == 422
     assert len(client.get('/api/saved-cards').json()) == 1
+
+
+def test_layout_draft_connection_uses_parent_title(studio):
+    client, _, _ = studio
+    data = {'title': 'Child', 'parent_id': 'local-parent'}
+    response = client.post('/api/saved-cards/drafts', json={'card': data, 'include_connection': True, 'parent_title': 'Parent Name'})
+    assert response.status_code == 201, response.text
+    saved = response.json()
+    assert saved['connection_metadata']['parent_card'] == {'id': 'local-parent', 'title': 'Parent Name'}
+    data['prompt'] = 'Changed'
+    response = client.put('/api/saved-cards/' + saved['id'], json={'card': data, 'include_connection': True, 'parent_title': 'Parent Name', 'base_revision': 1, 'source_revision': 1})
+    assert response.status_code == 200, response.text
+    assert response.json()['connection_metadata']['parent_card']['title'] == 'Parent Name'

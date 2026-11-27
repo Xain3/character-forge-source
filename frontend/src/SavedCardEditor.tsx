@@ -17,8 +17,8 @@ export function SavedIndicators({status,count}:{status?:SavedStatus|null;count?:
  return <span className="saved-indicators">{status?.overridden&&<span role="img" className="saved-indicator overrides" title={t('components.savedHistory.overriddenTitle')} aria-label={overridden}><Pencil size={12} aria-hidden="true"/></span>}{status?.outdated&&<span role="img" className="saved-indicator older" title={t('components.savedHistory.outdatedTitle')} aria-label={outdated}><History size={12} aria-hidden="true"/></span>}{status?.archived&&<span className="saved-indicator" role="img" title={t('components.savedHistory.archivedTitle')} aria-label={archived}><GitBranch size={12} aria-hidden="true"/></span>}</span>;
 }
 
-type Props={card:SavedCopy;api:LibraryApi;boardCardId?:string;libraryMode?:boolean;createMode?:boolean;templateDraft?:boolean;settingsContext?:CardSettingsContext;onClose:()=>void;onApply?:(card:SavedCopy)=>Promise<void>;onSaved:(card:SavedCopy)=>Promise<void>};
-export function SavedCardEditor({card,api,boardCardId,libraryMode=false,createMode=false,templateDraft=false,settingsContext,onClose,onApply,onSaved}:Props){
+type Props={card:SavedCopy;api:LibraryApi;boardCardId?:string;libraryMode?:boolean;createMode?:boolean;templateDraft?:boolean;parentTitle?:string;settingsContext?:CardSettingsContext;onClose:()=>void;onApply?:(card:SavedCopy)=>Promise<void>;onSaved:(card:SavedCopy)=>Promise<void>};
+export function SavedCardEditor({card,api,boardCardId,libraryMode=false,createMode=false,templateDraft=false,parentTitle,settingsContext,onClose,onApply,onSaved}:Props){
  const {t}=useTranslation(undefined,{i18n});
  const [draft,setDraft]=useState(card),[source,setSource]=useState<SavedDetail|null>(null),[revision,setRevision]=useState(card.saved_source?.revision||1),[loading,setLoading]=useState(!!card.saved_source),[pending,setPending]=useState(false),[error,setError]=useState<unknown>(null),[dirty,setDirty]=useState(false);
  const [connection,setConnection]=useState(''),[parametersText,setParametersText]=useState(JSON.stringify(card.parameters||{},null,2)),[settingsVersion,setSettingsVersion]=useState(0);
@@ -53,7 +53,7 @@ export function SavedCardEditor({card,api,boardCardId,libraryMode=false,createMo
    if(action==='restore'){
     await api('/saved-cards/'+source!.id+'/revisions/'+revision+'/restore','POST',{base_revision:source!.revision});await onSaved(next);onClose();return;
    }
-   const body={card:cardContent(next),...(boardCardId?{card_id:boardCardId,base_card_version:card.edit_version}:{}),include_connection:connection==='include'||libraryMode&&action==='revision'};
+   const body={card:cardContent(next),...(boardCardId?{card_id:boardCardId,base_card_version:card.edit_version}:{}),include_connection:connection==='include'||libraryMode&&action==='revision',...(templateDraft?{parent_title:parentTitle}:{})};
    const result:SavedDetail=await api(action==='new'?'/saved-cards/drafts':'/saved-cards/'+source!.id,action==='new'?'POST':'PUT',action==='new'?body:{...body,base_revision:source!.revision,source_revision:next.saved_source!.revision,allow_stale:stale});
    await onSaved({...next,saved_source:{saved_card_id:result.id,revision:result.revision}});onClose();
   }catch(e){setError(e);}finally{setPending(false);}

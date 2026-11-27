@@ -143,6 +143,13 @@ describe('saved card editing',()=>{
   await waitFor(()=>expect(props.api).toHaveBeenCalledWith('/saved-cards/saved/revisions/1/restore','POST',{base_revision:2}));
   expect(props.onSaved).toHaveBeenCalled();
  });
+ it('sends the layout parent name when saving a connected draft',async()=>{
+  const props=setup({templateDraft:true,parentTitle:'Parent Name'});
+  await screen.findByText('Using revision 1 · Latest revision 2');
+  fireEvent.change(screen.getByLabelText('Save connection'),{target:{value:'include'}});
+  fireEvent.click(screen.getByRole('button',{name:'Save as new card'}));
+  await waitFor(()=>expect(props.api).toHaveBeenCalledWith('/saved-cards/drafts','POST',expect.objectContaining({parent_title:'Parent Name',include_connection:true})));
+ });
  it('explains immediate writes from template drafts and guards unsaved closing',async()=>{
   const props=setup({card:{...original,parent_id:null},templateDraft:true});await screen.findByText(/even if you later discard this layout draft/);
   fireEvent.change(screen.getByLabelText('Message prompt'),{target:{value:'Unsaved'}});

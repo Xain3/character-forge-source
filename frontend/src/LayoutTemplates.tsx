@@ -84,7 +84,7 @@ export function LayoutTemplates({project,busy,api,act,refresh,notify,showBoard,w
  function statusFor(card:DraftCard){try{return copyStatus(parseDraftCard(card),savedCards.find(item=>item.id===card.saved_source?.saved_card_id));}catch{return copyStatus(card,savedCards.find(item=>item.id===card.saved_source?.saved_card_id));}}
  async function saveSeparate(card:DraftCard,include_connection:boolean,savedTitle:string){
   let next:Card;try{next=parseDraftCard(card);}catch{throw new InterfaceError('components.layouts.invalidJson');}
-  const result=await api('/saved-cards/drafts','POST',{card:cardContent({...next,title:savedTitle}),include_connection});
+  const result=await api('/saved-cards/drafts','POST',{card:cardContent({...next,title:savedTitle}),include_connection,parent_title:draft?.cards.find(parent=>parent.id===next.parent_id)?.title});
   changeCard(card.id,{saved_source:{saved_card_id:result.id,revision:result.revision}});await load();
  }
  function moveCard(cards:DraftCard[],id:string,position:number){
@@ -171,6 +171,6 @@ export function LayoutTemplates({project,busy,api,act,refresh,notify,showBoard,w
   </section>}
   </div></div>
   {!detail&&draftEditor}
-  {editingCard&&<SavedCardEditor card={editingCard} api={api} settingsContext={settingsContext} templateDraft onClose={()=>setEditingCard(null)} onApply={async next=>{changeCard(next.id,draftCard(next));}} onSaved={async next=>{changeCard(next.id,draftCard(next));await load();await refresh();notify(new InterfaceError('components.savedHistory.saved'));}}/>}
+  {editingCard&&<SavedCardEditor card={editingCard} api={api} settingsContext={settingsContext} templateDraft parentTitle={draft?.cards.find(parent=>parent.id===editingCard.parent_id)?.title} onClose={()=>setEditingCard(null)} onApply={async next=>{changeCard(next.id,draftCard(next));}} onSaved={async next=>{changeCard(next.id,draftCard(next));await load();await refresh();notify(new InterfaceError('components.savedHistory.saved'));}}/>}
  </section>;
 }

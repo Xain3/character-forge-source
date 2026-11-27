@@ -111,6 +111,7 @@ class SavedDraftIn(Strict):
     card_id: str | None = None
     base_card_version: str | None = None
     include_connection: StrictBool = False
+    parent_title: str | None = Field(default=None, max_length=120)
 class SavedRevisionIn(SavedDraftIn):
     base_revision: int = Field(ge=1, strict=True)
     source_revision: int = Field(ge=1, strict=True)

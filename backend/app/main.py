@@ -568,7 +568,7 @@ def saved_connection(s, body, card):
         return {'source_project_id': project.id, 'source_project_name': project.body['name'],
                 'source_card_id': card.id, 'parent_card': serialize(parent)}
     # Template-local IDs are informational, never looked up as project cards.
-    return {'parent_card': {'id': body.card.parent_id, 'title': body.card.parent_id}}
+    return {'parent_card': {'id': body.card.parent_id, 'title': body.parent_title or body.card.parent_id}}
 
 
 def link_saved_draft(s, card, body, saved, number):
