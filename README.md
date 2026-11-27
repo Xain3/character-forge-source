@@ -51,6 +51,20 @@ Alternatively, run `make build` or `.venv/bin/python common/scripts/studio.py` t
 
 For frontend development, run `npm run dev` in `frontend/`; its `/api` proxy connects to port 8000. Restart FastAPI after a production frontend build if it was started before `dist/` existed.
 
+### Worktrees
+
+Run `make worktree-setup` in each worktree to install Python and frontend
+dependencies from its lockfiles. Run it again after changing dependencies or
+switching to a branch with different lockfiles. The command replaces old
+`.venv` and `frontend/node_modules` symlinks with local installations, without
+changing their targets. `npm ci` replaces the worktree's installed Node packages.
+
+If the repository's `.githooks` directory is configured as Git's hooks path and
+`charforge.worktreeSource` names the source checkout, the checkout hook copies
+missing `.env.local` and `.env.gcloud` files from that checkout and reminds you
+to run setup. The hook does not install dependencies. These settings are local
+Git configuration; copying the environment files can include credentials.
+
 ## Theme colors
 
 Shared theme colors are defined in `:root` in
