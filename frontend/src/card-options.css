@@ -9,6 +9,7 @@
 .size-control h3{margin:12px 0 0;font-size:1rem}
 .size-error{color:#ff9b9b;margin:4px 0 12px}
 .size-warning{color:var(--color-warning-muted);margin:4px 0 12px}
+.card-availability-warning{color:var(--color-warning-muted);border-left:3px solid var(--color-warning);padding:4px 12px;margin:10px 0 16px;overflow-wrap:anywhere}
 .parameter-label{display:flex;align-items:center;gap:5px}
 .parameter-info{position:relative;padding:0;border:0;background:none;color:var(--color-text-quiet)}
 .parameter-info:hover,.parameter-info:focus-visible{color:var(--color-text-primary)}

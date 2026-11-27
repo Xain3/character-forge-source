@@ -22,7 +22,7 @@ afterEach(async()=>{
 
 const card={id:'c',title:'<Hero>',parent_id:'parent'};
 const run={id:'r',card_id:'c',status:'completed',message:'Provider text {{raw}}',outputs:['image'],created:'2026-11-23T20:15:00'};
-const libraryProps={project:{id:'p',cards:[card]},busy:false,act:async(fn:()=>Promise<unknown>)=>{await fn();},refresh:vi.fn(),notify:vi.fn(),showBoard:vi.fn()};
+const libraryProps={project:{id:'p',cards:[card]},busy:false,act:async(fn:()=>Promise<unknown>)=>{await fn();},refresh:vi.fn(),notify:vi.fn(),showBoard:vi.fn(),startSelection:vi.fn(),defaults:{}};
 const changeLanguage=async(locale:string)=>{await act(async()=>{await i18n.changeLanguage(locale);});};
 
 describe('component interface localization',()=>{
@@ -45,11 +45,11 @@ describe('component interface localization',()=>{
 
  it('translates saved-card metadata as a whole message and keeps external data raw',async()=>{
   const api=vi.fn().mockResolvedValue([{id:'saved',card:{title:'<Hero>',provider:'external {{provider}}'},connection_metadata:{parent_card:{title:'Parent {{title}}'}}}]);
-  i18n.addResourceBundle('fr','translation',{components:{savedCards:{heading:'Cartes enregistrées',connection:'Métadonnées de {{title}} ; fournisseur : {{provider}}',confirmDelete:'Supprimer cette carte ?'}}},true,true);
+  i18n.addResourceBundle('fr','translation',{components:{savedCards:{addFromCharacter:'Ajouter depuis le personnage',connection:'Métadonnées de {{title}} ; fournisseur : {{provider}}',confirmDelete:'Supprimer cette carte ?'}}},true,true);
   render(<SavedCards {...libraryProps} api={api}/>);
   await screen.findByRole('heading',{name:'<Hero>'});
   await changeLanguage('fr');
-  expect(screen.getByRole('heading',{name:'Cartes enregistrées'})).toBeInTheDocument();
+  expect(screen.getByRole('button',{name:'Ajouter depuis le personnage'})).toBeInTheDocument();
   expect(screen.getByText('Métadonnées de Parent {{title}} ; fournisseur : external {{provider}}')).toBeInTheDocument();
   expect(screen.queryByText('ComfyUI')).toBeNull();
   const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
