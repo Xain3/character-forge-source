@@ -282,7 +282,7 @@ it('writes saved revisions immediately from a template draft and keeps them afte
  fireEvent.click(screen.getByRole('menuitem',{name:'Edit card and saved history'}));
  const dialog=await screen.findByRole('dialog',{name:'Edit card and saved history'});
  await within(dialog).findByText('Using revision 1 · Latest revision 1');
- fireEvent.change(within(dialog).getByLabelText('Prompt'),{target:{value:'Immediate library revision'}});
+ fireEvent.change(within(dialog).getByLabelText('Message prompt'),{target:{value:'Immediate library revision'}});
  fireEvent.click(within(dialog).getByRole('button',{name:'Save as new revision'}));
  await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
  expect(saved.revision).toBe(2);expect(saved.card.prompt).toBe('Immediate library revision');
