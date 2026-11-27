@@ -385,6 +385,24 @@ def batch_delete_cards(id: str, body: BatchCardsIn):
             if card.id in selected: s.delete(card)
         mark_project_edited(s, id)
     return {'ok': True}
+
+@app.post('/api/projects/{id}/cards/batch-export-options')
+def batch_edit_export_options(id: str, body: BatchExportOptionsIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        cards, selected = selected_cards(s, id, body.card_ids)
+        options = body.export_options.model_dump() if body.export_options is not None else None
+        changed = False
+        for card in cards:
+            if card.id not in selected:
+                continue
+            if card.body.get('export_options') != options:
+                card.body = {**card.body, 'export_options': options}
+                changed = True
+        if changed:
+            mark_project_edited(s, id)
+    return {'ok': True}
+
 @app.get('/api/saved-cards')
 def saved_cards():
     with Session() as s:

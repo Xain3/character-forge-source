@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Bookmark, ChevronDown, Download, Layers, Tag, Trash2, X} from 'lucide-react';
+import {Bookmark, ChevronDown, Download, Layers, RotateCcw, SlidersHorizontal, Tag, Trash2, X} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
 import i18n, {formatList, formatNumber, interfaceError} from './i18n';
 import './selected-card-actions.css';
@@ -13,10 +13,13 @@ type Props = {
  onSaveCards:(includeConnection:boolean)=>Promise<void>;
  onSaveTemplate:(name:string,parentPolicy:'include'|'disconnect'|'require_selected')=>Promise<void>;
  onDownload?:(restoreFocus:()=>void)=>void;
+ onDownloadAs?:(restoreFocus:()=>void)=>void;
+ onEditExportOptions?:(restoreFocus:()=>void)=>void;
+ onResetExportOptions?:()=>void;
 };
 
 type Dialog = 'tag'|'delete'|'save'|'template';
-export function SelectedCardActions({selected,cards,busy,onTag,onDelete,onSaveCards,onSaveTemplate,onDownload}:Props){
+export function SelectedCardActions({selected,cards,busy,onTag,onDelete,onSaveCards,onSaveTemplate,onDownload,onDownloadAs,onEditExportOptions,onResetExportOptions}:Props){
  const {t}=useTranslation(undefined,{i18n});
  const [open,setOpen]=useState(false),[dialog,setDialog]=useState<Dialog|null>(null);
  const [tag,setTag]=useState(''),[name,setName]=useState(''),[parentPolicy,setParentPolicy]=useState<''|'include'|'disconnect'>(''),[connection,setConnection]=useState<'include'|'omit'|''>(''),[pending,setPending]=useState(false),[error,setError]=useState<{value:unknown}|null>(null);
@@ -52,9 +55,12 @@ export function SelectedCardActions({selected,cards,busy,onTag,onDelete,onSaveCa
    <button type="button" className="secondary selected-actions-trigger" aria-label={t('selectedActions.actions')} aria-expanded={open} aria-haspopup="menu" disabled={busy||!selected.length} onClick={()=>setOpen(!open)}><ChevronDown size={16}/></button>
    {open&&<div className="selected-actions-menu" role="menu">
     <button type="button" role="menuitem" onClick={()=>showDialog('tag')}><Tag size={15}/>{t('selectedActions.addTag')}</button>
-    <button type="button" role="menuitem" onClick={()=>showDialog('template')}><Layers size={15}/>{t('selectedActions.templateTitle')}</button>
-    <button type="button" role="menuitem" onClick={()=>showDialog('save')}><Bookmark size={15}/>{t('selectedActions.save')}</button>
+   <button type="button" role="menuitem" onClick={()=>showDialog('template')}><Layers size={15}/>{t('selectedActions.templateTitle')}</button>
+   <button type="button" role="menuitem" onClick={()=>showDialog('save')}><Bookmark size={15}/>{t('selectedActions.save')}</button>
     {onDownload&&<button type="button" role="menuitem" onClick={()=>{setOpen(false);onDownload(()=>menu.current?.querySelector('button')?.focus());}}><Download size={15}/>{t('selectedActions.downloadSelected')}</button>}
+    {onDownloadAs&&<button type="button" role="menuitem" onClick={()=>{setOpen(false);onDownloadAs(()=>menu.current?.querySelector('button')?.focus());}}><Download size={15}/>{t('selectedActions.downloadAs')}</button>}
+    {onEditExportOptions&&<button type="button" role="menuitem" onClick={()=>{setOpen(false);onEditExportOptions(()=>menu.current?.querySelector('button')?.focus());}}><SlidersHorizontal size={15}/>{t('selectedActions.setExportOptions')}</button>}
+    {onResetExportOptions&&<button type="button" role="menuitem" onClick={()=>{setOpen(false);onResetExportOptions();}}><RotateCcw size={15}/>{t('selectedActions.resetExportOptions')}</button>}
     <button type="button" className="selected-actions-delete" role="menuitem" onClick={()=>showDialog('delete')}><Trash2 size={15}/>{t('selectedActions.deleteSelected')}</button>
    </div>}
   </div>

@@ -14,7 +14,7 @@ vi.mock('./imageExport',async importOriginal=>{
 afterEach(()=>{cleanup();vi.unstubAllGlobals();window.localStorage.clear();});
 
 describe('selected card actions',()=>{
- it('opens the scoped export from selected actions and downloads only selected card images',async()=>{
+ it('supports quick selected download and scoped download-as exports from selected actions',async()=>{
   const cards=[{id:'a',title:'Pose',prompt:'',provider:'openai',parameters:{},workflow_id:null,parent_id:null},{id:'b',title:'Other',prompt:'',provider:'openai',parameters:{},workflow_id:null,parent_id:null}];
   const runs=[{id:'r1',card_id:'a',outputs:['a1'],status:'succeeded'},{id:'r2',card_id:'b',outputs:['b1'],status:'succeeded'}];
   const assets=[{id:'a1',name:'Pose image',role:'output',run_id:'r1'},{id:'b1',name:'Other image',role:'output',run_id:'r2'},{id:'orphan',name:'Orphan',role:'finished'}];
@@ -39,14 +39,21 @@ describe('selected card actions',()=>{
   fireEvent.click(screen.getByLabelText('Select Pose'));
   fireEvent.click(screen.getByRole('button',{name:'Selected card actions'}));
   fireEvent.click(screen.getByRole('menuitem',{name:'Download selected'}));
-  const dialog=screen.getByRole('dialog',{name:'Download selected cards'});
-  expect(within(dialog).getByRole('row',{name:/Pose/})).toBeTruthy();
-  expect(within(dialog).queryByRole('row',{name:/Other/})).toBeNull();
-  fireEvent.click(within(dialog).getByRole('button',{name:'Download ZIP'}));
   await waitFor(()=>expect(downloadProjectExport).toHaveBeenCalledOnce());
   expect(vi.mocked(downloadProjectExport).mock.calls[0][3]).toEqual(['b']);
   expect(vi.mocked(downloadProjectExport).mock.calls[0][4]).toEqual(['a1']);
   expect(vi.mocked(downloadProjectExport).mock.calls[0][5]).toBe(false);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Selected card actions'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Download as…'}));
+  const dialog=screen.getByRole('dialog',{name:'Download selected cards'});
+  expect(within(dialog).getByRole('row',{name:/Pose/})).toBeTruthy();
+  expect(within(dialog).queryByRole('row',{name:/Other/})).toBeNull();
+  fireEvent.click(within(dialog).getByRole('button',{name:'Download ZIP'}));
+  await waitFor(()=>expect(downloadProjectExport).toHaveBeenCalledTimes(2));
+  expect(vi.mocked(downloadProjectExport).mock.calls[1][3]).toEqual(['b']);
+  expect(vi.mocked(downloadProjectExport).mock.calls[1][4]).toEqual(['a1']);
+  expect(vi.mocked(downloadProjectExport).mock.calls[1][5]).toBe(false);
   await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
   expect(document.activeElement).toBe(screen.getByRole('button',{name:'Selected card actions'}));
  });
@@ -106,7 +113,7 @@ describe('selected card actions',()=>{
    else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null};
    else if(url==='/api/projects')data=[{id:'p',name:'Hero'}];
    else if(url==='/api/projects/p')data={id:'p',name:'Hero',instructions:'',cards,assets:[],runs:[]};
-   else if(url.endsWith('/batch-save')||url.endsWith('/batch-template'))requests.push({url,body:JSON.parse(opts.body)});
+   else if(url.endsWith('/batch-save')||url.endsWith('/batch-template')||url.endsWith('/batch-export-options'))requests.push({url,body:JSON.parse(opts.body)});
    return {ok:true,json:async()=>data};
   }));
   render(<App/>);
@@ -123,9 +130,20 @@ describe('selected card actions',()=>{
   fireEvent.change(screen.getByLabelText(/Unselected parent cards/),{target:{value:'disconnect'}});
   fireEvent.click(screen.getByRole('button',{name:'Save template'}));
   await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+  fireEvent.click(screen.getByRole('button',{name:'Selected card actions'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Set export options'}));
+  const exportDialog=screen.getByRole('dialog',{name:'Export options for 1 selected cards'});
+  fireEvent.change(within(exportDialog).getByLabelText('Format'),{target:{value:'webp'}});
+  fireEvent.change(within(exportDialog).getByLabelText('Maximum width (px)'),{target:{value:'512'}});
+  fireEvent.click(within(exportDialog).getByRole('button',{name:'Save export options'}));
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+  fireEvent.click(screen.getByRole('button',{name:'Selected card actions'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Reset export options'}));
   expect(requests).toEqual([
    {url:'/api/projects/p/cards/batch-save',body:{card_ids:['b'],include_connection:true}},
    {url:'/api/projects/p/cards/batch-template',body:{card_ids:['b'],name:'Layout',parent_policy:'disconnect'}},
+   {url:'/api/projects/p/cards/batch-export-options',body:{card_ids:['b'],export_options:{format:'webp',max_width:512,max_height:null,quality:90,lossless:false,background:'#ffffff'}}},
+   {url:'/api/projects/p/cards/batch-export-options',body:{card_ids:['b'],export_options:null}},
   ]);
  });
  it('tags and deletes selected cards, reports errors, and keeps selection in sync',async()=>{

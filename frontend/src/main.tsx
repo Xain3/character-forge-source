@@ -10,7 +10,7 @@ import {RunAllButton} from './RunAllButton';
 import {ImageViewer} from './ImageViewer';
 import {CardExportOptionsDialog, ImageExport} from './ImageExport';
 import {ProjectExport,ProjectExportDialog} from './ProjectExport';
-import {defaultExportOptions, type ImageExportOptions} from './imageExport';
+import {defaultExportOptions,downloadProjectExport, type ImageExportOptions} from './imageExport';
 import {SelectedCardActions} from './SelectedCardActions';
 import {CardOptions} from './CardOptions';
 import {LanguageSettings} from './LanguageSettings';
@@ -81,6 +81,7 @@ export function App(){
  const layoutDirtyRef=useRef(false);
  const [busy,setBusy]=useState(false),[settings,setSettings]=useState<StudioSettings>({instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:true}),[settingsDraft,setSettingsDraft]=useState<StudioSettings>({instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:true}),[name,setName]=useState(''),[params,setParams]=useState('{}');
  const [cardExportEditor,setCardExportEditor]=useState<{cardId:string|null;title:string;options:ImageExportOptions}|null>(null);
+ const [selectedExportEditor,setSelectedExportEditor]=useState<{projectId:string;ids:string[];restoreFocus:()=>void;options:ImageExportOptions}|null>(null);
  const [selectedExport,setSelectedExport]=useState<{projectId:string;ids:string[];restoreFocus:()=>void}|null>(null);
  const [viewing,setViewing]=useState<{id:string;title:string;cardId:string;projectId:string;outputIds:string[]}|null>(null);
  const studioExportOptions={...defaultExportOptions,format:settings.default_export_format||'original'};
@@ -106,6 +107,7 @@ export function App(){
  useEffect(()=>{if(!project)return;const es=new EventSource('/api/events/'+project.id);es.onmessage=()=>{if(activeProject.current===project.id)void refresh(project.id).catch(error=>console.error(diagnosticsI18n.t('projectRefreshFailed'),error));};return()=>es.close();},[project?.id]);
  useEffect(()=>{if(project)setSelected(ids=>retainCards(ids,project.cards.map(card=>card.id)));},[project]);
  useEffect(()=>{setSelectedExport(current=>current&&current.projectId!==project?.id?null:current);},[project?.id]);
+ useEffect(()=>{setSelectedExportEditor(current=>current&&current.projectId!==project?.id?null:current);},[project?.id]);
  function newCard(){const parameters=openaiParameterDefaults(settings.openai_model||defaultModel);setCard({id:'',title:preset,prompt:presets[preset]||'',provider:'openai',parameters,workflow_id:null,parent_id:null});setParams(JSON.stringify(parameters));setModal('card');}
  function editCard(c:Card){const {cleared_output_ids,main_image_id,provenance,...editable}=c;setCard(editable);setParams(JSON.stringify(c.parameters,null,2));setModal('card');}
  function openCardExportOptions(target:Card){setCardExportEditor({cardId:target.id||null,title:target.title,options:{...studioExportOptions,...target.export_options}});}
@@ -120,6 +122,38 @@ export function App(){
    setCard(current=>current?.id===cardId?{...current,export_options:savedOptions}:current);
   }else setCard(current=>current?{...current,export_options:options}:current);
   setCardExportEditor(null);
+ }
+ function selectedBatchExportOptions(){
+  const selectedCards=project?.cards.filter(item=>selected.includes(item.id))||[];
+  const options=selectedCards[0]?.export_options;
+  return {...studioExportOptions,...options};
+ }
+ async function applySelectedExportOptions(exportOptions:ImageExportOptions|null){
+  if(!project)return;
+  setBusy(true);
+  try{
+   await api('/projects/'+project.id+'/cards/batch-export-options','POST',{card_ids:selected,export_options:exportOptions});
+   await refresh(project.id);
+   setNotice(new InterfaceError(exportOptions?'workspace.selectedExportOptionsSaved':'workspace.selectedExportOptionsReset'));
+  }finally{setBusy(false);}
+ }
+ async function downloadSelectedCards(){
+  if(!project)return;
+  const selectedSet=new Set(selected);
+  const selectedCards=project.cards.filter(item=>selectedSet.has(item.id));
+  if(!selectedCards.length)return;
+  const cardOptions=Object.fromEntries(selectedCards.map(item=>[item.id,{...studioExportOptions,...item.export_options}]));
+  const excludedCardIds=project.cards.filter(item=>!selectedSet.has(item.id)).map(item=>item.id);
+  const runById=new Map(project.runs.map(run=>[run.id,run]));
+  const assetById=new Map(project.assets.map(asset=>[asset.id,asset]));
+  const includedAssetIds=selectedCards.flatMap(item=>{
+   const id=cardMainImage(item,project.runs,project.assets);
+   if(!id)return [];
+   const asset=assetById.get(id);
+   const run=asset?.run_id?runById.get(asset.run_id):undefined;
+   return asset&&run&&run.card_id===item.id&&['output','finished'].includes(asset.role)?[id]:[];
+  });
+  await downloadProjectExport(project.id,cardOptions,new AbortController().signal,excludedCardIds,includedAssetIds,false);
  }
  async function upload(role:string,f:File){if(!project)return;const body=new FormData();body.append('file',f);body.append('role',role);await api('/projects/'+project.id+'/assets','POST',body);await refresh();}
  async function run(ids:string[],pipeline=false,missingOnly=false){if(!project)return;const runs:Run[]=await api('/projects/'+project.id+'/runs','POST',{card_ids:ids,pipeline,missing_only:missingOnly});setNotice(new InterfaceError(runs.length?'workspace.generationQueued':'workspace.allCardsHaveImages'));await refresh();}
@@ -194,7 +228,7 @@ export function App(){
 <button type="button" className="select-all-cards" disabled={!cardIds.length} onClick={()=>setSelected(allCardsSelected?[]:selectAllCards(cardIds))}>{t(allCardsSelected?'workspace.deselectAllCards':'workspace.selectAllCards')}</button>
 <RunAllButton key={project.id} projectId={project.id} cardIds={project.cards.map(c=>c.id)} runs={project.runs} busy={busy} onRun={async missing=>{setError('');setBusy(true);try{await run(project.cards.map(c=>c.id),true,missing);}finally{setBusy(false);}}} onError={setError}/>
 <div className="selected-run-actions"><button className="secondary" disabled={busy||!selected.length} onClick={()=>void act(()=>run(selected))}><Play size={15}/>{t('workspace.runSelected',{count:selected.length,number:formatNumber(selected.length)})}</button>
- <SelectedCardActions key={'selected-'+project.id} selected={selected} cards={project.cards} busy={busy} onDownload={restoreFocus=>setSelectedExport({projectId:project.id,ids:[...selected],restoreFocus})} onTag={async tag=>{setBusy(true);try{await api('/projects/'+project.id+'/cards/batch-tags','POST',{card_ids:selected,tag});await refresh(project.id);setNotice(new InterfaceError('workspace.tagAdded'));}finally{setBusy(false);}}} onDelete={async()=>{setBusy(true);try{await api('/projects/'+project.id+'/cards/batch-delete','POST',{card_ids:selected});if(activeProject.current===project.id)setSelected([]);await refresh(project.id);setNotice(new InterfaceError('workspace.selectedDeleted'));}finally{setBusy(false);}}} onSaveCards={async include_connection=>{setBusy(true);try{await api('/projects/'+project.id+'/cards/batch-save','POST',{card_ids:selected,include_connection});setNotice(new InterfaceError('workspace.selectedSaved'));}finally{setBusy(false);}}} onSaveTemplate={async(name,parent_policy)=>{setBusy(true);try{await api('/projects/'+project.id+'/cards/batch-template','POST',{card_ids:selected,name,parent_policy});setNotice(new InterfaceError('workspace.templateSaved'));}finally{setBusy(false);}}}/>
+ <SelectedCardActions key={'selected-'+project.id} selected={selected} cards={project.cards} busy={busy} onDownload={restoreFocus=>void act(async()=>{await downloadSelectedCards();restoreFocus();})} onDownloadAs={restoreFocus=>setSelectedExport({projectId:project.id,ids:[...selected],restoreFocus})} onEditExportOptions={restoreFocus=>setSelectedExportEditor({projectId:project.id,ids:[...selected],restoreFocus,options:selectedBatchExportOptions()})} onResetExportOptions={()=>void act(async()=>{await applySelectedExportOptions(null);})} onTag={async tag=>{setBusy(true);try{await api('/projects/'+project.id+'/cards/batch-tags','POST',{card_ids:selected,tag});await refresh(project.id);setNotice(new InterfaceError('workspace.tagAdded'));}finally{setBusy(false);}}} onDelete={async()=>{setBusy(true);try{await api('/projects/'+project.id+'/cards/batch-delete','POST',{card_ids:selected});if(activeProject.current===project.id)setSelected([]);await refresh(project.id);setNotice(new InterfaceError('workspace.selectedDeleted'));}finally{setBusy(false);}}} onSaveCards={async include_connection=>{setBusy(true);try{await api('/projects/'+project.id+'/cards/batch-save','POST',{card_ids:selected,include_connection});setNotice(new InterfaceError('workspace.selectedSaved'));}finally{setBusy(false);}}} onSaveTemplate={async(name,parent_policy)=>{setBusy(true);try{await api('/projects/'+project.id+'/cards/batch-template','POST',{card_ids:selected,name,parent_policy});setNotice(new InterfaceError('workspace.templateSaved'));}finally{setBusy(false);}}}/>
 </div>
  {selectedExport?.projectId===project.id&&<ProjectExportDialog projectId={project.id} cards={project.cards} assets={project.assets} runs={project.runs} defaultOptions={studioExportOptions} selectedIds={selectedExport.ids} onClose={()=>setSelectedExport(null)} onRestoreFocus={selectedExport.restoreFocus}/>}
 </div></div><div className="card-grid">{project.cards.map((c,i)=>{const runs=[...project.runs].reverse();const r=runs.find(r=>r.card_id===c.id);
@@ -290,6 +324,7 @@ const preview=!c.main_image_id&&r?.preview&&!r.outputs.length&&['running','queue
  </form>}
  {modal==='workflow'&&<WorkflowEditor busy={busy} onSave={body=>void act(async()=>{await api('/workflows','POST',body);setWorkflows(await api('/workflows'));setModal('settings');})}/>}
  </section></div>}
+ {selectedExportEditor&&<CardExportOptionsDialog title={t('workspace.selectedExportOptionsForCards',{number:formatNumber(selectedExportEditor.ids.length)})} options={selectedExportEditor.options} resetOptions={studioExportOptions} onSave={async options=>{await applySelectedExportOptions(options);setSelectedExportEditor(null);selectedExportEditor.restoreFocus();}} onClose={()=>{selectedExportEditor.restoreFocus();setSelectedExportEditor(null);}}/>}
  {cardExportEditor&&<CardExportOptionsDialog title={cardExportEditor.title} options={cardExportEditor.options} resetOptions={studioExportOptions} onSave={saveCardExportOptions} onClose={()=>setCardExportEditor(null)}/>}
  {finishing&&project&&<TokenEditor asset={finishing} frames={project.assets.filter(a=>a.role==='frame')} close={()=>setFinishing(null)} save={body=>void act(async()=>{await api('/assets/'+finishing.id+'/finish','POST',body);await refresh();setFinishing(null);setNotice(new InterfaceError('workspace.tokenSaved'));})} uploadFrame={f=>void act(()=>upload('frame',f))}/>}
  </div>;

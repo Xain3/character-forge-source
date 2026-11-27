@@ -96,6 +96,8 @@ class BatchCardsIn(Strict):
     card_ids: list[str] = Field(min_length=1)
 class BatchSaveCardsIn(BatchCardsIn):
     include_connection: StrictBool
+class BatchExportOptionsIn(BatchCardsIn):
+    export_options: ExportSettings | None = None
 class BatchTemplateIn(BatchCardsIn):
     name: str = Field(min_length=1, max_length=120)
     parent_policy: Literal['include', 'disconnect', 'require_selected']
