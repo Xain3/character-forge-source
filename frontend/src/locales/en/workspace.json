@@ -73,6 +73,7 @@
     "selectedExportTitle": "Download selected cards",
     "selectedExportHelp": "Choose saved images from the selected cards. Live previews cannot be downloaded. Changes apply to this ZIP only; card settings are not saved.",
     "selectedExportNoImage": "No image selected",
+    "selectedExportNoImages": "The selected cards have no images to download.",
     "selectedExportSharedFormat": "Shared format",
     "selectedExportCardSettings": "Use card settings",
     "selectedExportSharedSize": "Override size for all cards",
