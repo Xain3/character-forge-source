@@ -14,6 +14,32 @@ vi.mock('./imageExport',async importOriginal=>{
 afterEach(()=>{cleanup();vi.unstubAllGlobals();window.localStorage.clear();});
 
 describe('selected card actions',()=>{
+ it('reviews mixed saves and requires explicit stale and shared-source decisions',async()=>{
+  const onSaveCards=vi.fn().mockResolvedValue(undefined);
+  const shared={saved_card_id:'shared',revision:1};
+  const cards=[
+   {id:'a',title:'New',parent_id:null,edit_version:'a'},
+   {id:'b',title:'Edited',parent_id:null,edit_version:'b',saved_source:{saved_card_id:'b-source',revision:2},saved_status:{overridden:true,outdated:false,archived:false,latest_revision:2}},
+   {id:'c',title:'Same',parent_id:null,edit_version:'c',saved_source:{saved_card_id:'c-source',revision:1},saved_status:{overridden:false,outdated:false,archived:false,latest_revision:1}},
+   ...['d','e'].map((id,i)=>({id,title:i?'Second':'Older',parent_id:null,edit_version:id,saved_source:shared,saved_status:{overridden:true,outdated:true,archived:false,latest_revision:2}})),
+  ];
+  render(<SelectedCardActions selected={cards.map(card=>card.id)} cards={cards} busy={false} onTag={vi.fn()} onDelete={vi.fn()} onSaveCards={onSaveCards} onSaveTemplate={vi.fn()}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Selected card actions'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Save cards'}));
+  expect((screen.getByLabelText('Action for New') as HTMLSelectElement).value).toBe('new');
+  expect((screen.getByLabelText('Action for Edited') as HTMLSelectElement).value).toBe('revision');
+  expect((screen.getByLabelText('Action for Same') as HTMLSelectElement).value).toBe('skip');
+  const save=screen.getByRole('button',{name:'Save cards'}) as HTMLButtonElement;
+  expect(save.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText('Action for Older'),{target:{value:'revision'}});
+  fireEvent.change(screen.getByLabelText('Action for Second'),{target:{value:'skip'}});
+  expect(save.disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText('I understand this older copy will become the latest revision'));
+  expect(save.disabled).toBe(false);
+  fireEvent.click(save);
+  await waitFor(()=>expect(onSaveCards).toHaveBeenCalledOnce());
+  expect(onSaveCards.mock.calls[0][1]).toEqual(expect.arrayContaining([expect.objectContaining({card_id:'d',action:'revision',allow_stale:true})]));
+ });
  it('reports when selected cards have no exportable images instead of downloading an empty ZIP',async()=>{
   vi.mocked(downloadProjectExport).mockClear();
   const cards=[{id:'a',title:'Pose',prompt:'',provider:'openai',parameters:{},workflow_id:null,parent_id:null}];
@@ -103,7 +129,7 @@ describe('selected card actions',()=>{
   expect((screen.getByRole('button',{name:'Save cards'}) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.change(screen.getByLabelText(/Save connections/),{target:{value:'omit'}});
   fireEvent.click(screen.getByRole('button',{name:'Save cards'}));
-  await waitFor(()=>expect(onSaveCards).toHaveBeenCalledWith(false));
+  await waitFor(()=>expect(onSaveCards).toHaveBeenCalledWith(false,expect.arrayContaining([expect.objectContaining({card_id:'b',action:'new'})])));
   await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
   view.rerender(<SelectedCardActions {...props} selected={['a','b']}/>);
   fireEvent.click(trigger);
@@ -133,7 +159,7 @@ describe('selected card actions',()=>{
    else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null};
    else if(url==='/api/projects')data=[{id:'p',name:'Hero'}];
    else if(url==='/api/projects/p')data={id:'p',name:'Hero',instructions:'',cards,assets:[],runs:[]};
-   else if(url.endsWith('/batch-save')||url.endsWith('/batch-template')||url.endsWith('/batch-export-options'))requests.push({url,body:JSON.parse(opts.body)});
+   else if(url.endsWith('/batch-save-review')||url.endsWith('/batch-template')||url.endsWith('/batch-export-options'))requests.push({url,body:JSON.parse(opts.body)});
    return {ok:true,json:async()=>data};
   }));
   render(<App/>);
@@ -160,7 +186,7 @@ describe('selected card actions',()=>{
   fireEvent.click(screen.getByRole('button',{name:'Selected card actions'}));
   fireEvent.click(screen.getByRole('menuitem',{name:'Reset export options'}));
   expect(requests).toEqual([
-   {url:'/api/projects/p/cards/batch-save',body:{card_ids:['b'],include_connection:true}},
+   {url:'/api/projects/p/cards/batch-save-review',body:{decisions:[{card_id:'b',action:'new',base_card_version:'',source:null,latest_revision:null,source_archived:false,allow_stale:false}],include_connection:true}},
    {url:'/api/projects/p/cards/batch-template',body:{card_ids:['b'],name:'Layout',parent_policy:'disconnect'}},
    {url:'/api/projects/p/cards/batch-export-options',body:{card_ids:['b'],export_options:{format:'webp',max_width:512,max_height:null,quality:90,lossless:false,background:'#ffffff'}}},
    {url:'/api/projects/p/cards/batch-export-options',body:{card_ids:['b'],export_options:null}},

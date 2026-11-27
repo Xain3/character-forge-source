@@ -8,3 +8,7 @@
 .card-tags{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
 .card-tag{display:inline-flex;align-items:center;gap:3px;max-width:100%;padding:3px 4px 3px 8px;border:1px solid #535043;border-radius:5px;color:#e3c18c;font-size:.7rem;overflow-wrap:anywhere}
 .card-tag button{padding:2px;border:0;background:transparent;color:inherit}
+
+.batch-save-row{display:grid;gap:4px;padding:10px 0;border-bottom:1px solid var(--color-border-control)}
+.batch-save-row small{color:var(--color-text-muted)}
+.batch-save-row label:has(input[type=checkbox]){display:flex;align-items:center;gap:8px}

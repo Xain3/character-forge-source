@@ -2,15 +2,16 @@ import React, {useEffect, useRef, useState} from 'react';
 import {Bookmark, ChevronDown, Download, Layers, RotateCcw, SlidersHorizontal, Tag, Trash2, X} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
 import i18n, {formatList, formatNumber, interfaceError} from './i18n';
+import type {SavedLink} from './savedCards';
 import './selected-card-actions.css';
 
 type Props = {
  selected:string[];
- cards:{id:string;title:string;parent_id:string|null}[];
+ cards:({id:string;title:string;parent_id:string|null}&SavedLink)[];
  busy:boolean;
  onTag:(tag:string)=>Promise<void>;
  onDelete:()=>Promise<void>;
- onSaveCards:(includeConnection:boolean)=>Promise<void>;
+ onSaveCards:(includeConnection:boolean,decisions:SaveDecision[])=>Promise<void>;
  onSaveTemplate:(name:string,parentPolicy:'include'|'disconnect'|'require_selected')=>Promise<void>;
  onDownload?:(restoreFocus:()=>void)=>void;
  onDownloadAs?:(restoreFocus:()=>void)=>void;
@@ -19,14 +20,16 @@ type Props = {
 };
 
 type Dialog = 'tag'|'delete'|'save'|'template';
+type SaveAction = 'new'|'revision'|'skip'|'';
+export type SaveDecision = {card_id:string;action:SaveAction;base_card_version:string;source:{saved_card_id:string;revision:number}|null;latest_revision:number|null;source_archived:boolean;allow_stale:boolean};
 export function SelectedCardActions({selected,cards,busy,onTag,onDelete,onSaveCards,onSaveTemplate,onDownload,onDownloadAs,onEditExportOptions,onResetExportOptions}:Props){
  const {t}=useTranslation(undefined,{i18n});
  const [open,setOpen]=useState(false),[dialog,setDialog]=useState<Dialog|null>(null);
  const [tag,setTag]=useState(''),[name,setName]=useState(''),[parentPolicy,setParentPolicy]=useState<''|'include'|'disconnect'>(''),[connection,setConnection]=useState<'include'|'omit'|''>(''),[pending,setPending]=useState(false),[error,setError]=useState<{value:unknown}|null>(null);
+ const [saveCards,setSaveCards]=useState<typeof cards>([]),[decisions,setDecisions]=useState<SaveDecision[]>([]);
  const menu=useRef<HTMLDivElement>(null);
  const selectedCards=cards.filter(card=>selected.includes(card.id));
  const externalParents=selectedCards.filter(card=>card.parent_id&&!selected.includes(card.parent_id));
- const hasConnections=selectedCards.some(card=>card.parent_id);
  useEffect(()=>{
   if(!open)return;
   function dismiss(event:MouseEvent){if(!menu.current?.contains(event.target as Node))setOpen(false);}
@@ -40,16 +43,22 @@ export function SelectedCardActions({selected,cards,busy,onTag,onDelete,onSaveCa
   try{
    if(dialog==='tag')await onTag(tag.trim());
    else if(dialog==='delete')await onDelete();
-   else if(dialog==='save')await onSaveCards(connection==='include');
+   else if(dialog==='save')await onSaveCards(connection==='include',decisions);
    else if(dialog==='template')await onSaveTemplate(name.trim(),externalParents.length?(parentPolicy||'require_selected'):'require_selected');
    setDialog(null);setTag('');setName('');
   }catch(e){setError({value:e});}
   finally{setPending(false);}
  }
- function showDialog(next:Dialog){setOpen(false);setError(null);setName('');setParentPolicy('');setConnection('');setDialog(next);}
+ function showDialog(next:Dialog){setOpen(false);setError(null);setName('');setParentPolicy('');setConnection('');if(next==='save'){
+  const snapshot=cards.filter(card=>selected.includes(card.id));setSaveCards(snapshot);
+  const sourceCounts=new Map<string,number>();for(const card of snapshot)if(card.saved_source)sourceCounts.set(card.saved_source.saved_card_id,(sourceCounts.get(card.saved_source.saved_card_id)||0)+1);
+  setDecisions(snapshot.map(card=>{const source=card.saved_source||null,status=card.saved_status;const needsReview=!!source&&(!status||status.missing||status.archived||status.outdated||(sourceCounts.get(source.saved_card_id)||0)>1);return {card_id:card.id,action:!source?'new':needsReview?'':status?.overridden?'revision':'skip',base_card_version:card.edit_version||'',source,latest_revision:status?.latest_revision??null,source_archived:!!status?.archived,allow_stale:false};}));
+ }setDialog(next);}
  const title=t(dialog==='tag'?'selectedActions.tagTitle':dialog==='delete'?'selectedActions.deleteTitle':dialog==='save'?'selectedActions.save':'selectedActions.templateTitle');
  const submitLabel=t(dialog==='tag'?'selectedActions.addTag':dialog==='delete'?'selectedActions.deleteCards':dialog==='save'?'selectedActions.save':'selectedActions.saveTemplate');
- const invalid=dialog==='tag'&&!tag.trim()||dialog==='template'&&(!name.trim()||!!externalParents.length&&!parentPolicy)||dialog==='save'&&hasConnections&&!connection;
+ const revisionSources=decisions.filter(item=>item.action==='revision').map(item=>item.source?.saved_card_id);
+ const duplicateRevisions=new Set(revisionSources).size!==revisionSources.length;
+ const invalid=dialog==='tag'&&!tag.trim()||dialog==='template'&&(!name.trim()||!!externalParents.length&&!parentPolicy)||dialog==='save'&&((saveCards.some(card=>card.parent_id)&&!connection)||decisions.some(item=>!item.action||item.action==='revision'&&item.source?.revision!==item.latest_revision&&!item.allow_stale)||duplicateRevisions||!decisions.some(item=>item.action!=='skip'));
  return <>
   <div className="selected-actions" ref={menu}>
    <button type="button" className="secondary selected-actions-trigger" aria-label={t('selectedActions.actions')} aria-expanded={open} aria-haspopup="menu" disabled={busy||!selected.length} onClick={()=>setOpen(!open)}><ChevronDown size={16}/></button>
@@ -66,12 +75,12 @@ export function SelectedCardActions({selected,cards,busy,onTag,onDelete,onSaveCa
   </div>
   {dialog&&<div className="overlay"><section className="modal" role="dialog" aria-modal="true" aria-labelledby="selected-actions-title" onKeyDown={e=>{if(e.key==='Escape'&&!pending)setDialog(null);}}>
    <div className="modal-heading"><h2 id="selected-actions-title">{title}</h2><button type="button" className="icon" aria-label={t('common.closeDialog')} disabled={pending} onClick={()=>setDialog(null)}><X/></button></div>
-   <p>{t(dialog==='tag'?'components.selectedActions.tagDescription':dialog==='delete'?'components.selectedActions.deleteDescription':dialog==='save'?'components.selectedActions.saveDescription':'selectedActions.templateDescription',{count:selected.length,formattedCount:formatNumber(selected.length)})}</p>
+   <p>{t(dialog==='tag'?'components.selectedActions.tagDescription':dialog==='delete'?'components.selectedActions.deleteDescription':dialog==='save'?'selectedActions.reviewDescription':'selectedActions.templateDescription',{count:selected.length,formattedCount:formatNumber(selected.length)})}</p>
    {error&&<div role="alert" className="alert">{interfaceError(error.value,'selectedActions.updateFailed')}</div>}
    <form onSubmit={e=>{e.preventDefault();void submit();}}>
     {dialog==='tag'&&<label>{t('selectedActions.tag')}<input autoFocus required maxLength={40} value={tag} onChange={e=>setTag(e.target.value)} placeholder={t('selectedActions.tagPlaceholder')}/></label>}
     {dialog==='template'&&<><label>{t('selectedActions.templateName')}<input autoFocus required maxLength={120} value={name} onChange={e=>setName(e.target.value)} placeholder={t('selectedActions.templateName')}/></label>{externalParents.length>0&&<label>{t('selectedActions.unselectedParents')}<select required value={parentPolicy} onChange={e=>setParentPolicy(e.target.value as ''|'include'|'disconnect')}><option value="">{t('selectedActions.chooseParents')}</option><option value="include">{t('selectedActions.includeParents')}</option><option value="disconnect">{t('selectedActions.disconnectParents')}</option></select><span className="muted">{t('selectedActions.parentsOf',{titles:formatList(externalParents.map(card=>card.title))})}</span></label>}</>}
-    {dialog==='save'&&hasConnections&&<label>{t('selectedActions.saveConnections')}<select required value={connection} onChange={e=>setConnection(e.target.value as ''|'include'|'omit')}><option value="">{t('cardOptions.chooseSave')}</option><option value="include">{t('selectedActions.connectionsMetadata')}</option><option value="omit">{t('selectedActions.withoutConnections')}</option></select><span className="muted">{t('cardOptions.connectionExplanation')}</span></label>}
+    {dialog==='save'&&<><p>{t('selectedActions.reviewSummary',{newCount:formatNumber(decisions.filter(item=>item.action==='new').length),revisionCount:formatNumber(decisions.filter(item=>item.action==='revision').length),skipCount:formatNumber(decisions.filter(item=>item.action==='skip').length),reviewCount:formatNumber(decisions.filter(item=>!item.action).length)})}</p>{saveCards.map(card=>{const item=decisions.find(value=>value.card_id===card.id)!;const status=card.saved_status;const set=(changes:Partial<SaveDecision>)=>setDecisions(current=>current.map(value=>value.card_id===card.id?{...value,...changes}:value));return <div key={card.id} className="batch-save-row"><label>{card.title}<select aria-label={t('selectedActions.reviewAction',{title:card.title})} value={item.action} onChange={event=>set({action:event.target.value as SaveAction,allow_stale:false})}><option value="">{t('selectedActions.reviewRequired')}</option><option value="new">{t('selectedActions.saveNew')}</option>{item.source&&!status?.archived&&!status?.missing&&<option value="revision" disabled={!status?.overridden&&!status?.outdated}>{t('selectedActions.saveRevision')}</option>}<option value="skip">{t('selectedActions.skipCard')}</option></select></label>{item.source&&decisions.filter(value=>value.source?.saved_card_id===item.source?.saved_card_id).length>1&&<small>{t('selectedActions.sharedSource')}</small>}{item.source&&<small>{status?.missing?t('selectedActions.sourceMissing'):status?.archived?t('selectedActions.sourceArchived'):t('selectedActions.sourceRevisions',{source:formatNumber(item.source.revision),latest:formatNumber(item.latest_revision||item.source.revision)})}</small>}{item.action==='revision'&&item.source?.revision!==item.latest_revision&&<label><input type="checkbox" checked={item.allow_stale} onChange={event=>set({allow_stale:event.target.checked})}/>{t('selectedActions.confirmStale')}</label>}</div>;})}{duplicateRevisions&&<p role="alert">{t('selectedActions.duplicateRevisions')}</p>}{saveCards.some(card=>card.parent_id)&&<label>{t('selectedActions.saveConnections')}<select required value={connection} onChange={e=>setConnection(e.target.value as ''|'include'|'omit')}><option value="">{t('cardOptions.chooseSave')}</option><option value="include">{t('selectedActions.connectionsMetadata')}</option><option value="omit">{t('selectedActions.withoutConnections')}</option></select><span className="muted">{t('cardOptions.connectionExplanation')}</span></label>}</>}
     <div className="form-actions"><button type="button" disabled={pending} onClick={()=>setDialog(null)}>{t('common.cancel')}</button><button className={dialog==='delete'?'danger':'primary'} disabled={pending||busy||invalid}>{submitLabel}</button></div>
    </form>
   </section></div>}
