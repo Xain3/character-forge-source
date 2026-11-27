@@ -7,6 +7,24 @@ import {App} from './main';
 import diagnosticsI18n from './diagnosticsI18n';
 afterEach(()=>{cleanup();vi.unstubAllGlobals();window.localStorage.clear();});
 describe('character workspace',()=>{
+ it('warns when a generated card keeps an inactive model and allows choosing an active one',async()=>{
+  const card={id:'c',title:'Pose',prompt:'Pose prompt',provider:'openai',parameters:{n:2},workflow_id:null,parent_id:null,model_override:'old'};
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+   const data=url==='/api/presets'?{}:url==='/api/settings'?{instructions:'',comfyui_url:'',openai_model:'active',open_character_on_startup:true}:url==='/api/projects'?[{id:'p',name:'Thalia'}]:url==='/api/projects/p'?{id:'p',name:'Thalia',instructions:'',cards:[card],assets:[{id:'image',role:'output',name:'Pose',path:'image.png',run_id:'r'}],runs:[{id:'r',card_id:'c',status:'completed',message:'Complete',outputs:['image'],selected:'image',snapshot:{model:'old',card:{provider:'openai'}}}]}:url==='/api/providers'?[{id:'openai',name:'OpenAI Images',configured:true,default_model:'active',models:[{id:'old',label:'Old model',catalogued:true,active:false,capabilities:{},parameters:{}},{id:'active',label:'Active model',catalogued:true,active:true,capabilities:{},parameters:{}}]}]:[];
+   return {ok:true,json:async()=>data};
+  }));
+  render(<App/>);
+  await screen.findByRole('heading',{name:'Thalia'});
+  fireEvent.click(screen.getByRole('button',{name:'Edit Pose'}));
+  const dialog=screen.getByRole('dialog',{name:'Card settings'});
+  expect(within(dialog).getByText(/Old model is inactive/)).toBeTruthy();
+  fireEvent.click(within(dialog).getByText('Advanced'));
+  const select=within(dialog).getByLabelText('OpenAI model override');
+  expect(select).toHaveValue('old');
+  fireEvent.change(select,{target:{value:'active'}});
+  expect(within(dialog).queryByText(/Old model is inactive/)).toBeNull();
+ });
  it.each(['original','webp','jpeg'])('passes the %s Studio default to batch exports',async format=>{
   const override={format:'png',max_width:512,max_height:null,quality:80,lossless:false,background:'#112233'};
   const cards=[

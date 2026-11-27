@@ -80,12 +80,15 @@ export function VersionHistory({cardId,title,runs,assets,imageId,mainImageId=ima
  </>;
 }
 
-export function GenerationControls({title,runs,imageId,busy,onGenerate,onEdit}:Pick<Props,'title'|'runs'|'imageId'|'busy'|'onEdit'>&{onGenerate?:Props['onGenerate']}){
+export function GenerationControls({title,runs,imageId,busy,onGenerate,onEdit,availability}:Pick<Props,'title'|'runs'|'imageId'|'busy'|'onEdit'>&{onGenerate?:Props['onGenerate'];availability?:{models:{id:string;label:string;alias?:string;active?:boolean;catalogued?:boolean}[];openaiConfigured?:boolean;modelsLoaded?:boolean}}){
  const {t}=useTranslation(undefined,{i18n});
  const [dialog,setDialog]=useState<'generate'|'edit'|null>(null),[feedback,setFeedback]=useState(''),[pending,setPending]=useState(false),[error,setError]=useState<{value:unknown}|null>(null);
  const heading=useId(),dialogTrigger=useRef<HTMLElement|null>(null);
  function close(){setDialog(null);dialogTrigger.current?.focus();}
  const source=runs.find(run=>run.outputs.includes(imageId||''));
+ const snapshot=source?.snapshot as {model?:unknown;card?:{provider?:unknown}}|undefined;
+ const sourceModelId=typeof snapshot?.model==='string'?snapshot.model:'';
+ const sourceModel=availability?.models.find(model=>model.id===sourceModelId);
  const generateLabel=t(imageId?'components.generation.regenerate':'components.generation.generate');
  async function submit(){
   setError(null);setPending(true);
@@ -102,6 +105,9 @@ export function GenerationControls({title,runs,imageId,busy,onGenerate,onEdit}:P
   {dialog&&createPortal(<div className="overlay generation-dialog-overlay"><section className="modal" role="dialog" aria-modal="true" aria-labelledby={heading} onKeyDown={e=>{if(e.key==='Escape'&&!pending)close();}}>
    <div className="modal-heading"><h2 id={heading}>{t(dialog==='edit'?'components.generation.editHeading':imageId?'components.generation.regenerateHeading':'components.generation.generateHeading',{title})}</h2><button type="button" className="icon" aria-label={t('components.generation.closeDialog')} disabled={pending} onClick={close}><X/></button></div>
    {dialog==='generate'?<p>{t('components.generation.generateExplanation')}</p>:<><img className="edit-source" src={'/api/assets/'+imageId+'/file'} alt={t('components.generation.editSource',{title})}/><p>{t('components.generation.editExplanation')}</p></>}
+   {dialog==='edit'&&snapshot?.card?.provider==='openai'&&sourceModelId&&sourceModel?.active===false&&<p className="card-availability-warning">{t('workspace.inactiveImageModel',{model:sourceModel.alias||sourceModel.label})}</p>}
+   {dialog==='edit'&&snapshot?.card?.provider==='openai'&&sourceModelId&&availability?.modelsLoaded&&(!sourceModel||sourceModel.catalogued===false)&&<p className="card-availability-warning">{t('workspace.unknownImageModel',{model:sourceModelId})}</p>}
+   {dialog==='edit'&&snapshot?.card?.provider==='openai'&&availability?.openaiConfigured===false&&<p className="card-availability-warning">{t('workspace.imageOpenaiNotConfigured')}</p>}
    {error&&<div role="alert" className="alert">{interfaceError(error.value,'components.generation.startFailed')}</div>}
    <form onSubmit={e=>{e.preventDefault();void submit();}}>
     {dialog==='edit'&&<label>{t('components.generation.instructions')}<textarea autoFocus required rows={4} value={feedback} onChange={e=>setFeedback(e.target.value)} placeholder={t('components.generation.instructionsPlaceholder')}/></label>}

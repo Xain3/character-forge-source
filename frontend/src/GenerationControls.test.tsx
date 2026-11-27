@@ -2,6 +2,7 @@
 import React from 'react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
+import '@testing-library/jest-dom/vitest';
 import {GenerationControls, PromptPreview, VersionHistory} from './GenerationControls';
 import {cardMainImage, generationSeries, generationVersions} from './versions';
 import {App} from './main';
@@ -88,6 +89,20 @@ describe('card version controls',()=>{
   fireEvent.click(screen.getByRole('button',{name:'Apply edit'}));
   expect((await screen.findByRole('alert')).textContent).toBe('Model does not support edits');
   expect(onEdit).toHaveBeenCalledWith('r1','i1','Change only the cloak');
+ });
+ it('warns that editing an existing image uses its original inactive model',()=>{
+  const source={...runs[0],snapshot:{model:'old',card:{provider:'openai',model_override:'old'}}};
+  const availability={models:[{id:'old',label:'Old model',catalogued:true,active:false},{id:'new',label:'New model',catalogued:true,active:true}],modelsLoaded:true,openaiConfigured:false};
+  render(<GenerationControls title="Pose" runs={[source]} imageId="i1" busy={false} onEdit={vi.fn()} availability={availability}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Edit image'}));
+  expect(screen.getByText(/This image was generated with Old model, which is now inactive/)).toHaveTextContent('generate a new image');
+  expect(screen.getByText(/OpenAI is not configured/)).toBeTruthy();
+ });
+ it('does not claim an unknown historical model is unavailable',()=>{
+  const source={...runs[0],snapshot:{model:'custom',card:{provider:'openai'}}};
+  render(<GenerationControls title="Pose" runs={[source]} imageId="i1" busy={false} onEdit={vi.fn()} availability={{models:[],modelsLoaded:true,openaiConfigured:true}}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Edit image'}));
+  expect(screen.getByText(/custom, which is not in the model catalog/)).toHaveTextContent('availability cannot be verified');
  });
  it('reveals the full prompt on hover and keyboard focus without opening a modal',()=>{
   render(<PromptPreview prompt={'Long prompt '.repeat(60)}/>);
