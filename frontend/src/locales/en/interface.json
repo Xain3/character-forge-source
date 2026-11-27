@@ -113,6 +113,8 @@
     "saveNew": "Save as new",
     "saveRevision": "Save as revision",
     "skipCard": "Skip",
+    "noSource": "No saved card is linked yet.",
+    "noChanges": "This card matches the latest saved revision.",
     "sourceMissing": "Saved card or revision is missing",
     "sourceArchived": "Saved card is archived",
     "sourceRevisions": "Linked to revision {{source}}; latest is {{latest}}",
