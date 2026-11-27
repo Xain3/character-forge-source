@@ -1,25 +1,22 @@
 #!/bin/sh
 
-set -eu
-
-worktree_root=$(git rev-parse --show-toplevel)
+worktree_root=$(git rev-parse --show-toplevel) || exit 0
 source_root=$(git config --local --get charforge.worktreeSource || true)
 
+[ "${3:-0}" = 1 ] || exit 0
 [ -n "$source_root" ] || exit 0
 [ "$worktree_root" != "$source_root" ] || exit 0
 
-if [ ! -e "$worktree_root/.env.local" ] && [ -f "$source_root/.env.local" ]; then
-    cp -p "$source_root/.env.local" "$worktree_root/.env.local"
+for name in .env.local .env.gcloud; do
+    if [ ! -e "$worktree_root/$name" ] && [ ! -L "$worktree_root/$name" ] && [ -f "$source_root/$name" ]; then
+        cp -p "$source_root/$name" "$worktree_root/$name" ||
+            printf 'Warning: could not copy %s into this worktree.\n' "$name" >&2
+    fi
+done
+
+if ! python3 "$worktree_root/common/scripts/assign_worktree_port.py" "$worktree_root" "$source_root"; then
+    printf '%s\n' 'Warning: could not assign a worktree port; check .env.local before starting the application.' >&2
 fi
 
-if [ ! -e "$worktree_root/.env.gcloud" ] && [ -f "$source_root/.env.gcloud" ]; then
-    cp -p "$source_root/.env.gcloud" "$worktree_root/.env.gcloud"
-fi
-
-if [ ! -e "$worktree_root/.venv" ] && [ -d "$source_root/.venv" ]; then
-    ln -s "$source_root/.venv" "$worktree_root/.venv"
-fi
-
-if [ ! -e "$worktree_root/frontend/node_modules" ] && [ -d "$source_root/frontend/node_modules" ]; then
-    ln -s "$source_root/frontend/node_modules" "$worktree_root/frontend/node_modules"
-fi
+printf '%s\n' 'To install or refresh this worktree’s dependencies, run: make worktree-setup' >&2
+exit 0

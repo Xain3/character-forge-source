@@ -5,7 +5,7 @@ RUN_TEST := $(PY) ./common/scripts/run_test.py
 .DEFAULT_GOAL := help
 .PHONY: help run build start start-build stop clean-start \
 	test \
-	install-deps install-deps-node install-all-deps
+	install-deps install-deps-node install-all-deps worktree-setup
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -35,6 +35,9 @@ test: ## Run tests: all by default; ARGS="--backend", "--frontend" or file paths
 	$(RUN_TEST) $(ARGS)
 
 # Dependencies
+worktree-setup: ## Install isolated worktree dependencies from lockfiles
+	sh ./common/scripts/setup_worktree.sh
+
 install-deps: ## Sync Python deps from uv.lock and report issues
 	uv sync --locked
 	uv pip check
