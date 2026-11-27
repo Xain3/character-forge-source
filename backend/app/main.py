@@ -705,6 +705,21 @@ def get_card_template(id: str):
         detail = template_detail(None if id == 'basic' else get(s, id, 'card_template'))
         return detail
 
+@app.post('/api/card-templates/{id}/saved-cards', status_code=201)
+def save_template_cards(id: str, body: TemplateSavedCardsIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        detail = template_detail(None if id == 'basic' else get(s, id, 'card_template'))
+        revision = next((item for item in detail['revisions'] if item['revision'] == body.revision), None)
+        if revision is None: raise HTTPException(404, 'Template revision not found.')
+        selected = set(body.card_ids)
+        if len(selected) != len(body.card_ids) or not selected.issubset({card['id'] for card in revision['cards']}):
+            raise ValueError('Selected cards must be unique and belong to this template revision.')
+        saved = [Record(kind='saved_card', body={'card': library.content(card), 'connection_metadata': None})
+                 for card in revision['cards'] if card['id'] in selected]
+        s.add_all(saved); s.flush()
+        return [library.detail(card) for card in saved]
+
 @app.post('/api/card-templates/drafts', status_code=201)
 def create_card_template_draft(body: TemplateDraftIn):
     with Session.begin() as s:

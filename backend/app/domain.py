@@ -123,6 +123,8 @@ class BatchCardsIn(Strict):
     card_ids: list[str] = Field(min_length=1)
 class BatchSaveCardsIn(BatchCardsIn):
     include_connection: StrictBool
+class TemplateSavedCardsIn(BatchCardsIn):
+    revision: int = Field(ge=1, strict=True)
 class BatchTemplateIn(BatchCardsIn):
     name: str = Field(min_length=1, max_length=120)
     parent_policy: Literal['include', 'disconnect', 'require_selected']

@@ -527,7 +527,7 @@ describe('character workspace',()=>{
    else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null};
    else if(url==='/api/projects')data=[{id:'p',name:'Thalia'}];
    else if(url==='/api/projects/p')data={id:'p',name:'Thalia',instructions:'',cards,assets:[],runs:[]};
-   else if(url==='/api/saved-cards'&&method==='POST'){const source=cards.find(card=>card.id===body.card_id)!;data={id:String(saved.length+1),card:{...source,parent_id:null},connection_metadata:body.include_connection?{parent_card:{title:'Parent'}}:null};saved.push(data);}
+  else if(url==='/api/projects/p/cards/batch-save'&&method==='POST'){for(const id of body.card_ids){const source=cards.find(card=>card.id===id)!;saved.push({id:String(saved.length+1),card:{...source,parent_id:null},connection_metadata:body.include_connection&&source.parent_id?{parent_card:{title:'Parent'}}:null});}data=saved;}
    else if(url==='/api/saved-cards')data=saved;
    else if(url==='/api/saved-cards/2'&&method==='DELETE'){saved=saved.filter(item=>item.id!=='2');data={ok:true};}
    else if(url==='/api/projects/p/saved-cards/1'){cards.push({...saved[0].card,id:'copy',title:'Copied child'});data={};}
@@ -537,22 +537,62 @@ describe('character workspace',()=>{
   await screen.findByRole('heading',{name:'Thalia'});
   fireEvent.click(screen.getByRole('button',{name:'Saved cards'}));
   await screen.findByText('No saved cards yet.');
-  fireEvent.change(screen.getByLabelText('Choose a current card'),{target:{value:'b'}});
-  expect((screen.getByRole('button',{name:'Save to library'}) as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.change(screen.getByLabelText('Save connection'),{target:{value:'include'}});
-  fireEvent.click(screen.getByRole('button',{name:'Save to library'}));
+  fireEvent.click(screen.getByRole('button',{name:'Add from character'}));
+  expect(screen.getByText('0 cards selected')).toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText('Select Child'));
+  fireEvent.click(screen.getByLabelText('Include connection metadata (connections are not restored)'));
+  fireEvent.click(screen.getByRole('button',{name:'Add'}));
   await screen.findByText(/Connection to Parent saved as metadata only; not restored/);
-  expect(requests.find(r=>r.url==='/api/saved-cards'&&r.method==='POST')?.body).toEqual({card_id:'b',include_connection:true});
-  fireEvent.change(screen.getByLabelText('Choose a current card'),{target:{value:'b'}});
-  fireEvent.change(screen.getByLabelText('Save connection'),{target:{value:'omit'}});
-  fireEvent.click(screen.getByRole('button',{name:'Save to library'}));
+  expect(requests.find(r=>r.url==='/api/projects/p/cards/batch-save')?.body).toEqual({card_ids:['b'],include_connection:true});
+  fireEvent.click(screen.getByRole('button',{name:'Add from character'}));
+  fireEvent.click(screen.getByLabelText('Select Child'));
+  fireEvent.click(screen.getByRole('button',{name:'Add'}));
   await waitFor(()=>expect(screen.getAllByRole('button',{name:'Delete saved card'})).toHaveLength(2));
-  expect(requests.filter(r=>r.url==='/api/saved-cards'&&r.method==='POST')[1].body.include_connection).toBe(false);
+  expect(requests.filter(r=>r.url==='/api/projects/p/cards/batch-save')[1].body.include_connection).toBe(false);
   fireEvent.click(screen.getAllByRole('button',{name:'Delete saved card'})[1]);
   await waitFor(()=>expect(screen.getAllByRole('button',{name:'Delete saved card'})).toHaveLength(1));
   fireEvent.click(screen.getByRole('button',{name:'Add card'}));
   await screen.findByRole('heading',{name:'Copied child'});
   expect(requests.some(r=>r.url==='/api/projects/p/saved-cards/1'&&r.method==='POST')).toBe(true);
+ });
+ it('adds selected template cards and creates a saved card from scratch',async()=>{
+  const first={id:'a',title:'First',prompt:'First prompt',provider:'openai',parameters:{},workflow_id:null,parent_id:null};
+  const second={...first,id:'b',title:'Second'};
+  const detail={id:'basic',name:'Basic',builtin:true,card_count:2,revision:1,cards:[first,second],revisions:[{revision:1,cards:[first,second]}]};
+  const requests:{url:string;method:string;body:any}[]=[];
+  let saved:any[]=[];
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string,opts:any={})=>{
+   const method=opts.method||'GET',body=opts.body?JSON.parse(opts.body):null;requests.push({url,method,body});
+   let data:any=[];
+   if(url==='/api/presets')data={};
+   else if(url==='/api/settings')data={open_character_on_startup:true};
+   else if(url==='/api/projects')data=[{id:'p',name:'Thalia'}];
+   else if(url==='/api/projects/p')data={id:'p',name:'Thalia',instructions:'',cards:[],assets:[],runs:[]};
+   else if(url==='/api/card-templates')data=[detail];
+   else if(url==='/api/card-templates/basic')data=detail;
+   else if(url==='/api/card-templates/basic/saved-cards'){saved=body.card_ids.map((id:string)=>({id,card:id==='a'?first:second}));data=saved;}
+   else if(url==='/api/saved-cards/drafts'){saved.push({id:'new',card:body.card});data={id:'new',revision:1};}
+   else if(url.startsWith('/api/saved-cards'))data=saved;
+   return {ok:true,json:async()=>data};
+  }));
+  render(<App/>);
+  await screen.findByRole('heading',{name:'Thalia'});
+  fireEvent.click(screen.getByRole('button',{name:'Saved cards'}));
+  fireEvent.click(screen.getByRole('button',{name:'Add from template'}));
+  fireEvent.click(await screen.findByLabelText('Select First'));
+  fireEvent.click(screen.getByLabelText('Select Second'));
+  expect(screen.getByText('2 cards selected')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Add'}));
+  await screen.findByRole('heading',{name:'First'});
+  expect(requests.find(r=>r.url==='/api/card-templates/basic/saved-cards')?.body).toEqual({card_ids:['a','b'],revision:1});
+  fireEvent.click(screen.getByRole('button',{name:'Create new'}));
+  const editor=screen.getByRole('dialog');
+  fireEvent.change(within(editor).getByLabelText('Card title'),{target:{value:'Original'}});
+  fireEvent.change(within(editor).getByLabelText('Message prompt'),{target:{value:'New prompt'}});
+  fireEvent.click(within(editor).getByRole('button',{name:'Save as new card'}));
+  await screen.findByRole('heading',{name:'Original'});
+  expect(requests.find(r=>r.url==='/api/saved-cards/drafts')?.body.card).toMatchObject({title:'Original',prompt:'New prompt',parent_id:null});
  });
  it('creates a character and a generation card, then submits a pipeline',async()=>{
   let exists=false;const cards:unknown[]=[];const requests:{url:string;method:string;body:any}[]=[];
