@@ -14,5 +14,9 @@ for name in .env.local .env.gcloud; do
     fi
 done
 
+if ! python3 "$worktree_root/common/scripts/assign_worktree_port.py" "$worktree_root" "$source_root"; then
+    printf '%s\n' 'Warning: could not assign a worktree port; check .env.local before starting the application.' >&2
+fi
+
 printf '%s\n' 'To install or refresh this worktree’s dependencies, run: make worktree-setup' >&2
 exit 0

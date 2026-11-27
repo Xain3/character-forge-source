@@ -62,8 +62,18 @@ changing their targets. `npm ci` replaces the worktree's installed Node packages
 If the repository's `.githooks` directory is configured as Git's hooks path and
 `charforge.worktreeSource` names the source checkout, the checkout hook copies
 missing `.env.local` and `.env.gcloud` files from that checkout and reminds you
-to run setup. The hook does not install dependencies. These settings are local
-Git configuration; copying the environment files can include credentials.
+to run setup. It also assigns a port to the worktree in `.env.local`, replacing
+any existing `CHARFORGE_DEFAULT_PORT` on its first assignment. Assignments are
+shared between worktrees, avoid configured and currently occupied ports, and
+remain stable on later checkouts. When a worktree is removed, its assignment is
+released on the next checkout hook invocation. An explicitly exported port or
+`--port` still overrides the assignment. A port can become occupied after it is
+assigned; if startup fails, choose another port explicitly. The hook refuses to
+modify a symlinked `.env.local` and reports assignment errors as warnings.
+
+The hook requires `python3` and does not install dependencies. These settings
+are local Git configuration; copying the environment files can include
+credentials.
 
 ## Theme colors
 
