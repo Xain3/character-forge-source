@@ -492,7 +492,7 @@ def save_card(body: SavedCardIn):
         s.flush()
         return library.detail(saved)
 def card_data(card):
-    return CardIn.model_validate({k: v for k, v in card.body.items() if k not in ('cleared_output_ids', 'provenance', 'saved_source')}).model_dump()
+    return CardIn.model_validate({k: v for k, v in card.body.items() if k in CardIn.model_fields}).model_dump()
 
 def save_card_record(s, project, card, include_connection, title=None):
     data = card_data(card)
