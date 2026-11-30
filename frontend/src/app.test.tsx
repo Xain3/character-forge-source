@@ -7,14 +7,16 @@ import {App} from './main';
 import diagnosticsI18n from './diagnosticsI18n';
 afterEach(()=>{cleanup();vi.unstubAllGlobals();window.localStorage.clear();});
 describe('character workspace',()=>{
- it.each([[false,'Normal mode'],[true,'Developer mode']] as const)('shows the backend-reported mode %s',async(developerMode,label)=>{
+ it.each([false,true])('shows the developer indicator only when enabled: %s',async(developerMode)=>{
   vi.stubGlobal('EventSource',class{close(){} onmessage:any});
   vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
    const data=url==='/api/settings'?{instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:true}:url==='/api/presets'?{}:[];
    return {ok:true,json:async()=>data};
   }));
   render(<App developerMode={developerMode}/>);
-  expect(await screen.findByText(label)).toBeInTheDocument();
+  expect(screen.queryByText('Normal mode')).not.toBeInTheDocument();
+  if(developerMode)expect(screen.getByText('Developer mode')).toBeInTheDocument();
+  else expect(screen.queryByText('Developer mode')).not.toBeInTheDocument();
  });
  it('warns when a generated card keeps an inactive model and allows choosing an active one',async()=>{
   const card={id:'c',title:'Pose',prompt:'Pose prompt',provider:'openai',parameters:{n:2},workflow_id:null,parent_id:null,model_override:'old'};

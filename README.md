@@ -27,8 +27,9 @@ environment or root `.env.local` to enable it; use `false` to disable it.
 `DEVELOPER_MODE=true` or `DEVELOPER_MODE=false`. The launcher flags
 `--developer-mode` and `--no-developer-mode` take precedence over exported
 environment variables, which take precedence over `.env.local`. Values accept
-`true`/`false`, `yes`/`no`, `on`/`off`, or `1`/`0`. The interface displays the
-mode reported by the backend; changing it requires restarting the backend.
+`true`/`false`, `yes`/`no`, `on`/`off`, or `1`/`0`. The interface displays a
+developer mode indicator when enabled by the backend; changing the mode requires
+restarting the backend.
 
 On Linux, run `make stop` from another terminal to stop this checkout's launcher, API, worker, and Vite frontend development server, including separately launched processes. It sends SIGTERM and waits up to 15 seconds; it reports a failure if a process does not exit. It only targets processes owned by the current user with the documented commands and working directories, not containers or unrelated processes. Do not start new instances while stopping. Stopping a worker can interrupt generation; a provider may continue processing or charge for an already submitted request.
 
