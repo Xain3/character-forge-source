@@ -223,7 +223,7 @@ describe('selected card actions',()=>{
   await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
   fireEvent.click(screen.getByRole('button',{name:'Selected card actions'}));
   fireEvent.click(screen.getByRole('menuitem',{name:'Set export options'}));
-  const exportDialog=screen.getByRole('dialog',{name:'Export options for 1 selected cards'});
+  const exportDialog=screen.getByRole('dialog',{name:'Export options for 1 selected card'});
   fireEvent.change(within(exportDialog).getByLabelText('Format'),{target:{value:'webp'}});
   fireEvent.change(within(exportDialog).getByLabelText('Maximum width (px)'),{target:{value:'512'}});
   fireEvent.click(within(exportDialog).getByRole('button',{name:'Save export options'}));

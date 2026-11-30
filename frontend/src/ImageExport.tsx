@@ -48,8 +48,8 @@ export function ImageExport({id,downloadLabel,options=defaultExportOptions,onCon
  </div>{error!==null&&<span role="alert">{interfaceError(error,'imageExport.failed')}</span>}{open&&<ExportDialog id={id} options={options} onClose={()=>setOpen(false)}/>}</>;
 }
 
-export function CardExportOptionsDialog({title,options,resetOptions,onSave,onClose}:{title:string;options:ImageExportOptions;resetOptions:ImageExportOptions;onSave:(options:ImageExportOptions)=>Promise<void>;onClose:()=>void}){
- return <ExportDialog mode="card" title={title} options={options} resetOptions={resetOptions} onSave={onSave} onClose={onClose}/>;
+export function CardExportOptionsDialog({title,options,resetOptions,onSave,onClose,onRestoreFocus}:{title:string;options:ImageExportOptions;resetOptions:ImageExportOptions;onSave:(options:ImageExportOptions)=>Promise<void>;onClose:()=>void;onRestoreFocus?:()=>void}){
+ return <ExportDialog mode="card" title={title} options={options} resetOptions={resetOptions} onSave={onSave} onClose={onClose} onRestoreFocus={onRestoreFocus}/>;
 }
 
 function backgroundChoice(color:string):'white'|'black'|'custom'{
@@ -57,7 +57,7 @@ function backgroundChoice(color:string):'white'|'black'|'custom'{
  return normalized==='#ffffff'?'white':normalized==='#000000'?'black':'custom';
 }
 
-function ExportDialog({id,mode='download',title,options=defaultExportOptions,resetOptions,onSave,onClose}:{id?:string;mode?:'download'|'card';title?:string;options?:ImageExportOptions;resetOptions?:ImageExportOptions;onSave?:(options:ImageExportOptions)=>Promise<void>;onClose:()=>void}){
+function ExportDialog({id,mode='download',title,options=defaultExportOptions,resetOptions,onSave,onClose,onRestoreFocus}:{id?:string;mode?:'download'|'card';title?:string;options?:ImageExportOptions;resetOptions?:ImageExportOptions;onSave?:(options:ImageExportOptions)=>Promise<void>;onClose:()=>void;onRestoreFocus?:()=>void}){
  const {t}=useTranslation(undefined,{i18n});
  const labelId=useId(),helpId=useId();
  const dialog=useRef<HTMLElement>(null),request=useRef<AbortController|null>(null);
@@ -76,9 +76,9 @@ function ExportDialog({id,mode='download',title,options=defaultExportOptions,res
   return ()=>{
    request.current?.abort();
    backgroundElements.forEach((element,index)=>{element.inert=inertStates[index];});
-   previous?.focus();
+   if(onRestoreFocus)onRestoreFocus();else previous?.focus();
   };
- },[]);
+ },[onRestoreFocus]);
  function close(){if(mode==='card'&&pending)return;request.current?.abort();onClose();}
  function reset(toOptions=options){
   setFormat(toOptions.format);setWidth(toOptions.max_width===null?'':String(toOptions.max_width));setHeight(toOptions.max_height===null?'':String(toOptions.max_height));setQuality(toOptions.quality);setLossless(toOptions.lossless);setBackground(toOptions.background);setError(null);

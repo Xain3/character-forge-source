@@ -480,6 +480,12 @@ def batch_edit_export_options(id: str, body: BatchExportOptionsIn):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         cards, selected = selected_cards(s, id, body.card_ids)
+        if body.base_versions is not None:
+            if set(body.base_versions) != selected:
+                raise ValueError('Export settings draft does not match the selected cards.')
+            for card in cards:
+                if card.id in selected:
+                    library.check_card(card, body.base_versions[card.id])
         options = body.export_options.model_dump() if body.export_options is not None else None
         changed = False
         for card in cards:
