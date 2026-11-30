@@ -65,6 +65,85 @@ def require_developer_mode(request: Request):
 
 @app.get('/api/presets')
 def presets(): return PRESETS
+
+def primitive_preset_detail(row):
+    revisions = deepcopy(row.body['revisions'])
+    return {'id': row.id, 'builtin': False, 'archived': bool(row.body.get('archived_at')),
+            'revision': revisions[-1]['revision'], 'preset': deepcopy(revisions[-1]['preset']),
+            'revisions': revisions}
+
+@app.get('/api/primitive-presets')
+def primitive_presets(include_archived: bool = False):
+    builtins = [{'id': 'builtin:' + title, 'builtin': True, 'archived': False, 'revision': 1,
+                 'preset': {'title': title, 'prompt': prompt},
+                 'revisions': [{'revision': 1, 'preset': {'title': title, 'prompt': prompt}}]}
+                for title, prompt in PRESETS.items()]
+    with Session() as s:
+        custom = [primitive_preset_detail(row) for row in records(s, 'primitive_preset')
+                  if include_archived or not row.body.get('archived_at')]
+        return builtins + custom
+
+@app.post('/api/primitive-presets', status_code=201)
+def create_primitive_preset(body: PrimitivePresetIn):
+    preset = body.model_dump(exclude_unset=True)
+    with Session.begin() as s:
+        row = Record(kind='primitive_preset', body={'revisions': [{'revision': 1, 'preset': preset}]})
+        s.add(row); s.flush()
+        return primitive_preset_detail(row)
+
+@app.put('/api/primitive-presets/{id}')
+def revise_primitive_preset(id: str, body: PrimitivePresetRevisionIn):
+    if id.startswith('builtin:'): raise HTTPException(403, 'Built-in presets are read-only.')
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        row = get(s, id, 'primitive_preset')
+        if row.body.get('archived_at'): raise HTTPException(409, 'Restore the preset before editing it.')
+        history = deepcopy(row.body['revisions'])
+        if history[-1]['revision'] != body.base_revision:
+            raise HTTPException(409, 'Preset changed. Reload before saving; your draft has been kept.')
+        preset = body.model_dump(exclude_unset=True, exclude={'base_revision'})
+        if preset == history[-1]['preset']: raise ValueError('The preset has not changed.')
+        history.append({'revision': history[-1]['revision'] + 1, 'preset': preset})
+        row.body = {**row.body, 'revisions': history}
+        return primitive_preset_detail(row)
+
+@app.post('/api/primitive-presets/{id}/archive')
+def archive_primitive_preset(id: str):
+    if id.startswith('builtin:'): raise HTTPException(403, 'Built-in presets are read-only.')
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        row = get(s, id, 'primitive_preset')
+        if not row.body.get('archived_at'):
+            row.body = {**row.body, 'archived_at': datetime.now(timezone.utc).isoformat()}
+        return primitive_preset_detail(row)
+
+@app.post('/api/primitive-presets/{id}/restore')
+def restore_primitive_preset(id: str):
+    if id.startswith('builtin:'): raise HTTPException(403, 'Built-in presets are read-only.')
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        row = get(s, id, 'primitive_preset')
+        row.body = {key: value for key, value in row.body.items() if key != 'archived_at'}
+        return primitive_preset_detail(row)
+
+def validate_preset_source(s, source, *, allow_archived=False):
+    if not source: return
+    preset_id, revision = source['preset_id'], source['revision']
+    if preset_id.startswith('builtin:'):
+        if preset_id[8:] not in PRESETS or revision != 1:
+            raise ValueError('Preset version not found.')
+        return
+    row = get(s, preset_id, 'primitive_preset')
+    if row.body.get('archived_at') and not allow_archived:
+        raise ValueError('Restore the archived preset before creating cards from it.')
+    if not any(item['revision'] == revision for item in row.body['revisions']):
+        raise ValueError('Preset version not found.')
+
+def retain_preset_source(data, original):
+    source = original.get('preset_source')
+    if data.get('preset_source') is not None and data['preset_source'] != source:
+        raise ValueError('An existing card cannot change its preset source.')
+    data['preset_source'] = deepcopy(source)
 @app.get('/api/settings')
 def read_settings():
     with Session() as s: return settings(s)
@@ -298,7 +377,8 @@ def project(id: str):
 def create_card(id: str, body: CardIn):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        get(s,id,'project'); r = Record(id=uuid4().hex,kind='card',project_id=id,body=body.model_dump())
+        get(s,id,'project'); data = body.model_dump(); validate_preset_source(s, data.get('preset_source'))
+        r = Record(id=uuid4().hex,kind='card',project_id=id,body=data)
         validate_graph([serialize(c) for c in records(s,'card',id)] + [{'id': r.id, **r.body}]); mark_project_edited(s, id); s.add(r); s.flush(); return serialize(r)
 @app.put('/api/cards/{id}')
 def edit_card(id: str, body: CardEditIn):
@@ -307,6 +387,7 @@ def edit_card(id: str, body: CardEditIn):
         r = get(s,id,'card')
         if body.base_version is not None: library.check_card(r, body.base_version)
         data = body.model_dump(exclude={'base_version', 'saved_revision'})
+        retain_preset_source(data, r.body)
         if r.body.get('saved_source'):
             source = deepcopy(r.body['saved_source'])
             if body.saved_revision is not None:
@@ -654,7 +735,9 @@ def saved_connection(s, body, card):
 
 def link_saved_draft(s, card, body, saved, number):
     if card:
-        data = {**card.body, **body.card.model_dump(), 'saved_source': {'saved_card_id': saved.id, 'revision': number}}
+        content = body.card.model_dump()
+        retain_preset_source(content, card.body)
+        data = {**card.body, **content, 'saved_source': {'saved_card_id': saved.id, 'revision': number}}
         validate_graph([{'id': c.id, **(data if c.id == card.id else c.body)} for c in records(s, 'card', card.project_id)])
         card.body = data
         mark_project_edited(s, card.project_id)
@@ -665,7 +748,10 @@ def save_card_draft(body: SavedDraftIn):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         card = saved_draft_card(s, body)
-        saved = Record(kind='saved_card', body={'card': library.content(body.card.model_dump()),
+        data = body.card.model_dump()
+        if card: retain_preset_source(data, card.body)
+        else: validate_preset_source(s, data.get('preset_source'), allow_archived=True)
+        saved = Record(kind='saved_card', body={'card': library.content(data),
                        'connection_metadata': saved_connection(s, body, card)})
         s.add(saved); s.flush()
         link_saved_draft(s, card, body, saved, 1)
@@ -679,13 +765,14 @@ def save_card_revision(id: str, body: SavedRevisionIn):
         saved = get(s, id, 'saved_card')
         if saved.body.get('archived_at'): raise HTTPException(409, 'Restore the archived saved card before saving a revision.')
         library.check_base(saved, body.base_revision)
-        library.revision(saved, body.source_revision)
+        original = library.revision(saved, body.source_revision)
         card = saved_draft_card(s, body)
         if card and card.body.get('saved_source', {}).get('saved_card_id') != id:
             raise HTTPException(409, 'The card source has changed. Reopen it before saving.')
         stale = body.source_revision != body.base_revision or (card and card.body['saved_source']['revision'] != body.base_revision)
         if stale and not body.allow_stale: raise HTTPException(409, 'Confirm saving an older copy as the latest revision.')
         data = library.content(body.card.model_dump())
+        retain_preset_source(data, original['card'])
         if not stale and data == library.content(saved.body['card']): raise ValueError('This copy already matches the latest saved revision.')
         connection = saved_connection(s, body, card)
         if not card and not body.card.parent_id and body.include_connection:
@@ -749,7 +836,7 @@ def card_templates():
                    'saved_card_changes': library.changed_count(t.body['cards'], sources)} for t in records(s, 'card_template')]]
 
 def basic_template_cards():
-    return [{'id': name, **CardIn(title=name, prompt=prompt).model_dump()} for name, prompt in PRESETS.items()]
+    return [{'id': name, **CardIn(title=name, prompt=prompt, preset_source=PresetSource(preset_id='builtin:' + name, revision=1)).model_dump()} for name, prompt in PRESETS.items()]
 
 def normalized_template_cards(cards):
     return [{'id': card['id'], **library.content(card), 'parent_id': card.get('parent_id'),
@@ -758,7 +845,9 @@ def normalized_template_cards(cards):
 
 def validate_template_sources(s, cards):
     sources = {row.id: row for row in records(s, 'saved_card')}
-    for card in cards: library.validate_source(card.get('saved_source'), sources)
+    for card in cards:
+        library.validate_source(card.get('saved_source'), sources)
+        validate_preset_source(s, card.get('preset_source'), allow_archived=True)
 
 
 def template_revisions(template):
@@ -822,6 +911,9 @@ def update_card_template(id: str, body: TemplateUpdateIn):
         if body.base_revision is not None and body.base_revision != revisions[-1]['revision']:
             raise HTTPException(409, 'Template has changed. Reload it before saving.')
         cards = [card.model_dump(exclude_none=False) for card in body.cards]
+        originals = {card['id']: card for card in template.body['cards']}
+        for card in cards:
+            if card['id'] in originals: retain_preset_source(card, originals[card['id']])
         validate_graph(cards)
         validate_template_sources(s, cards)
         revisions.append({'revision': revisions[-1]['revision'] + 1, 'cards': deepcopy(cards)})

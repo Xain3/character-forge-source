@@ -16,6 +16,23 @@ PRESETS = {
 DEFAULT_INSTRUCTIONS = 'Preserve the identity of the referenced subject across variations. Respect non-humanoid anatomy. Follow style references without copying their subject. Produce artwork suitable for tabletop role-playing games.'
 class Strict(BaseModel):
     model_config = ConfigDict(extra='forbid')
+
+class PrimitivePresetIn(Strict):
+    title: str = Field(min_length=1, max_length=120)
+    prompt: str = Field(min_length=1, max_length=20000)
+    provider: Literal['openai', 'comfyui'] | None = None
+    model_override: str | None = Field(default=None, max_length=120)
+    workflow_id: str | None = Field(default=None, max_length=120)
+    parameters: dict | None = None
+
+    @field_validator('title', 'prompt')
+    @classmethod
+    def nonblank_preset_text(cls, value):
+        if not value.strip(): raise ValueError('Preset title and prompt cannot be blank.')
+        return value
+
+class PrimitivePresetRevisionIn(PrimitivePresetIn):
+    base_revision: int = Field(ge=1, strict=True)
 class ProjectIn(Strict):
     name: str = Field(min_length=1, max_length=120)
     instructions: str = ''
@@ -31,6 +48,10 @@ class DuplicateProjectIn(ProjectNameIn):
     include_references: StrictBool
 class ProjectInstructionsIn(Strict):
     instructions: str
+class PresetSource(Strict):
+    preset_id: str = Field(min_length=1, max_length=200)
+    revision: int = Field(ge=1, strict=True)
+
 class CardIn(Strict):
     title: str = Field(min_length=1, max_length=120)
     prompt: str = ''
@@ -41,6 +62,7 @@ class CardIn(Strict):
     model_override: str | None = Field(default=None, max_length=120)
     tags: list[str] = Field(default_factory=list, max_length=50)
     export_options: ExportSettings | None = None
+    preset_source: PresetSource | None = None
     @field_validator('tags')
     @classmethod
     def normalize_tags(cls, values):

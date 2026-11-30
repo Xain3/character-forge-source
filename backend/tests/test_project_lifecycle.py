@@ -57,6 +57,63 @@ def upload(client, project, role):
     return response.json()
 
 
+def test_primitive_preset_history_and_archive_are_independent_of_existing_cards(studio):
+    client, _, _ = studio
+    builtins = client.get('/api/primitive-presets').json()
+    builtin = next(item for item in builtins if item['id'] == 'builtin:Pose')
+    created = client.post('/api/primitive-presets', json=builtin['preset'])
+    assert created.status_code == 201
+    preset = created.json()
+    assert preset['revision'] == 1 and not preset['builtin']
+    project = new_project(client)
+    card = new_card(client, project, prompt='User-authored prompt')
+    update = {**preset['preset'], 'prompt': 'Updated prompt', 'base_revision': 1}
+    response = client.put('/api/primitive-presets/' + preset['id'], json=update)
+    assert response.status_code == 200 and response.json()['revision'] == 2
+    assert response.json()['revisions'][0]['preset'] == builtin['preset']
+    assert client.put('/api/primitive-presets/' + preset['id'], json=update).status_code == 409
+    assert client.put('/api/primitive-presets/builtin:Pose', json=update).status_code == 403
+    url = '/api/primitive-presets/' + preset['id']
+    assert client.post(url + '/archive').json()['archived']
+    assert preset['id'] not in [item['id'] for item in client.get('/api/primitive-presets').json()]
+    assert preset['id'] in [item['id'] for item in client.get('/api/primitive-presets?include_archived=true').json()]
+    assert client.put(url, json={**update, 'base_revision': 2}).status_code == 409
+    assert not client.post(url + '/restore').json()['archived']
+    assert next(item for item in client.get('/api/projects/' + project).json()['cards'] if item['id'] == card)['prompt'] == 'User-authored prompt'
+
+
+def test_primitive_preset_requires_nonblank_title_and_prompt(studio):
+    client, _, _ = studio
+    for data in ({'title': ' ', 'prompt': 'Prompt'}, {'title': 'Title', 'prompt': '  '}, {'title': 'Title'}):
+        assert client.post('/api/primitive-presets', json=data).status_code == 422
+
+
+def test_preset_source_survives_card_and_saved_layout_copies(studio):
+    client, _, _ = studio
+    preset = client.post('/api/primitive-presets', json={'title': 'Custom', 'prompt': 'Starting text'}).json()
+    source = {'preset_id': preset['id'], 'revision': 1}
+    project = new_project(client)
+    response = client.post(f'/api/projects/{project}/cards', json={'title': 'Edited', 'prompt': 'My prompt', 'preset_source': source})
+    assert response.status_code == 201
+    card = response.json()
+    assert card['preset_source'] == source
+    assert client.put('/api/cards/' + card['id'], json={'title': 'Edited again', 'prompt': 'My prompt'}).json()['preset_source'] == source
+    assert client.put('/api/cards/' + card['id'], json={'title': 'Edited', 'preset_source': {'preset_id': 'builtin:Pose', 'revision': 1}}).status_code == 400
+    saved = client.post('/api/saved-cards', json={'card_id': card['id'], 'include_connection': False}).json()
+    assert saved['card']['preset_source'] == source
+    changed_source = {'preset_id': 'builtin:Pose', 'revision': 1}
+    assert client.put('/api/saved-cards/' + saved['id'], json={'card': {**saved['card'], 'preset_source': changed_source}, 'base_revision': 1, 'source_revision': 1}).status_code == 400
+    template = client.post('/api/card-templates', json={'name': 'Layout', 'project_id': project}).json()
+    detail = client.get('/api/card-templates/' + template['id']).json()
+    assert detail['cards'][0]['preset_source'] == source
+    changed_card = {**detail['cards'][0], 'preset_source': changed_source}
+    assert client.put('/api/card-templates/' + template['id'], json={'name': 'Layout', 'cards': [changed_card], 'base_revision': 1}).status_code == 400
+    assert client.post('/api/projects/' + project + '/card-templates/' + template['id']).json()[0]['preset_source'] == source
+    assert client.post(f'/api/projects/{project}/cards', json={'title': 'Bad', 'preset_source': {'preset_id': preset['id'], 'revision': 99}}).status_code == 400
+    client.post('/api/primitive-presets/' + preset['id'] + '/archive')
+    assert client.post(f'/api/projects/{project}/cards', json={'title': 'Bad', 'preset_source': source}).status_code == 400
+
+
 def test_save_selected_template_revision_cards_atomically(studio):
     client, _, _ = studio
     cards = [
