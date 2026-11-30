@@ -234,7 +234,7 @@ describe('selected card actions',()=>{
    {url:'/api/projects/p/cards/batch-save-review',body:{decisions:[{card_id:'b',action:'new',base_card_version:'',source:null,latest_revision:null,source_archived:false,allow_stale:false}],include_connection:true}},
    {url:'/api/projects/p/cards/batch-template',body:{card_ids:['b'],name:'Layout',parent_policy:'disconnect'}},
    {url:'/api/projects/p/cards/batch-export-options',body:{card_ids:['b'],export_options:{format:'webp',max_width:512,max_height:null,quality:90,lossless:false,background:'#ffffff'},base_versions:{b:''}}},
-   {url:'/api/projects/p/cards/batch-export-options',body:{card_ids:['b'],export_options:null,base_versions:{b:''}}},
+   {url:'/api/projects/p/cards/batch-export-options',body:{card_ids:['b'],export_options:null}},
   ]);
  });
  it('tags and deletes selected cards, reports errors, and keeps selection in sync',async()=>{
