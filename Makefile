@@ -2,14 +2,10 @@ PY := ./.venv/bin/python
 STUDIO := $(PY) ./common/scripts/studio.py
 RUN_TEST := $(PY) ./common/scripts/run_test.py
 DEVELOPER_MODE ?= $(CHARFORGE_DEVELOPER_MODE)
-DEVELOPER_MODE_FLAG :=
-ifneq ($(filter 1 true TRUE yes YES on ON,$(DEVELOPER_MODE)),)
-DEVELOPER_MODE_FLAG := --developer-mode
-else ifneq ($(filter 0 false FALSE no NO off OFF,$(DEVELOPER_MODE)),)
-DEVELOPER_MODE_FLAG := --no-developer-mode
-else ifneq ($(strip $(DEVELOPER_MODE)),)
-$(error DEVELOPER_MODE must be true or false)
-endif
+# GNU Make has no lowercase function. Only letters used by accepted values
+# need conversion; recursive expansion delays validation until a launch recipe.
+mode_lower = $(subst A,a,$(subst E,e,$(subst F,f,$(subst L,l,$(subst N,n,$(subst O,o,$(subst R,r,$(subst S,s,$(subst T,t,$(subst U,u,$(subst Y,y,$(strip $(DEVELOPER_MODE)))))))))))))
+DEVELOPER_MODE_FLAG = $(if $(strip $(DEVELOPER_MODE)),$(if $(filter 1,$(words $(mode_lower))),$(if $(filter 1 true yes on,$(mode_lower)),--developer-mode,$(if $(filter 0 false no off,$(mode_lower)),--no-developer-mode,$(error DEVELOPER_MODE must be true or false))),$(error DEVELOPER_MODE must be true or false)))
 
 .DEFAULT_GOAL := help
 .PHONY: help run build start start-build stop clean-start \

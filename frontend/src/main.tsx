@@ -78,8 +78,13 @@ export async function api(path:string, method='GET', body?:unknown) {
 const file=(id:string)=>'/api/assets/'+id+'/file';
 const lastCharacterKey='character-forge:last-character';
 const startupPage=(settings:StudioSettings):StartupPage=>settings.startup_page||(settings.open_character_on_startup===false?'home':'last_opened');
-export function App({developerMode=false}:{developerMode?:boolean}={}){
+function configuredDeveloperMode(config:unknown){
+ if(!config||typeof config!=='object'||!('developer_mode' in config)||typeof config.developer_mode!=='boolean')throw new InterfaceError('languageSettings.invalidConfig');
+ return config.developer_mode;
+}
+export function App({developerMode:initialDeveloperMode=false}:{developerMode?:boolean}={}){
  const {t}=useTranslation();
+ const [developerMode,setDeveloperMode]=useState(initialDeveloperMode);
  const [projects,setProjects]=useState<ProjectSummary[]>([]),[project,setProject]=useState<Project|null>(null),[presets,setPresets]=useState<Record<string,string>>({}),[workflows,setWorkflows]=useState<Workflow[]>([]);
  const [tab,setTabState]=useState('board'),[modal,setModal]=useState<string|null>(null),[error,setError]=useState<unknown>(''),[notice,setNotice]=useState<unknown>(''),[card,setCard]=useState<Card|null>(null),[preset,setPreset]=useState('Pose'),[selected,setSelected]=useState<string[]>([]),[finishing,setFinishing]=useState<Asset|null>(null),[providers,setProviders]=useState<ProviderInfo[]>([]);
  const [savedEditing,setSavedEditing]=useState<Card|null>(null);
@@ -98,7 +103,7 @@ export function App({developerMode=false}:{developerMode?:boolean}={}){
  const cardExportDimensions=cardExportOptions.max_width===null
   ?cardExportOptions.max_height===null?t('workspace.cardExportOriginalDimensions'):t('workspace.cardExportMaxHeight',{height:formatNumber(cardExportOptions.max_height)})
   :cardExportOptions.max_height===null?t('workspace.cardExportMaxWidth',{width:formatNumber(cardExportOptions.max_width)}):t('workspace.cardExportMaxDimensions',{width:formatNumber(cardExportOptions.max_width),height:formatNumber(cardExportOptions.max_height)});
- const navigation=useRef(0),activeProject=useRef<string|null>(null);
+ const navigation=useRef(0),activeProject=useRef<string|null>(null),modeRequest=useRef(0);
  const instructionDraft=useRef<{id:string;value:string}|null>(null),instructionRevision=useRef(0),instructionSave=useRef<Promise<void>|null>(null),characterRevision=useRef(0);
  async function act(fn:()=>Promise<unknown>){setError('');setBusy(true);try{await fn();}catch(e){setError(e);}finally{setBusy(false);}}
  function clearRemembered(id:string){if(window.localStorage.getItem(lastCharacterKey)===id)window.localStorage.removeItem(lastCharacterKey);}
@@ -111,9 +116,10 @@ export function App({developerMode=false}:{developerMode?:boolean}={}){
  async function openProject(id:string,confirmed=false){if(!confirmed&&!leaveLayout())return;const version=++navigation.current;activeProject.current=id;instructionDraft.current=null;instructionRevision.current++;setViewing(null);setSelected([]);setTabState('board');await refresh(id);if(version===navigation.current)window.localStorage.setItem(lastCharacterKey,id);}
  function saveInstructions(current:Project){const draft=instructionDraft.current;if(!draft||draft.id!==current.id)return;const value=draft.value,revision=instructionRevision.current,previous=instructionSave.current;const save=(async()=>{if(previous)await previous.catch(()=>{});await api('/projects/'+current.id+'/instructions','PATCH',{instructions:value});if(instructionDraft.current?.id===current.id&&instructionRevision.current===revision){instructionDraft.current=null;instructionRevision.current++;}})();instructionSave.current=save;void act(async()=>{try{await save;}finally{if(instructionSave.current===save)instructionSave.current=null;}});return save;}
  async function saveBeforeNavigation(){while(instructionSave.current||project&&instructionDraft.current?.id===project.id){if(instructionSave.current)await instructionSave.current;else if(project)await saveInstructions(project);}}
+ async function refreshDeveloperMode(){const request=++modeRequest.current;try{const mode=configuredDeveloperMode(await api('/frontend-config'));if(request===modeRequest.current)setDeveloperMode(mode);}catch(error){if(request===modeRequest.current)console.error(diagnosticsI18n.t('configFailed'),error);}}
  useEffect(()=>{const version=navigation.current;void act(async()=>{setPresets(await api('/presets'));setWorkflows(await api('/workflows'));const config:StudioSettings=await api('/settings');setSettings(config);setProviders(await api('/providers'));const p:ProjectSummary[]=await api('/projects');setProjects(p);const lastId=window.localStorage.getItem(lastCharacterKey);if(lastId&&!p.some(item=>item.id===lastId))clearRemembered(lastId);const page=startupPage(config);if(p.length&&page!=='home'&&version===navigation.current){const target=page==='last_edited'?p.reduce((latest,item)=>(item.last_edited_at||item.created||'')>(latest.last_edited_at||latest.created||'')?item:latest):p.find(p=>p.id===lastId)||p[0];await openProject(target.id);}});},[]);
- useEffect(()=>{const check=()=>{void refresh(activeProject.current||undefined).catch(error=>console.error(diagnosticsI18n.t('projectRefreshFailed'),error));};window.addEventListener('focus',check);window.addEventListener('storage',check);return()=>{window.removeEventListener('focus',check);window.removeEventListener('storage',check);};},[]);
- useEffect(()=>{if(!project)return;const es=new EventSource('/api/events/'+project.id);es.onmessage=()=>{if(activeProject.current===project.id)void refresh(project.id).catch(error=>console.error(diagnosticsI18n.t('projectRefreshFailed'),error));};return()=>es.close();},[project?.id]);
+ useEffect(()=>{const check=()=>{void refresh(activeProject.current||undefined).catch(error=>console.error(diagnosticsI18n.t('projectRefreshFailed'),error));};const focus=()=>{check();void refreshDeveloperMode();};window.addEventListener('focus',focus);window.addEventListener('storage',check);return()=>{window.removeEventListener('focus',focus);window.removeEventListener('storage',check);modeRequest.current++;};},[]);
+ useEffect(()=>{if(!project)return;const es=new EventSource('/api/events/'+project.id);es.onopen=()=>{if(activeProject.current===project.id)void refreshDeveloperMode();};es.onmessage=()=>{if(activeProject.current===project.id)void refresh(project.id).catch(error=>console.error(diagnosticsI18n.t('projectRefreshFailed'),error));};return()=>es.close();},[project?.id]);
  useEffect(()=>{if(project)setSelected(ids=>retainCards(ids,project.cards.map(card=>card.id)));},[project]);
  useEffect(()=>{setSelectedExport(current=>current&&current.projectId!==project?.id?null:current);},[project?.id]);
  useEffect(()=>{setSelectedExportEditor(current=>current&&current.projectId!==project?.id?null:current);},[project?.id]);
@@ -391,9 +397,10 @@ if(root){
  void (async()=>{
   try{
    const config:unknown=await api('/frontend-config');
-   if(!config||typeof config!=='object'||!('frontend_language' in config)||!('developer_mode' in config)||typeof config.developer_mode!=='boolean')throw new InterfaceError('languageSettings.invalidConfig');
+   if(!config||typeof config!=='object'||!('frontend_language' in config))throw new InterfaceError('languageSettings.invalidConfig');
+   const developerMode=configuredDeveloperMode(config);
    await applyFrontendDefault(config.frontend_language);
-   reactRoot.render(<App developerMode={config.developer_mode}/>);
+   reactRoot.render(<App developerMode={developerMode}/>);
   }catch(error){
    console.error(diagnosticsI18n.t('configFailed'),error instanceof InterfaceError?{key:error.key,values:error.values}:error);
    reactRoot.render(<StartupError error={error}/>);

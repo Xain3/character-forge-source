@@ -143,6 +143,45 @@ def test_launcher_developer_mode_precedence(project, file_mode, exported_mode, f
     assert (project / "modes").read_text().splitlines() == [expected, expected]
 
 
+@pytest.mark.parametrize(('value', 'flag'), [
+    ('True', '--developer-mode'), ('yEs', '--developer-mode'), ('ON', '--developer-mode'),
+    ('False', '--no-developer-mode'), ('oFf', '--no-developer-mode'), ('No', '--no-developer-mode'),
+])
+def test_make_accepts_backend_boolean_spellings(project, value, flag):
+    env = os.environ.copy()
+    env.pop('DEVELOPER_MODE', None)
+    env['CHARFORGE_DEVELOPER_MODE'] = value
+    result = subprocess.run(
+        ['make', '--no-print-directory', '-n', '-f', str(ROOT / 'Makefile'), 'start'],
+        cwd=project, env=env, capture_output=True, text=True, check=True,
+    )
+    assert flag in result.stdout.split()
+
+
+def test_make_mode_override_takes_precedence_over_export(project):
+    env = os.environ.copy()
+    env['CHARFORGE_DEVELOPER_MODE'] = 'true'
+    result = subprocess.run(
+        ['make', '--no-print-directory', '-n', '-f', str(ROOT / 'Makefile'), 'build', 'DEVELOPER_MODE=FaLsE'],
+        cwd=project, env=env, capture_output=True, text=True, check=True,
+    )
+    assert '--no-developer-mode' in result.stdout.split()
+
+
+@pytest.mark.parametrize('value', ['invalid', 'true false'])
+def test_make_validates_mode_only_for_launch_targets(project, value):
+    env = os.environ.copy()
+    env.pop('DEVELOPER_MODE', None)
+    env['CHARFORGE_DEVELOPER_MODE'] = value
+    command = ['make', '--no-print-directory', '-n', '-f', str(ROOT / 'Makefile')]
+    stopped = subprocess.run([*command, 'stop'], cwd=project, env=env, capture_output=True, text=True)
+    started = subprocess.run([*command, 'start'], cwd=project, env=env, capture_output=True, text=True)
+    assert stopped.returncode == 0
+    assert 'stop_studio.py' in stopped.stdout
+    assert started.returncode != 0
+    assert 'DEVELOPER_MODE must be true or false' in started.stderr
+
+
 def test_launcher_rejects_empty_port_flag(project):
     result = subprocess.run(
         [sys.executable, str(project / "common/scripts/studio.py"), "--port="],
