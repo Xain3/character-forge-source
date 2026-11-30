@@ -30,7 +30,7 @@
 .project-export-table th[scope=row] small{display:block;margin-top:4px;color:var(--color-text-muted);font-size:.7rem;font-weight:400}
 .project-export-excluded th[scope=row] span{text-decoration:line-through;color:var(--color-text-muted)}
 .project-export-table select,.project-export-table input:not([type=checkbox]):not([type=range]){margin:0;padding:7px 8px;font-size:.78rem}
-.project-export-table select{min-width:125px}
+.project-export-table select{min-width:125px;padding-right:28px}
 .project-export-table input[type=number]{min-width:95px}
 .project-export-more{min-width:115px}
 .project-export-more summary{cursor:pointer;white-space:nowrap;color:#c9d0d7}

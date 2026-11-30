@@ -26,7 +26,7 @@ describe('image export options',()=>{
   expect((screen.getByLabelText('Maximum height (px)') as HTMLInputElement).value).toBe('');
   expect((screen.getByRole('slider') as HTMLInputElement).value).toBe('90');
   expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
-  expect((screen.getByLabelText('JPEG background') as HTMLInputElement).value).toBe('#ffffff');
+  expect((screen.getByRole('radio',{name:'White'}) as HTMLInputElement).checked).toBe(true);
   fireEvent.click(screen.getByRole('button',{name:'Save export options'}));
   await waitFor(()=>expect(onSave).toHaveBeenCalledWith(studioDefault));
   expect(onClose).toHaveBeenCalledOnce();
@@ -63,7 +63,7 @@ describe('image export options',()=>{
   expect((within(dialog).getByRole('slider') as HTMLInputElement).value).toBe('90');
   fireEvent.change(within(dialog).getByLabelText('Format'),{target:{value:'jpeg'}});
   expect((within(dialog).getByRole('slider') as HTMLInputElement).value).toBe('90');
-  expect((within(dialog).getByLabelText('JPEG background') as HTMLInputElement).value).toBe('#ffffff');
+  expect((within(dialog).getByRole('radio',{name:'White'}) as HTMLInputElement).checked).toBe(true);
  });
  it('closes the one-time export dialog with its close button',()=>{
   render(<ImageExport id="asset"/>);open();
@@ -77,15 +77,15 @@ describe('image export options',()=>{
   expect(within(dialog).getByText('These choices apply to this download only. Your card settings stay the same.')).toBeTruthy();
   expect((format as HTMLSelectElement).value).toBe('original');
   fireEvent.change(format,{target:{value:'jpeg'}});
-  expect((screen.getByLabelText('JPEG background') as HTMLInputElement).value).toBe('#ffffff');
+  expect((screen.getByRole('radio',{name:'White'}) as HTMLInputElement).checked).toBe(true);
   expect((screen.getByRole('slider') as HTMLInputElement).value).toBe('90');
   fireEvent.change(format,{target:{value:'webp'}});
   fireEvent.click(screen.getByRole('checkbox'));
   expect((screen.getByRole('slider') as HTMLInputElement).disabled).toBe(true);
-  expect(screen.queryByLabelText('JPEG background')).toBeNull();
+  expect(screen.queryByRole('group',{name:'JPEG background'})).toBeNull();
   fireEvent.change(format,{target:{value:'original'}});
   expect((screen.getByRole('slider') as HTMLInputElement).disabled).toBe(false);
-  expect(screen.getByLabelText('JPEG background')).toBeTruthy();
+  expect(screen.getByRole('group',{name:'JPEG background'})).toBeTruthy();
   for(const invalid of ['0','8193','1.5']){
    fireEvent.change(screen.getByLabelText('Maximum width (px)'),{target:{value:invalid}});
    fireEvent.submit(dialog.querySelector('form')!);
@@ -94,7 +94,8 @@ describe('image export options',()=>{
   }
   fireEvent.change(screen.getByLabelText('Maximum width (px)'),{target:{value:'512'}});
   fireEvent.change(screen.getByRole('slider'),{target:{value:'71'}});
-  fireEvent.change(screen.getByLabelText('JPEG background'),{target:{value:'#112233'}});
+  fireEvent.click(screen.getByRole('radio',{name:'Custom'}));
+  fireEvent.change(screen.getByLabelText('Custom JPEG background'),{target:{value:'#112233'}});
   fireEvent.click(screen.getByRole('button',{name:'Export image'}));
   await waitFor(()=>expect(downloadImageExport).toHaveBeenCalledWith('asset',{format:'original',max_width:512,max_height:null,quality:71,lossless:true,background:'#112233'},expect.any(AbortSignal)));
  });

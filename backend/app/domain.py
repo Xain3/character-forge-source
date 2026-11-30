@@ -124,6 +124,20 @@ class BatchCardsIn(Strict):
     card_ids: list[str] = Field(min_length=1)
 class BatchSaveCardsIn(BatchCardsIn):
     include_connection: StrictBool
+class BatchSaveDecision(Strict):
+    card_id: str
+    action: Literal['new', 'revision', 'skip']
+    base_card_version: str = Field(min_length=1)
+    source: SavedSource | None = None
+    latest_revision: int | None = Field(default=None, ge=1, strict=True)
+    source_archived: StrictBool = False
+    allow_stale: StrictBool = False
+class BatchSaveReviewIn(Strict):
+    decisions: list[BatchSaveDecision] = Field(min_length=1)
+    include_connection: StrictBool
+class BatchExportOptionsIn(BatchCardsIn):
+    export_options: ExportSettings | None = None
+    base_versions: dict[str, str] | None = None
 class TemplateSavedCardsIn(BatchCardsIn):
     revision: int = Field(ge=1, strict=True)
 class BatchTemplateIn(BatchCardsIn):

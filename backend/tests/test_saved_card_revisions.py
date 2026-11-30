@@ -21,6 +21,59 @@ def save(client, card_id, connection=False):
     return response.json()
 
 
+def review_decision(card, action, allow_stale=False):
+    status = card.get('saved_status') or {}
+    return {'card_id':card['id'], 'action':action, 'base_card_version':card['edit_version'],
+            'source':card.get('saved_source'), 'latest_revision':status.get('latest_revision'),
+            'source_archived':status.get('archived', False), 'allow_stale':allow_stale}
+
+
+def test_batch_review_applies_new_revision_and_skip_atomically(studio):
+    client, _, _ = studio
+    project = new_project(client)
+    fresh = new_card(client, project, title='New')
+    changed = new_card(client, project, title='Changed')
+    unchanged = new_card(client, project, title='Unchanged')
+    saved = save(client, changed)
+    save(client, unchanged)
+    card = copy(client, project, changed)
+    assert client.put('/api/cards/'+changed, json={**content(card), 'prompt':'Updated'}).status_code == 200
+    decisions = [review_decision(copy(client, project, fresh), 'new'),
+                 review_decision(copy(client, project, changed), 'revision'),
+                 review_decision(copy(client, project, unchanged), 'skip')]
+    url = f'/api/projects/{project}/cards/batch-save-review'
+    result = client.post(url, json={'decisions':decisions, 'include_connection':False})
+    assert result.status_code == 200, result.text
+    assert result.json() == {'new':1, 'revision':1, 'skip':1}
+    assert copy(client,project,changed)['saved_source'] == {'saved_card_id':saved['id'],'revision':2}
+    assert client.get('/api/saved-cards/'+saved['id']).json()['card']['prompt'] == 'Updated'
+    assert copy(client,project,unchanged)['saved_source']['revision'] == 1
+    assert len(client.get('/api/saved-cards').json()) == 3
+    assert client.post(url, json={'decisions':decisions, 'include_connection':False}).status_code == 409
+    assert len(client.get('/api/saved-cards').json()) == 3
+
+
+def test_batch_review_requires_confirmation_and_rejects_duplicate_sources(studio):
+    client, _, _ = studio
+    project = new_project(client)
+    cid = new_card(client,project,prompt='Original')
+    saved = save(client,cid)
+    older = copy(client,project,cid)
+    assert revise(client,saved,{**older,'prompt':'Latest'}).status_code == 200
+    stale = copy(client,project,cid)
+    second = client.post(f"/api/projects/{project}/saved-cards/{saved['id']}",json={'revision':1}).json()['id']
+    url = f'/api/projects/{project}/cards/batch-save-review'
+    first = review_decision(stale,'revision')
+    other = review_decision(copy(client,project,second),'revision',True)
+    assert client.post(url,json={'decisions':[first], 'include_connection':False}).status_code == 409
+    first['allow_stale'] = True
+    assert client.post(url,json={'decisions':[first,other], 'include_connection':False}).status_code == 400
+    assert client.get('/api/saved-cards/'+saved['id']).json()['revision'] == 2
+    result = client.post(url,json={'decisions':[first], 'include_connection':False})
+    assert result.status_code == 200, result.text
+    assert client.get('/api/saved-cards/'+saved['id']).json()['revision'] == 3
+
+
 def revise(client, saved, card, **changes):
     payload = {'card': content(card), 'base_revision': saved['revision'],
                'source_revision': card.get('saved_source', {}).get('revision', saved['revision']), **changes}

@@ -4,6 +4,7 @@ import {ChevronDown,Download,X} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
 import i18n,{InterfaceError,interfaceError} from './i18n';
 import {defaultExportOptions,downloadImageExport,type ImageExportOptions} from './imageExport';
+import {FitSelect} from './FitSelect';
 import './image-export.css';
 
 export function ImageExport({id,downloadLabel,options=defaultExportOptions,onConfigureExport}:{id:string;downloadLabel?:string;options?:ImageExportOptions;onConfigureExport?:()=>void}){
@@ -47,17 +48,24 @@ export function ImageExport({id,downloadLabel,options=defaultExportOptions,onCon
  </div>{error!==null&&<span role="alert">{interfaceError(error,'imageExport.failed')}</span>}{open&&<ExportDialog id={id} options={options} onClose={()=>setOpen(false)}/>}</>;
 }
 
-export function CardExportOptionsDialog({title,options,resetOptions,onSave,onClose}:{title:string;options:ImageExportOptions;resetOptions:ImageExportOptions;onSave:(options:ImageExportOptions)=>Promise<void>;onClose:()=>void}){
- return <ExportDialog mode="card" title={title} options={options} resetOptions={resetOptions} onSave={onSave} onClose={onClose}/>;
+export function CardExportOptionsDialog({title,titleIsComplete=false,options,resetOptions,onSave,onClose,onRestoreFocus}:{title:string;titleIsComplete?:boolean;options:ImageExportOptions;resetOptions:ImageExportOptions;onSave:(options:ImageExportOptions)=>Promise<void>;onClose:()=>void;onRestoreFocus?:()=>void}){
+ return <ExportDialog mode="card" title={title} titleIsComplete={titleIsComplete} options={options} resetOptions={resetOptions} onSave={onSave} onClose={onClose} onRestoreFocus={onRestoreFocus}/>;
 }
 
-function ExportDialog({id,mode='download',title,options=defaultExportOptions,resetOptions,onSave,onClose}:{id?:string;mode?:'download'|'card';title?:string;options?:ImageExportOptions;resetOptions?:ImageExportOptions;onSave?:(options:ImageExportOptions)=>Promise<void>;onClose:()=>void}){
+function backgroundChoice(color:string):'white'|'black'|'custom'{
+ const normalized=color.toLowerCase();
+ return normalized==='#ffffff'?'white':normalized==='#000000'?'black':'custom';
+}
+
+function ExportDialog({id,mode='download',title,titleIsComplete=false,options=defaultExportOptions,resetOptions,onSave,onClose,onRestoreFocus}:{id?:string;mode?:'download'|'card';title?:string;titleIsComplete?:boolean;options?:ImageExportOptions;resetOptions?:ImageExportOptions;onSave?:(options:ImageExportOptions)=>Promise<void>;onClose:()=>void;onRestoreFocus?:()=>void}){
  const {t}=useTranslation(undefined,{i18n});
  const labelId=useId(),helpId=useId();
  const dialog=useRef<HTMLElement>(null),request=useRef<AbortController|null>(null);
  const [format,setFormat]=useState<ImageExportOptions['format']>(options.format);
  const [width,setWidth]=useState(options.max_width===null?'':String(options.max_width)),[height,setHeight]=useState(options.max_height===null?'':String(options.max_height));
  const [quality,setQuality]=useState(options.quality),[lossless,setLossless]=useState(options.lossless),[background,setBackground]=useState(options.background);
+ const [backgroundMode,setBackgroundMode]=useState(()=>backgroundChoice(options.background));
+ const [customBackground,setCustomBackground]=useState(()=>backgroundChoice(options.background)==='custom'?options.background:'#ffffff');
  const [pending,setPending]=useState(false),[error,setError]=useState<unknown>(null);
  useEffect(()=>{
   const previous=document.activeElement instanceof HTMLElement?document.activeElement:null;
@@ -68,12 +76,16 @@ function ExportDialog({id,mode='download',title,options=defaultExportOptions,res
   return ()=>{
    request.current?.abort();
    backgroundElements.forEach((element,index)=>{element.inert=inertStates[index];});
-   previous?.focus();
+   if(onRestoreFocus)onRestoreFocus();else previous?.focus();
   };
- },[]);
+ },[onRestoreFocus]);
  function close(){if(mode==='card'&&pending)return;request.current?.abort();onClose();}
  function reset(toOptions=options){
   setFormat(toOptions.format);setWidth(toOptions.max_width===null?'':String(toOptions.max_width));setHeight(toOptions.max_height===null?'':String(toOptions.max_height));setQuality(toOptions.quality);setLossless(toOptions.lossless);setBackground(toOptions.background);setError(null);
+  setBackgroundMode(backgroundChoice(toOptions.background));setCustomBackground(backgroundChoice(toOptions.background)==='custom'?toOptions.background:'#ffffff');
+ }
+ function chooseBackground(choice:'white'|'black'|'custom'){
+  setBackgroundMode(choice);setBackground(choice==='white'?'#ffffff':choice==='black'?'#000000':customBackground);
  }
  async function submit(e:React.FormEvent<HTMLFormElement>){
   e.preventDefault();
@@ -108,21 +120,28 @@ function ExportDialog({id,mode='download',title,options=defaultExportOptions,res
    else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}
   }
  }}>
-  <section className="modal image-export" ref={dialog} role="dialog" aria-modal="true" aria-labelledby={labelId} aria-describedby={helpId}>
-   <div className="modal-heading"><h2 id={labelId}>{mode==='download'?t('imageExport.downloadAs'):t('workspace.exportOptionsForCard',{title})}</h2><button type="button" className="icon" aria-label={t('common.closeDialog')} disabled={pending&&mode==='card'} onClick={close}><X size={20}/></button></div>
+  <section className="modal image-export" ref={dialog} role="dialog" aria-modal="true" aria-labelledby={labelId} aria-describedby={mode==='card'?`${helpId} ${helpId}-notice`:helpId}>
+   <div className="modal-heading"><h2 id={labelId}>{mode==='download'?t('imageExport.downloadAs'):titleIsComplete?title:t('workspace.exportOptionsForCard',{title})}</h2><button type="button" className="icon" aria-label={t('common.closeDialog')} disabled={pending&&mode==='card'} onClick={close}><X size={20}/></button></div>
    <p id={helpId} className="muted">{t(mode==='download'?'imageExport.dimensionsHelp':'workspace.cardExportOptionsHelp')}</p>
+   {mode==='card'&&<p id={`${helpId}-notice`} className="muted">{t('workspace.cardExportOptionsNotice')}</p>}
    <form onSubmit={e=>void submit(e)}>
     <fieldset disabled={pending}>
-     <label>{t('imageExport.format')}<select value={format} onChange={e=>setFormat(e.target.value as ImageExportOptions['format'])}>
+     <label>{t('imageExport.format')}<FitSelect value={format} onChange={e=>setFormat(e.target.value as ImageExportOptions['format'])}>
       <option value="original">{t('imageExport.original')}</option><option value="png">{t('imageExport.png')}</option><option value="jpeg">{t('imageExport.jpeg')}</option><option value="webp">{t('imageExport.webp')}</option>
-     </select></label>
+     </FitSelect></label>
      <div className="two-col">
       <label>{t('imageExport.width')}<input type="number" min="1" max="8192" step="1" value={width} onChange={e=>setWidth(e.target.value)}/></label>
       <label>{t('imageExport.height')}<input type="number" min="1" max="8192" step="1" value={height} onChange={e=>setHeight(e.target.value)}/></label>
      </div>
      {format!=='png'&&<label>{t('imageExport.quality',{quality})}<input type="range" min="1" max="100" step="1" disabled={format==='webp'&&lossless} value={quality} onChange={e=>setQuality(Number(e.target.value))}/></label>}
      {(format==='webp'||format==='original')&&<label className="inline"><input type="checkbox" checked={lossless} onChange={e=>setLossless(e.target.checked)}/>{t('imageExport.lossless')}</label>}
-     {(format==='jpeg'||format==='original')&&<label>{t('imageExport.background')}<input type="color" value={background} onChange={e=>setBackground(e.target.value)}/></label>}
+     {(format==='jpeg'||format==='original')&&<fieldset className="image-export-background"><legend>{t('imageExport.background')}</legend><div className="image-export-background-options">
+      <label><input type="radio" name={`${labelId}-background`} checked={backgroundMode==='white'} onChange={()=>chooseBackground('white')}/>{t('imageExport.backgroundWhite')}</label>
+      <label><input type="radio" name={`${labelId}-background`} checked={backgroundMode==='black'} onChange={()=>chooseBackground('black')}/>{t('imageExport.backgroundBlack')}</label>
+      <div className="image-export-background-custom"><label><input type="radio" name={`${labelId}-background`} checked={backgroundMode==='custom'} onChange={()=>chooseBackground('custom')}/>{t('imageExport.backgroundCustom')}</label>
+       {backgroundMode==='custom'&&<input type="color" aria-label={t('imageExport.customBackground')} value={customBackground} onChange={e=>{setCustomBackground(e.target.value);setBackground(e.target.value);}}/>}
+      </div>
+     </div></fieldset>}
     </fieldset>
     {mode==='download'&&<p className="muted">{t('imageExport.processingHelp')}</p>}
     {error!==null&&<div role="alert" className="alert">{interfaceError(error,mode==='download'?'imageExport.failed':'workspace.exportOptionsSaveFailed')}</div>}

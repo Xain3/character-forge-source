@@ -474,6 +474,30 @@ def batch_delete_cards(id: str, body: BatchCardsIn):
             if card.id in selected: archive_card(s, card)
         mark_project_edited(s, id)
     return {'ok': True}
+
+@app.post('/api/projects/{id}/cards/batch-export-options')
+def batch_edit_export_options(id: str, body: BatchExportOptionsIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        cards, selected = selected_cards(s, id, body.card_ids)
+        if body.base_versions is not None:
+            if set(body.base_versions) != selected:
+                raise ValueError('Export settings draft does not match the selected cards.')
+            for card in cards:
+                if card.id in selected:
+                    library.check_card(card, body.base_versions[card.id])
+        options = body.export_options.model_dump() if body.export_options is not None else None
+        changed = False
+        for card in cards:
+            if card.id not in selected:
+                continue
+            if card.body.get('export_options') != options:
+                card.body = {**card.body, 'export_options': options}
+                changed = True
+        if changed:
+            mark_project_edited(s, id)
+    return {'ok': True}
+
 @app.get('/api/saved-cards')
 def saved_cards(include_archived: bool = False):
     with Session() as s:
@@ -520,6 +544,54 @@ def batch_save_cards(id: str, body: BatchSaveCardsIn):
         saved = [save_card_record(s, project, card, body.include_connection) for card in cards if card.id in selected]
         s.flush()
         return [serialize(card) for card in saved]
+
+@app.post('/api/projects/{id}/cards/batch-save-review')
+def batch_save_review(id: str, body: BatchSaveReviewIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        ids = [decision.card_id for decision in body.decisions]
+        if len(set(ids)) != len(ids): raise ValueError('Each card must appear only once.')
+        cards, selected = selected_cards(s, id, ids)
+        project = get(s, id, 'project')
+        by_id = {card.id: card for card in cards if card.id in selected}
+        sources = {row.id: row for row in records(s, 'saved_card')}
+        revising = set()
+        for decision in body.decisions:
+            card = by_id[decision.card_id]
+            library.check_card(card, decision.base_card_version)
+            source = card.body.get('saved_source')
+            if source != (decision.source.model_dump() if decision.source else None):
+                raise HTTPException(409, 'A card source changed. Reopen the review and try again.')
+            saved = sources.get(source['saved_card_id']) if source else None
+            latest = library.revisions(saved)[-1]['revision'] if saved else None
+            if latest != decision.latest_revision:
+                raise HTTPException(409, 'A saved card changed. Reopen the review and try again.')
+            if saved and bool(saved.body.get('archived_at')) != decision.source_archived:
+                raise HTTPException(409, 'A saved card archive status changed. Reopen the review and try again.')
+            if decision.action != 'revision': continue
+            if not saved or saved.body.get('archived_at'):
+                raise HTTPException(409, 'The saved card is missing or archived. Reopen the review.')
+            library.revision(saved, source['revision'])
+            if saved.id in revising: raise ValueError('Only one selected card can revise the same saved card.')
+            revising.add(saved.id)
+            stale = source['revision'] != latest
+            if stale and not decision.allow_stale: raise HTTPException(409, 'Confirm saving an older copy as the latest revision.')
+            if not stale and library.content(card.body) == library.content(saved.body['card']):
+                raise ValueError('This copy already matches the latest saved revision.')
+        counts = {'new': 0, 'revision': 0, 'skip': 0}
+        for decision in body.decisions:
+            card = by_id[decision.card_id]
+            counts[decision.action] += 1
+            if decision.action == 'new':
+                save_card_record(s, project, card, body.include_connection)
+            elif decision.action == 'revision':
+                saved = sources[card.body['saved_source']['saved_card_id']]
+                draft = SavedDraftIn(card=CardIn.model_validate(card_data(card)), include_connection=body.include_connection)
+                connection = saved_connection(s, draft, card)
+                number = library.append(saved, card.body, connection)
+                card.body = {**card.body, 'saved_source': {'saved_card_id': saved.id, 'revision': number}}
+                mark_project_edited(s, id)
+        return counts
 
 @app.post('/api/projects/{id}/cards/batch-template', status_code=201)
 def batch_save_template(id: str, body: BatchTemplateIn):
