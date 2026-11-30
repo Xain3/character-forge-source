@@ -24,6 +24,11 @@ def main() -> int:
 
     values = dotenv_values(args.env_file)
     host, port = get_host_and_port(parser, args, values)
+    developer_mode = args.developer_mode
+    if developer_mode is not None:
+        os.environ["CHARFORGE_DEVELOPER_MODE"] = "true" if developer_mode else "false"
+    elif "CHARFORGE_DEVELOPER_MODE" not in os.environ and values.get("CHARFORGE_DEVELOPER_MODE") is not None:
+        os.environ["CHARFORGE_DEVELOPER_MODE"] = values["CHARFORGE_DEVELOPER_MODE"]
 
     try:
         if not args.skip_build:
@@ -183,6 +188,16 @@ def initialize_parser():
     )
     parser.add_argument("--with-worker", action="store_true", help="Supervise the API and worker together")
     parser.add_argument("--skip-build", action="store_true", help="Use the existing frontend build")
+    developer_mode = parser.add_mutually_exclusive_group()
+    developer_mode.add_argument(
+        "--developer-mode", dest="developer_mode", action="store_true",
+        help="Enable developer mode for the backend",
+    )
+    developer_mode.add_argument(
+        "--no-developer-mode", dest="developer_mode", action="store_false",
+        help="Disable developer mode for the backend",
+    )
+    parser.set_defaults(developer_mode=None)
     args = parser.parse_args()
     return parser, args
 

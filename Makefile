@@ -1,6 +1,11 @@
 PY := ./.venv/bin/python
 STUDIO := $(PY) ./common/scripts/studio.py
 RUN_TEST := $(PY) ./common/scripts/run_test.py
+DEVELOPER_MODE ?= $(CHARFORGE_DEVELOPER_MODE)
+# GNU Make has no lowercase function. Only letters used by accepted values
+# need conversion; recursive expansion delays validation until a launch recipe.
+mode_lower = $(subst A,a,$(subst E,e,$(subst F,f,$(subst L,l,$(subst N,n,$(subst O,o,$(subst R,r,$(subst S,s,$(subst T,t,$(subst U,u,$(subst Y,y,$(strip $(DEVELOPER_MODE)))))))))))))
+DEVELOPER_MODE_FLAG = $(if $(strip $(DEVELOPER_MODE)),$(if $(filter 1,$(words $(mode_lower))),$(if $(filter 1 true yes on,$(mode_lower)),--developer-mode,$(if $(filter 0 false no off,$(mode_lower)),--no-developer-mode,$(error DEVELOPER_MODE must be true or false))),$(error DEVELOPER_MODE must be true or false)))
 
 .DEFAULT_GOAL := help
 .PHONY: help run build start start-build stop clean-start \
@@ -15,13 +20,13 @@ run: ## Start the worker only
 	bash ./run.sh
 
 build: ## Build frontend, migrate, start the API only
-	$(STUDIO)
+	$(STUDIO) $(DEVELOPER_MODE_FLAG)
 
 start: ## Migrate and start API + worker (existing frontend build)
-	$(STUDIO) --with-worker --skip-build
+	$(STUDIO) $(DEVELOPER_MODE_FLAG) --with-worker --skip-build
 
 start-build: ## Build frontend, migrate, start API + worker
-	$(STUDIO) --with-worker
+	$(STUDIO) $(DEVELOPER_MODE_FLAG) --with-worker
 
 stop: ## Stop this checkout's processes
 	python3 ./common/scripts/stop_studio.py

@@ -21,6 +21,16 @@ make start-build  # Install frontend dependencies and build first
 
 Both commands migrate the database, wait for the API to become ready, then launch the worker. Logs appear in the same terminal. Ctrl+C or SIGTERM stops both processes; if either exits unexpectedly, the launcher stops the other and returns an error. Stop any separately running API and worker before using these commands. Starting the worker processes any queued runs, which may incur provider charges.
 
+Developer mode is off by default. Set `CHARFORGE_DEVELOPER_MODE=true` in the
+environment or root `.env.local` to enable it; use `false` to disable it.
+`make start`, `make start-build`, and `make build` also accept
+`DEVELOPER_MODE=true` or `DEVELOPER_MODE=false`. The launcher flags
+`--developer-mode` and `--no-developer-mode` take precedence over exported
+environment variables, which take precedence over `.env.local`. Values accept
+`true`/`false`, `yes`/`no`, `on`/`off`, or `1`/`0`. The interface displays a
+developer mode indicator when enabled by the backend; changing the mode requires
+restarting the backend.
+
 On Linux, run `make stop` from another terminal to stop this checkout's launcher, API, worker, and Vite frontend development server, including separately launched processes. It sends SIGTERM and waits up to 15 seconds; it reports a failure if a process does not exit. It only targets processes owned by the current user with the documented commands and working directories, not containers or unrelated processes. Do not start new instances while stopping. Stopping a worker can interrupt generation; a provider may continue processing or charge for an already submitted request.
 
 The launcher is `common/scripts/studio.py`; for custom options, run `.venv/bin/python common/scripts/studio.py --with-worker --skip-build --port 8002`. Omit `--skip-build` to build first. `--env-file` is shared by the supervised API and worker, with exported environment variables taking precedence.
@@ -36,6 +46,17 @@ cd ../backend
 ../.venv/bin/alembic upgrade head
 ../.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
+
+For separately run development processes, set `CHARFORGE_DEVELOPER_MODE=true`
+in the backend process environment before launching Uvicorn (or set it to
+`false` to explicitly disable the mode), for example:
+
+```bash
+CHARFORGE_DEVELOPER_MODE=true ../.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+The frontend reads the active mode from that backend; setting a frontend-only
+variable does not enable it.
 
 In a second terminal, from `backend/`:
 
@@ -105,7 +126,7 @@ accessible labels and errors displayed to users. Frontend console and log
 messages use the separate `frontend/src/diagnosticsI18n.ts` instance and
 `frontend/src/locales/en/diagnostics.json` catalog. Interface and frontend
 diagnostic languages are stored independently in the browser and take effect
-immediately. The diagnostic selector is hidden until debug mode is implemented.
+immediately.
 Backend-generated errors and messages remain in the backend language even when
 displayed by the interface. English is the only shipped interface locale;
 missing interface translations fall back to English. Dates, numbers and lists

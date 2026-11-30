@@ -7,6 +7,76 @@ import {App} from './main';
 import diagnosticsI18n from './diagnosticsI18n';
 afterEach(()=>{cleanup();vi.unstubAllGlobals();window.localStorage.clear();});
 describe('character workspace',()=>{
+ it.each([false,true])('shows the developer indicator only when enabled: %s',async(developerMode)=>{
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+   const data=url==='/api/settings'?{instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:true}:url==='/api/presets'?{}:[];
+   return {ok:true,json:async()=>data};
+  }));
+  render(<App developerMode={developerMode}/>);
+  expect(screen.queryByText('Normal mode')).not.toBeInTheDocument();
+  if(developerMode)expect(screen.getByText('Developer mode')).toBeInTheDocument();
+  else expect(screen.queryByText('Developer mode')).not.toBeInTheDocument();
+ });
+ it('refreshes developer mode on focus and ignores older responses',async()=>{
+  let mode=false;
+  let resolveOld:(value:any)=>void=()=>{};
+  let delay=false;
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+   if(url==='/api/frontend-config'){
+    const data={developer_mode:mode};
+    if(delay){delay=false;return new Promise(resolve=>{resolveOld=()=>resolve({ok:true,json:async()=>data});});}
+    return {ok:true,json:async()=>data};
+   }
+   const data=url==='/api/settings'?{instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:false}:url==='/api/presets'?{}:[];
+   return {ok:true,json:async()=>data};
+  }));
+  render(<App developerMode/>);
+  fireEvent.focus(window);
+  await waitFor(()=>expect(screen.queryByText('Developer mode')).not.toBeInTheDocument());
+  mode=true;delay=true;
+  fireEvent.focus(window);
+  mode=false;
+  fireEvent.focus(window);
+  await act(async()=>{resolveOld(null);});
+  expect(screen.queryByText('Developer mode')).not.toBeInTheDocument();
+  mode=true;
+  fireEvent.focus(window);
+  await screen.findByText('Developer mode');
+ });
+ it('refreshes developer mode when the event stream reconnects',async()=>{
+  const sources:{onopen:(()=>void)|null}[]=[];
+  let mode=true;
+  vi.stubGlobal('EventSource',class{onopen:(()=>void)|null=null;onmessage:any;constructor(){sources.push(this);}close(){}});
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+   const data=url==='/api/frontend-config'?{developer_mode:mode}:url==='/api/presets'?{}:url==='/api/settings'?{instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:true}:url==='/api/projects'?[{id:'p',name:'Thalia'}]:url==='/api/projects/p'?{id:'p',name:'Thalia',instructions:'',cards:[],assets:[],runs:[]}:[];
+   return {ok:true,json:async()=>data};
+  }));
+  render(<App developerMode/>);
+  await screen.findByRole('heading',{name:'Thalia'});
+  await waitFor(()=>expect(sources[0]?.onopen).toBeTruthy());
+  mode=false;
+  act(()=>{sources[0].onopen?.();});
+  await waitFor(()=>expect(screen.queryByText('Developer mode')).not.toBeInTheDocument());
+  mode=true;
+  act(()=>{sources[0].onopen?.();});
+  await screen.findByText('Developer mode');
+ });
+ it('keeps the last known mode if a background configuration refresh fails',async()=>{
+  const log=vi.spyOn(console,'error').mockImplementation(()=>{});
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+   const data=url==='/api/frontend-config'?{developer_mode:'false'}:url==='/api/settings'?{instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:false}:url==='/api/presets'?{}:[];
+   return {ok:true,json:async()=>data};
+  }));
+  try{
+   render(<App developerMode/>);
+   fireEvent.focus(window);
+   await waitFor(()=>expect(log).toHaveBeenCalled());
+   expect(screen.getByText('Developer mode')).toBeInTheDocument();
+  }finally{log.mockRestore();}
+ });
  it('warns when a generated card keeps an inactive model and allows choosing an active one',async()=>{
   const card={id:'c',title:'Pose',prompt:'Pose prompt',provider:'openai',parameters:{n:2},workflow_id:null,parent_id:null,model_override:'old'};
   vi.stubGlobal('EventSource',class{close(){} onmessage:any});
