@@ -48,8 +48,8 @@ export function ImageExport({id,downloadLabel,options=defaultExportOptions,onCon
  </div>{error!==null&&<span role="alert">{interfaceError(error,'imageExport.failed')}</span>}{open&&<ExportDialog id={id} options={options} onClose={()=>setOpen(false)}/>}</>;
 }
 
-export function CardExportOptionsDialog({title,options,resetOptions,onSave,onClose,onRestoreFocus}:{title:string;options:ImageExportOptions;resetOptions:ImageExportOptions;onSave:(options:ImageExportOptions)=>Promise<void>;onClose:()=>void;onRestoreFocus?:()=>void}){
- return <ExportDialog mode="card" title={title} options={options} resetOptions={resetOptions} onSave={onSave} onClose={onClose} onRestoreFocus={onRestoreFocus}/>;
+export function CardExportOptionsDialog({title,titleIsComplete=false,options,resetOptions,onSave,onClose,onRestoreFocus}:{title:string;titleIsComplete?:boolean;options:ImageExportOptions;resetOptions:ImageExportOptions;onSave:(options:ImageExportOptions)=>Promise<void>;onClose:()=>void;onRestoreFocus?:()=>void}){
+ return <ExportDialog mode="card" title={title} titleIsComplete={titleIsComplete} options={options} resetOptions={resetOptions} onSave={onSave} onClose={onClose} onRestoreFocus={onRestoreFocus}/>;
 }
 
 function backgroundChoice(color:string):'white'|'black'|'custom'{
@@ -57,7 +57,7 @@ function backgroundChoice(color:string):'white'|'black'|'custom'{
  return normalized==='#ffffff'?'white':normalized==='#000000'?'black':'custom';
 }
 
-function ExportDialog({id,mode='download',title,options=defaultExportOptions,resetOptions,onSave,onClose,onRestoreFocus}:{id?:string;mode?:'download'|'card';title?:string;options?:ImageExportOptions;resetOptions?:ImageExportOptions;onSave?:(options:ImageExportOptions)=>Promise<void>;onClose:()=>void;onRestoreFocus?:()=>void}){
+function ExportDialog({id,mode='download',title,titleIsComplete=false,options=defaultExportOptions,resetOptions,onSave,onClose,onRestoreFocus}:{id?:string;mode?:'download'|'card';title?:string;titleIsComplete?:boolean;options?:ImageExportOptions;resetOptions?:ImageExportOptions;onSave?:(options:ImageExportOptions)=>Promise<void>;onClose:()=>void;onRestoreFocus?:()=>void}){
  const {t}=useTranslation(undefined,{i18n});
  const labelId=useId(),helpId=useId();
  const dialog=useRef<HTMLElement>(null),request=useRef<AbortController|null>(null);
@@ -121,7 +121,7 @@ function ExportDialog({id,mode='download',title,options=defaultExportOptions,res
   }
  }}>
   <section className="modal image-export" ref={dialog} role="dialog" aria-modal="true" aria-labelledby={labelId} aria-describedby={mode==='card'?`${helpId} ${helpId}-notice`:helpId}>
-   <div className="modal-heading"><h2 id={labelId}>{mode==='download'?t('imageExport.downloadAs'):t('workspace.exportOptionsForCard',{title})}</h2><button type="button" className="icon" aria-label={t('common.closeDialog')} disabled={pending&&mode==='card'} onClick={close}><X size={20}/></button></div>
+   <div className="modal-heading"><h2 id={labelId}>{mode==='download'?t('imageExport.downloadAs'):titleIsComplete?title:t('workspace.exportOptionsForCard',{title})}</h2><button type="button" className="icon" aria-label={t('common.closeDialog')} disabled={pending&&mode==='card'} onClick={close}><X size={20}/></button></div>
    <p id={helpId} className="muted">{t(mode==='download'?'imageExport.dimensionsHelp':'workspace.cardExportOptionsHelp')}</p>
    {mode==='card'&&<p id={`${helpId}-notice`} className="muted">{t('workspace.cardExportOptionsNotice')}</p>}
    <form onSubmit={e=>void submit(e)}>
