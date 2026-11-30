@@ -211,6 +211,7 @@
     "characterNamePlaceholder": "E.g. Thalia, the dusk ranger",
     "createCharacter": "Create character",
     "startPreset": "Start from a preset",
+    "replacePresetDraft": "Replace the draft title and prompt with {{title}}?\n\n{{prompt}}",
     "cardTitle": "Card title",
     "messagePrompt": "Message prompt",
     "baseThisOn": "Base this on",

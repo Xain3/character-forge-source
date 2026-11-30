@@ -44,6 +44,22 @@ async function french(){
 }
 
 describe('workspace interface localization',()=>{
+ it('protects edited drafts when selecting a different starting preset',async()=>{
+  workspace();
+  const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
+  render(<App/>);
+  await screen.findByRole('heading',{name:'User {{character}}'});
+  fireEvent.click(screen.getByRole('button',{name:/Add a generation card/i}));
+  const dialog=screen.getByRole('dialog',{name:'Create a new card'});
+  fireEvent.change(within(dialog).getByLabelText('Message prompt'),{target:{value:'My draft'}});
+  fireEvent.change(within(dialog).getByLabelText('Start from a preset'),{target:{value:'Equipment'}});
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Original equipment prompt'));
+  expect(within(dialog).getByLabelText('Message prompt')).toHaveValue('My draft');
+  expect(within(dialog).getByLabelText('Start from a preset')).toHaveValue('Pose');
+  confirm.mockReturnValue(true);
+  fireEvent.change(within(dialog).getByLabelText('Start from a preset'),{target:{value:'Equipment'}});
+  expect(within(dialog).getByLabelText('Message prompt')).toHaveValue('Original equipment prompt');
+ });
  it('translates known metadata and preset labels without translating saved values or external text',async()=>{
   const {requests}=workspace();
   i18n.addResourceBundle('fr','translation',{workspace:{
@@ -65,15 +81,14 @@ describe('workspace interface localization',()=>{
   expect(within(dialog).getByRole('button',{name:'Model capabilities'}).getAttribute('title')).toContain('1 image de référence');
   expect(within(dialog).getByRole('option',{name:'moyenne'})).toHaveValue('medium');
   expect(within(dialog).getByRole('option',{name:'external {{value}}'})).toHaveValue('external {{value}}');
-  expect(within(dialog).getByRole('option',{name:'Pose traduite'})).toHaveValue('Pose');
+  expect(within(dialog).queryByLabelText('Start from a preset')).not.toBeInTheDocument();
   expect(within(dialog).getByLabelText('Card title')).toHaveValue('User {{title}}');
   expect(within(dialog).getByLabelText('Message prompt')).toHaveValue('User {{prompt}}');
   expect(dialog.querySelector('.card-model-info strong')).toHaveTextContent('Model {{label}}');
   expect(dialog.querySelector('.card-model-info')).toHaveTextContent('Model {{label}} : modèle');
-  fireEvent.change(within(dialog).getByLabelText('Start from a preset'),{target:{value:'Pose'}});
   fireEvent.click(within(dialog).getByRole('button',{name:'Save card'}));
   await waitFor(()=>expect(requests.find(request=>request.url==='/api/cards/c')).toBeDefined());
-  expect(requests.find(request=>request.url==='/api/cards/c')?.body).toMatchObject({title:'Pose',prompt:'Original preset {{prompt}}',parameters:{quality:'medium'}});
+  expect(requests.find(request=>request.url==='/api/cards/c')?.body).toMatchObject({title:'User {{title}}',prompt:'User {{prompt}}',parameters:{quality:'medium'}});
  });
 
  it.each(['<strong style="color:red">Fast</strong>','<img src=x onerror=alert(1)>'])('keeps model aliases containing markup verbatim: %s',async(alias)=>{
