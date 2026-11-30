@@ -4,7 +4,7 @@ import {ChevronDown,Download,X} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
 import {formatNumber,InterfaceError,interfaceError} from './i18n';
 import {defaultExportOptions,downloadProjectExport,type ImageExportOptions} from './imageExport';
-import {cardMainImage,generationSeries,generationVersions} from './versions';
+import {cardMainImage,cardShowsLivePreview,generationSeries,generationVersions} from './versions';
 import {FitSelect} from './FitSelect';
 import './project-export.css';
 
@@ -73,7 +73,7 @@ export function ProjectExportDialog({projectId,cards:currentCards,assets:current
  const normalizedRuns=runs.map(run=>({...run,outputs:run.outputs||[]}));
  const shown=new Map(cards.map(card=>{
   const recent=normalizedRuns.slice().reverse().find(run=>run.card_id===card.id);
-  const preview=!card.main_image_id&&recent?.preview&&!recent.outputs.length&&['running','queued'].includes(recent.status||'');
+  const preview=cardShowsLivePreview(card,recent);
   return [card.id,selectedMode&&preview?undefined:cardMainImage(card,normalizedRuns,assets)] as const;
  }));
  const latest=new Map<string,string>();

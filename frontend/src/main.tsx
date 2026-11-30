@@ -19,7 +19,7 @@ import {CardAvailabilityNotice} from './CardAvailabilityNotice';
 import {cardContent, type SavedCopy, type SavedLink} from './savedCards';
 import {LanguageSettings} from './LanguageSettings';
 import diagnosticsI18n from './diagnosticsI18n';
-import {cardMainImage, generationSeries, generationVersions} from './versions';
+import {cardMainImage, cardShowsLivePreview, generationSeries, generationVersions} from './versions';
 import {GenerationControls, PromptPreview, VersionHistory} from './GenerationControls';
 import {assetGenerationRun, GenerationDetails} from './GenerationDetails';
 import {CharacterLibrary, CharacterSummary} from './CharacterLibrary';
@@ -150,6 +150,7 @@ export function App(){
  }
  async function downloadSelectedCards(){
   if(!project)return;
+  setNotice('');
   const selectedSet=new Set(selected);
   const selectedCards=project.cards.filter(item=>selectedSet.has(item.id));
   if(!selectedCards.length)return;
@@ -157,15 +158,19 @@ export function App(){
   const excludedCardIds=project.cards.filter(item=>!selectedSet.has(item.id)).map(item=>item.id);
   const runById=new Map(project.runs.map(run=>[run.id,run]));
   const assetById=new Map(project.assets.map(asset=>[asset.id,asset]));
+  const skippedCards:string[]=[];
   const includedAssetIds=selectedCards.flatMap(item=>{
-   const id=cardMainImage(item,project.runs,project.assets);
-   if(!id)return [];
-   const asset=assetById.get(id);
+   const recent=project.runs.slice().reverse().find(run=>run.card_id===item.id);
+   const id=cardShowsLivePreview(item,recent)?undefined:cardMainImage(item,project.runs,project.assets);
+   const asset=id?assetById.get(id):undefined;
    const run=asset?.run_id?runById.get(asset.run_id):undefined;
-   return asset&&run&&run.card_id===item.id&&['output','finished'].includes(asset.role)?[id]:[];
+   if(id&&asset&&run&&run.card_id===item.id&&['output','finished'].includes(asset.role))return [id];
+   skippedCards.push(item.title);
+   return [];
   });
   if(!includedAssetIds.length)throw new InterfaceError('workspace.selectedExportNoImages');
   await downloadProjectExport(project.id,cardOptions,new AbortController().signal,excludedCardIds,includedAssetIds,false);
+  if(skippedCards.length)setNotice(new InterfaceError('workspace.selectedExportSkipped',{titles:formatList(skippedCards)}));
  }
  async function upload(role:string,f:File){if(!project)return;const body=new FormData();body.append('file',f);body.append('role',role);await api('/projects/'+project.id+'/assets','POST',body);await refresh();}
  async function run(ids:string[],pipeline=false,missingOnly=false){if(!project)return;const runs:Run[]=await api('/projects/'+project.id+'/runs','POST',{card_ids:ids,pipeline,missing_only:missingOnly});setNotice(new InterfaceError(runs.length?'workspace.generationQueued':'workspace.allCardsHaveImages'));await refresh();}
@@ -247,7 +252,7 @@ export function App(){
  {selectedExport?.projectId===project.id&&<ProjectExportDialog projectId={project.id} cards={project.cards} assets={project.assets} runs={project.runs} defaultOptions={studioExportOptions} selectedIds={selectedExport.ids} onClose={()=>setSelectedExport(null)} onRestoreFocus={selectedExport.restoreFocus}/>}
 </div></div><div className="card-grid">{project.cards.map((c,i)=>{const runs=[...project.runs].reverse();const r=runs.find(r=>r.card_id===c.id);
 const img=cardMainImage(c,project.runs,project.assets);
-const preview=!c.main_image_id&&r?.preview&&!r.outputs.length&&['running','queued'].includes(r.status);return <article className="generation-card" key={c.id}><div className={'card-art art-'+(i%4)}>{preview?<img src={'/api/runs/'+r.id+'/preview?v='+r.preview_version} alt={t('workspace.previewOf',{title:c.title})}/>:img?<button type="button" className="card-image-button" aria-label={t('workspace.viewImage',{title:c.title})} onClick={()=>setViewing({id:img,title:c.title,cardId:c.id,projectId:project.id,outputIds:runs.filter(run=>run.card_id===c.id).flatMap(run=>run.outputs)})}><img src={file(img)} alt={c.title}/></button>:<div className="art-placeholder"><WandSparkles size={35}/><span>{c.title.toUpperCase()}</span><small>{t('workspace.nextVariation')}</small></div>}
+const preview=r&&cardShowsLivePreview(c,r)?r:undefined;return <article className="generation-card" key={c.id}><div className={'card-art art-'+(i%4)}>{preview?<img src={'/api/runs/'+preview.id+'/preview?v='+preview.preview_version} alt={t('workspace.previewOf',{title:c.title})}/>:img?<button type="button" className="card-image-button" aria-label={t('workspace.viewImage',{title:c.title})} onClick={()=>setViewing({id:img,title:c.title,cardId:c.id,projectId:project.id,outputIds:runs.filter(run=>run.card_id===c.id).flatMap(run=>run.outputs)})}><img src={file(img)} alt={c.title}/></button>:<div className="art-placeholder"><WandSparkles size={35}/><span>{c.title.toUpperCase()}</span><small>{t('workspace.nextVariation')}</small></div>}
 {runs.some(run=>run.card_id===c.id)&&<VersionHistory cardId={c.id} title={c.title} runs={project.runs} assets={project.assets} imageId={img} busy={busy} onMainImage={id=>cardAction('/cards/'+c.id+'/main-image',{asset_id:id},'workspace.mainImageChanged')}/>}
 <label className="card-check"><input type="checkbox" aria-label={t('workspace.selectCard',{title:c.title})} checked={selected.includes(c.id)} onChange={e=>{const checked=e.target.checked;setSelected(ids=>selectCard(ids,c.id,checked));}}/></label><span className="provider-badge">{t(c.provider==='openai'?'workspace.openaiImages':'workspace.comfyui')}</span></div><div className="card-content"><div className="card-title"><h3>{c.title}<SavedIndicators status={c.saved_status}/></h3>
 <div className="card-title-actions"><button className="icon" aria-label={t('workspace.editCard',{title:c.title})} onClick={()=>editCard(c)}><Settings size={16}/></button>

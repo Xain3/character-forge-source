@@ -11,7 +11,7 @@ vi.mock('./imageExport',async importOriginal=>{
  return {...original,downloadProjectExport:vi.fn().mockResolvedValue(undefined)};
 });
 
-afterEach(()=>{cleanup();vi.unstubAllGlobals();window.localStorage.clear();});
+afterEach(()=>{cleanup();vi.clearAllMocks();vi.unstubAllGlobals();window.localStorage.clear();});
 
 describe('selected card actions',()=>{
  it('reviews mixed saves and requires explicit stale and shared-source decisions',async()=>{
@@ -58,8 +58,52 @@ describe('selected card actions',()=>{
   fireEvent.click(screen.getByLabelText('Select Pose'));
   fireEvent.click(screen.getByRole('button',{name:'Selected card actions'}));
   fireEvent.click(screen.getByRole('menuitem',{name:'Download selected'}));
-  expect((await screen.findByRole('alert')).textContent).toContain('The selected cards have no images to download.');
+  expect((await screen.findByRole('alert')).textContent).toContain('The selected cards have no displayed images to download.');
   expect(downloadProjectExport).not.toHaveBeenCalled();
+ });
+ it('does not download an older image while a card shows a live preview',async()=>{
+  vi.mocked(downloadProjectExport).mockClear();
+  const cards=[
+   {id:'live',title:'Live',prompt:'',provider:'comfyui',parameters:{},workflow_id:null,parent_id:null},
+   {id:'ready',title:'Ready',prompt:'',provider:'openai',parameters:{},workflow_id:null,parent_id:null},
+   {id:'pinned',title:'Pinned',prompt:'',provider:'comfyui',parameters:{},workflow_id:null,parent_id:null,main_image_id:'pinned-image'},
+  ];
+  const runs=[
+   {id:'live-old',card_id:'live',outputs:['old-image'],status:'succeeded'},
+   {id:'live-new',card_id:'live',outputs:[],status:'running',preview:'live'},
+   {id:'ready-run',card_id:'ready',outputs:['ready-image'],status:'succeeded'},
+   {id:'pinned-old',card_id:'pinned',outputs:['pinned-image'],status:'succeeded'},
+   {id:'pinned-new',card_id:'pinned',outputs:[],status:'running',preview:'live'},
+  ];
+  const assets=[
+   {id:'old-image',name:'Old',role:'output',run_id:'live-old'},
+   {id:'ready-image',name:'Ready',role:'output',run_id:'ready-run'},
+   {id:'pinned-image',name:'Pinned',role:'output',run_id:'pinned-old'},
+  ];
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+   let data:unknown={};
+   if(url==='/api/workflows'||url==='/api/providers')data=[];
+   else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null};
+   else if(url==='/api/projects')data=[{id:'p',name:'Hero'}];
+   else if(url==='/api/projects/p')data={id:'p',name:'Hero',instructions:'',cards,assets,runs};
+   return {ok:true,json:async()=>data};
+  }));
+  render(<App/>);
+  await screen.findByRole('heading',{name:'Hero'});
+  expect(screen.getByAltText('Preview of Live')).toBeTruthy();
+  fireEvent.click(screen.getByLabelText('Select Live'));
+  fireEvent.click(screen.getByRole('button',{name:'Selected card actions'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Download selected'}));
+  expect((await screen.findByRole('alert')).textContent).toContain('The selected cards have no displayed images to download.');
+  expect(downloadProjectExport).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText('Select Ready'));
+  fireEvent.click(screen.getByLabelText('Select Pinned'));
+  fireEvent.click(screen.getByRole('button',{name:'Selected card actions'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Download selected'}));
+  await waitFor(()=>expect(downloadProjectExport).toHaveBeenCalledOnce());
+  expect(vi.mocked(downloadProjectExport).mock.calls[0][4]).toEqual(['ready-image','pinned-image']);
+  expect((await screen.findByRole('status')).textContent).toContain('No displayed image to download for: Live.');
  });
  it('supports quick selected download and scoped download-as exports from selected actions',async()=>{
   const cards=[{id:'a',title:'Pose',prompt:'',provider:'openai',parameters:{},workflow_id:null,parent_id:null},{id:'b',title:'Other',prompt:'',provider:'openai',parameters:{},workflow_id:null,parent_id:null}];
