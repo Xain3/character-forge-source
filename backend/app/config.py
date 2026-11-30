@@ -6,6 +6,9 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
+DEVELOPER_MODE_ENV = 'CHARFORGE_DEVELOPER_MODE'
+TRUE_VALUES = {'1', 'true', 'yes', 'on'}
+FALSE_VALUES = {'0', 'false', 'no', 'off'}
 
 
 class LanguageConfig(BaseModel):
@@ -28,3 +31,16 @@ def load_config():
         return LanguageConfig.model_validate(json.loads(contents))
     except ValueError as exc:
         raise ValueError(f'Invalid language configuration in {path}: {exc}') from exc
+
+
+def developer_mode_enabled(value=None):
+    if value is None:
+        value = os.environ.get(DEVELOPER_MODE_ENV)
+    if value is None:
+        return False
+    normalized = value.strip().lower()
+    if normalized in TRUE_VALUES:
+        return True
+    if normalized in FALSE_VALUES:
+        return False
+    raise ValueError(f'{DEVELOPER_MODE_ENV} must be a boolean value (true or false).')

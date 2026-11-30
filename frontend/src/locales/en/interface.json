@@ -43,8 +43,8 @@
     "english": "English",
     "unsupportedInterface": "Unsupported interface language: {{language}}",
     "unsupportedDiagnostics": "Unsupported frontend diagnostic language: {{language}}",
-    "configFailed": "Could not load language configuration",
-    "invalidConfig": "Invalid frontend language configuration.",
+    "configFailed": "Could not load application configuration",
+    "invalidConfig": "Invalid application configuration.",
     "unsupportedConfiguredInterface": "Unsupported configured interface language: {{language}}",
     "changeFailed": "Could not change the language setting."
   },

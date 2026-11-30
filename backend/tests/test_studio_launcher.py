@@ -26,6 +26,7 @@ def project(tmp_path):
     python.write_text(
         "#!/bin/bash\n"
         'printf "%s\\n" "$*" >> "$TEST_LOG"\n'
+        'if [ -n "$MODE_LOG" ]; then printf "%s\\n" "${CHARFORGE_DEVELOPER_MODE-}" >> "$MODE_LOG"; fi\n'
     )
     python.chmod(0o755)
     npm = tmp_path / "bin/npm"
@@ -115,6 +116,31 @@ def test_launcher_custom_env_file(project):
         cwd=project, env=env, capture_output=True, text=True, check=True,
     )
     assert (project / "calls").read_text().splitlines()[-1].endswith("--host 127.0.0.1 --port 9000")
+
+
+@pytest.mark.parametrize(
+    ("file_mode", "exported_mode", "flags", "expected"),
+    [
+        ("true", "false", [], "false"),
+        ("false", "true", [], "true"),
+        ("false", "true", ["--developer-mode"], "true"),
+        ("true", "true", ["--no-developer-mode"], "false"),
+    ],
+)
+def test_launcher_developer_mode_precedence(project, file_mode, exported_mode, flags, expected):
+    (project / ".env.local").write_text(f"CHARFORGE_DEVELOPER_MODE={file_mode}\n")
+    env = os.environ.copy()
+    env.update(
+        CHARFORGE_DEVELOPER_MODE=exported_mode,
+        PATH=f"{project / 'bin'}:{env['PATH']}",
+        TEST_LOG=str(project / "calls"),
+        MODE_LOG=str(project / "modes"),
+    )
+    subprocess.run(
+        [sys.executable, str(project / "common/scripts/studio.py"), *flags],
+        cwd=project, env=env, capture_output=True, text=True, check=True,
+    )
+    assert (project / "modes").read_text().splitlines() == [expected, expected]
 
 
 def test_launcher_rejects_empty_port_flag(project):

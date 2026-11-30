@@ -1,6 +1,15 @@
 PY := ./.venv/bin/python
 STUDIO := $(PY) ./common/scripts/studio.py
 RUN_TEST := $(PY) ./common/scripts/run_test.py
+DEVELOPER_MODE ?= $(CHARFORGE_DEVELOPER_MODE)
+DEVELOPER_MODE_FLAG :=
+ifneq ($(filter 1 true TRUE yes YES on ON,$(DEVELOPER_MODE)),)
+DEVELOPER_MODE_FLAG := --developer-mode
+else ifneq ($(filter 0 false FALSE no NO off OFF,$(DEVELOPER_MODE)),)
+DEVELOPER_MODE_FLAG := --no-developer-mode
+else ifneq ($(strip $(DEVELOPER_MODE)),)
+$(error DEVELOPER_MODE must be true or false)
+endif
 
 .DEFAULT_GOAL := help
 .PHONY: help run build start start-build stop clean-start \
@@ -15,13 +24,13 @@ run: ## Start the worker only
 	bash ./run.sh
 
 build: ## Build frontend, migrate, start the API only
-	$(STUDIO)
+	$(STUDIO) $(DEVELOPER_MODE_FLAG)
 
 start: ## Migrate and start API + worker (existing frontend build)
-	$(STUDIO) --with-worker --skip-build
+	$(STUDIO) $(DEVELOPER_MODE_FLAG) --with-worker --skip-build
 
 start-build: ## Build frontend, migrate, start API + worker
-	$(STUDIO) --with-worker
+	$(STUDIO) $(DEVELOPER_MODE_FLAG) --with-worker
 
 stop: ## Stop this checkout's processes
 	python3 ./common/scripts/stop_studio.py

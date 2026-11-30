@@ -1,5 +1,7 @@
 {
   "workspace": {
+    "normalMode": "Normal mode",
+    "developerMode": "Developer mode",
     "homeAria": "Character Forge home",
     "brandCharacter": "CHARACTER",
     "brandForge": "FORGE",

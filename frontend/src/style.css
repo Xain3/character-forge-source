@@ -11,6 +11,8 @@
 .model-shortcut{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;font-size:.75rem}
 .header-right{min-width:0}
 .header-right select.model-shortcut{width:calc(40ch + 40px);max-width:100%;margin:0;font-size:.75rem}
+.mode-indicator{font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;color:#9da8b4;border:1px solid #38424c;border-radius:4px;padding:6px 9px;white-space:nowrap}
+.mode-indicator.developer-mode{color:#f0c36d;border-color:#8b7651}
 .refs-heading{margin-bottom:20px}
 .template-controls{margin:20px 0}
 .template-controls form{margin-top:24px}

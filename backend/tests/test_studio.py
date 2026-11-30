@@ -817,11 +817,38 @@ def test_backend_language_is_not_editable_from_studio_settings(client):
         s.add(Record(id='settings', kind='settings', body={'instructions': 'Legacy', 'comfyui_url': 'http://localhost:8188', 'backend_locale': 'en'}))
     settings = client.get('/api/settings').json()
     assert 'backend_locale' not in settings
-    assert client.get('/api/frontend-config').json() == {'frontend_language': 'en'}
-    assert client.put('/api/settings', json=settings).status_code == 200
-    settings['backend_locale'] = 'en'
-    assert client.put('/api/settings', json=settings).status_code == 422
-    assert 'backend_locale' not in client.get('/api/settings').json()
+    original_mode = app.state.developer_mode
+    try:
+        app.state.developer_mode = False
+        assert client.get('/api/frontend-config').json() == {'frontend_language': 'en', 'developer_mode': False}
+        assert client.put('/api/settings', json=settings).status_code == 200
+        settings['backend_locale'] = 'en'
+        assert client.put('/api/settings', json=settings).status_code == 422
+        assert 'backend_locale' not in client.get('/api/settings').json()
+    finally:
+        app.state.developer_mode = original_mode
+
+def test_frontend_config_reports_backend_mode(client):
+    original_mode = app.state.developer_mode
+    try:
+        app.state.developer_mode = False
+        assert client.get('/api/frontend-config').json()['developer_mode'] is False
+        app.state.developer_mode = True
+        assert client.get('/api/frontend-config').json()['developer_mode'] is True
+    finally:
+        app.state.developer_mode = original_mode
+
+def test_developer_mode_guard_rejects_disabled_mode():
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from app.main import require_developer_mode
+
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(developer_mode=False)))
+    with pytest.raises(HTTPException) as error:
+        require_developer_mode(request)
+    assert error.value.status_code == 403
+    request.app.state.developer_mode = True
+    assert require_developer_mode(request) is None
 
 def test_last_edited_tracks_changes_not_views_or_noop_saves(client, monkeypatch):
     p = project(client)

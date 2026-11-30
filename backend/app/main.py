@@ -23,13 +23,14 @@ from .domain import *
 from .service import ACTIVE, get, settings, snapshot, submit, refresh_dependencies, mark_project_edited, managed_models, effective_openai_default, is_hidden_model, model_preferences
 from . import providers, saved_cards as library
 from .model_catalog import get_catalog, parameter_definitions
-from .config import load_config
+from .config import developer_mode_enabled, load_config
 
 @asynccontextmanager
 async def lifespan(app):
     from alembic.config import Config
     from alembic import command
     app.state.language_config = load_config()
+    app.state.developer_mode = developer_mode_enabled()
     command.upgrade(Config(str(ROOT / 'backend' / 'alembic.ini')), 'head')
     cleanup_incomplete_project_copies()
     yield
@@ -53,7 +54,15 @@ async def local_origin(request: Request, call_next):
 def health(): return {'status': 'ok'}
 @app.get('/api/frontend-config')
 def frontend_config(request: Request):
-    return {'frontend_language': request.app.state.language_config.frontend_language}
+    return {
+        'frontend_language': request.app.state.language_config.frontend_language,
+        'developer_mode': request.app.state.developer_mode,
+    }
+
+def require_developer_mode(request: Request):
+    if not request.app.state.developer_mode:
+        raise HTTPException(status_code=403, detail='Developer mode is disabled.')
+
 @app.get('/api/presets')
 def presets(): return PRESETS
 @app.get('/api/settings')

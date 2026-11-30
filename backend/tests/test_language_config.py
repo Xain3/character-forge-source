@@ -1,6 +1,27 @@
 import pytest
 
-from app.config import load_config
+from app.config import developer_mode_enabled, load_config
+
+
+@pytest.mark.parametrize(('value', 'expected'), [
+    (None, False),
+    ('true', True),
+    ('YES', True),
+    ('1', True),
+    ('off', False),
+    ('0', False),
+])
+def test_developer_mode_defaults_off_and_parses_explicit_values(monkeypatch, value, expected):
+    monkeypatch.delenv('CHARFORGE_DEVELOPER_MODE', raising=False)
+    if value is not None:
+        monkeypatch.setenv('CHARFORGE_DEVELOPER_MODE', value)
+    assert developer_mode_enabled() is expected
+
+
+def test_invalid_developer_mode_fails_explicitly(monkeypatch):
+    monkeypatch.setenv('CHARFORGE_DEVELOPER_MODE', 'sometimes')
+    with pytest.raises(ValueError, match='CHARFORGE_DEVELOPER_MODE must be a boolean'):
+        developer_mode_enabled()
 
 
 def test_config_defaults_and_explicit_languages(tmp_path, monkeypatch):
