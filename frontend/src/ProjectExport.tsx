@@ -5,6 +5,7 @@ import {useTranslation} from 'react-i18next';
 import {formatNumber,InterfaceError,interfaceError} from './i18n';
 import {defaultExportOptions,downloadProjectExport,type ImageExportOptions} from './imageExport';
 import {cardMainImage,generationSeries,generationVersions} from './versions';
+import {FitSelect} from './FitSelect';
 import './project-export.css';
 
 type ExportCard={id:string;title:string;export_options?:ImageExportOptions|null;main_image_id?:string;cleared_output_ids?:string[]};
@@ -135,12 +136,13 @@ export function ProjectExportDialog({projectId,cards:currentCards,assets:current
    else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}
   }
  }}>
-  <section className="modal project-export-dialog" ref={dialog} role="dialog" aria-modal="true" aria-labelledby={labelId} aria-describedby={helpId}>
+  <section className="modal project-export-dialog" ref={dialog} role="dialog" aria-modal="true" aria-labelledby={labelId} aria-describedby={selectedMode?`${helpId} ${helpId}-notice`:helpId}>
    <div className="modal-heading"><h2 id={labelId}>{t(selectedMode?'workspace.selectedExportTitle':'workspace.projectExportTitle')}</h2><button type="button" className="icon" aria-label={t('common.closeDialog')} disabled={pending} onClick={close}><X size={20}/></button></div>
    <p id={helpId} className="muted">{t(selectedMode?'workspace.selectedExportHelp':'workspace.projectExportHelp')}</p>
+   {selectedMode&&<p id={`${helpId}-notice`} className="muted">{t('workspace.selectedExportZipNotice')}</p>}
    <form onSubmit={event=>void submit(event)}>
      {selectedMode&&<fieldset disabled={pending} className="project-export-shared">
-      <label>{t('workspace.selectedExportSharedFormat')}<select value={sharedFormat} onChange={event=>setSharedFormat(event.target.value as typeof sharedFormat)}><option value="">{t('workspace.selectedExportCardSettings')}</option><option value="original">{t('imageExport.original')}</option><option value="png">{t('imageExport.png')}</option><option value="jpeg">{t('imageExport.jpeg')}</option><option value="webp">{t('imageExport.webp')}</option></select></label>
+      <label>{t('workspace.selectedExportSharedFormat')}<FitSelect value={sharedFormat} onChange={event=>setSharedFormat(event.target.value as typeof sharedFormat)}><option value="">{t('workspace.selectedExportCardSettings')}</option><option value="original">{t('imageExport.original')}</option><option value="png">{t('imageExport.png')}</option><option value="jpeg">{t('imageExport.jpeg')}</option><option value="webp">{t('imageExport.webp')}</option></FitSelect></label>
       <label className="project-export-size-toggle"><input type="checkbox" checked={sharedSize} onChange={event=>setSharedSize(event.target.checked)}/>{t('workspace.selectedExportSharedSize')}</label>
       <label>{t('workspace.selectedExportWidth')}<input type="number" min="1" max="8192" step="1" disabled={!sharedSize} value={sharedWidth??''} onChange={event=>setSharedWidth(event.target.value===''?null:Number(event.target.value))}/></label>
       <label>{t('workspace.selectedExportHeight')}<input type="number" min="1" max="8192" step="1" disabled={!sharedSize} value={sharedHeight??''} onChange={event=>setSharedHeight(event.target.value===''?null:Number(event.target.value))}/></label>
@@ -170,9 +172,9 @@ export function ProjectExportDialog({projectId,cards:currentCards,assets:current
           })}</div>
          </details>}
         </th>
-        <td><select disabled={!included} aria-label={t('workspace.projectExportFormatForCard',{title:card.title})} value={current.format} onChange={event=>update(card.id,{format:event.target.value as ImageExportOptions['format']})}>
+        <td><FitSelect disabled={!included} aria-label={t('workspace.projectExportFormatForCard',{title:card.title})} value={current.format} onChange={event=>update(card.id,{format:event.target.value as ImageExportOptions['format']})}>
          <option value="original">{t('imageExport.original')}</option><option value="png">{t('imageExport.png')}</option><option value="jpeg">{t('imageExport.jpeg')}</option><option value="webp">{t('imageExport.webp')}</option>
-        </select></td>
+        </FitSelect></td>
         <td><input disabled={!included||selectedMode&&sharedSize} aria-label={t('workspace.projectExportWidthForCard',{title:card.title})} type="number" min="1" max="8192" step="1" value={current.max_width??''} onChange={event=>update(card.id,{max_width:event.target.value===''?null:Number(event.target.value)})}/></td>
         <td><input disabled={!included||selectedMode&&sharedSize} aria-label={t('workspace.projectExportHeightForCard',{title:card.title})} type="number" min="1" max="8192" step="1" value={current.max_height??''} onChange={event=>update(card.id,{max_height:event.target.value===''?null:Number(event.target.value)})}/></td>
         <td>{!included||effectiveFormat==='png'?<span className="project-export-no-options">—</span>:<details className="project-export-more" onToggle={event=>{

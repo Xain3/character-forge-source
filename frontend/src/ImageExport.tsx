@@ -4,6 +4,7 @@ import {ChevronDown,Download,X} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
 import i18n,{InterfaceError,interfaceError} from './i18n';
 import {defaultExportOptions,downloadImageExport,type ImageExportOptions} from './imageExport';
+import {FitSelect} from './FitSelect';
 import './image-export.css';
 
 export function ImageExport({id,downloadLabel,options=defaultExportOptions,onConfigureExport}:{id:string;downloadLabel?:string;options?:ImageExportOptions;onConfigureExport?:()=>void}){
