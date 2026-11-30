@@ -32,7 +32,12 @@ def test_stops_only_this_checkout(tmp_path):
     (other / "app/__init__.py").write_text("")
     (other / "app/worker.py").write_text(sleeper)
     (root / "common/scripts").mkdir(parents=True)
-    shutil.copy(ROOT / "common/scripts/stop_studio.py", root / "common/scripts/stop_studio.py")
+    proc = tmp_path / "proc"
+    proc.mkdir()
+    script = (ROOT / "common/scripts/stop_studio.py").read_text()
+    # Restrict discovery to the test's own processes while exercising real pidfds.
+    assert 'PROC = Path("/proc")' in script
+    (root / "common/scripts/stop_studio.py").write_text(script.replace('PROC = Path("/proc")', f'PROC = Path({str(proc)!r})'))
     shutil.copy(ROOT / "Makefile", root / "Makefile")
     processes = []
     try:
@@ -49,6 +54,8 @@ def test_stops_only_this_checkout(tmp_path):
             process = subprocess.Popen([node, str(vite)], cwd=frontend, stdout=subprocess.PIPE, text=True)
             processes.append(process)
             assert process.stdout.readline().strip() == "ready"
+        for process in processes:
+            (proc / str(process.pid)).symlink_to(Path('/proc') / str(process.pid))
         result = subprocess.run(["make", "stop"], cwd=root, capture_output=True, text=True, timeout=20)
         assert result.returncode == 0, result.stderr
         assert processes[0].wait(timeout=3) == -signal.SIGTERM

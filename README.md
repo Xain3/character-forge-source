@@ -210,13 +210,14 @@ images are included in the latest-generation shortcut when derived from that
 generation; the shown shortcut selects only the displayed image. These batch choices are not saved;
 images no longer associated with a current card stay unchanged.
 
-On the generation board, select cards and choose **Download selected** from
-the selected-card actions menu to export a single ZIP containing only images
-chosen from those cards. Saved images shown on the cards are preselected; live
-previews are not. You can select other saved outputs or finished images and
-apply shared format and size overrides without changing saved card settings.
-If an image fails to export, the dialog remains open so you can adjust the
-settings or remove that image and retry.
+On the generation board, **Download selected** exports a single ZIP of the saved
+images currently shown on the selected cards. Cards showing live previews or no
+image are skipped and reported. **Download as…** opens a selection dialog:
+saved images shown on the cards are preselected, but live previews are not.
+You can select other saved outputs or finished images and apply shared format
+and size overrides without changing saved card settings. If an image fails to
+export, the dialog remains open so you can adjust the settings or remove that
+image and retry.
 
 **Download** in the gallery and image viewer uses the card's saved export
 settings, or the Studio default for images without a card override. The Studio

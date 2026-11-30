@@ -865,6 +865,8 @@ def test_card_model_override_validation_and_clearing(client):
 def test_card_export_options_are_validated_and_persisted(client):
     p = project(client)
     created = client.post(f'/api/projects/{p}/cards', json={'title': 'Pose'}).json()
+    other = client.post(f'/api/projects/{p}/cards', json={'title': 'Other'}).json()
+    foreign = card(client, project(client))
     assert created['export_options'] is None
 
     body = {key: value for key, value in created.items() if key not in ('id', 'created')}
@@ -893,6 +895,22 @@ def test_card_export_options_are_validated_and_persisted(client):
     assert client.put(f"/api/cards/{created['id']}/export-options", json=options).status_code == 422
     body['export_options']['max_width'] = 8193
     assert client.put(f"/api/cards/{created['id']}", json=body).status_code == 422
+
+    batch_options = {
+        'format': 'webp', 'max_width': 640, 'max_height': 640,
+        'quality': 70, 'lossless': True, 'background': '#445566',
+    }
+    batch_url = f"/api/projects/{p}/cards/batch-export-options"
+    assert client.post(batch_url, json={'card_ids': [created['id'], foreign], 'export_options': batch_options}).status_code == 400
+    assert client.post(batch_url, json={'card_ids': [created['id']], 'export_options': {'format': 'jpeg', 'max_width': 9000}}).status_code == 422
+    assert client.post(batch_url, json={'card_ids': [created['id']], 'export_options': batch_options}).status_code == 200
+    after_set = client.get(f'/api/projects/{p}').json()['cards']
+    assert next(item for item in after_set if item['id'] == created['id'])['export_options'] == batch_options
+    assert next(item for item in after_set if item['id'] == other['id'])['export_options'] is None
+    assert client.post(batch_url, json={'card_ids': [created['id'], other['id']], 'export_options': None}).status_code == 200
+    after_reset = client.get(f'/api/projects/{p}').json()['cards']
+    assert all(item['export_options'] is None for item in after_reset)
+
 def test_origin_and_bad_image(client):
     assert client.post('/api/projects',json={'name':'bad'},headers={'Origin':'https://unrelated.example'}).status_code==403
     p=project(client)

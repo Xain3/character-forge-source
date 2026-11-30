@@ -265,6 +265,12 @@ def test_stop_command_stops_supervised_studio(supervised_project, monkeypatch):
             time.sleep(0.05)
         else:
             pytest.fail("Worker never started")
+        # Other sandboxes may expose process IDs without allowing cwd inspection.
+        proc = supervised_project / "test-proc"
+        proc.mkdir()
+        for pid in [process.pid, *(call["pid"] for call in studio_calls(supervised_project) if call["role"] in ("uvicorn", "app.worker"))]:
+            (proc / str(pid)).symlink_to(Path('/proc') / str(pid))
+        monkeypatch.setattr(module, "PROC", proc)
         assert module.main() == 0
         _, stderr = process.communicate(timeout=15)
         assert process.returncode == 128 + signal.SIGTERM, stderr

@@ -26,6 +26,10 @@ export function generationSeries(runs:VersionRun[]){
  return result;
 }
 
+export function cardShowsLivePreview(card:{main_image_id?:string},run?:{preview?:string;outputs?:string[];status?:string}){
+ return !!(!card.main_image_id&&run?.preview&&!run.outputs?.length&&['running','queued'].includes(run.status||''));
+}
+
 export function cardMainImage(card:{id:string;main_image_id?:string;cleared_output_ids?:string[]},runs:(VersionRun&{outputs:string[];source_asset_id?:string})[],assets:(VersionAsset&{id:string})[]=[]){
  const recent=runs.filter(run=>run.card_id===card.id).slice().reverse();
  const available=new Set(recent.flatMap(run=>run.outputs));

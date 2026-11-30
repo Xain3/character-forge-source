@@ -8,3 +8,17 @@
 .card-tags{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
 .card-tag{display:inline-flex;align-items:center;gap:3px;max-width:100%;padding:3px 4px 3px 8px;border:1px solid #535043;border-radius:5px;color:#e3c18c;font-size:.7rem;overflow-wrap:anywhere}
 .card-tag button{padding:2px;border:0;background:transparent;color:inherit}
+
+.batch-save-row{display:grid;gap:4px;padding:10px 0;border-bottom:1px solid var(--color-border-control)}
+.batch-save-row small{color:var(--color-text-muted)}
+.batch-save-row label:has(input[type=checkbox]){display:flex;align-items:center;gap:8px}
+
+.batch-save-dialog fieldset{border:0;padding:0;margin:0;min-width:0}
+.batch-save-dialog legend{padding:0;margin-bottom:8px;font-size:.85rem;color:var(--color-text-primary);font-weight:600;overflow-wrap:anywhere}
+.batch-save-options{display:flex;flex-wrap:wrap;gap:8px 20px}
+.batch-save-options label{display:inline-flex;align-items:center;gap:6px;margin:0;color:var(--color-text-primary)}
+.batch-save-options label:has(input:disabled){opacity:.5}
+.batch-save-options input{margin:0}
+.batch-save-dialog .form-actions{position:sticky;bottom:-26px;background:var(--color-surface-raised);padding:14px 0 26px;margin-bottom:-26px;z-index:1}
+@media(max-width:720px){.batch-save-options{flex-direction:column;align-items:flex-start}.batch-save-dialog .form-actions{bottom:-20px;padding-bottom:20px;margin-bottom:-20px}}
+.batch-save-dialog .batch-save-options input[type=radio]{display:inline-block;width:auto;flex:none;padding:0;margin:0;accent-color:var(--color-focus)}

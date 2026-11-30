@@ -12,5 +12,13 @@ main .gallery > article > img{border-radius:9px 9px 0 0}
 .image-export-reset{margin-right:auto}
 .image-export input[type=range]{display:block;width:100%;margin-top:10px}
 .image-export input[type=color]{height:42px;padding:4px}
+.image-export fieldset.image-export-background{margin-top:16px}
+.image-export-background legend{padding:0;margin-bottom:8px;color:#afb8c1;font-size:.85rem}
+.image-export-background-options{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.image-export-background-custom{display:flex;align-items:center;gap:14px}
+.image-export-background-options label{display:inline-flex;align-items:center;gap:6px;margin:0}
+.image-export .image-export-background-options input[type=radio]{display:inline-block;width:auto;flex:none;padding:0;margin:0;accent-color:var(--color-focus)}
+.image-export .image-export-background-options input[type=color]{width:60px;height:32px;margin:0;padding:3px;cursor:pointer}
 .image-export .alert{position:static;transform:none;max-width:none;margin:12px 0}
 .image-export :focus-visible{outline:2px solid var(--color-focus);outline-offset:3px}
+@media(max-width:720px){.image-export-background-options{flex-direction:column;align-items:flex-start}}
