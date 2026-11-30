@@ -13,7 +13,7 @@ body:
     id: proposal
     attributes:
       label: Proposed solution
-      description: If this is only an idea that needs more specification, add the `todo` label; once scoped, use `ready`.
+      description: Describe your proposed solution and whether it needs more specification. Maintainers will apply `todo` to ideas needing specification or `ready` to scoped requests.
   - type: textarea
     id: alternatives
     attributes:
