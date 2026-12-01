@@ -1,5 +1,5 @@
 import React, {useEffect, useId, useImperativeHandle, useRef, useState} from 'react';
-import {MoreHorizontal, PanelLeftClose, PanelLeftOpen, X} from 'lucide-react';
+import {MoreHorizontal, X} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
 import {formatNumber, interfaceError} from './i18n';
 import {SavedIndicators} from './SavedCardEditor';
@@ -14,18 +14,18 @@ type Props = {
  onAction:(action:Action, character:CharacterSummary, name:string)=>Promise<void>;
  loadTrash:()=>Promise<CharacterSummary[]>;
  onRestore:(id:string)=>Promise<void>;
+ homeSidebarExpanded?:boolean; onSidebarExpandedChange?:(expanded:boolean)=>void;
  loading?:boolean; loadError?:unknown; onRetry?:()=>void; showTrash?:boolean;
  full?:boolean; onCreate?:()=>void; loadCovers?:(id:string)=>Promise<CoverOptions>; onCover?:(id:string,asset:string|null)=>Promise<void>;
 };
 
 export type CharacterLibraryHandle={openTrash:()=>Promise<void>};
 
-export const CharacterLibrary=React.forwardRef<CharacterLibraryHandle,Props>(function CharacterLibrary({characters,activeId,busy,onOpen,onAction,loadTrash,onRestore,full=false,onCreate,loadCovers,onCover,loading=false,loadError=null,onRetry,showTrash=true},ref){
+export const CharacterLibrary=React.forwardRef<CharacterLibraryHandle,Props>(function CharacterLibrary({characters,activeId,busy,onOpen,onAction,loadTrash,onRestore,homeSidebarExpanded=false,onSidebarExpandedChange,full=false,onCreate,loadCovers,onCover,loading=false,loadError=null,onRetry,showTrash=true},ref){
  const {t}=useTranslation();
  const [menu,setMenu]=useState<string|null>(null);
  const [dialog,setDialog]=useState<{action:Action;character:CharacterSummary}|null>(null);
  const [trashOpen,setTrashOpen]=useState(false),[trash,setTrash]=useState<CharacterSummary[]>([]);
- const [homeSidebarExpanded,setHomeSidebarExpanded]=useState(false);
  const [name,setName]=useState(''),[pending,setPending]=useState(false);
  const [error,setError]=useState<unknown>(null);
  const [query,setQuery]=useState(''),[sort,setSort]=useState('opened'),[view,setView]=useState<'grid'|'list'>('grid');
@@ -62,7 +62,7 @@ export const CharacterLibrary=React.forwardRef<CharacterLibraryHandle,Props>(fun
   return()=>document.removeEventListener('keydown',keydown);
  },[isDialogOpen,pending]);
  useEffect(()=>{if(!isDialogOpen&&returnFocus.current){if(returnFocus.current.isConnected)returnFocus.current.focus();else trashRef.current?.focus();returnFocus.current=null;}},[isDialogOpen]);
- useEffect(()=>{if(activeId)setHomeSidebarExpanded(false);},[activeId]);
+ useEffect(()=>{if(activeId)onSidebarExpandedChange?.(false);},[activeId,onSidebarExpandedChange]);
  function showAction(action:Action,character:CharacterSummary){
   returnFocus.current=triggerRef.current;
   setError(null);setLoadFailed(false);
@@ -95,7 +95,6 @@ export const CharacterLibrary=React.forwardRef<CharacterLibraryHandle,Props>(fun
   {full&&<><div className="library-heading"><div><h1>{t('workspace.characterLibrary')}</h1><p className="muted">{t('workspace.library.description')}</p></div><div className="library-heading-actions">{showTrash&&trashButton}<button className="primary" onClick={onCreate}>{t('workspace.newCharacter')}</button></div></div><div className="library-controls"><label>{t('workspace.library.search')}<input value={query} onChange={event=>setQuery(event.target.value)} /></label><label>{t('workspace.library.sort')}<select value={sort} onChange={event=>setSort(event.target.value)}><option value="opened">{t('workspace.library.recentlyOpened')}</option><option value="edited">{t('workspace.library.recentlyEdited')}</option><option value="name">{t('workspace.library.name')}</option></select></label><div className="actions" role="group" aria-label={t('workspace.library.view')}><button aria-pressed={view==='grid'} onClick={()=>setView('grid')}>{t('workspace.library.grid')}</button><button aria-pressed={view==='list'} onClick={()=>setView('list')}>{t('workspace.library.list')}</button></div></div>{loading?<p role="status">{t('workspace.library.loading')}</p>:loadError?<div role="alert" className="character-dialog-error">{interfaceError(loadError)} {onRetry&&<button onClick={onRetry}>{t('workspace.retry')}</button>}</div>:!shown.length&&<p className="muted">{t(characters.length?'workspace.library.noResults':'workspace.library.empty')}</p>}</>}
   {!full&&shown.length>0&&<button type="button" className="recent-toggle" aria-expanded={recentExpanded} aria-controls={recentId} onClick={()=>{setRecentExpanded(value=>!value);setMenu(null);}}>{t(recentExpanded?'workspace.library.hideRecent':'workspace.library.showRecent',{count:shown.length,number:formatNumber(shown.length)})}</button>}
   <div id={full?undefined:recentId} className={full?'full-character-list '+view:'project-list'+(recentExpanded?'':' recent-collapsed')+(!activeId&&!homeSidebarExpanded?' sidebar-collapsed':'')}>
-   {!full&&!activeId&&<button type="button" className="icon sidebar-toggle" aria-label={t(homeSidebarExpanded?'workspace.collapseSidebar':'workspace.expandSidebar')} aria-expanded={homeSidebarExpanded} onClick={()=>setHomeSidebarExpanded(expanded=>!expanded)}>{homeSidebarExpanded?<PanelLeftClose size={18}/>:<PanelLeftOpen size={18}/>}</button>}
    {(full||activeId||homeSidebarExpanded)&&shown.map(character=><div className="project-row" key={character.id}>
    <button className={'project '+(activeId===character.id?'active':'')} onClick={()=>onOpen(character.id)}>{full&&character.cover_asset_id?<img className="character-cover" src={'/api/assets/'+character.cover_asset_id+'/file'} alt=""/>:<span className="avatar">{character.name.charAt(0).toUpperCase()}</span>}{' '}<span className="project-name">{character.name}<SavedIndicators count={character.saved_card_changes}/></span></button>
    <div className="character-menu" ref={menu===character.id?menuRef:undefined}>
