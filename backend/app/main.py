@@ -210,10 +210,14 @@ def validate_preset_source(s, source, *, allow_archived=False):
     if not any(item['revision'] == revision for item in row.body['revisions']):
         raise ValueError('Preset version not found.')
 
-def retain_preset_source(data, original):
+def retain_preset_source(data, original, trusted=None):
     source = original.get('preset_source')
-    if data.get('preset_source') is not None and data['preset_source'] != source:
-        raise ValueError('An existing card cannot change its preset source.')
+    requested = data.get('preset_source')
+    if requested is not None and requested != source:
+        verified = trusted.get('preset_source') if trusted else None
+        if not source or requested.get('preset_id') != source.get('preset_id') or requested != verified:
+            raise ValueError('An existing card cannot change its preset source without a verified revision.')
+        source = verified
     data['preset_source'] = deepcopy(source)
 @app.get('/api/settings')
 def read_settings():
@@ -458,16 +462,19 @@ def edit_card(id: str, body: CardEditIn):
         r = get(s,id,'card')
         if body.base_version is not None: library.check_card(r, body.base_version)
         data = body.model_dump(exclude={'base_version', 'saved_revision'})
-        retain_preset_source(data, r.body)
+        trusted = None
         if r.body.get('saved_source'):
             source = deepcopy(r.body['saved_source'])
             if body.saved_revision is not None:
                 saved = get(s, source['saved_card_id'], 'saved_card')
-                library.revision(saved, body.saved_revision)
+                trusted = library.revision(saved, body.saved_revision)['card']
                 source['revision'] = body.saved_revision
             data['saved_source'] = source
         elif body.saved_revision is not None:
             raise ValueError('This card has no saved source.')
+        source_changed = data.get('preset_source') is not None and data['preset_source'] != r.body.get('preset_source')
+        retain_preset_source(data, r.body, trusted)
+        if source_changed: library.check_card(r, body.base_version)
         if 'export_options' not in body.model_fields_set:
             data['export_options'] = r.body.get('export_options')
         if 'provenance' in r.body:
@@ -804,10 +811,10 @@ def saved_connection(s, body, card):
     return {'parent_card': {'id': body.card.parent_id, 'title': body.parent_title or body.card.parent_id}}
 
 
-def link_saved_draft(s, card, body, saved, number):
+def link_saved_draft(s, card, body, saved, number, trusted=None):
     if card:
         content = body.card.model_dump()
-        retain_preset_source(content, card.body)
+        retain_preset_source(content, card.body, trusted)
         data = {**card.body, **content, 'saved_source': {'saved_card_id': saved.id, 'revision': number}}
         validate_graph([{'id': c.id, **(data if c.id == card.id else c.body)} for c in records(s, 'card', card.project_id)])
         card.body = data
@@ -843,13 +850,13 @@ def save_card_revision(id: str, body: SavedRevisionIn):
         stale = body.source_revision != body.base_revision or (card and card.body['saved_source']['revision'] != body.base_revision)
         if stale and not body.allow_stale: raise HTTPException(409, 'Confirm saving an older copy as the latest revision.')
         data = library.content(body.card.model_dump())
-        retain_preset_source(data, original['card'])
+        retain_preset_source(data, original['card'], card.body if card else None)
         if not stale and data == library.content(saved.body['card']): raise ValueError('This copy already matches the latest saved revision.')
         connection = saved_connection(s, body, card)
         if not card and not body.card.parent_id and body.include_connection:
             connection = library.revision(saved, body.source_revision).get('connection_metadata')
         number = library.append(saved, data, connection)
-        link_saved_draft(s, card, body, saved, number)
+        link_saved_draft(s, card, body, saved, number, original['card'])
         return library.detail(saved)
 
 
@@ -1050,7 +1057,15 @@ def update_card_template(id: str, body: TemplateUpdateIn):
         cards = [card.model_dump(exclude_none=False) for card in body.cards]
         originals = {card['id']: card for card in template.body['cards']}
         for card in cards:
-            if card['id'] in originals: retain_preset_source(card, originals[card['id']])
+            if card['id'] in originals:
+                original = originals[card['id']]
+                trusted = None
+                source, old_source = card.get('saved_source'), original.get('saved_source')
+                if source and old_source and source['saved_card_id'] == old_source['saved_card_id']:
+                    trusted = library.revision(get(s, source['saved_card_id'], 'saved_card'), source['revision'])['card']
+                if card.get('preset_source') is not None and card['preset_source'] != original.get('preset_source') and body.base_revision is None:
+                    raise HTTPException(409, 'Reload the template before changing its preset revision.')
+                retain_preset_source(card, original, trusted)
         validate_graph(cards)
         validate_template_sources(s, cards)
         revisions.append({'revision': revisions[-1]['revision'] + 1, 'cards': deepcopy(cards)})

@@ -109,6 +109,8 @@ def apply(session, card, target_revision, selected, confirm_resets=False, preset
             else: data[key[6:]] = 'openai' if key == 'field:provider' else [] if key == 'field:tags' else None
         elif key.startswith('field:'): data[key[6:]] = value
         else: data.setdefault('parameters', {})[key[10:]] = value
+    if data.get('provider', 'openai') == 'openai' and data.get('workflow_id'):
+        raise ValueError('The OpenAI provider cannot use a ComfyUI workflow. Keep the ComfyUI provider or explicitly reset the workflow before applying this update.')
     data['preset_source'] = {**data['preset_source'], 'revision': target_revision}
     normalized = CardIn.model_validate({key: data[key] for key in CardIn.model_fields if key in data}).model_dump()
     for change in selected_changes:

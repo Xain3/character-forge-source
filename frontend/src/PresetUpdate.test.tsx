@@ -8,6 +8,22 @@ import type {PrimitivePreset} from './PrimitivePresets';
 
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 
+it('moves focus into the review, traps it, and restores the trigger on close',async()=>{
+ const preset:PrimitivePreset={id:'p',builtin:false,archived:false,revision:2,preset:{title:'New',prompt:'New'},revisions:[]};
+ let finish!:(value:unknown)=>void;
+ const api=vi.fn(()=>new Promise(resolve=>{finish=resolve;}));
+ render(<><button>Background</button><PresetUpdate card={{title:'Card',preset_source:{preset_id:'p',revision:1}}} kind="card" targetId="c" presets={[preset]} api={api} onApplied={async()=>{}}/></>);
+ const trigger=screen.getByRole('button',{name:'Review preset update for Card'});trigger.focus();fireEvent.click(trigger);
+ const dialog=screen.getByRole('dialog');expect(dialog).toHaveFocus();
+ fireEvent.keyDown(dialog,{key:'Tab'});expect(dialog).toHaveFocus();
+ finish({title:'Card',source_revision:1,target_revision:2,base_version:'hash',preset_version:'hash',changes:[]});
+ const close=await within(dialog).findByRole('button',{name:'Close dialog'});
+ await waitFor(()=>expect(close).toHaveFocus());
+ fireEvent.keyDown(close,{key:'Tab',shiftKey:true});expect(within(dialog).getByRole('button',{name:'Apply selected changes'})).toHaveFocus();
+ fireEvent.keyDown(document.activeElement!,{key:'Tab'});expect(close).toHaveFocus();
+ fireEvent.keyDown(close,{key:'Escape'});expect(screen.queryByRole('dialog')).not.toBeInTheDocument();expect(trigger).toHaveFocus();
+});
+
 it('keeps conflicts and removed settings unless the user explicitly selects a replacement',async()=>{
  const preset:PrimitivePreset={id:'p',builtin:false,archived:false,revision:3,preset:{title:'New',prompt:'New prompt'},revisions:[]};
  const api=vi.fn(async(_path:string,method?:string)=>method==='POST'?{}:{title:'My card',source_revision:1,target_revision:3,base_version:'hash',preset_version:'preset-hash',changes:[
