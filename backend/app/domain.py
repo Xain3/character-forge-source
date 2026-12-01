@@ -18,6 +18,10 @@ DEFAULT_INSTRUCTIONS = 'Preserve the identity of the referenced subject across v
 class Strict(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
+class DeveloperSamplesToggleIn(Strict):
+    action: Literal['seed', 'remove']
+    expected_version: str
+
 class PrimitivePresetIn(Strict):
     title: str = Field(min_length=1, max_length=120)
     prompt: str = Field(min_length=1, max_length=20000)

@@ -7,6 +7,84 @@ import {App} from './main';
 import diagnosticsI18n from './diagnosticsI18n';
 afterEach(()=>{cleanup();vi.unstubAllGlobals();window.localStorage.clear();});
 describe('character workspace',()=>{
+ it('shows the sample-character toggle only in developer mode and refreshes the library after seeding',async()=>{
+  const requests:{url:string;method?:string}[]=[];
+  let seeded=false;
+  vi.stubGlobal('confirm',vi.fn(()=>true));
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options:any={})=>{
+   requests.push({url,method:options.method});
+   const data=url==='/api/developer/sample-characters/toggle'?(seeded=!seeded,{seeded,count:seeded?10:0,changed:10,total:10,project_ids:seeded?['p']:[],version:seeded?'seeded':'empty'}):url==='/api/developer/sample-characters'?{seeded,count:seeded?10:0,total:10,project_ids:seeded?['p']:[],version:seeded?'seeded':'empty'}:url==='/api/settings'?{instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:true}:url==='/api/presets'?{}:[];
+   return {ok:true,json:async()=>data};
+  }));
+  render(<App developerMode/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Open developer tools'}));
+  const seed=await screen.findByRole('button',{name:'Seed 10 sample characters'});
+  fireEvent.click(seed);
+  await screen.findByText('Added 10 sample characters.');
+  expect(requests).toContainEqual({url:'/api/developer/sample-characters/toggle',method:'POST'});
+  expect(requests.some(request=>request.url==='/api/projects')).toBe(true);
+
+  fireEvent.click(await screen.findByRole('button',{name:'Permanently remove 10 seeded sample characters'}));
+  await screen.findByText('Permanently removed 10 sample characters.');
+  await screen.findByRole('button',{name:'Seed 10 sample characters'});
+
+  fireEvent.click(screen.getByRole('button',{name:'Close dialog'}));
+  fireEvent.click(screen.getByRole('button',{name:'Settings'}));
+  await screen.findByRole('heading',{name:'Studio settings'});
+  expect(screen.queryByText('Sample characters')).not.toBeInTheDocument();
+
+  cleanup();
+  render(<App/>);
+  expect(screen.queryByRole('button',{name:'Open developer tools'})).not.toBeInTheDocument();
+ });
+ it('keeps focus in developer tools and restores it on close',async()=>{
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>({ok:true,json:async()=>url==='/api/developer/sample-characters'?{seeded:false,count:0,total:10,project_ids:[],version:'empty'}:url==='/api/settings'?{instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:false}:url==='/api/presets'?{}:[]})));
+  render(<App developerMode/>);
+  const trigger=screen.getByRole('button',{name:'Open developer tools'});
+  trigger.focus();fireEvent.click(trigger);
+  const close=screen.getByRole('button',{name:'Close dialog'});
+  const seed=await screen.findByRole('button',{name:'Seed 10 sample characters'});
+  expect(close).toHaveFocus();
+  fireEvent.keyDown(document,{key:'Tab',shiftKey:true});expect(seed).toHaveFocus();
+  fireEvent.keyDown(document,{key:'Tab'});expect(close).toHaveFocus();
+  fireEvent.keyDown(document,{key:'Escape'});expect(trigger).toHaveFocus();
+ });
+ it('checks a sample layout draft before removing the active character',async()=>{
+  const id='developer-sample-test';let exists=true;const requests:string[]=[];
+  const detail={id:'basic',name:'Basic',builtin:true,card_count:0,revision:1,cards:[],revisions:[{revision:1,cards:[]}]};
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options:any={})=>{
+   if(options.method==='POST')requests.push(url);
+   let data:any={};
+   if(url==='/api/developer/sample-characters')data={seeded:true,count:1,total:10,project_ids:[id],version:'one'};
+   else if(url==='/api/developer/sample-characters/toggle'){exists=false;data={seeded:false,count:0,total:10,project_ids:[],version:'empty',changed:1};}
+   else if(url==='/api/projects')data=exists?[{id,name:'Sample'}]:[];
+   else if(url==='/api/projects/'+id)data={id,name:'Sample',instructions:'',cards:[],assets:[],runs:[]};
+   else if(url==='/api/card-templates')data=[detail];
+   else if(url==='/api/card-templates/basic')data=detail;
+   else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:true};
+   else if(url==='/api/workflows'||url==='/api/providers'||url==='/api/saved-cards')data=[];
+   return {ok:true,json:async()=>data};
+  }));
+  const confirm=vi.spyOn(window,'confirm').mockReturnValueOnce(true).mockReturnValueOnce(false).mockReturnValue(true);
+  render(<App developerMode/>);
+  await screen.findByRole('heading',{name:'Sample'});
+  fireEvent.click(screen.getByRole('button',{name:'Layout templates'}));
+  fireEvent.click(await screen.findByRole('button',{name:'New blank draft'}));
+  fireEvent.change(screen.getByLabelText('Draft name'),{target:{value:'Unsaved'}});
+  fireEvent.click(screen.getByRole('button',{name:'Open developer tools'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Permanently remove 1 seeded sample character'}));
+  await waitFor(()=>expect(confirm).toHaveBeenCalledWith('Discard unsaved draft changes?'));
+  expect(requests).not.toContain('/api/developer/sample-characters/toggle');
+  fireEvent.click(screen.getByRole('button',{name:'Permanently remove 1 seeded sample character'}));
+  await screen.findByText('Permanently removed 1 sample character.');
+  expect(requests).toContain('/api/developer/sample-characters/toggle');
+  expect(screen.queryByRole('heading',{name:'Sample'})).not.toBeInTheDocument();
+  expect(confirm).toHaveBeenCalledTimes(4);
+  confirm.mockRestore();
+ });
  it.each([false,true])('shows the developer indicator only when enabled: %s',async(developerMode)=>{
   vi.stubGlobal('EventSource',class{close(){} onmessage:any});
   vi.stubGlobal('fetch',vi.fn(async(url:string)=>{

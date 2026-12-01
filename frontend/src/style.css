@@ -12,6 +12,7 @@
 .header-right{min-width:0}
 .header-right select.model-shortcut{width:calc(40ch + 40px);max-width:100%;margin:0;font-size:.75rem}
 .mode-indicator{font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;color:#f0c36d;border:1px solid #8b7651;border-radius:4px;padding:6px 9px;white-space:nowrap}
+.developer-menu{display:flex;align-items:center;gap:7px}.developer-tools-trigger{color:#f0c36d}.developer-tools-trigger:hover{color:#ffe0a0}.modal.developer-tools{width:min(540px,100%)}
 .refs-heading{margin-bottom:20px}
 .template-controls{margin:20px 0}
 .template-controls form{margin-top:24px}
