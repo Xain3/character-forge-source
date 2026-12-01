@@ -1,5 +1,6 @@
 import asyncio
 import io
+import hashlib
 import json
 import os
 import re
@@ -87,16 +88,22 @@ def developer_sample_asset_path(name):
         raise HTTPException(500, 'A developer sample character references an invalid asset path.')
     return path
 
+def developer_sample_state(projects):
+    ordered = sorted(projects, key=lambda row: row.id)
+    version = hashlib.sha256(json.dumps([(row.id, row.created.isoformat()) for row in ordered]).encode()).hexdigest()
+    return {'project_ids': [row.id for row in ordered], 'version': version}
+
 @app.get('/api/developer/sample-characters')
 def developer_sample_status(request: Request):
     require_developer_mode(request)
     ids = set(developer_sample_ids(developer_sample_definitions()))
     with Session() as s:
-        count = sum(row.kind == 'project' and row.id in ids for row in s.query(Record).filter(Record.id.in_(ids)).all())
-    return {'seeded': count > 0, 'count': count, 'total': len(ids)}
+        projects = [row for row in s.query(Record).filter(Record.id.in_(ids)).all() if row.kind == 'project']
+        state = developer_sample_state(projects)
+    return {'seeded': bool(projects), 'count': len(projects), 'total': len(ids), **state}
 
 @app.post('/api/developer/sample-characters/toggle')
-def toggle_developer_samples(request: Request):
+def toggle_developer_samples(request: Request, body: DeveloperSamplesToggleIn):
     require_developer_mode(request)
     samples = developer_sample_definitions()
     ids = developer_sample_ids(samples)
@@ -112,7 +119,9 @@ def toggle_developer_samples(request: Request):
                 raise HTTPException(409, 'A developer sample character ID is already in use.')
             if row is not None:
                 projects.append(row)
-        if projects:
+        if body.expected_version != developer_sample_state(projects)['version'] or (body.action == 'seed') == bool(projects):
+            raise HTTPException(409, 'Sample characters changed. Close and reopen Developer tools, then try again.')
+        if body.action == 'remove':
             project_ids = {row.id for row in projects}
             children = s.query(Record).filter(Record.project_id.in_(project_ids)).all()
             runs = [row for row in children if row.kind == 'run']
@@ -139,11 +148,14 @@ def toggle_developer_samples(request: Request):
                 mark_project_edited(s, project.id)
                 for card in sample['cards']:
                     s.add(Record(kind='card', project_id=project.id, body=CardIn.model_validate(card).model_dump()))
+            s.flush()
+            projects = [s.get(Record, id) for id in ids]
+        state = developer_sample_state(projects if seeded else [])
     for path in files:
         path.unlink(missing_ok=True)
     count = len(samples) if seeded else 0
     changed = len(samples) if seeded else removed_count
-    return {'seeded': seeded, 'count': count, 'changed': changed, 'total': len(samples)}
+    return {'seeded': seeded, 'count': count, 'changed': changed, 'total': len(samples), **state}
 
 @app.get('/api/presets')
 def presets(): return {item['id'][8:]: item['revisions'][-1]['preset']['prompt'] for item in builtin_presets.items()}

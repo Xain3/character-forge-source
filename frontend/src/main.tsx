@@ -27,6 +27,7 @@ import {ArchivedCards} from './ArchivedCards';
 import {PrimitivePresets, type PrimitivePreset, type PrimitivePresetContent} from './PrimitivePresets';
 import {PresetUpdate} from './PresetUpdate';
 import {DeveloperSamples} from './DeveloperSamples';
+import {DeveloperToolsDialog} from './DeveloperToolsDialog';
 import {retainCards, selectAllCards, selectCard, selectionState} from './cardSelection';
 import './style.css';
 import './button-interactions.css';
@@ -89,6 +90,7 @@ export function App({developerMode:initialDeveloperMode=false}:{developerMode?:b
  const {t}=useTranslation();
  const [developerMode,setDeveloperMode]=useState(initialDeveloperMode);
  const [developerToolsOpen,setDeveloperToolsOpen]=useState(false);
+ const [developerToolsPending,setDeveloperToolsPending]=useState(false);
  const [projects,setProjects]=useState<ProjectSummary[]>([]),[project,setProject]=useState<Project|null>(null),[presets,setPresets]=useState<Record<string,string>>({}),[workflows,setWorkflows]=useState<Workflow[]>([]);
  const [customPresets,setCustomPresets]=useState<PrimitivePreset[]>([]);
  const [presetCatalogReady,setPresetCatalogReady]=useState(false);
@@ -371,7 +373,7 @@ const preview=r&&cardShowsLivePreview(c,r)?r:undefined;return <article className
  </form>}
  {modal==='workflow'&&<WorkflowEditor busy={busy} onSave={body=>void act(async()=>{await api('/workflows','POST',body);setWorkflows(await api('/workflows'));setModal('settings');})}/>}
  </section></div>}
- {developerMode&&developerToolsOpen&&<div className="overlay"><section className="modal developer-tools" role="dialog" aria-modal="true" aria-label={t('workspace.developerTools.heading')}><div className="modal-heading"><h2>{t('workspace.developerTools.heading')}</h2><button className="icon" aria-label={t('workspace.closeDialog')} onClick={()=>setDeveloperToolsOpen(false)}><X/></button></div><DeveloperSamples api={api} onChanged={async()=>{characterRevision.current++;await refresh(activeProject.current||undefined);}}/></section></div>}
+ {developerMode&&developerToolsOpen&&<DeveloperToolsDialog pending={developerToolsPending} onClose={()=>setDeveloperToolsOpen(false)}><DeveloperSamples api={api} onPendingChange={setDeveloperToolsPending} onBeforeRemove={async ids=>{if(activeProject.current&&ids.includes(activeProject.current)){if(!leaveLayout())return false;await saveBeforeNavigation();}return true;}} onChanged={async removedIds=>{characterRevision.current++;if(activeProject.current&&removedIds.includes(activeProject.current))goHome(true);await refresh(activeProject.current||undefined);}}/></DeveloperToolsDialog>}
  {selectedExportEditor&&<CardExportOptionsDialog title={t('workspace.selectedExportOptionsForCards',{count:selectedExportEditor.ids.length,number:formatNumber(selectedExportEditor.ids.length)})} titleIsComplete options={selectedExportEditor.options} resetOptions={studioExportOptions} onRestoreFocus={selectedExportEditor.restoreFocus} onSave={async options=>{await applySelectedExportOptions(options,selectedExportEditor.ids,selectedExportEditor.baseVersions);setSelectedExportEditor(null);}} onClose={()=>setSelectedExportEditor(null)}/>}
  {cardExportEditor&&<CardExportOptionsDialog title={cardExportEditor.title} options={cardExportEditor.options} resetOptions={studioExportOptions} onSave={saveCardExportOptions} onClose={()=>setCardExportEditor(null)}/>}
  {finishing&&project&&<TokenEditor asset={finishing} frames={project.assets.filter(a=>a.role==='frame')} close={()=>setFinishing(null)} save={body=>void act(async()=>{await api('/assets/'+finishing.id+'/finish','POST',body);await refresh();setFinishing(null);setNotice(new InterfaceError('workspace.tokenSaved'));})} uploadFrame={f=>void act(()=>upload('frame',f))}/>}

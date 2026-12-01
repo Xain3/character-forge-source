@@ -2,11 +2,11 @@ import {useEffect, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {interfaceError, InterfaceError} from './i18n';
 
-type SampleStatus={seeded:boolean;count:number;total:number};
+type SampleStatus={seeded:boolean;count:number;total:number;project_ids:string[];version:string};
 type SampleToggleResult=SampleStatus&{changed:number};
 type Api=(path:string,method?:string,body?:unknown)=>Promise<SampleStatus|SampleToggleResult>;
 
-export function DeveloperSamples({api,onChanged}:{api:Api;onChanged:()=>Promise<void>}){
+export function DeveloperSamples({api,onBeforeRemove,onChanged,onPendingChange}:{api:Api;onBeforeRemove:(ids:string[])=>Promise<boolean>;onChanged:(removedIds:string[])=>Promise<void>;onPendingChange:(pending:boolean)=>void}){
  const {t}=useTranslation();
  const [status,setStatus]=useState<SampleStatus|null>(null);
  const [pending,setPending]=useState(false);
@@ -16,7 +16,7 @@ export function DeveloperSamples({api,onChanged}:{api:Api;onChanged:()=>Promise<
  useEffect(()=>{
   let current=true;
   void api('/developer/sample-characters').then(value=>{
-   if(typeof value.seeded!=='boolean'||!Number.isInteger(value.count)||!Number.isInteger(value.total))throw new InterfaceError('workspace.developerSamples.invalidStatus');
+   if(typeof value.seeded!=='boolean'||!Number.isInteger(value.count)||!Number.isInteger(value.total)||!Array.isArray(value.project_ids)||!value.project_ids.every(id=>typeof id==='string')||typeof value.version!=='string')throw new InterfaceError('workspace.developerSamples.invalidStatus');
    if(current)setStatus(value);
   }).catch(reason=>{if(current)setError(reason);});
   return()=>{current=false;};
@@ -25,15 +25,16 @@ export function DeveloperSamples({api,onChanged}:{api:Api;onChanged:()=>Promise<
  async function toggle(){
   if(!status)return;
   if(status.count&&!window.confirm(t('workspace.developerSamples.confirmRemove',{count:status.count})))return;
-  setPending(true);setError(null);setNotice('');
+  setPending(true);onPendingChange(true);setError(null);setNotice('');
   try{
-   const next=await api('/developer/sample-characters/toggle','POST');
-   if(typeof next.seeded!=='boolean'||!Number.isInteger(next.count)||!Number.isInteger(next.total)||!('changed'in next)||!Number.isInteger(next.changed))throw new InterfaceError('workspace.developerSamples.invalidStatus');
+   if(status.count&&!await onBeforeRemove(status.project_ids))return;
+   const next=await api('/developer/sample-characters/toggle','POST',{action:status.count?'remove':'seed',expected_version:status.version});
+   if(typeof next.seeded!=='boolean'||!Number.isInteger(next.count)||!Number.isInteger(next.total)||!Array.isArray(next.project_ids)||!next.project_ids.every(id=>typeof id==='string')||typeof next.version!=='string'||!('changed'in next)||!Number.isInteger(next.changed))throw new InterfaceError('workspace.developerSamples.invalidStatus');
    setStatus(next);
-   await onChanged();
+   await onChanged(next.seeded?[]:status.project_ids);
    setNotice(t(next.seeded?'workspace.developerSamples.seeded':'workspace.developerSamples.removed',{count:next.changed,number:next.changed}));
   }catch(reason){setError(reason);}
-  finally{setPending(false);}
+  finally{setPending(false);onPendingChange(false);}
  }
 
  return <section className="settings-info">
