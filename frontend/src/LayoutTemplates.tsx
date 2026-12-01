@@ -147,7 +147,7 @@ export function LayoutTemplates({project,busy,api,act,refresh,notify,showBoard,w
      <label>{t('components.layouts.exportOptions')}<textarea className="code" rows={3} value={card.exportText} onChange={e=>changeCard(card.id,{exportText:e.target.value})}/></label>
     </details>
    </article>)}
-   {(['blank','saved','character'] as const).map(kind=><button type="button" className="layout-add-card" key={kind} onClick={()=>{if(kind==='blank')setAddingBlank(true);else{setPicked([]);setPickedRevisions({});setPicker(kind);}}}><span aria-hidden="true">+</span><strong>{t(kind==='blank'?'components.layouts.addBlankCard':kind==='saved'?'components.layouts.addFromSaved':'components.layouts.addFromCharacter')}</strong></button>)}</div>
+   <div className="layout-add-actions">{(['character','saved','blank'] as const).map(kind=><button type="button" className="layout-add-card" key={kind} onClick={()=>{if(kind==='blank')setAddingBlank(true);else{setPicked([]);setPickedRevisions({});setPicker(kind);}}}><span aria-hidden="true">+</span><strong>{t(kind==='blank'?'components.layouts.addBlankCard':kind==='saved'?'components.layouts.addFromSaved':'components.layouts.addFromCharacter')}</strong></button>)}</div></div>
    {picker&&<section aria-label={t(picker==='saved'?'components.layouts.selectSaved':'components.layouts.selectCharacter')}>
     <h4>{t(picker==='saved'?'components.layouts.selectSaved':'components.layouts.selectCharacter')}</h4>
     <p>{t('components.layouts.selectedCount',{count:picked.length,number:formatNumber(picked.length)})}</p>
