@@ -45,6 +45,61 @@ async function french(){
 }
 
 describe('workspace interface localization',()=>{
+ it('waits for the preset catalog before creating a card',async()=>{
+  workspace();const fetchMock=vi.mocked(globalThis.fetch),original=fetchMock.getMockImplementation()!;
+  let release!:(response:Response)=>void;
+  const pending=new Promise<Response>(resolve=>{release=resolve;});
+  fetchMock.mockImplementation((input,init)=>String(input)==='/api/primitive-presets?include_archived=true'?pending:original(input,init));
+  render(<App/>);await screen.findByRole('heading',{name:'User {{character}}'});
+  const add=screen.getByRole('button',{name:/Add a generation card/i});expect(add).toBeDisabled();
+  await act(async()=>{release({ok:true,json:async()=>[{id:'builtin:Pose',builtin:true,archived:false,revision:2,preset:{title:'Updated Pose',prompt:'Updated prompt'},revisions:[{revision:2,preset:{title:'Updated Pose',prompt:'Updated prompt'}}]}]} as Response);});
+  await waitFor(()=>expect(add).toBeEnabled());fireEvent.click(add);
+  expect(within(screen.getByRole('dialog',{name:'Create a new card'})).getByLabelText('Message prompt')).toHaveValue('Updated prompt');
+ });
+ it('does not replace a newer catalog response with an older one',async()=>{
+  workspace();const fetchMock=vi.mocked(globalThis.fetch),original=fetchMock.getMockImplementation()!;
+  let release!:(response:Response)=>void,calls=0;
+  const pending=new Promise<Response>(resolve=>{release=resolve;});
+  const catalog=(revision:number)=>({ok:true,json:async()=>[{id:'builtin:Pose',builtin:true,archived:false,revision,preset:{title:'Pose',prompt:'Version '+revision},revisions:[{revision,preset:{title:'Pose',prompt:'Version '+revision}}]}]} as Response);
+  fetchMock.mockImplementation((input,init)=>String(input)==='/api/primitive-presets?include_archived=true'?(++calls===1?pending:Promise.resolve(catalog(2))):original(input,init));
+  render(<App/>);await screen.findByRole('heading',{name:'User {{character}}'});
+  fireEvent.focus(window);await waitFor(()=>expect(screen.getByRole('button',{name:/Add a generation card/i})).toBeEnabled());
+  await act(async()=>{release(catalog(1));});
+  fireEvent.click(screen.getByRole('button',{name:/Add a generation card/i}));
+  expect(within(screen.getByRole('dialog',{name:'Create a new card'})).getByLabelText('Message prompt')).toHaveValue('Version 2');
+ });
+ it('does not create cards from an unavailable preset catalog',async()=>{
+  workspace();const fetchMock=vi.mocked(globalThis.fetch),original=fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation((input,init)=>String(input)==='/api/primitive-presets?include_archived=true'?Promise.reject(new TypeError('offline')):original(input,init));
+  render(<App/>);await screen.findByRole('heading',{name:'User {{character}}'});
+  await waitFor(()=>expect(screen.getByRole('alert')).toBeInTheDocument());
+  expect(screen.getByRole('button',{name:/Add a generation card/i})).toBeDisabled();
+ });
+ it('starts a new card from the current built-in revision after a rename',async()=>{
+  const {requests}=workspace(undefined,[{id:'builtin:Pose',builtin:true,archived:false,revision:2,preset:{title:'Updated Pose',prompt:'Updated prompt'},revisions:[{revision:2,preset:{title:'Updated Pose',prompt:'Updated prompt'}}]}]);
+  render(<App/>);await screen.findByRole('heading',{name:'User {{character}}'});
+  fireEvent.click(screen.getByRole('button',{name:/Add a generation card/i}));
+  const dialog=screen.getByRole('dialog',{name:'Create a new card'});
+  await within(dialog).findByRole('option',{name:'Updated Pose'});
+  expect(within(dialog).getByLabelText('Message prompt')).toHaveValue('Updated prompt');
+  fireEvent.click(within(dialog).getByRole('button',{name:'Save card'}));
+  await waitFor(()=>expect(requests.find(request=>request.url==='/api/projects/p/cards')?.body).toMatchObject({title:'Updated Pose',prompt:'Updated prompt',preset_source:{preset_id:'builtin:Pose',revision:2}}));
+ });
+ it('duplicates a configured card and confirms before replacing its draft from another preset',async()=>{
+  const {requests}=workspace();const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
+  render(<App/>);await screen.findByRole('heading',{name:'User {{character}}'});
+  fireEvent.click(screen.getByRole('button',{name:'Options for User {{title}}'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'Duplicate card'}));
+  const dialog=screen.getByRole('dialog',{name:'Create a new card'});
+  expect(within(dialog).getByLabelText('Message prompt')).toHaveValue('User {{prompt}}');
+  fireEvent.change(within(dialog).getByLabelText('Start from a preset'),{target:{value:'Equipment'}});
+  expect(confirm).toHaveBeenCalled();expect(within(dialog).getByLabelText('Message prompt')).toHaveValue('User {{prompt}}');
+  confirm.mockReturnValue(true);fireEvent.change(within(dialog).getByLabelText('Start from a preset'),{target:{value:'Equipment'}});
+  expect(within(dialog).getByLabelText('Message prompt')).toHaveValue('Original equipment prompt');
+  fireEvent.click(within(dialog).getByRole('button',{name:'Save card'}));
+  await waitFor(()=>expect(requests.find(request=>request.url==='/api/projects/p/cards')).toBeDefined());
+  expect(requests.find(request=>request.url==='/api/projects/p/cards')?.body).toMatchObject({title:'Equipment',preset_source:{preset_id:'builtin:Equipment',revision:1}});
+ });
  it('opens preset management from settings and protects a draft when closing',async()=>{
   workspace();const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
   render(<App/>);await screen.findByRole('heading',{name:'User {{character}}'});
@@ -59,7 +114,7 @@ describe('workspace interface localization',()=>{
   expect(screen.queryByRole('dialog',{name:'Manage card presets'})).not.toBeInTheDocument();
  });
  it('creates a card from a custom preset with model defaults and individual overrides',async()=>{
-  const {requests}=workspace(undefined,[{id:'custom-1',builtin:false,archived:false,revision:2,preset:{title:'My preset',prompt:'My prompt',provider:'openai',model_override:'model',parameters:{custom:'provider {{option}}'}}}]);
+  const {requests}=workspace(undefined,[{id:'custom-1',builtin:false,archived:false,revision:2,preset:{title:'My preset',prompt:'My prompt',provider:'openai',model_override:'model',parameters:{custom:'provider {{option}}'},tags:['portrait'],export_options:{format:'png'}}}]);
   render(<App/>);
   await screen.findByRole('heading',{name:'User {{character}}'});
   fireEvent.click(screen.getByRole('button',{name:/Add a generation card/i}));
@@ -69,7 +124,7 @@ describe('workspace interface localization',()=>{
   expect(within(dialog).getByLabelText('Message prompt')).toHaveValue('My prompt');
   fireEvent.click(within(dialog).getByRole('button',{name:'Save card'}));
   await waitFor(()=>expect(requests.find(request=>request.url==='/api/projects/p/cards')).toBeDefined());
-  expect(requests.find(request=>request.url==='/api/projects/p/cards')?.body).toMatchObject({title:'My preset',prompt:'My prompt',model_override:'model',parameters:{quality:'medium',custom:'provider {{option}}'},preset_source:{preset_id:'custom-1',revision:2}});
+  expect(requests.find(request=>request.url==='/api/projects/p/cards')?.body).toMatchObject({title:'My preset',prompt:'My prompt',model_override:'model',parameters:{quality:'medium',custom:'provider {{option}}'},tags:['portrait'],export_options:{format:'png',quality:90},preset_source:{preset_id:'custom-1',revision:2}});
  });
  it('protects edited drafts when selecting a different starting preset',async()=>{
   workspace();

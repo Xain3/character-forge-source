@@ -1,0 +1,108 @@
+{
+  "presets": [
+    {
+      "id": "builtin:Pose",
+      "archived": false,
+      "revisions": [
+        {
+          "revision": 1,
+          "preset": {
+            "title": "Pose",
+            "prompt": "Show the same character in a dynamic action pose. Preserve identity, anatomy, proportions, and signature details. Adapt naturally to non-humanoid anatomy."
+          }
+        }
+      ]
+    },
+    {
+      "id": "builtin:Expression",
+      "archived": false,
+      "revisions": [
+        {
+          "revision": 1,
+          "preset": {
+            "title": "Expression",
+            "prompt": "Create an expressive close-up of the same subject. Convey fierce determination while preserving the subject’s identity and anatomy."
+          }
+        }
+      ]
+    },
+    {
+      "id": "builtin:Equipment",
+      "archived": false,
+      "revisions": [
+        {
+          "revision": 1,
+          "preset": {
+            "title": "Equipment",
+            "prompt": "Show the same character wearing travel gear and carrying a new weapon appropriate to their anatomy. Preserve identity and artistic style."
+          }
+        }
+      ]
+    },
+    {
+      "id": "builtin:Transformation",
+      "archived": false,
+      "revisions": [
+        {
+          "revision": 1,
+          "preset": {
+            "title": "Transformation",
+            "prompt": "Depict an undead version of the same subject. Preserve recognizable anatomy and signature features."
+          }
+        }
+      ]
+    },
+    {
+      "id": "builtin:Portrait",
+      "archived": false,
+      "revisions": [
+        {
+          "revision": 1,
+          "preset": {
+            "title": "Portrait",
+            "prompt": "Create a polished character portrait suitable for a tabletop role-playing game. Keep the entire face and distinctive features visible."
+          }
+        }
+      ]
+    },
+    {
+      "id": "builtin:Framed token",
+      "archived": false,
+      "revisions": [
+        {
+          "revision": 1,
+          "preset": {
+            "title": "Framed token",
+            "prompt": "Create centered character art for a circular VTT token. Keep important features within the central circle; use a transparent background."
+          }
+        }
+      ]
+    },
+    {
+      "id": "builtin:Top-down token",
+      "archived": false,
+      "revisions": [
+        {
+          "revision": 1,
+          "preset": {
+            "title": "Top-down token",
+            "prompt": "Create a directly overhead, orthographic full-body VTT token. Show the subject’s natural anatomy and equipment. Transparent background, no ground shadow."
+          }
+        }
+      ]
+    },
+    {
+      "id": "builtin:Miniature",
+      "archived": false,
+      "revisions": [
+        {
+          "revision": 1,
+          "preset": {
+            "title": "Miniature",
+            "prompt": "Render the subject as a beautifully painted tabletop miniature, with a readable silhouette and clear equipment. This is 2D artwork."
+          }
+        }
+      ]
+    }
+  ]
+}

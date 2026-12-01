@@ -33,8 +33,11 @@ describe('primitive preset management',()=>{
   fireEvent.click(within(custom).getByRole('button',{name:'Duplicate'}));
   expect(screen.getByLabelText('Preset prompt')).toHaveValue('Old prompt');
   fireEvent.change(screen.getByLabelText('Preset title'),{target:{value:'Copy'}});
+  fireEvent.click(screen.getByText('Other card settings'));
+  fireEvent.change(screen.getByLabelText('Preset tags (one per line)'),{target:{value:'portrait\narmor'}});
+  fireEvent.change(screen.getByLabelText('Export options (JSON object, optional)'),{target:{value:'{"format":"png"}'}});
   fireEvent.click(screen.getByRole('button',{name:'Create preset'}));
-  await waitFor(()=>expect(props.api).toHaveBeenCalledWith('/primitive-presets','POST',{title:'Copy',prompt:'Old prompt'}));
+  await waitFor(()=>expect(props.api).toHaveBeenCalledWith('/primitive-presets','POST',{title:'Copy',prompt:'Old prompt',tags:['portrait','armor'],export_options:{format:'png'}}));
   expect(await screen.findByRole('heading',{name:'Copy'})).toBeInTheDocument();
  });
 
@@ -81,5 +84,67 @@ describe('primitive preset management',()=>{
   confirm.mockReturnValue(true);
   fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
   expect(screen.queryByLabelText('Preset prompt')).not.toBeInTheDocument();
+ });
+
+ it('guards developer changes to the repository-owned catalog and sends explicit confirmation',async()=>{
+  const props=fixture();
+  const builtin:PrimitivePreset={id:'builtin:Pose',builtin:true,archived:false,catalog_hash:'hash',catalog_writable:true,revision:1,preset:{title:'Pose',prompt:'Pose prompt'},revisions:[{revision:1,preset:{title:'Pose',prompt:'Pose prompt'}}]};
+  const api=vi.fn(async(_path:string,method='GET')=>method==='GET'?[builtin]:{});
+  const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
+  render(<PrimitivePresets {...props} api={api} developerMode/>);
+  const item=(await screen.findByText('Pose prompt')).closest('article')!;
+  fireEvent.click(within(item).getByRole('button',{name:'Edit latest'}));
+  fireEvent.change(screen.getByLabelText('Preset prompt'),{target:{value:'New prompt'}});
+  fireEvent.click(screen.getByText('Compatibility reset proposals'));
+  fireEvent.click(screen.getByRole('button',{name:'Add compatibility reset'}));
+  fireEvent.change(screen.getByLabelText('Setting to reset'),{target:{value:'parameter'}});
+  fireEvent.change(screen.getByLabelText('Parameter name'),{target:{value:'quality'}});
+  fireEvent.change(screen.getByLabelText('Why is this reset needed?'),{target:{value:'Incompatible'}});
+  fireEvent.click(screen.getByRole('button',{name:'Save new revision'}));
+  expect(confirm).toHaveBeenCalled();expect(api).not.toHaveBeenCalledWith(expect.anything(),'PUT',expect.anything());
+  confirm.mockReturnValue(true);fireEvent.click(screen.getByRole('button',{name:'Save new revision'}));
+  await waitFor(()=>expect(api).toHaveBeenCalledWith('/primitive-presets/builtin%3APose','PUT',expect.objectContaining({catalog_hash:'hash',confirmed:true,base_revision:1,reset_proposals:[{setting:'parameter:quality',reason:'Incompatible',action:'inherit'}]})));
+ });
+
+ it('promotes only after confirmation and blocks controls when the checkout is unavailable',async()=>{
+  const props=fixture();
+  const builtin:PrimitivePreset={id:'builtin:Pose',builtin:true,archived:false,catalog_hash:'hash',catalog_writable:true,revision:1,preset:{title:'Pose',prompt:'Pose prompt'},revisions:[{revision:1,preset:{title:'Pose',prompt:'Pose prompt'}}]};
+  const custom:PrimitivePreset={id:'c',builtin:false,archived:false,revision:2,preset:{title:'Custom',prompt:'Custom prompt'},revisions:[{revision:2,preset:{title:'Custom',prompt:'Custom prompt'}}]};
+  const api=vi.fn(async(_path:string,method='GET')=>method==='GET'?[builtin,custom]:{});
+  const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
+  const {rerender}=render(<PrimitivePresets {...props} api={api} developerMode/>);
+  const item=(await screen.findByText('Custom prompt')).closest('article')!;
+  fireEvent.click(within(item).getByRole('button',{name:'Promote latest to built-in'}));
+  expect(api).not.toHaveBeenCalledWith(expect.anything(),'POST',expect.anything());
+  confirm.mockReturnValue(true);fireEvent.click(within(item).getByRole('button',{name:'Promote latest to built-in'}));
+  await waitFor(()=>expect(api).toHaveBeenCalledWith('/primitive-presets/c/promote','POST',{catalog_hash:'hash',confirmed:true,source_revision:2}));
+  builtin.catalog_writable=false;rerender(<PrimitivePresets {...props} api={api} developerMode/>);
+  expect(screen.getByText(/source checkout or catalog is missing or read-only/)).toBeInTheDocument();
+  expect(within(screen.getByText('Pose prompt').closest('article')!).getByRole('button',{name:'Edit latest'})).toBeDisabled();
+ });
+
+ it('requires confirmation before permanently cleaning an archived custom preset',async()=>{
+  const props=fixture();const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
+  const archived:PrimitivePreset={id:'c',builtin:false,archived:true,edit_version:'version',revision:1,preset:{title:'Archived',prompt:'Prompt'},revisions:[{revision:1,preset:{title:'Archived',prompt:'Prompt'}}]};
+  const api=vi.fn(async(_path:string,method='GET')=>method==='GET'?[archived]:{});
+  render(<PrimitivePresets {...props} api={api}/>);await screen.findByLabelText('Show archived presets');
+  await waitFor(()=>expect(api).toHaveBeenCalled());fireEvent.click(screen.getByLabelText('Show archived presets'));
+  fireEvent.click(await screen.findByRole('button',{name:'Permanently clean up'}));
+  expect(api).not.toHaveBeenCalledWith(expect.anything(),'POST',expect.anything());
+  confirm.mockReturnValue(true);fireEvent.click(screen.getByRole('button',{name:'Permanently clean up'}));
+  await waitFor(()=>expect(api).toHaveBeenCalledWith('/primitive-presets/c/cleanup','POST',{base_version:'version',confirmed:true}));
+ });
+
+ it('chooses ComfyUI for imported workflows and rejects an explicit OpenAI mismatch',async()=>{
+  const props=fixture();render(<PrimitivePresets {...props} workflows={[{id:'wf',name:'Workflow A'}]}/>);
+  await screen.findByText('Pose prompt');fireEvent.click(screen.getByRole('button',{name:'Create preset'}));
+  fireEvent.change(screen.getByLabelText('Preset title'),{target:{value:'Workflow'}});
+  fireEvent.change(screen.getByLabelText('Preset prompt'),{target:{value:'Prompt'}});
+  fireEvent.change(screen.getByLabelText('Imported workflow (optional)'),{target:{value:'wf'}});
+  expect(screen.getByLabelText('Provider override')).toHaveValue('comfyui');
+  fireEvent.change(screen.getByLabelText('Provider override'),{target:{value:'openai'}});
+  fireEvent.click(screen.getByRole('button',{name:'Create preset'}));
+  expect(screen.getByRole('alert')).toHaveTextContent('requires the ComfyUI provider');
+  expect(screen.getByLabelText('Imported workflow (optional)')).toHaveValue('wf');
  });
 });

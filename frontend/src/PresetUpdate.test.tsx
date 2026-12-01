@@ -10,7 +10,7 @@ afterEach(()=>{cleanup();vi.restoreAllMocks();});
 
 it('keeps conflicts and removed settings unless the user explicitly selects a replacement',async()=>{
  const preset:PrimitivePreset={id:'p',builtin:false,archived:false,revision:3,preset:{title:'New',prompt:'New prompt'},revisions:[]};
- const api=vi.fn(async(_path:string,method?:string)=>method==='POST'?{}:{title:'My card',source_revision:1,target_revision:3,base_version:'hash',changes:[
+ const api=vi.fn(async(_path:string,method?:string)=>method==='POST'?{}:{title:'My card',source_revision:1,target_revision:3,base_version:'hash',preset_version:'preset-hash',changes:[
   {key:'field:title',previous_specified:true,previous:'Old',current_specified:true,current:'Old',proposed_specified:true,proposed:'New',removed:false,conflict:false,default_apply:true},
   {key:'field:prompt',previous_specified:true,previous:'Old prompt',current_specified:true,current:'Mine',proposed_specified:true,proposed:'New prompt',removed:false,conflict:true,default_apply:false},
   {key:'parameter:size',previous_specified:true,previous:'auto',current_specified:true,current:'auto',proposed_specified:false,proposed:null,removed:true,conflict:false,default_apply:false},
@@ -25,13 +25,13 @@ it('keeps conflicts and removed settings unless the user explicitly selects a re
  expect(within(dialog).queryByLabelText('Use proposed Parameter: size')).not.toBeInTheDocument();
  fireEvent.click(within(dialog).getByLabelText('Use proposed Prompt'));
  fireEvent.click(within(dialog).getByRole('button',{name:'Apply selected changes'}));
- await waitFor(()=>expect(api).toHaveBeenCalledWith('/preset-updates/card/c','POST',{base_version:'hash',target_revision:3,selected:['field:title','field:prompt']}));
+ await waitFor(()=>expect(api).toHaveBeenCalledWith('/preset-updates/card/c','POST',{base_version:'hash',preset_version:'preset-hash',target_revision:3,selected:['field:title','field:prompt']}));
  expect(onApplied).toHaveBeenCalled();
 });
 
 it('keeps the review open after a stale update and lets the user reload',async()=>{
  const preset:PrimitivePreset={id:'p',builtin:false,archived:false,revision:2,preset:{title:'New',prompt:'New'},revisions:[]};
- const api=vi.fn(async(_path:string,method?:string)=>{if(method==='POST')throw new Error('This card changed.');return {title:'Card',source_revision:1,target_revision:2,base_version:'hash',changes:[]};});
+ const api=vi.fn(async(_path:string,method?:string)=>{if(method==='POST')throw new Error('This card changed.');return {title:'Card',source_revision:1,target_revision:2,base_version:'hash',preset_version:'preset-hash',changes:[]};});
  render(<PresetUpdate card={{title:'Card',preset_source:{preset_id:'p',revision:1}}} kind="saved" targetId="s" presets={[preset]} api={api} onApplied={async()=>{}}/>);
  fireEvent.click(screen.getByRole('button',{name:'Review preset update for Card'}));
  const dialog=await screen.findByRole('dialog');
@@ -41,4 +41,25 @@ it('keeps the review open after a stale update and lets the user reload',async()
  expect(within(dialog).getByRole('button',{name:'Apply selected changes'})).toBeDisabled();
  fireEvent.click(within(dialog).getByRole('button',{name:'Review again'}));
  await waitFor(()=>expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument());
+});
+
+it('requires explicit selection and confirmation for a skipped compatibility reset',async()=>{
+ const preset:PrimitivePreset={id:'p',builtin:false,archived:false,revision:3,preset:{title:'New',prompt:'New'},revisions:[]};
+ const api=vi.fn(async(_path:string,method?:string)=>method==='POST'?{}:{title:'Card',source_revision:1,target_revision:3,base_version:'hash',preset_version:'preset-hash',changes:[
+  {key:'parameter:quality',setting:'parameter:quality',previous_specified:true,previous:'low',current_specified:true,current:'high',proposed_specified:true,proposed:'medium',removed:false,conflict:true,default_apply:false},
+  {key:'reset:2:0',setting:'parameter:quality',previous_specified:true,previous:'low',current_specified:true,current:'high',proposed_specified:true,proposed:null,removed:false,conflict:true,default_apply:false,reset:true,inherit:true,reason:'Old model is incompatible',reset_revision:2},
+ ]});
+ const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
+ render(<PresetUpdate card={{title:'Card',preset_source:{preset_id:'p',revision:1}}} kind="card" targetId="c" presets={[preset]} api={api} onApplied={async()=>{}}/>);
+ fireEvent.click(screen.getByRole('button',{name:'Review preset update for Card'}));
+ const dialog=await screen.findByRole('dialog');
+ await within(dialog).findByText(/Old model is incompatible/);
+ const regular=within(dialog).getByLabelText('Use proposed Parameter: quality');
+ const reset=within(dialog).getByLabelText('Apply revision 2 compatibility reset for Parameter: quality');
+ expect(reset).not.toBeChecked();fireEvent.click(regular);fireEvent.click(reset);expect(regular).not.toBeChecked();
+ expect(within(dialog).getByText('Inherited default')).toBeInTheDocument();
+ fireEvent.click(within(dialog).getByRole('button',{name:'Apply selected changes'}));
+ expect(confirm).toHaveBeenCalled();expect(api).not.toHaveBeenCalledWith(expect.anything(),'POST',expect.anything());
+ confirm.mockReturnValue(true);fireEvent.click(within(dialog).getByRole('button',{name:'Apply selected changes'}));
+ await waitFor(()=>expect(api).toHaveBeenCalledWith('/preset-updates/card/c','POST',{base_version:'hash',preset_version:'preset-hash',target_revision:3,selected:['reset:2:0'],confirm_resets:true}));
 });

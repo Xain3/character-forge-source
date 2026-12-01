@@ -211,7 +211,7 @@
     "characterNamePlaceholder": "E.g. Thalia, the dusk ranger",
     "createCharacter": "Create character",
     "startPreset": "Start from a preset",
-    "replacePresetDraft": "Replace the draft title, prompt, and generation settings with {{title}}?\n\n{{prompt}}",
+    "replacePresetDraft": "Replace the draft content and settings with {{title}}?\n\n{{prompt}}",
     "cardTitle": "Card title",
     "messagePrompt": "Message prompt",
     "baseThisOn": "Base this on",
@@ -417,6 +417,11 @@
       "portrait": "1024x1536",
       "tokenPng": "PNG",
       "tokenWebp": "WebP"
-    }
+    },
+    "originalPresetVersion": "Original preset, version {{number}}",
+    "originalNoPreset": "Original card (no preset)",
+    "originalPresetArchived": "This preset is archived. Restore it or choose another preset before creating the copy.",
+    "builtinPresetGroup": "Built-in presets",
+    "customPresetGroup": "Custom presets"
   }
 }
