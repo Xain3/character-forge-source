@@ -42,6 +42,8 @@ describe('layout template manager',()=>{
   render(<LayoutTemplates {...props} api={api}/>);
   fireEvent.click(await screen.findByRole('button',{name:'Custom (2 cards)'}));
   expect(await screen.findByText('Uses output from First')).toBeInTheDocument();
+  expect(screen.getByRole('option',{name:'2'})).toBeInTheDocument();
+  expect(screen.queryByRole('option',{name:'Revision 2'})).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Inspect revision'),{target:{value:'1'}});
   expect(screen.queryByText('Uses output from First')).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Inspect revision'),{target:{value:'2'}});

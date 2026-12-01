@@ -82,6 +82,9 @@ describe('saved card editing',()=>{
   const api=vi.fn(async()=>({...source,card:current,revisions:[{revision:1,card:historical},{revision:2,card:current}]}));
   setup({api,card:{...original,parent_id:null},settingsContext:{defaultModel:'m',models:[{id:'m',label:'Model',parameters:{n:{type:'integer'}}}],workflows:[]}});
   await screen.findByText('Using revision 1 · Latest revision 2');
+  expect(screen.getByRole('option',{name:'1'})).toBeInTheDocument();
+  expect(screen.getByRole('option',{name:'2 (latest)'})).toBeInTheDocument();
+  expect(screen.queryByRole('option',{name:'Revision 2 (latest)'})).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Saved revision'),{target:{value:'2'}});
   fireEvent.click(screen.getByRole('button',{name:'Load revision into draft'}));
   expect((screen.getByLabelText('Tags (comma separated)') as HTMLInputElement).value).toBe('later');
