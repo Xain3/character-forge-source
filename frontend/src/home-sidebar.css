@@ -1,5 +1,7 @@
 .shell:has(.sidebar-collapsed) aside{width:60px;padding:20px 8px;align-items:center}
-.shell:has(.sidebar-collapsed) aside>.side-bottom{display:none}
+.shell:has(.sidebar-collapsed) aside>.side-bottom{display:flex;width:100%;align-items:center}
+.shell:has(.sidebar-collapsed) .sidebar-footer-note,.shell:has(.sidebar-collapsed) .trash-link span{display:none}
+.shell:has(.sidebar-collapsed) .trash-link{justify-content:center}
 .shell:has(.sidebar-collapsed) aside>.side-head{width:100%;justify-content:flex-end}
 .shell:has(.sidebar-collapsed) .side-head-title,.shell:has(.sidebar-collapsed) .side-head-actions>:not(.sidebar-toggle){display:none}
 .shell:has(.sidebar-collapsed) .side-head-actions{width:100%;justify-content:flex-end}
@@ -12,5 +14,10 @@
 @media(max-width:720px){
  .shell:has(.sidebar-collapsed) aside{width:100%;padding:6px 12px;align-items:flex-start}
  .shell:has(.sidebar-collapsed) .project-list{width:100%}
+ aside>.side-bottom{display:flex;align-items:flex-start;margin-top:0;padding-top:0}
+ aside .sidebar-footer-note{display:none}
+ .shell:has(.sidebar-collapsed) aside>.side-bottom{align-items:flex-start}
+ .shell:has(.sidebar-collapsed) .trash-link{justify-content:flex-start}
+ .shell:has(.sidebar-collapsed) .trash-link span{display:inline}
  aside .project-list .library-view-all{margin-left:auto}
 }

@@ -450,3 +450,18 @@ it('cancels pending startup navigation when home gallery View all is clicked dur
  expect(screen.queryByRole('heading',{name:'Alpha'})).toBeNull();
 });
 
+
+it('expands a collapsed home sidebar when showing recent characters and resets when collapsed',async()=>{
+ setup();render(<App/>);await screen.findByRole('heading',{name:'Alpha'});
+ fireEvent.click(screen.getByRole('link',{name:'Character Forge home'}));
+ const aside=screen.getByRole('complementary');
+ const recent=within(aside).getByRole('button',{name:'Show recent characters (2)',hidden:true});
+ expect(within(aside).getByRole('button',{name:'Expand sidebar'}).getAttribute('aria-expanded')).toBe('false');
+ fireEvent.click(recent);
+ expect(within(aside).getByRole('button',{name:'Collapse sidebar'}).getAttribute('aria-expanded')).toBe('true');
+ expect(recent.getAttribute('aria-expanded')).toBe('true');
+ expect(within(aside).getByRole('button',{name:'A Alpha'})).toBeTruthy();
+ fireEvent.click(within(aside).getByRole('button',{name:'Collapse sidebar'}));
+ await waitFor(()=>expect(recent.getAttribute('aria-expanded')).toBe('false'));
+ expect(within(aside).queryByRole('button',{name:'A Alpha'})).toBeNull();
+});
