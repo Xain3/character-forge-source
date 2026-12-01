@@ -28,6 +28,8 @@ describe('primitive preset management',()=>{
   expect(within(builtIn).getByText('Built-in · read-only')).toBeInTheDocument();
   expect(within(builtIn).queryByRole('button',{name:'Archive'})).not.toBeInTheDocument();
   const custom=screen.getByText('New prompt').closest('article')!;
+  expect(within(custom).getByRole('option',{name:'2'})).toBeInTheDocument();
+  expect(within(custom).queryByRole('option',{name:'Revision 2'})).not.toBeInTheDocument();
   fireEvent.change(within(custom).getByLabelText('Inspect revision'),{target:{value:'1'}});
   expect(within(custom).getByText('Old prompt')).toBeInTheDocument();
   fireEvent.click(within(custom).getByRole('button',{name:'Duplicate'}));
@@ -57,7 +59,7 @@ describe('primitive preset management',()=>{
   expect(screen.getByLabelText('Parameters (JSON object, optional)')).toHaveValue('{"steps":30}');
   fireEvent.click(screen.getByRole('button',{name:'Save new revision'}));
   await waitFor(()=>expect(props.api).toHaveBeenCalledWith('/primitive-presets/one','PUT',expect.objectContaining({base_revision:2,workflow_id:'missing-workflow',parameters:{steps:30}})));
-  expect(await screen.findByText('Revision 3')).toBeInTheDocument();
+  expect(await screen.findByText('3')).toBeInTheDocument();
  });
 
  it('confirms archive, filters archived presets and restores them',async()=>{
