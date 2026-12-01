@@ -22,6 +22,7 @@ run: ## Start the worker only
 build: ## Build frontend, migrate, start the API only
 	$(STUDIO) $(DEVELOPER_MODE_FLAG)
 
+
 start: ## Migrate and start API + worker (existing frontend build)
 	$(STUDIO) $(DEVELOPER_MODE_FLAG) --with-worker --skip-build
 
@@ -34,6 +35,12 @@ stop: ## Stop this checkout's processes
 clean-start: ## Stop all processes and start fresh
 	$(MAKE) stop
 	$(MAKE) start-build
+
+dev: ## Start the development environment (API + worker with frontend build)
+	$(MAKE) start-build DEVELOPER_MODE=true
+
+dev-no-build: ## Start the development environment without building the frontend
+	$(MAKE) start DEVELOPER_MODE=true
 
 # Test
 test: ## Run tests: all by default; ARGS="--backend", "--frontend" or file paths
