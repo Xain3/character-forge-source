@@ -80,7 +80,11 @@
       "addCharacterToTemplate": "Add character cards to template",
       "selectTemplateCards": "Select cards to add to character",
       "confirmApply": "Add to character",
-      "confirmHistoricalEdit": "This draft is based on an older revision. Saving it as a new revision may omit later changes. Continue?"
+      "confirmHistoricalEdit": "This draft is based on an older revision. Saving it as a new revision may omit later changes. Continue?",
+      "filterCards": "Filter cards",
+      "noSavedCards": "There are no saved cards to add.",
+      "noCharacterCards": "This character has no cards to add.",
+      "noMatchingCards": "No cards match the filter."
     },
     "savedCards": {
       "heading": "Saved cards",
