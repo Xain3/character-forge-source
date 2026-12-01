@@ -95,7 +95,7 @@ describe('layout template manager',()=>{
   await screen.findByLabelText('Inspect revision');
   fireEvent.change(screen.getByLabelText('Inspect revision'),{target:{value:'1'}});
   fireEvent.click(screen.getByRole('button',{name:'Select template cards for character'}));
-  const picker=screen.getByRole('region',{name:'Select cards to add to character'});
+  const picker=screen.getByRole('dialog',{name:'Select cards to add to character'});
   fireEvent.click(within(picker).getByLabelText('Earlier parent'));
   expect(within(picker).getByRole('alert')).toHaveTextContent('parent is not selected');
   fireEvent.click(within(picker).getByRole('button',{name:'Add to character'}));
@@ -147,6 +147,22 @@ describe('layout template manager',()=>{
   fireEvent.click(within(editor).getByRole('button',{name:'Add from character'}));
   expect(within(editor).getByText('0 cards selected')).toBeInTheDocument();
   expect(within(editor).getByLabelText('Source')).not.toBeChecked();
+ });
+ it('opens template additions from the destination menu and closes the character dialog with Escape',async()=>{
+  const basic={id:'basic',name:'Basic',builtin:true,card_count:1,revision:1,cards:[card('a','Basic card')],revisions:[{revision:1,cards:[card('a','Basic card')]}]};
+  const api=vi.fn(async(path:string)=>path==='/card-templates'?[basic]:path==='/card-templates/basic'?basic:[]);
+  render(<LayoutTemplates {...props} api={api}/>);
+  const apply=await screen.findByRole('button',{name:'Select template cards for character'});
+  await waitFor(()=>expect(apply).toBeEnabled());
+  apply.focus();fireEvent.click(apply);
+  const dialog=screen.getByRole('dialog',{name:'Select cards to add to character'});
+  expect(within(dialog).getByLabelText('Basic card')).toHaveFocus();
+  fireEvent.keyDown(dialog,{key:'Escape'});
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(apply).toHaveFocus();
+  fireEvent.click(screen.getByText('Add cards'));
+  fireEvent.click(screen.getByRole('button',{name:'Blank new card'}));
+  expect(await screen.findByRole('dialog')).toBeInTheDocument();
  });
  it('copies Basic as new, protects dirty drafts when applying, and validates JSON',async()=>{
   const basic={id:'basic',name:'Basic',builtin:true,card_count:1,revision:1,cards:[card('a','Basic card')],revisions:[{revision:1,cards:[card('a','Basic card')]}]};
