@@ -11,7 +11,9 @@ Examples:
 """
 
 import argparse
+import platform
 import shlex
+import shutil
 import subprocess
 import sys
 from collections import defaultdict
@@ -62,7 +64,9 @@ def backend_command(files: list[Path]) -> list[str] | None:
         if matches:
             targets.extend(str(m) for m in matches)
         else:
-            print(f"No dedicated backend tests for {file}; running the full backend suite.")
+            print(
+                f"No dedicated backend tests for {file}; running the full backend suite."
+            )
             return [PYTHON, "-m", "pytest", "-q"]
     return [PYTHON, "-m", "pytest", "-q", *dict.fromkeys(targets)] if targets else None
 
@@ -89,7 +93,9 @@ def plan(files: list[Path]) -> list[tuple[str, list[str], Path]]:
         elif ext in FRONTEND_EXTENSIONS:
             frontend_files += group
         else:
-            print(f"Skipping unsupported file type {ext or '(none)'}: {', '.join(map(str, group))}")
+            print(
+                f"Skipping unsupported file type {ext or '(none)'}: {', '.join(map(str, group))}"
+            )
     if backend_files:
         command = backend_command(backend_files)
         if command:
@@ -100,7 +106,9 @@ def plan(files: list[Path]) -> list[tuple[str, list[str], Path]]:
 
 
 def with_extra_args(
-    steps: list[tuple[str, list[str], Path]], pytest_args: list[str], vitest_args: list[str]
+    steps: list[tuple[str, list[str], Path]],
+    pytest_args: list[str],
+    vitest_args: list[str],
 ) -> list[tuple[str, list[str], Path]]:
     result = []
     for name, command, cwd in steps:
@@ -138,11 +146,50 @@ def parse_args(parser: argparse.ArgumentParser, argv: list[str]) -> argparse.Nam
     return parser.parse_args(normalized)
 
 
+def check_frontend_tools(command: list[str]) -> bool:
+    runner = shutil.which(command[0])
+    node = shutil.which("node")
+    is_wsl = (
+        sys.platform.startswith("linux") and "microsoft" in platform.release().lower()
+    )
+    windows_runner = (
+        is_wsl
+        and runner
+        and (
+            Path(runner).suffix.lower() in {".exe", ".cmd", ".bat"}
+            or (Path(runner).parent / "node.exe").is_file()
+        )
+    )
+    if runner and node and not windows_runner:
+        return True
+
+    if windows_runner:
+        print(
+            f"Frontend tests cannot use Windows {command[0]} in WSL: {runner}",
+            file=sys.stderr,
+        )
+    elif not runner:
+        print(f"Frontend tests require {command[0]} on PATH.", file=sys.stderr)
+    else:
+        print("Frontend tests require Node.js on PATH.", file=sys.stderr)
+    print(
+        "Install or activate Node.js 20.19+ in this shell, then retry. "
+        'For nvm: export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"; '
+        '. "$NVM_DIR/nvm.sh"; nvm use 20.19.6 '
+        "(or another installed compatible version).",
+        file=sys.stderr,
+    )
+    return False
+
+
 def run(steps: list[tuple[str, list[str], Path]]) -> int:
     failed = []
     for name, command, cwd in steps:
         print(f"\n==> {name}: {' '.join(command)}", flush=True)
-        if subprocess.run(command, cwd=cwd).returncode != 0:
+        if name == "frontend" and not check_frontend_tools(command):
+            failed.append(name)
+            continue
+        if subprocess.run(command, check=False, cwd=cwd).returncode != 0:
             failed.append(name)
     if failed:
         print(f"\nFailed: {', '.join(failed)}")
@@ -152,12 +199,30 @@ def run(steps: list[tuple[str, list[str], Path]]) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run frontend and backend tests.")
-    parser.add_argument("-a", "--all", action="store_true", help="run backend and frontend suites")
-    parser.add_argument("--backend", action="store_true", help="run the full backend suite")
-    parser.add_argument("--frontend", action="store_true", help="run the full frontend suite")
-    parser.add_argument("files", nargs="*", metavar="FILE", help="run tests for specific files")
-    parser.add_argument("--pytest-args", default="", metavar="ARGS", help='extra pytest arguments, e.g. "-k name -x"')
-    parser.add_argument("--vitest-args", default="", metavar="ARGS", help='extra vitest arguments, e.g. "-t name"')
+    parser.add_argument(
+        "-a", "--all", action="store_true", help="run backend and frontend suites"
+    )
+    parser.add_argument(
+        "--backend", action="store_true", help="run the full backend suite"
+    )
+    parser.add_argument(
+        "--frontend", action="store_true", help="run the full frontend suite"
+    )
+    parser.add_argument(
+        "files", nargs="*", metavar="FILE", help="run tests for specific files"
+    )
+    parser.add_argument(
+        "--pytest-args",
+        default="",
+        metavar="ARGS",
+        help='extra pytest arguments, e.g. "-k name -x"',
+    )
+    parser.add_argument(
+        "--vitest-args",
+        default="",
+        metavar="ARGS",
+        help='extra vitest arguments, e.g. "-t name"',
+    )
     args = parse_args(parser, sys.argv[1:] if argv is None else argv)
     if not (args.all or args.backend or args.frontend or args.files):
         args.all = True
@@ -173,7 +238,11 @@ def main(argv: list[str] | None = None) -> int:
         if missing:
             parser.error(f"files not found: {', '.join(missing)}")
         steps += plan(files)
-    return run(with_extra_args(steps, shlex.split(args.pytest_args), shlex.split(args.vitest_args)))
+    return run(
+        with_extra_args(
+            steps, shlex.split(args.pytest_args), shlex.split(args.vitest_args)
+        )
+    )
 
 
 if __name__ == "__main__":
