@@ -46,6 +46,29 @@ def new_card(client, project, **kwargs):
     return client.post(f'/api/projects/{project}/cards', json={'title': 'Pose', **kwargs}).json()['id']
 
 
+def test_open_history_is_explicit_shared_and_not_copied(studio):
+    client, _, _ = studio
+    project = new_project(client)
+    original = client.get(f'/api/projects/{project}').json()
+    assert 'last_opened_at' not in original
+    client.patch(f'/api/projects/{project}/name', json={'name': 'Renamed'})
+    edited = client.get(f'/api/projects/{project}').json()
+    assert 'last_opened_at' not in edited
+
+    opened = client.post(f'/api/projects/{project}/open').json()
+    assert opened['last_opened_at']
+    assert opened['last_edited_at'] == edited['last_edited_at']
+    assert client.get('/api/projects').json()[0]['last_opened_at'] == opened['last_opened_at']
+    assert client.get(f'/api/projects/{project}').json()['last_opened_at'] == opened['last_opened_at']
+    copy = client.post(f'/api/projects/{project}/duplicate', json={'name': 'Copy', 'include_references': False}).json()
+    assert 'last_opened_at' not in copy
+    assert client.delete(f'/api/projects/{project}').status_code == 200
+    assert client.post(f'/api/projects/{project}/open').status_code == 404
+    restored = client.post(f'/api/projects/{project}/restore').json()
+    assert restored['last_opened_at'] == opened['last_opened_at']
+    assert client.post('/api/projects/missing/open').status_code == 404
+
+
 def image():
     data = io.BytesIO()
     Image.new('RGBA', (8, 8), 'red').save(data, format='PNG')

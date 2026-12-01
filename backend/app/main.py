@@ -374,6 +374,7 @@ def duplicate_project(id: str, body: DuplicateProjectIn):
             project_body = deepcopy(source.body)
             project_body.pop('trashed_at', None)
             project_body.pop('last_edited_at', None)
+            project_body.pop('last_opened_at', None)
             project_body['name'] = body.name
             project = Record(id=uuid4().hex, kind='project', body=project_body)
             s.add(project)
@@ -424,6 +425,16 @@ def restore_project(id: str):
             raise HTTPException(404, 'project not found')
         project.body = {k: v for k, v in project.body.items() if k != 'trashed_at'}
         return serialize(project)
+@app.post('/api/projects/{id}/open')
+def record_project_open(id: str):
+    # Reads and edits are not opens. Keep this explicit so background refreshes
+    # cannot change the shared library's ordering.
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        project = get(s, id, 'project')
+        project.body = {**project.body, 'last_opened_at': datetime.now(timezone.utc).isoformat()}
+        return serialize(project)
+
 @app.get('/api/projects/{id}')
 def project(id: str):
     with Session() as s:
