@@ -388,6 +388,15 @@ describe('character workspace',()=>{
   await screen.findByRole('heading',{name:'Thalia'});
   fireEvent.click(screen.getByRole('link',{name:'Character Forge home'}));
   expect(screen.getByRole('heading',{name:/One character/})).toBeTruthy();
+  expect(document.querySelector('.project-list')).toHaveClass('sidebar-collapsed');
+  expect(screen.queryByRole('button',{name:'T Thalia'})).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Expand sidebar'}));
+  fireEvent.click(screen.getByRole('button',{name:'T Thalia'}));
+  await screen.findByRole('heading',{name:'Thalia'});
+  fireEvent.click(screen.getByRole('link',{name:'Character Forge home'}));
+  expect(screen.getByRole('button',{name:'Expand sidebar'})).toBeInTheDocument();
+  expect(document.querySelector('.project-list')).toHaveClass('sidebar-collapsed');
+  fireEvent.click(screen.getByRole('button',{name:'Expand sidebar'}));
   fireEvent.click(screen.getByRole('button',{name:'T Thalia'}));
   await screen.findByRole('heading',{name:'Thalia'});
   fireEvent.click(screen.getByRole('button',{name:'Settings'}));
@@ -404,9 +413,10 @@ describe('character workspace',()=>{
   expect(settings).not.toHaveProperty('diagnostic_locale');
   first.unmount();
   render(<App/>);
-  await screen.findByRole('button',{name:'T Thalia'});
+  await screen.findByRole('button',{name:'Expand sidebar'});
   expect(screen.queryByRole('heading',{name:'Thalia'})).toBeNull();
   expect(screen.getByRole('heading',{name:/One character/})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Expand sidebar'}));
   fireEvent.click(screen.getByRole('button',{name:'T Thalia'}));
   await screen.findByRole('heading',{name:'Thalia'});
  });

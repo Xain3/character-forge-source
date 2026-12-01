@@ -18,6 +18,8 @@
     "settings": "Settings",
     "characterLibrary": "CHARACTER LIBRARY",
     "newCharacter": "New character",
+    "collapseSidebar": "Collapse sidebar",
+    "expandSidebar": "Expand sidebar",
     "characterMenu": "Actions for {{name}}",
     "characterCopyName": "{{name}} copy",
     "characterVariantUnavailable": "Character variants are not available yet.",

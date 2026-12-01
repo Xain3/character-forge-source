@@ -1,0 +1,11 @@
+.shell:has(.sidebar-collapsed) aside{width:60px;padding:20px 8px;align-items:center}
+.shell:has(.sidebar-collapsed) aside>.side-head,.shell:has(.sidebar-collapsed) aside>.side-bottom{display:none}
+.shell:has(.sidebar-collapsed) .project-list{width:100%;margin:0;display:flex;flex-direction:column;align-items:center;gap:0}
+.sidebar-toggle{align-self:flex-end;margin-bottom:4px}
+.sidebar-collapsed .sidebar-toggle{align-self:center;margin:0}
+.sidebar-collapsed .project-row{display:none}
+@media(max-width:720px){
+ .shell:has(.sidebar-collapsed) aside{width:100%;padding:6px 12px;align-items:flex-start}
+ .shell:has(.sidebar-collapsed) .project-list{width:100%}
+ .sidebar-collapsed .sidebar-toggle{align-self:flex-start}
+}
