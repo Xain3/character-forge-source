@@ -1,6 +1,28 @@
 {
   "workspace": {
     "developerMode": "Developer mode",
+    "developerTools": {
+      "heading": "Developer tools",
+      "open": "Open developer tools"
+    },
+    "developerSamples": {
+      "heading": "Sample characters",
+      "description": "Add 10 reusable sample characters with starter cards to this workspace. Running the command again permanently removes only these seeded characters and their project data.",
+      "loading": "Checking sample characters…",
+      "empty": "No seeded sample characters are currently in this workspace.",
+      "status_one": "{{number}} of {{total}} seeded sample characters is currently in this workspace.",
+      "status_other": "{{number}} of {{total}} seeded sample characters are currently in this workspace.",
+      "seed": "Seed {{total}} sample characters",
+      "remove_one": "Permanently remove {{number}} seeded sample character",
+      "remove_other": "Permanently remove {{number}} seeded sample characters",
+      "confirmRemove_one": "Permanently remove {{count}} seeded sample character and all of its project data? This cannot be undone.",
+      "confirmRemove_other": "Permanently remove {{count}} seeded sample characters and all of their project data? This cannot be undone.",
+      "seeded_one": "Added {{number}} sample character.",
+      "seeded_other": "Added {{number}} sample characters.",
+      "removed_one": "Permanently removed {{number}} sample character.",
+      "removed_other": "Permanently removed {{number}} sample characters.",
+      "invalidStatus": "The server returned an invalid sample-character status."
+    },
     "homeAria": "Character Forge home",
     "brandCharacter": "CHARACTER",
     "brandForge": "FORGE",

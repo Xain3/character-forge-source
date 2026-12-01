@@ -7,6 +7,37 @@ import {App} from './main';
 import diagnosticsI18n from './diagnosticsI18n';
 afterEach(()=>{cleanup();vi.unstubAllGlobals();window.localStorage.clear();});
 describe('character workspace',()=>{
+ it('shows the sample-character toggle only in developer mode and refreshes the library after seeding',async()=>{
+  const requests:{url:string;method?:string}[]=[];
+  let seeded=false;
+  vi.stubGlobal('confirm',vi.fn(()=>true));
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options:any={})=>{
+   requests.push({url,method:options.method});
+   const data=url==='/api/developer/sample-characters/toggle'?(seeded=!seeded,{seeded,count:seeded?10:0,changed:10,total:10}):url==='/api/developer/sample-characters'?{seeded,count:seeded?10:0,total:10}:url==='/api/settings'?{instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:true}:url==='/api/presets'?{}:[];
+   return {ok:true,json:async()=>data};
+  }));
+  render(<App developerMode/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Open developer tools'}));
+  const seed=await screen.findByRole('button',{name:'Seed 10 sample characters'});
+  fireEvent.click(seed);
+  await screen.findByText('Added 10 sample characters.');
+  expect(requests).toContainEqual({url:'/api/developer/sample-characters/toggle',method:'POST'});
+  expect(requests.some(request=>request.url==='/api/projects')).toBe(true);
+
+  fireEvent.click(await screen.findByRole('button',{name:'Permanently remove 10 seeded sample characters'}));
+  await screen.findByText('Permanently removed 10 sample characters.');
+  await screen.findByRole('button',{name:'Seed 10 sample characters'});
+
+  fireEvent.click(screen.getByRole('button',{name:'Close dialog'}));
+  fireEvent.click(screen.getByRole('button',{name:'Settings'}));
+  await screen.findByRole('heading',{name:'Studio settings'});
+  expect(screen.queryByText('Sample characters')).not.toBeInTheDocument();
+
+  cleanup();
+  render(<App/>);
+  expect(screen.queryByRole('button',{name:'Open developer tools'})).not.toBeInTheDocument();
+ });
  it.each([false,true])('shows the developer indicator only when enabled: %s',async(developerMode)=>{
   vi.stubGlobal('EventSource',class{close(){} onmessage:any});
   vi.stubGlobal('fetch',vi.fn(async(url:string)=>{

@@ -30,6 +30,10 @@ environment variables, which take precedence over `.env.local`. Values accept
 `true`/`false`, `yes`/`no`, `on`/`off`, or `1`/`0`. The interface displays a
 developer mode indicator when enabled by the backend; changing the mode requires
 restarting the backend.
+When enabled, the header's gold wrench opens Developer tools, which provide a
+toggle for seeding 10 reusable sample characters and permanently removing those
+seeded characters and their project data. Their original profiles and starter
+cards are stored in `backend/app/developer_sample_characters.json`.
 
 On Linux, run `make stop` from another terminal to stop this checkout's launcher, API, worker, and Vite frontend development server, including separately launched processes. It sends SIGTERM and waits up to 15 seconds; it reports a failure if a process does not exit. It only targets processes owned by the current user with the documented commands and working directories, not containers or unrelated processes. Do not start new instances while stopping. Stopping a worker can interrupt generation; a provider may continue processing or charge for an already submitted request.
 

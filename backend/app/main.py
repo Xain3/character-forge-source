@@ -63,6 +63,88 @@ def require_developer_mode(request: Request):
     if not request.app.state.developer_mode:
         raise HTTPException(status_code=403, detail='Developer mode is disabled.')
 
+DEVELOPER_SAMPLE_PREFIX = 'developer-sample-'
+
+def developer_sample_definitions():
+    with Path(__file__).with_name('developer_sample_characters.json').open(encoding='utf-8') as source:
+        samples = json.load(source)
+    if (not isinstance(samples, list) or len(samples) != 10
+            or any(not isinstance(item, dict) or not isinstance(item.get('id'), str)
+                   or not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', item['id']) for item in samples)
+            or len({item['id'] for item in samples}) != len(samples)):
+        raise HTTPException(500, 'The developer sample character catalog must contain exactly 10 entries.')
+    return samples
+
+def developer_sample_ids(samples):
+    return [DEVELOPER_SAMPLE_PREFIX + item['id'] for item in samples]
+
+def developer_sample_asset_path(name):
+    if not isinstance(name, str) or Path(name).name != name:
+        raise HTTPException(500, 'A developer sample character references an invalid asset path.')
+    asset_dir = DATA / 'assets'
+    path = asset_dir / name
+    if path.resolve().parent != asset_dir.resolve():
+        raise HTTPException(500, 'A developer sample character references an invalid asset path.')
+    return path
+
+@app.get('/api/developer/sample-characters')
+def developer_sample_status(request: Request):
+    require_developer_mode(request)
+    ids = set(developer_sample_ids(developer_sample_definitions()))
+    with Session() as s:
+        count = sum(row.kind == 'project' and row.id in ids for row in s.query(Record).filter(Record.id.in_(ids)).all())
+    return {'seeded': count > 0, 'count': count, 'total': len(ids)}
+
+@app.post('/api/developer/sample-characters/toggle')
+def toggle_developer_samples(request: Request):
+    require_developer_mode(request)
+    samples = developer_sample_definitions()
+    ids = developer_sample_ids(samples)
+    files = set()
+    removed_count = 0
+    seeded = False
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        projects = []
+        for id in ids:
+            row = s.get(Record, id, populate_existing=True)
+            if row is not None and row.kind != 'project':
+                raise HTTPException(409, 'A developer sample character ID is already in use.')
+            if row is not None:
+                projects.append(row)
+        if projects:
+            project_ids = {row.id for row in projects}
+            children = s.query(Record).filter(Record.project_id.in_(project_ids)).all()
+            runs = [row for row in children if row.kind == 'run']
+            if any(run.body.get('status') in ACTIVE or run.body.get('worker_in_flight') for run in runs):
+                raise HTTPException(409, 'Cancel or finish active runs before removing developer sample characters.')
+            for row in children:
+                if row.kind == 'asset' and row.body.get('path'):
+                    files.add(developer_sample_asset_path(row.body['path']))
+                elif row.kind == 'run' and row.body.get('preview'):
+                    files.add(developer_sample_asset_path(row.body['preview']))
+                s.delete(row)
+            for project in projects:
+                s.delete(project)
+            removed_count = len(projects)
+        else:
+            if len(set(ids)) != len(ids):
+                raise HTTPException(500, 'The developer sample character catalog contains duplicate IDs.')
+            seeded = True
+            for sample in samples:
+                project = Record(id=DEVELOPER_SAMPLE_PREFIX + sample['id'], kind='project',
+                                 body=ProjectIn(name=sample['name'], instructions=sample['instructions']).model_dump())
+                s.add(project)
+                s.flush()
+                mark_project_edited(s, project.id)
+                for card in sample['cards']:
+                    s.add(Record(kind='card', project_id=project.id, body=CardIn.model_validate(card).model_dump()))
+    for path in files:
+        path.unlink(missing_ok=True)
+    count = len(samples) if seeded else 0
+    changed = len(samples) if seeded else removed_count
+    return {'seeded': seeded, 'count': count, 'changed': changed, 'total': len(samples)}
+
 @app.get('/api/presets')
 def presets(): return {item['id'][8:]: item['revisions'][-1]['preset']['prompt'] for item in builtin_presets.items()}
 
