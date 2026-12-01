@@ -123,6 +123,7 @@ describe('card version controls',()=>{
   vi.stubGlobal('fetch',vi.fn(async(url:string,opts:{body?:string}={})=>{
    let data:unknown={};
    if(url==='/api/presets')data={};
+   else if(url==='/api/primitive-presets')data=[];
    else if(url==='/api/workflows'||url==='/api/providers')data=[];
    else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null};
    else if(url==='/api/projects')data=[{id:'p',name:'Hero'}];

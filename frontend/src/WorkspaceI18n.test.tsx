@@ -15,7 +15,7 @@ afterEach(async()=>{
  window.localStorage.clear();
 });
 
-function workspace(modelAlias?:string){
+function workspace(modelAlias?:string,customPresets:unknown[]=[]){
  const card={id:'c',title:'User {{title}}',prompt:'User {{prompt}}',provider:'openai',parameters:{quality:'medium'},workflow_id:null,parent_id:null};
  const snapshot={prompt:'Saved {{prompt}}',parameters:{quality:'medium'}};
  const project={id:'p',name:'User {{character}}',instructions:'User instructions',cards:[card],assets:[] as {id:string;role:string;name:string;path:string}[],runs:[{id:'r',card_id:'c',title:card.title,status:'completed',message:'Complete',outputs:[],selected:null,snapshot}]};
@@ -25,6 +25,7 @@ function workspace(modelAlias?:string){
   if(options.body&&typeof options.body==='string')requests.push({url,body:JSON.parse(options.body)});
   let data:unknown={};
   if(url==='/api/presets')data={Pose:'Original preset {{prompt}}',Equipment:'Original equipment prompt'};
+  else if(url==='/api/primitive-presets'||url==='/api/primitive-presets?include_archived=true')data=customPresets;
   else if(url==='/api/workflows')data=[];
   else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:true};
   else if(url==='/api/providers')data=[{id:'openai',name:'OpenAI Images',configured:true,default_model:'model',models:[{id:'model',label:'Model {{label}}',alias:modelAlias,catalogued:true,active:true,capabilities:{text_to_image:true,max_reference_images:1,output_formats:['png','webp']},parameters:{
@@ -44,6 +45,32 @@ async function french(){
 }
 
 describe('workspace interface localization',()=>{
+ it('opens preset management from settings and protects a draft when closing',async()=>{
+  workspace();const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
+  render(<App/>);await screen.findByRole('heading',{name:'User {{character}}'});
+  fireEvent.click(screen.getByRole('button',{name:'Settings'}));
+  fireEvent.click(within(screen.getByRole('dialog',{name:'Studio settings'})).getByRole('button',{name:'Manage card presets'}));
+  const manager=screen.getByRole('dialog',{name:'Manage card presets'});
+  fireEvent.click(within(manager).getByRole('button',{name:'Create preset'}));
+  fireEvent.change(within(manager).getByLabelText('Preset title'),{target:{value:'My draft'}});
+  fireEvent.click(within(manager).getByRole('button',{name:'Close dialog'}));
+  expect(confirm).toHaveBeenCalled();expect(within(manager).getByLabelText('Preset title')).toHaveValue('My draft');
+  confirm.mockReturnValue(true);fireEvent.click(within(manager).getByRole('button',{name:'Close dialog'}));
+  expect(screen.queryByRole('dialog',{name:'Manage card presets'})).not.toBeInTheDocument();
+ });
+ it('creates a card from a custom preset with model defaults and individual overrides',async()=>{
+  const {requests}=workspace(undefined,[{id:'custom-1',builtin:false,archived:false,revision:2,preset:{title:'My preset',prompt:'My prompt',provider:'openai',model_override:'model',parameters:{custom:'provider {{option}}'}}}]);
+  render(<App/>);
+  await screen.findByRole('heading',{name:'User {{character}}'});
+  fireEvent.click(screen.getByRole('button',{name:/Add a generation card/i}));
+  const dialog=screen.getByRole('dialog',{name:'Create a new card'});
+  await within(dialog).findByRole('option',{name:'My preset'});
+  fireEvent.change(within(dialog).getByLabelText('Start from a preset'),{target:{value:'custom:custom-1'}});
+  expect(within(dialog).getByLabelText('Message prompt')).toHaveValue('My prompt');
+  fireEvent.click(within(dialog).getByRole('button',{name:'Save card'}));
+  await waitFor(()=>expect(requests.find(request=>request.url==='/api/projects/p/cards')).toBeDefined());
+  expect(requests.find(request=>request.url==='/api/projects/p/cards')?.body).toMatchObject({title:'My preset',prompt:'My prompt',model_override:'model',parameters:{quality:'medium',custom:'provider {{option}}'},preset_source:{preset_id:'custom-1',revision:2}});
+ });
  it('protects edited drafts when selecting a different starting preset',async()=>{
   workspace();
   const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
