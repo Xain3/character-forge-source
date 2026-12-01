@@ -46,11 +46,11 @@ describe('layout template manager',()=>{
   expect(screen.queryByText('Uses output from First')).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Inspect revision'),{target:{value:'2'}});
   fireEvent.click(screen.getByRole('button',{name:'Edit layout'}));
-  await screen.findByRole('option',{name:'Saved'});
   const editor=screen.getByRole('region',{name:'Layout draft editor'});
   fireEvent.change(within(editor).getByLabelText('Draft name'),{target:{value:'Revised'}});
-  fireEvent.change(within(editor).getByLabelText('Saved card'),{target:{value:'s'}});
-  fireEvent.click(within(editor).getByRole('button',{name:'Add saved card to draft'}));
+  fireEvent.click(within(editor).getByRole('button',{name:'Add from saved'}));
+  fireEvent.click(within(editor).getByLabelText('Saved'));
+  fireEvent.click(within(editor).getByRole('button',{name:'Add to draft'}));
   const savedPosition=within(editor).getByLabelText('Position for Saved');
   fireEvent.change(savedPosition,{target:{value:'2'}});
   fireEvent.blur(savedPosition);
@@ -67,6 +67,24 @@ describe('layout template manager',()=>{
   expect(body.cards[1]).toMatchObject({parent_id:'a',provider:'comfyui',workflow_id:'workflow'});
   expect(body.cards[2].parent_id).toBe('a');
   expect(requests.some(r=>r.path.startsWith('/projects/'))).toBe(false);
+ });
+ it('stages selected character copies and preserves selected connections until save',async()=>{
+  const parent=card('p1','Parent'),child=card('p2','Child','p1');
+  const api=vi.fn(async(path:string,method?:string)=>path==='/card-templates'?[]:path==='/saved-cards?include_archived=true'?[]:method==='POST'?{id:'created'}:{});
+  render(<LayoutTemplates {...props} project={{id:'p',cards:[parent,child]}} api={api}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'New blank draft'}));
+  fireEvent.change(screen.getByLabelText('Draft name'),{target:{value:'My layout'}});
+  fireEvent.click(screen.getByRole('button',{name:'Add from character'}));
+  fireEvent.click(screen.getByLabelText('Child'));
+  expect(screen.getByRole('alert')).toHaveTextContent('parent is not selected');
+  fireEvent.click(screen.getByLabelText('Parent'));
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Add to draft'}));
+  expect(api.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(0);
+  fireEvent.click(screen.getByRole('button',{name:'Save as new template'}));
+  await waitFor(()=>expect(api).toHaveBeenCalledWith('/card-templates/drafts','POST',expect.objectContaining({create_saved_card_ids:expect.arrayContaining([expect.any(String),expect.any(String)])})));
+  const body=(api.mock.calls.find(call=>call[1]==='POST') as unknown as [string,string,{cards:{id:string;parent_id:string|null}[]}])[2];
+  expect(body.cards[1].parent_id).toBe(body.cards[0].id);
  });
  it('copies Basic as new, protects dirty drafts when applying, and validates JSON',async()=>{
   const basic={id:'basic',name:'Basic',builtin:true,card_count:1,revision:1,cards:[card('a','Basic card')],revisions:[{revision:1,cards:[card('a','Basic card')]}]};

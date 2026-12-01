@@ -801,12 +801,24 @@ def save_template_cards(id: str, body: TemplateSavedCardsIn):
         s.add_all(saved); s.flush()
         return [library.detail(card) for card in saved]
 
+def materialize_template_saved_cards(s, cards, ids):
+    selected = set(ids)
+    if len(selected) != len(ids) or not selected.issubset({card['id'] for card in cards}):
+        raise ValueError('Saved-card requests must identify unique draft cards.')
+    for card in cards:
+        if card['id'] in selected:
+            saved = Record(kind='saved_card', body={'card': library.content(card), 'connection_metadata': None})
+            s.add(saved)
+            s.flush()
+            card['saved_source'] = {'saved_card_id': saved.id, 'revision': 1}
+
 @app.post('/api/card-templates/drafts', status_code=201)
 def create_card_template_draft(body: TemplateDraftIn):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         cards = [card.model_dump(exclude_none=False) for card in body.cards]
         validate_graph(cards)
+        materialize_template_saved_cards(s, cards, body.create_saved_card_ids)
         validate_template_sources(s, cards)
         template = Record(kind='card_template', body={'name': body.name, 'cards': cards,
                                                        'revisions': [{'revision': 1, 'cards': deepcopy(cards)}]})
@@ -823,6 +835,7 @@ def update_card_template(id: str, body: TemplateUpdateIn):
             raise HTTPException(409, 'Template has changed. Reload it before saving.')
         cards = [card.model_dump(exclude_none=False) for card in body.cards]
         validate_graph(cards)
+        materialize_template_saved_cards(s, cards, body.create_saved_card_ids)
         validate_template_sources(s, cards)
         revisions.append({'revision': revisions[-1]['revision'] + 1, 'cards': deepcopy(cards)})
         template.body = {**template.body, 'name': body.name, 'cards': cards, 'revisions': revisions}
