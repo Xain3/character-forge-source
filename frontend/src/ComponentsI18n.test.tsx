@@ -48,6 +48,7 @@ describe('component interface localization',()=>{
   i18n.addResourceBundle('fr','translation',{components:{savedCards:{addFromCharacter:'Ajouter depuis le personnage',connection:'Métadonnées de {{title}} ; fournisseur : {{provider}}',confirmDelete:'Supprimer cette carte ?'}}},true,true);
   render(<SavedCards {...libraryProps} api={api}/>);
   await screen.findByRole('heading',{name:'<Hero>'});
+  expect(screen.getByText('Revision 1')).toBeInTheDocument();
   await changeLanguage('fr');
   expect(screen.getByRole('button',{name:'Ajouter depuis le personnage'})).toBeInTheDocument();
   expect(screen.getByText('Métadonnées de Parent {{title}} ; fournisseur : external {{provider}}')).toBeInTheDocument();
