@@ -193,6 +193,8 @@ In **Layout templates**, inspect a template's ordered cards and connections befo
 
 **Settings → Manage card presets** manages the starting points for new cards. Inspect or duplicate a built-in preset, create a custom one, or edit a custom preset to save a new revision. Archived custom presets are hidden from new-card choices and can be restored from the manager. Presets require a title and prompt; optional model, provider, workflow, and parameter settings override the applicable defaults when a card is created. Existing cards, saved cards, and layouts do not change when a preset is edited or archived. Saved cards are configured reusable snapshots, while layout templates are reusable sets of cards; neither is a preset.
 
+When a newer custom preset revision is available, **Preset update available** lets you review changes for the project card, saved card, or saved layout card. The review compares the original preset, current card, and latest preset per setting. It keeps independent edits and settings whose earlier inherited defaults are unknown unless you explicitly select a replacement. When the latest preset omits a setting, the card's value remains an override. Applying an update to a saved card or layout creates a new revision of that library item; updating a project card does not revise its saved-card source.
+
 Use the three-dot menu on an individual card to save it to Saved cards or delete it. Deletion requires confirmation and is blocked if another card still depends on it.
 
 Version history shows each version and attempted run's creation date and time in your local timezone. Failed and cancelled attempts are grouped in a collapsed section below the other runs.

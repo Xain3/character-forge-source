@@ -33,6 +33,11 @@ class PrimitivePresetIn(Strict):
 
 class PrimitivePresetRevisionIn(PrimitivePresetIn):
     base_revision: int = Field(ge=1, strict=True)
+
+class PresetUpdateIn(Strict):
+    base_version: str = Field(min_length=1)
+    target_revision: int = Field(ge=1, strict=True)
+    selected: list[str] = Field(max_length=1000)
 class ProjectIn(Strict):
     name: str = Field(min_length=1, max_length=120)
     instructions: str = ''

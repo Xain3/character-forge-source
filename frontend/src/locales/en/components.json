@@ -235,6 +235,32 @@
       "invalidParameters": "Parameters must be a JSON object or empty.",
       "discard": "Discard unsaved preset changes?",
       "confirmArchive": "Archive {{title}}? Existing cards will not change."
+    },
+    "presetUpdate": {
+      "available": "Preset update available",
+      "reviewFor": "Review preset update for {{title}}",
+      "heading": "Review preset update: {{title}}",
+      "versions": "Preset version {{from}} → {{to}}",
+      "explanation": "Choose which proposed values to apply. Your independent edits and settings with unknown defaults are kept unless you select a replacement.",
+      "previous": "Previous preset",
+      "current": "Current card",
+      "proposed": "Latest preset",
+      "unspecified": "Not specified",
+      "empty": "None",
+      "conflict": "This value may have been changed independently. Your current value is selected by default.",
+      "removed": "The latest preset no longer specifies this setting. The current value will be retained as an override.",
+      "useProposed": "Use proposed {{field}}",
+      "noChanges": "There are no configuration changes; applying records the latest preset version.",
+      "reload": "Review again",
+      "apply": "Apply selected changes",
+      "parameter": "Parameter: {{name}}",
+      "fields": {
+        "title": "Title",
+        "prompt": "Prompt",
+        "provider": "Provider",
+        "workflow_id": "Workflow",
+        "model_override": "Model"
+      }
     }
   }
 }

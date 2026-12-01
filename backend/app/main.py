@@ -21,7 +21,7 @@ from .image_export import ExportSettings, ImageExportError, ImageExportBusy, exp
 from .db import Session, Record, records, serialize, DATA, ROOT
 from .domain import *
 from .service import ACTIVE, get, settings, snapshot, submit, refresh_dependencies, mark_project_edited, managed_models, effective_openai_default, is_hidden_model, model_preferences
-from . import providers, saved_cards as library
+from . import providers, saved_cards as library, preset_updates
 from .model_catalog import get_catalog, parameter_definitions
 from .config import developer_mode_enabled, load_config
 
@@ -868,6 +868,49 @@ def template_detail(template):
 def editable_template(s, id):
     if id == 'basic': raise HTTPException(403, 'Basic is read-only.')
     return get(s, id, 'card_template')
+
+def preset_update_target(s, kind, id, card_id):
+    if kind == 'card':
+        row = get(s, id, 'card')
+        return row, row.body
+    if kind == 'saved':
+        row = get(s, id, 'saved_card')
+        if row.body.get('archived_at'): raise HTTPException(409, 'Restore the saved card before updating it.')
+        return row, row.body['card']
+    if kind == 'template':
+        row = editable_template(s, id)
+        card = next((item for item in row.body['cards'] if item['id'] == card_id), None)
+        if card is None: raise HTTPException(404, 'Template card not found.')
+        return row, card
+    raise HTTPException(404, 'Preset update target not found.')
+
+@app.get('/api/preset-updates/{kind}/{id}')
+def preview_preset_update(kind: str, id: str, card_id: str | None = None):
+    with Session() as s:
+        row, card = preset_update_target(s, kind, id, card_id)
+        return {**preset_updates.review(s, card), 'base_version': library.version(row.body), 'title': card['title']}
+
+@app.post('/api/preset-updates/{kind}/{id}')
+def apply_preset_update(kind: str, id: str, body: PresetUpdateIn, card_id: str | None = None):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        row, card = preset_update_target(s, kind, id, card_id)
+        if library.version(row.body) != body.base_version:
+            raise HTTPException(409, 'This card or its library changed. Review the update again.')
+        updated = preset_updates.apply(s, card, body.target_revision, body.selected)
+        if kind == 'card':
+            row.body = updated
+            mark_project_edited(s, row.project_id)
+            return serialize(row)
+        if kind == 'saved':
+            library.append(row, updated, row.body.get('connection_metadata'))
+            return library.detail(row)
+        cards = [updated if item['id'] == card_id else deepcopy(item) for item in row.body['cards']]
+        validate_graph(cards)
+        revisions = template_revisions(row)
+        revisions.append({'revision': revisions[-1]['revision'] + 1, 'cards': deepcopy(cards)})
+        row.body = {**row.body, 'cards': cards, 'revisions': revisions}
+        return template_detail(row)
 
 @app.get('/api/card-templates/{id}')
 def get_card_template(id: str):
