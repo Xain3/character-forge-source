@@ -148,6 +148,14 @@ describe('layout template manager',()=>{
   expect(within(editor).getByText('0 cards selected')).toBeInTheDocument();
   expect(within(editor).getByLabelText('Source')).not.toBeChecked();
  });
+ it('disables applying an empty template revision',async()=>{
+  const empty={id:'empty',name:'Empty',builtin:false,card_count:0,revision:1,cards:[],revisions:[{revision:1,cards:[]}]};
+  const api=vi.fn(async(path:string)=>path==='/card-templates'?[empty]:path==='/card-templates/empty'?empty:[]);
+  render(<LayoutTemplates {...props} api={api}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Empty (0 cards)'}));
+  const apply=await screen.findByRole('button',{name:'Select template cards for character'});
+  await waitFor(()=>expect(apply).toBeDisabled());
+ });
  it('opens template additions from the destination menu and closes the character dialog with Escape',async()=>{
   const basic={id:'basic',name:'Basic',builtin:true,card_count:1,revision:1,cards:[card('a','Basic card')],revisions:[{revision:1,cards:[card('a','Basic card')]}]};
   const api=vi.fn(async(path:string)=>path==='/card-templates'?[basic]:path==='/card-templates/basic'?basic:[]);
