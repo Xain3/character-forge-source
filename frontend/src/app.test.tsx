@@ -38,6 +38,42 @@ describe('character workspace',()=>{
   render(<App/>);
   expect(screen.queryByRole('button',{name:'Open developer tools'})).not.toBeInTheDocument();
  });
+ it('does not reuse opening history when developer samples are removed and reseeded',async()=>{
+  const id='developer-sample-test';let seeded=false,opened=false;
+  const status=()=>({seeded,count:seeded?1:0,total:10,project_ids:seeded?[id]:[],version:seeded?'seeded':'empty'});
+  vi.stubGlobal('confirm',vi.fn(()=>true));
+  vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+   let data:any=[];
+   if(url==='/api/frontend-config')data={developer_mode:true};
+   else if(url==='/api/settings')data={startup_page:'home',comfyui_url:'',openai_model:null,instructions:''};
+   else if(url==='/api/presets')data={};
+   else if(url==='/api/developer/sample-characters')data=status();
+   else if(url==='/api/developer/sample-characters/toggle'){seeded=!seeded;opened=false;data={...status(),changed:1};}
+   else if(url==='/api/projects')data=seeded?[{id,name:'Sample',...(opened?{last_opened_at:'2026-01-01T00:00:00Z'}:{})}]:[];
+   else if(url==='/api/projects/'+id+'/open'){opened=true;data={id,last_opened_at:'2026-01-01T00:00:00Z'};}
+   else if(url==='/api/projects/'+id)data={id,name:'Sample',instructions:'',cards:[],assets:[],runs:[]};
+   return {ok:true,json:async()=>data};
+  }));
+  render(<App developerMode/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Open developer tools'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Seed 10 sample characters'}));
+  await screen.findByText('Added 1 sample character.');
+  fireEvent.click(screen.getByRole('button',{name:'Close dialog'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Open Sample'}));
+  await screen.findByRole('heading',{name:'Sample'});
+  await waitFor(()=>expect(opened).toBe(true));
+  fireEvent.click(screen.getByRole('link',{name:'Character Forge home'}));
+  fireEvent.click(screen.getByRole('button',{name:'Open developer tools'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Permanently remove 1 seeded sample character'}));
+  await screen.findByText('Permanently removed 1 sample character.');
+  fireEvent.click(await screen.findByRole('button',{name:'Seed 10 sample characters'}));
+  await screen.findByText('Added 1 sample character.');
+  fireEvent.click(screen.getByRole('button',{name:'Close dialog'}));
+  fireEvent.click(screen.getByRole('button',{name:'Expand sidebar'}));
+  expect(within(screen.getByRole('complementary')).queryByRole('button',{name:'S Sample'})).not.toBeInTheDocument();
+  expect(screen.getByRole('button',{name:'Open Sample'})).toBeInTheDocument();
+ });
  it('keeps focus in developer tools and restores it on close',async()=>{
   vi.stubGlobal('EventSource',class{close(){} onmessage:any});
   vi.stubGlobal('fetch',vi.fn(async(url:string)=>({ok:true,json:async()=>url==='/api/developer/sample-characters'?{seeded:false,count:0,total:10,project_ids:[],version:'empty'}:url==='/api/settings'?{instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:false}:url==='/api/presets'?{}:[]})));
@@ -426,7 +462,7 @@ describe('character workspace',()=>{
   ['last_opened','deleted','First'],
  ])('selects the correct startup character for %s with remembered ID %s',async(startup_page,lastId,title)=>{
   window.localStorage.setItem('character-forge:last-character',lastId);
-  const projects=[{id:'first',name:'First',created:'2026-01-01',last_edited_at:'2026-11-23T12:00:00'},{id:'second',name:'Second',created:'2026-01-02',last_edited_at:'2026-11-22T12:00:00'}];
+  const projects=[{id:'first',name:'First',created:'2026-01-01',last_edited_at:'2026-11-23T12:00:00'},{id:'second',name:'Second',created:'2026-01-02',last_opened_at:'2026-11-20T12:00:00',last_edited_at:'2026-11-22T12:00:00'}];
   vi.stubGlobal('EventSource',class{close(){} onmessage:any});
   vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
    let data:any={};
@@ -434,6 +470,7 @@ describe('character workspace',()=>{
    else if(url==='/api/workflows'||url==='/api/providers')data=[];
    else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:true,startup_page};
    else if(url==='/api/projects')data=projects;
+   else if(url.endsWith('/open'))data={last_opened_at:'2026-11-24T12:00:00'};
    else if(url.startsWith('/api/projects/'))data={...projects.find(p=>url.endsWith('/'+p.id)),instructions:'',cards:[],assets:[],runs:[]};
    return {ok:true,json:async()=>data};
   }));
@@ -456,14 +493,24 @@ describe('character workspace',()=>{
    else if(url==='/api/workflows')data=[];
    else if(url==='/api/providers')data=[{id:'openai',configured:true,default_model:'flare',models:[{id:'flare',label:'Flare',catalogued:true,active:true,capabilities:{},parameters:{}}]}];
    else if(url==='/api/settings'){if(opts.method==='PUT')settings=JSON.parse(opts.body);data=settings;}
-   else if(url==='/api/projects')data=[{id:'p',name:'Thalia'}];
+   else if(url==='/api/projects')data=[{id:'p',name:'Thalia',last_opened_at:'2026-01-01'}];
    else if(url==='/api/projects/p')data={id:'p',name:'Thalia',instructions:'',cards:[],assets:[],runs:[]};
+   else if(url==='/api/projects/p/open')data={last_opened_at:'2026-01-01'};
    return {ok:true,json:async()=>data};
   }));
   const first=render(<App/>);
   await screen.findByRole('heading',{name:'Thalia'});
   fireEvent.click(screen.getByRole('link',{name:'Character Forge home'}));
   expect(screen.getByRole('heading',{name:/One character/})).toBeTruthy();
+  expect(document.querySelector('.project-list')).toHaveClass('sidebar-collapsed');
+  expect(screen.queryByRole('button',{name:'T Thalia'})).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Expand sidebar'}));
+  fireEvent.click(screen.getByRole('button',{name:'T Thalia'}));
+  await screen.findByRole('heading',{name:'Thalia'});
+  fireEvent.click(screen.getByRole('link',{name:'Character Forge home'}));
+  expect(screen.getByRole('button',{name:'Expand sidebar'})).toBeInTheDocument();
+  expect(document.querySelector('.project-list')).toHaveClass('sidebar-collapsed');
+  fireEvent.click(screen.getByRole('button',{name:'Expand sidebar'}));
   fireEvent.click(screen.getByRole('button',{name:'T Thalia'}));
   await screen.findByRole('heading',{name:'Thalia'});
   fireEvent.click(screen.getByRole('button',{name:'Settings'}));
@@ -480,9 +527,10 @@ describe('character workspace',()=>{
   expect(settings).not.toHaveProperty('diagnostic_locale');
   first.unmount();
   render(<App/>);
-  await screen.findByRole('button',{name:'T Thalia'});
+  await screen.findByRole('button',{name:'Expand sidebar'});
   expect(screen.queryByRole('heading',{name:'Thalia'})).toBeNull();
   expect(screen.getByRole('heading',{name:/One character/})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Expand sidebar'}));
   fireEvent.click(screen.getByRole('button',{name:'T Thalia'}));
   await screen.findByRole('heading',{name:'Thalia'});
  });
@@ -586,7 +634,7 @@ describe('character workspace',()=>{
    if(url==='/api/presets')data={};
    else if(url==='/api/workflows'||url==='/api/providers'||url==='/api/saved-cards')data=[];
    else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null};
-   else if(url==='/api/projects')data=[{id:'p',name:'Thalia'},{id:'q',name:'Other'}];
+   else if(url==='/api/projects')data=[{id:'p',name:'Thalia',last_opened_at:'2026-01-02'},{id:'q',name:'Other',last_opened_at:'2026-01-01'}];
    else if(url==='/api/projects/p')data={id:'p',name:'Thalia',instructions:'',cards:[],assets:[],runs:[]};
    else if(url==='/api/projects/q')data={id:'q',name:'Other',instructions:'',cards:[],assets:[],runs:[]};
    else if(url==='/api/card-templates')data=[detail];
@@ -604,6 +652,11 @@ describe('character workspace',()=>{
   await waitFor(()=>expect((screen.getByRole('button',{name:'New blank draft'}) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole('button',{name:'O Other'}));
   await waitFor(()=>expect(confirm).toHaveBeenCalledTimes(2));
+  expect(screen.getByRole('heading',{name:'Thalia'})).toBeTruthy();
+  expect((screen.getByLabelText('Draft name') as HTMLInputElement).value).toBe('Unsaved');
+  expect(vi.mocked(fetch).mock.calls.filter(([url])=>url==='/api/projects/q/open')).toHaveLength(0);
+  fireEvent.click(screen.getByRole('button',{name:'View all'}));
+  await waitFor(()=>expect(confirm).toHaveBeenCalledTimes(3));
   expect(screen.getByRole('heading',{name:'Thalia'})).toBeTruthy();
   expect((screen.getByLabelText('Draft name') as HTMLInputElement).value).toBe('Unsaved');
  });

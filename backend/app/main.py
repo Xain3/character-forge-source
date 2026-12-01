@@ -412,8 +412,31 @@ def projects():
     with Session() as s:
         sources = {row.id: row for row in records(s, 'saved_card')}
         cards = records(s, 'card')
-        return [{**serialize(p), 'saved_card_changes': library.changed_count([c.body for c in cards if c.project_id == p.id], sources)}
+        assets = records(s, 'asset')
+        return [{**serialize(p), 'cover_asset_id': character_cover(p, [a for a in assets if a.project_id == p.id]), 'saved_card_changes': library.changed_count([c.body for c in cards if c.project_id == p.id], sources)}
                 for p in records(s, 'project') if not p.body.get('trashed_at')]
+
+COVER_ASSET_ROLES = ('source', 'character', 'style', 'frame', 'output', 'finished')
+
+def cover_asset_available(asset):
+    return asset.body.get('role') in COVER_ASSET_ROLES and (DATA / 'assets' / asset.body.get('path', '')).is_file()
+
+def available_cover_assets(assets):
+    return [a for a in assets if cover_asset_available(a)]
+
+def character_cover(project, assets):
+    selected_id = project.body.get('cover_asset_id')
+    if selected_id:
+        selected = next((a for a in assets if a.id == selected_id), None)
+        if selected and cover_asset_available(selected):
+            return selected.id
+    for asset in sorted((a for a in assets if a.body.get('role') == 'character'), key=lambda a: (a.created, a.id)):
+        if cover_asset_available(asset):
+            return asset.id
+    for asset in sorted((a for a in assets if a.body.get('role') == 'output'), key=lambda a: (a.created, a.id), reverse=True):
+        if cover_asset_available(asset):
+            return asset.id
+    return None
 @app.get('/api/projects/trash')
 def trashed_projects():
     with Session() as s: return [serialize(p) for p in records(s, 'project') if p.body.get('trashed_at')]
@@ -468,6 +491,8 @@ def duplicate_project(id: str, body: DuplicateProjectIn):
             project_body = deepcopy(source.body)
             project_body.pop('trashed_at', None)
             project_body.pop('last_edited_at', None)
+            project_body.pop('last_opened_at', None)
+            project_body.pop('cover_asset_id', None)
             project_body['name'] = body.name
             project = Record(id=uuid4().hex, kind='project', body=project_body)
             s.add(project)
@@ -518,6 +543,38 @@ def restore_project(id: str):
             raise HTTPException(404, 'project not found')
         project.body = {k: v for k, v in project.body.items() if k != 'trashed_at'}
         return serialize(project)
+@app.post('/api/projects/{id}/open')
+def record_project_open(id: str):
+    # Reads and edits are not opens. Keep this explicit so background refreshes
+    # cannot change the shared library's ordering.
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        project = get(s, id, 'project')
+        project.body = {**project.body, 'last_opened_at': datetime.now(timezone.utc).isoformat()}
+        return serialize(project)
+
+@app.patch('/api/projects/{id}/cover')
+def set_character_cover(id: str, body: CharacterCoverIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        project = get(s, id, 'project')
+        if body.asset_id is not None:
+            asset = s.get(Record, body.asset_id)
+            if not asset or asset.kind != 'asset' or asset.project_id != id or asset.body.get('role') not in ('source', 'character', 'style', 'frame', 'output', 'finished') or not (DATA / 'assets' / asset.body.get('path', '')).is_file():
+                raise HTTPException(400, 'Choose an available character image.')
+        project.body = {**project.body, 'cover_asset_id': body.asset_id}
+        return {'cover_asset_id': body.asset_id}
+
+@app.get('/api/projects/{id}/cover-options')
+def character_cover_options(id: str):
+    with Session() as s:
+        project = get(s, id, 'project')
+        available = available_cover_assets(records(s, 'asset', id))
+        selected = project.body.get('cover_asset_id')
+        return {'assets': [serialize(asset) for asset in available],
+                'selected_asset_id': selected,
+                'selection_unavailable': bool(selected and not any(asset.id == selected for asset in available))}
+
 @app.get('/api/projects/{id}')
 def project(id: str):
     with Session() as s:

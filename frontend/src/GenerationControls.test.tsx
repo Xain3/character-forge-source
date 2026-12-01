@@ -128,6 +128,7 @@ describe('card version controls',()=>{
    else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null};
    else if(url==='/api/projects')data=[{id:'p',name:'Hero'}];
    else if(url==='/api/projects/p')data={id:'p',name:'Hero',instructions:'',cards:structuredClone(cards),assets,runs};
+   else if(url==='/api/projects/p/open')data={last_opened_at:'2026-01-01'};
    else{
     const body=opts.body?JSON.parse(opts.body):undefined;
     requests.push({url,body});

@@ -46,6 +46,29 @@ def new_card(client, project, **kwargs):
     return client.post(f'/api/projects/{project}/cards', json={'title': 'Pose', **kwargs}).json()['id']
 
 
+def test_open_history_is_explicit_shared_and_not_copied(studio):
+    client, _, _ = studio
+    project = new_project(client)
+    original = client.get(f'/api/projects/{project}').json()
+    assert 'last_opened_at' not in original
+    client.patch(f'/api/projects/{project}/name', json={'name': 'Renamed'})
+    edited = client.get(f'/api/projects/{project}').json()
+    assert 'last_opened_at' not in edited
+
+    opened = client.post(f'/api/projects/{project}/open').json()
+    assert opened['last_opened_at']
+    assert opened['last_edited_at'] == edited['last_edited_at']
+    assert client.get('/api/projects').json()[0]['last_opened_at'] == opened['last_opened_at']
+    assert client.get(f'/api/projects/{project}').json()['last_opened_at'] == opened['last_opened_at']
+    copy = client.post(f'/api/projects/{project}/duplicate', json={'name': 'Copy', 'include_references': False}).json()
+    assert 'last_opened_at' not in copy
+    assert client.delete(f'/api/projects/{project}').status_code == 200
+    assert client.post(f'/api/projects/{project}/open').status_code == 404
+    restored = client.post(f'/api/projects/{project}/restore').json()
+    assert restored['last_opened_at'] == opened['last_opened_at']
+    assert client.post('/api/projects/missing/open').status_code == 404
+
+
 def image():
     data = io.BytesIO()
     Image.new('RGBA', (8, 8), 'red').save(data, format='PNG')
@@ -776,3 +799,103 @@ def test_worker_ignores_queued_runs_in_trashed_projects(studio, monkeypatch):
     assert not worker.tick()
     with session() as s:
         assert s.get(Record, 'queued').body['status'] == 'queued'
+
+
+def test_character_cover_selection_and_automatic_fallback(studio):
+    client, _, assets = studio
+    project = new_project(client)
+    other = new_project(client)
+    source = upload(client, project, 'source')
+    reference = upload(client, project, 'character')
+    foreign = upload(client, other, 'character')
+    summary = lambda: next(p for p in client.get('/api/projects').json() if p['id'] == project)
+    assert summary()['cover_asset_id'] == reference['id']
+    options = client.get(f'/api/projects/{project}/cover-options').json()
+    assert options['selected_asset_id'] is None and not options['selection_unavailable']
+    assert {a['id'] for a in options['assets']} == {source['id'], reference['id']}
+    assert client.patch(f'/api/projects/{project}/cover', json={'asset_id': foreign['id']}).status_code == 400
+    assert client.patch(f'/api/projects/{project}/cover', json={'asset_id': source['id']}).status_code == 200
+    assert summary()['cover_asset_id'] == source['id']
+    assert client.get(f'/api/projects/{project}/cover-options').json()['selected_asset_id'] == source['id']
+    (assets / source['path']).unlink()
+    assert summary()['cover_asset_id'] == reference['id']
+    options = client.get(f'/api/projects/{project}/cover-options').json()
+    assert options['selection_unavailable'] and options['selected_asset_id'] == source['id']
+    assert [a['id'] for a in options['assets']] == [reference['id']]
+    assert client.patch(f'/api/projects/{project}/cover', json={'asset_id': None}).status_code == 200
+    assert summary()['cover_asset_id'] == reference['id']
+    assert client.delete(f'/api/assets/{reference["id"]}/reference').status_code == 200
+    assert summary()['cover_asset_id'] is None
+    assert client.get(f'/api/projects/{project}/cover-options').json()['assets'] == []
+
+
+def test_generated_and_finished_covers_fall_back_when_unavailable(studio, monkeypatch):
+    client, _, assets = studio
+    project = new_project(client)
+    card = new_card(client, project)
+    monkeypatch.setattr(providers, 'generate', lambda *_: [image()])
+    outputs = []
+    for _ in range(2):
+        run = client.post(f'/api/projects/{project}/runs', json={'card_ids': [card]}).json()[0]
+        assert worker.tick()
+        outputs.append(next(item for item in client.get(f'/api/projects/{project}').json()['runs'] if item['id'] == run['id'])['outputs'][0])
+    summary = lambda: next(p for p in client.get('/api/projects').json() if p['id'] == project)
+    assert summary()['cover_asset_id'] == outputs[1]
+    finished = client.post(f'/api/assets/{outputs[0]}/finish', json={'size': 64, 'frame_width': 0}).json()
+    assert client.patch(f'/api/projects/{project}/cover', json={'asset_id': finished['id']}).status_code == 200
+    assert summary()['cover_asset_id'] == finished['id']
+    (assets / finished['path']).unlink()
+    assert summary()['cover_asset_id'] == outputs[1]
+    assert client.patch(f'/api/projects/{project}/cover', json={'asset_id': finished['id']}).status_code == 400
+    assert client.delete(f'/api/assets/{outputs[1]}').status_code == 200
+    assert summary()['cover_asset_id'] == outputs[0]
+    reference = upload(client, project, 'character')
+    assert summary()['cover_asset_id'] == reference['id']
+    copy = client.post(f'/api/projects/{project}/duplicate', json={'name': 'Copy', 'include_references': False}).json()
+    assert copy.get('cover_asset_id') is None
+    assert next(p for p in client.get('/api/projects').json() if p['id'] == copy['id'])['cover_asset_id'] is None
+
+
+def test_open_history_is_visible_between_independent_clients(studio):
+    client, _, _ = studio
+    first, second = new_project(client), new_project(client)
+    with TestClient(main.app, raise_server_exceptions=False) as other:
+        first_open = client.post(f'/api/projects/{first}/open').json()['last_opened_at']
+        second_open = other.post(f'/api/projects/{second}/open').json()['last_opened_at']
+        for browser in (client, other):
+            shared = {p['id']: p for p in browser.get('/api/projects').json()}
+            assert shared[first]['last_opened_at'] == first_open
+            assert shared[second]['last_opened_at'] == second_open
+        assert second_open >= first_open
+        assert other.delete(f'/api/projects/{first}').status_code == 200
+        assert client.post(f'/api/projects/{first}/open').status_code == 404
+        assert client.post(f'/api/projects/{first}/restore').json()['last_opened_at'] == first_open
+
+
+def test_character_cover_stops_checking_files_after_selected_or_first_available(studio, monkeypatch):
+    from pathlib import Path
+    client, session, _ = studio
+    project = new_project(client)
+    source = upload(client, project, 'source')
+    reference = upload(client, project, 'character')
+    other_ref = upload(client, project, 'character')
+    checked = []
+    original_is_file = Path.is_file
+    def counting_is_file(path):
+        checked.append(path.name)
+        return original_is_file(path)
+    monkeypatch.setattr(Path, 'is_file', counting_is_file)
+    assert client.patch(f'/api/projects/{project}/cover', json={'asset_id': source['id']}).status_code == 200
+    checked.clear()
+    summary = next(p for p in client.get('/api/projects').json() if p['id'] == project)
+    assert summary['cover_asset_id'] == source['id']
+    assert checked == [source['path']]
+    with session.begin() as s:
+        row = s.get(Record, project)
+        row.body = {k: v for k, v in row.body.items() if k != 'cover_asset_id'}
+    checked.clear()
+    summary = next(p for p in client.get('/api/projects').json() if p['id'] == project)
+    assert summary['cover_asset_id'] == reference['id']
+    assert checked == [reference['path']]
+    assert other_ref['path'] not in checked
+

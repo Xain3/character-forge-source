@@ -18,6 +18,9 @@ DEFAULT_INSTRUCTIONS = 'Preserve the identity of the referenced subject across v
 class Strict(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
+class CharacterCoverIn(Strict):
+    asset_id: str | None
+
 class DeveloperSamplesToggleIn(Strict):
     action: Literal['seed', 'remove']
     expected_version: str
