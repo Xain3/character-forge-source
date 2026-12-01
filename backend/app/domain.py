@@ -1,21 +1,124 @@
 from copy import deepcopy
-from pydantic import BaseModel, Field, ConfigDict, field_validator, StrictBool
-from typing import Literal
+from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator, StrictBool
+from typing import Literal, Any
 from .image_export import ExportSettings
 
-PRESETS = {
-    'Pose': 'Show the same character in a dynamic action pose. Preserve identity, anatomy, proportions, and signature details. Adapt naturally to non-humanoid anatomy.',
-    'Expression': 'Create an expressive close-up of the same subject. Convey fierce determination while preserving the subject’s identity and anatomy.',
-    'Equipment': 'Show the same character wearing travel gear and carrying a new weapon appropriate to their anatomy. Preserve identity and artistic style.',
-    'Transformation': 'Depict an undead version of the same subject. Preserve recognizable anatomy and signature features.',
-    'Portrait': 'Create a polished character portrait suitable for a tabletop role-playing game. Keep the entire face and distinctive features visible.',
-    'Framed token': 'Create centered character art for a circular VTT token. Keep important features within the central circle; use a transparent background.',
-    'Top-down token': 'Create a directly overhead, orthographic full-body VTT token. Show the subject’s natural anatomy and equipment. Transparent background, no ground shadow.',
-    'Miniature': 'Render the subject as a beautifully painted tabletop miniature, with a readable silhouette and clear equipment. This is 2D artwork.',
-}
+# Compatibility snapshot for code that imports PRESETS. Runtime catalog reads are
+# performed by builtin_presets so developer edits are visible without a restart.
+import json
+from pathlib import Path
+try:
+    with Path(__file__).with_name('builtin_presets.json').open(encoding='utf-8') as catalog_file:
+        PRESETS = {item['id'][8:]: item['revisions'][-1]['preset']['prompt']
+                   for item in json.load(catalog_file)['presets'] if not item.get('archived')}
+except (OSError, ValueError, KeyError, TypeError, IndexError):
+    PRESETS = {}  # The catalog API reports a clear error for missing or invalid files.
+
 DEFAULT_INSTRUCTIONS = 'Preserve the identity of the referenced subject across variations. Respect non-humanoid anatomy. Follow style references without copying their subject. Produce artwork suitable for tabletop role-playing games.'
 class Strict(BaseModel):
     model_config = ConfigDict(extra='forbid')
+
+class PrimitivePresetIn(Strict):
+    title: str = Field(min_length=1, max_length=120)
+    prompt: str = Field(min_length=1, max_length=20000)
+    provider: Literal['openai', 'comfyui'] | None = None
+    model_override: str | None = Field(default=None, max_length=120)
+    workflow_id: str | None = Field(default=None, max_length=120)
+    parameters: dict | None = None
+    tags: list[str] | None = Field(default=None, max_length=50)
+    export_options: ExportSettings | None = None
+
+    @field_validator('title', 'prompt')
+    @classmethod
+    def nonblank_preset_text(cls, value):
+        if not value.strip(): raise ValueError('Preset title and prompt cannot be blank.')
+        return value
+
+    @field_validator('tags')
+    @classmethod
+    def normalize_preset_tags(cls, values):
+        if values is None: return None
+        result, seen = [], set()
+        for value in values:
+            value = value.strip()
+            if not value or len(value) > 40: raise ValueError('Tags must contain 1 to 40 characters.')
+            if value.casefold() not in seen:
+                result.append(value); seen.add(value.casefold())
+        return result
+
+    @model_validator(mode='after')
+    def valid_workflow_provider(self):
+        if self.workflow_id and self.provider == 'openai':
+            raise ValueError('An imported workflow requires the ComfyUI provider.')
+        if self.workflow_id and self.provider is None:
+            self.provider = 'comfyui'
+        return self
+
+class PresetResetProposal(Strict):
+    setting: str = Field(min_length=1, max_length=160)
+    reason: str = Field(min_length=1, max_length=500)
+    action: Literal['inherit', 'replace']
+    value: Any = None
+
+    @model_validator(mode='after')
+    def valid_reset(self):
+        allowed = {'field:title', 'field:prompt', 'field:provider', 'field:model_override', 'field:workflow_id', 'field:tags', 'field:export_options'}
+        if self.setting not in allowed and not (self.setting.startswith('parameter:') and self.setting[10:].strip()):
+            raise ValueError('Choose a supported preset setting to reset.')
+        if not self.reason.strip(): raise ValueError('Explain why the reset is needed.')
+        if self.action == 'inherit':
+            if self.setting in {'field:title', 'field:prompt'} or self.value is not None:
+                raise ValueError('This setting cannot inherit that reset value.')
+        else:
+            if 'value' not in self.model_fields_set: raise ValueError('A replacement value is required.')
+            if self.setting == 'field:provider' and self.value not in ['openai', 'comfyui']:
+                raise ValueError('Choose a valid replacement provider.')
+            if self.setting in {'field:title', 'field:prompt'} and (not isinstance(self.value, str) or not self.value.strip() or len(self.value) > (120 if self.setting == 'field:title' else 20000)):
+                raise ValueError('Enter valid replacement text.')
+            if self.setting in {'field:model_override', 'field:workflow_id'} and self.value is not None and (not isinstance(self.value, str) or len(self.value) > 120):
+                raise ValueError('Enter a valid replacement identifier.')
+            if self.setting == 'field:model_override' and isinstance(self.value, str):
+                self.value = self.value.strip() or None
+            if self.setting == 'field:tags':
+                if self.value is None: raise ValueError('Use inherit to clear tags.')
+                self.value = PrimitivePresetIn.model_validate({'title': 'Validation', 'prompt': 'Validation', 'tags': self.value}).tags
+            if self.setting == 'field:export_options':
+                if self.value is None: raise ValueError('Use inherit to clear export options.')
+                self.value = ExportSettings.model_validate(self.value).model_dump()
+        return self
+
+class PrimitivePresetRevisionIn(PrimitivePresetIn):
+    base_revision: int = Field(ge=1, strict=True)
+    reset_proposals: list[PresetResetProposal] = Field(default_factory=list, max_length=50)
+    catalog_hash: str | None = None
+    confirmed: StrictBool = False
+
+    @field_validator('reset_proposals')
+    @classmethod
+    def unique_reset_settings(cls, values):
+        if len({item.setting for item in values}) != len(values): raise ValueError('A revision can propose only one reset per setting.')
+        return values
+
+class PresetUpdateIn(Strict):
+    base_version: str = Field(min_length=1)
+    preset_version: str = Field(min_length=1)
+    target_revision: int = Field(ge=1, strict=True)
+    selected: list[str] = Field(max_length=1000)
+    confirm_resets: StrictBool = False
+
+class BuiltinPresetMutationIn(Strict):
+    catalog_hash: str = Field(min_length=1)
+    confirmed: StrictBool
+    source_revision: int | None = Field(default=None, ge=1, strict=True)
+
+class PresetCleanupIn(Strict):
+    base_version: str = Field(min_length=1)
+    confirmed: StrictBool
+
+class PresetArchiveIn(Strict):
+    base_version: str | None = None
+    catalog_hash: str | None = None
+    confirmed: StrictBool = False
 class ProjectIn(Strict):
     name: str = Field(min_length=1, max_length=120)
     instructions: str = ''
@@ -31,6 +134,10 @@ class DuplicateProjectIn(ProjectNameIn):
     include_references: StrictBool
 class ProjectInstructionsIn(Strict):
     instructions: str
+class PresetSource(Strict):
+    preset_id: str = Field(min_length=1, max_length=200)
+    revision: int = Field(ge=1, strict=True)
+
 class CardIn(Strict):
     title: str = Field(min_length=1, max_length=120)
     prompt: str = ''
@@ -41,6 +148,7 @@ class CardIn(Strict):
     model_override: str | None = Field(default=None, max_length=120)
     tags: list[str] = Field(default_factory=list, max_length=50)
     export_options: ExportSettings | None = None
+    preset_source: PresetSource | None = None
     @field_validator('tags')
     @classmethod
     def normalize_tags(cls, values):

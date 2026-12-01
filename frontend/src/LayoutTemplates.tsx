@@ -7,6 +7,8 @@ import {CardOptions} from './CardOptions';
 import {SavedCardEditor, SavedIndicators} from './SavedCardEditor';
 import {cardContent, copyStatus, type SavedCopy, type SavedDetail} from './savedCards';
 import type {CardSettingsContext} from './SavedCardSettings';
+import {PresetUpdate} from './PresetUpdate';
+import type {PrimitivePreset} from './PrimitivePresets';
 
 type Card = SavedCopy;
 type Template = {id:string;name:string;builtin:boolean;card_count:number;saved_card_changes?:number};
@@ -24,6 +26,7 @@ type Props = {
  selection?:{templateId:string;revision:number;ids:string[]}|null;
  onSelectionChange?:(selection:{templateId:string;revision:number;ids:string[]})=>void;
  settingsContext?:CardSettingsContext;
+ presets?:PrimitivePreset[];
 };
 const serializeTags=(tags:string[])=>tags.map(tag=>tag.replace(/\\/g,'\\\\').replace(/,/g,'\\,')).join(',');
 function parseTags(text:string){
@@ -53,7 +56,7 @@ function possibleParent(cards:DraftCard[],child:string,parent:string){
  return true;
 }
 
-export function LayoutTemplates({project,busy,api,act,refresh,notify,showBoard,workflows=[],models=[],onDirtyChange,openaiDefaults,countPlacement='right',selection,onSelectionChange,settingsContext}:Props){
+export function LayoutTemplates({project,busy,api,act,refresh,notify,showBoard,workflows=[],models=[],onDirtyChange,openaiDefaults,countPlacement='right',selection,onSelectionChange,settingsContext,presets=[]}:Props){
  const {t}=useTranslation(undefined,{i18n});
  const [templates,setTemplates]=useState<Template[]>([]),[chosen,setChosen]=useState('basic'),[detail,setDetail]=useState<Detail|null>(null),[revision,setRevision]=useState<number|null>(null);
  const selectedTemplateRef=useRef(chosen);
@@ -165,7 +168,7 @@ export function LayoutTemplates({project,busy,api,act,refresh,notify,showBoard,w
   {detail&&draft?draftEditor:detail&&<section className="layout-inspect" aria-label={t('components.layouts.inspect')}>
    <div className="layout-inspect-heading"><h3>{t('components.layouts.inspect')}</h3>{!selection&&<button type="button" className="icon layout-edit-button" aria-label={t(detail.builtin?'components.layouts.copyBasic':'components.layouts.editLayout')} disabled={busy||!viewed} onClick={()=>begin(viewed||[],detail.name,detail.builtin?null:detail.id,detail.builtin?null:detail.revision)}><Pencil size={20}/></button>}</div>
    <label>{t('components.layouts.revision')}<select value={revision??''} onChange={e=>{const next=Number(e.target.value);setRevision(next);if(selection)onSelectionChange?.({templateId:chosen,revision:next,ids:[]});}}>{[...new Set([detail.revision,...detail.revisions.map(item=>item.revision)])].sort((a,b)=>b-a).map(value=><option key={value} value={value}>{t('components.layouts.revisionNumber',{number:formatNumber(value)})}</option>)}</select></label>
-   <ol className="layout-list">{viewed?.map(card=><li key={card.id}>{selection&&revision!==null&&<label className="template-card-selection"><input type="checkbox" aria-label={t('components.savedCards.selectTemplateCard',{title:card.title})} checked={selection.templateId===chosen&&selection.revision===revision&&selection.ids.includes(card.id)} onChange={e=>{const ids=selection.templateId===chosen&&selection.revision===revision?selection.ids:[];onSelectionChange?.({templateId:chosen,revision,ids:e.target.checked?[...ids,card.id]:ids.filter(id=>id!==card.id)});}}/></label>}<strong>{card.title}<SavedIndicators status={copyStatus(card,savedCards.find(item=>item.id===card.saved_source?.saved_card_id))}/></strong><p>{card.prompt}</p><p className="muted">{t('components.layouts.cardSummary',{provider:card.provider,model:card.model_override||t('components.layouts.defaultModel'),workflow:card.workflow_id||t('components.layouts.none')})}</p><p className="muted">{card.parent_id?t('components.layouts.connectedTo',{title:viewed.find(parent=>parent.id===card.parent_id)?.title||card.parent_id}):t('components.layouts.noConnection')}</p><details><summary>{t('components.layouts.configuration')}</summary><pre>{JSON.stringify({parameters:card.parameters,tags:card.tags||[],export_options:card.export_options??null},null,2)}</pre></details></li>)}</ol>
+   <ol className="layout-list">{viewed?.map(card=><li key={card.id}>{selection&&revision!==null&&<label className="template-card-selection"><input type="checkbox" aria-label={t('components.savedCards.selectTemplateCard',{title:card.title})} checked={selection.templateId===chosen&&selection.revision===revision&&selection.ids.includes(card.id)} onChange={e=>{const ids=selection.templateId===chosen&&selection.revision===revision?selection.ids:[];onSelectionChange?.({templateId:chosen,revision,ids:e.target.checked?[...ids,card.id]:ids.filter(id=>id!==card.id)});}}/></label>}<strong>{card.title}<SavedIndicators status={copyStatus(card,savedCards.find(item=>item.id===card.saved_source?.saved_card_id))}/></strong>{!selection&&!detail.builtin&&revision===detail.revision&&<PresetUpdate card={card} kind="template" targetId={detail.id} cardId={card.id} presets={presets} api={api} disabled={busy} onApplied={async()=>{const next=await loadDetail(detail.id);await load();if(selectedTemplateRef.current===detail.id){setDetail(next);setRevision(next?.revision??null);}await refresh();}}/>}<p>{card.prompt}</p><p className="muted">{t('components.layouts.cardSummary',{provider:card.provider,model:card.model_override||t('components.layouts.defaultModel'),workflow:card.workflow_id||t('components.layouts.none')})}</p><p className="muted">{card.parent_id?t('components.layouts.connectedTo',{title:viewed.find(parent=>parent.id===card.parent_id)?.title||card.parent_id}):t('components.layouts.noConnection')}</p><details><summary>{t('components.layouts.configuration')}</summary><pre>{JSON.stringify({parameters:card.parameters,tags:card.tags||[],export_options:card.export_options??null},null,2)}</pre></details></li>)}</ol>
    {!viewed?.length&&<p className="muted">{t('components.layouts.empty')}</p>}
    {!selection&&!detail.builtin&&revision!==detail.revision&&<div className="actions"><button type="button" disabled={busy} onClick={()=>{if(discard()&&window.confirm(t('components.layouts.confirmRestore')))void act(async()=>{const selectedAtStart=selectedTemplateRef.current;const restoredId=chosen;await api('/card-templates/'+encodeURIComponent(restoredId)+'/revisions/'+revision+'/restore','POST');const next=await loadDetail(restoredId);await load();if(selectedTemplateRef.current===selectedAtStart){setDetail(next);setRevision(next?.revision??null);setDraft(null);notify(new InterfaceError('components.layouts.restored'));}});}}>{t('components.layouts.restore')}</button></div>}
   </section>}
