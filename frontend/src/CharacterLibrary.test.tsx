@@ -329,3 +329,22 @@ it('provides an accessible toggle for recent characters',()=>{
  expect(toggle.getAttribute('aria-controls')).toBe(document.querySelector('.project-list')?.id);
  fireEvent.click(toggle);expect(toggle.getAttribute('aria-expanded')).toBe('false');
 });
+
+it('labels the home gallery and keeps a single accessible trash entry across navigation',async()=>{
+ setup();render(<App/>);await screen.findByRole('heading',{name:'Alpha'});
+ expect(within(screen.getByRole('complementary')).getByRole('button',{name:'Trash'})).toBeTruthy();
+ fireEvent.click(screen.getByRole('link',{name:'Character Forge home'}));
+ const gallery=screen.getByRole('region',{name:'Character Library'});
+ expect(within(gallery).getByRole('heading',{name:'Character Library'})).toBeTruthy();
+ expect(within(gallery).getByRole('button',{name:'Open Alpha'})).toBeTruthy();
+ fireEvent.click(within(gallery).getByRole('button',{name:'View all'}));
+ const main=screen.getByRole('main');const trash=within(main).getByRole('button',{name:'Trash'});
+ expect(screen.getAllByRole('button',{name:'Trash'})).toHaveLength(1);
+ expect(within(screen.getByRole('complementary')).queryByRole('button',{name:'Trash'})).toBeNull();
+ fireEvent.click(trash);const dialog=await screen.findByRole('dialog',{name:'Trash'});
+ await waitFor(()=>expect((within(dialog).getByRole('button',{name:'Close dialog'}) as HTMLButtonElement).disabled).toBe(false));
+ fireEvent.keyDown(document,{key:'Escape'});await waitFor(()=>expect(document.activeElement).toBe(trash));
+ fireEvent.click(screen.getByRole('link',{name:'Character Forge home'}));
+ expect(screen.getAllByRole('button',{name:'Trash'})).toHaveLength(1);
+ expect(within(screen.getByRole('complementary')).getByRole('button',{name:'Trash'})).toBeTruthy();
+});

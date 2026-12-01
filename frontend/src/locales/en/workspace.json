@@ -458,7 +458,8 @@
         "frame": "Frame",
         "output": "Generated image",
         "finished": "Finished artwork"
-      }
+      },
+      "homeTitle": "Character Library"
     }
   }
 }

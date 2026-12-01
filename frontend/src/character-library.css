@@ -20,3 +20,7 @@
 .cover-options small{color:var(--color-text-muted);font-size:.72rem}
 .cover-options .cover-selected{color:var(--color-accent);font-size:.72rem;font-weight:700}
 @media(max-width:720px){aside .recent-toggle{display:inline-flex;align-self:flex-start;background:transparent;border:0;color:#aab4bf;padding:8px 0;margin-top:8px}aside .project-list.recent-collapsed{display:none}}
+.library-heading-actions,.home-library-heading{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.home-library-heading{justify-content:space-between}
+.home-library-heading h2{color:var(--color-text-primary)}
+.home-library-heading .home-library-link{width:auto;justify-content:center}
