@@ -21,6 +21,10 @@ class Strict(BaseModel):
 class CharacterCoverIn(Strict):
     asset_id: str | None
 
+class DeveloperSamplesToggleIn(Strict):
+    action: Literal['seed', 'remove']
+    expected_version: str
+
 class PrimitivePresetIn(Strict):
     title: str = Field(min_length=1, max_length=120)
     prompt: str = Field(min_length=1, max_length=20000)
