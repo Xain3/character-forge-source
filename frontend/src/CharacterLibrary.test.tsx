@@ -265,7 +265,7 @@ it('shows loading and a retryable error instead of an empty library',async()=>{
 
 it('retries failed trash and cover loads and keeps keyboard focus in the dialog',async()=>{
  const loadTrash=vi.fn().mockRejectedValueOnce(new Error('Trash unavailable')).mockResolvedValue([{id:'t',name:'Trashed'}]);
- const loadCovers=vi.fn().mockRejectedValueOnce(new Error('Images unavailable')).mockResolvedValue([{id:'image',name:'Portrait',role:'output'}]);
+ const loadCovers=vi.fn().mockRejectedValueOnce(new Error('Images unavailable')).mockResolvedValue({assets:[{id:'image',name:'Portrait',role:'output'}],selected_asset_id:null,selection_unavailable:false});
  const onCover=vi.fn().mockResolvedValue(undefined);
  render(<CharacterLibrary full characters={[{id:'a',name:'Alpha'}]} busy={false} onOpen={()=>{}} onAction={async()=>{}} loadTrash={loadTrash} onRestore={async()=>{}} loadCovers={loadCovers} onCover={onCover}/>);
  const trash=screen.getByRole('button',{name:'Trash'});fireEvent.click(trash);
@@ -281,7 +281,7 @@ it('retries failed trash and cover loads and keeps keyboard focus in the dialog'
  dialog=await screen.findByRole('dialog',{name:'Choose a cover for Alpha'});
  expect((await within(dialog).findByRole('alert')).textContent).toContain('Images unavailable');
  fireEvent.click(within(dialog).getByRole('button',{name:'Retry'}));
- const portrait=await within(dialog).findByRole('button',{name:'Portrait'});
+ const portrait=await within(dialog).findByRole('button',{name:'Portrait, Generated image, image 1 of 1'});
  portrait.focus();fireEvent.keyDown(document,{key:'Tab'});
  expect(document.activeElement).toBe(within(dialog).getByRole('button',{name:'Close dialog'}));
  fireEvent.click(portrait);await waitFor(()=>expect(onCover).toHaveBeenCalledWith('a','image'));
@@ -300,4 +300,32 @@ it('searches and switches views with a large collection',()=>{
  expect(onOpen).toHaveBeenCalledWith('299');
  fireEvent.change(screen.getByLabelText('Search characters'),{target:{value:'no match'}});
  expect(screen.getByText('No characters match your search.')).toBeTruthy();
+});
+
+it('identifies cover choices and announces the saved selection, including unavailable fallback',async()=>{
+ let options={assets:[{id:'a',name:'image.png',role:'character'},{id:'b',name:'image.png',role:'output'}],selected_asset_id:'b' as string|null,selection_unavailable:false};
+ const loadCovers=vi.fn(async()=>options),onCover=vi.fn(async(_id:string,asset:string|null)=>{options={...options,selected_asset_id:asset,selection_unavailable:false};});
+ render(<CharacterLibrary full characters={[{id:'p',name:'Hero'}]} busy={false} onOpen={()=>{}} onAction={async()=>{}} loadTrash={async()=>[]} onRestore={async()=>{}} loadCovers={loadCovers} onCover={onCover}/>);
+ async function open(){fireEvent.click(screen.getByRole('button',{name:'Actions for Hero'}));fireEvent.click(screen.getByRole('menuitem',{name:'Choose cover'}));return screen.findByRole('dialog',{name:'Choose a cover for Hero'});}
+ let dialog=await open();
+ const reference=await within(dialog).findByRole('button',{name:'image.png, Character reference, image 1 of 2'});
+ const generated=within(dialog).getByRole('button',{name:'image.png, Generated image, image 2 of 2'});
+ expect(reference.getAttribute('aria-pressed')).toBe('false');expect(generated.getAttribute('aria-pressed')).toBe('true');
+ fireEvent.click(within(dialog).getByRole('button',{name:'Automatic'}));
+ await waitFor(()=>expect(onCover).toHaveBeenCalledWith('p',null));
+ await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+ dialog=await open();await waitFor(()=>expect(within(dialog).getByRole('button',{name:'Automatic'}).getAttribute('aria-pressed')).toBe('true'));
+ fireEvent.keyDown(document,{key:'Escape'});options={...options,selected_asset_id:'missing',selection_unavailable:true};
+ dialog=await open();expect(await within(dialog).findByText(/selected cover is unavailable/i)).toBeTruthy();
+ expect(within(dialog).getByRole('button',{name:'Automatic'}).getAttribute('aria-pressed')).toBe('false');
+});
+
+it('provides an accessible toggle for recent characters',()=>{
+ render(<CharacterLibrary characters={[{id:'a',name:'Alpha',last_opened_at:'2026-01-01'}]} busy={false} onOpen={()=>{}} onAction={async()=>{}} loadTrash={async()=>[]} onRestore={async()=>{}}/>);
+ const toggle=screen.getByRole('button',{name:'Show recent character (1)',hidden:true});
+ expect(toggle.getAttribute('aria-expanded')).toBe('false');
+ fireEvent.click(toggle);
+ expect(toggle.getAttribute('aria-expanded')).toBe('true');
+ expect(toggle.getAttribute('aria-controls')).toBe(document.querySelector('.project-list')?.id);
+ fireEvent.click(toggle);expect(toggle.getAttribute('aria-expanded')).toBe('false');
 });

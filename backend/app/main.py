@@ -322,8 +322,11 @@ def projects():
         return [{**serialize(p), 'cover_asset_id': character_cover(p, [a for a in assets if a.project_id == p.id]), 'saved_card_changes': library.changed_count([c.body for c in cards if c.project_id == p.id], sources)}
                 for p in records(s, 'project') if not p.body.get('trashed_at')]
 
+def available_cover_assets(assets):
+    return [a for a in assets if a.body.get('role') in ('source', 'character', 'style', 'frame', 'output', 'finished') and (DATA / 'assets' / a.body.get('path', '')).is_file()]
+
 def character_cover(project, assets):
-    available = [a for a in assets if a.body.get('role') in ('source', 'character', 'style', 'frame', 'output', 'finished') and (DATA / 'assets' / a.body.get('path', '')).is_file()]
+    available = available_cover_assets(assets)
     selected = next ( (a for a in available if a.id == project.body.get('cover_asset_id')), None)
     if selected: return selected.id
     references = sorted((a for a in available if a.body.get('role') == 'character'), key=lambda a: (a.created, a.id))
@@ -457,6 +460,16 @@ def set_character_cover(id: str, body: CharacterCoverIn):
                 raise HTTPException(400, 'Choose an available character image.')
         project.body = {**project.body, 'cover_asset_id': body.asset_id}
         return {'cover_asset_id': body.asset_id}
+
+@app.get('/api/projects/{id}/cover-options')
+def character_cover_options(id: str):
+    with Session() as s:
+        project = get(s, id, 'project')
+        available = available_cover_assets(records(s, 'asset', id))
+        selected = project.body.get('cover_asset_id')
+        return {'assets': [serialize(asset) for asset in available],
+                'selected_asset_id': selected,
+                'selection_unavailable': bool(selected and not any(asset.id == selected for asset in available))}
 
 @app.get('/api/projects/{id}')
 def project(id: str):

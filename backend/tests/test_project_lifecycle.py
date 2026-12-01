@@ -810,15 +810,23 @@ def test_character_cover_selection_and_automatic_fallback(studio):
     foreign = upload(client, other, 'character')
     summary = lambda: next(p for p in client.get('/api/projects').json() if p['id'] == project)
     assert summary()['cover_asset_id'] == reference['id']
+    options = client.get(f'/api/projects/{project}/cover-options').json()
+    assert options['selected_asset_id'] is None and not options['selection_unavailable']
+    assert {a['id'] for a in options['assets']} == {source['id'], reference['id']}
     assert client.patch(f'/api/projects/{project}/cover', json={'asset_id': foreign['id']}).status_code == 400
     assert client.patch(f'/api/projects/{project}/cover', json={'asset_id': source['id']}).status_code == 200
     assert summary()['cover_asset_id'] == source['id']
+    assert client.get(f'/api/projects/{project}/cover-options').json()['selected_asset_id'] == source['id']
     (assets / source['path']).unlink()
     assert summary()['cover_asset_id'] == reference['id']
+    options = client.get(f'/api/projects/{project}/cover-options').json()
+    assert options['selection_unavailable'] and options['selected_asset_id'] == source['id']
+    assert [a['id'] for a in options['assets']] == [reference['id']]
     assert client.patch(f'/api/projects/{project}/cover', json={'asset_id': None}).status_code == 200
     assert summary()['cover_asset_id'] == reference['id']
     assert client.delete(f'/api/assets/{reference["id"]}/reference').status_code == 200
     assert summary()['cover_asset_id'] is None
+    assert client.get(f'/api/projects/{project}/cover-options').json()['assets'] == []
 
 
 def test_generated_and_finished_covers_fall_back_when_unavailable(studio, monkeypatch):

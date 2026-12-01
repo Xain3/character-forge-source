@@ -1,11 +1,12 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useId, useRef, useState} from 'react';
 import {MoreHorizontal, X} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
-import {interfaceError} from './i18n';
+import {formatNumber, interfaceError} from './i18n';
 import {SavedIndicators} from './SavedCardEditor';
 import './character-library.css';
 
 export type CharacterSummary = {id:string;name:string;created?:string;last_edited_at?:string;last_opened_at?:string;cover_asset_id?:string|null;saved_card_changes?:number};
+export type CoverOptions = {assets:{id:string;name:string;role:string}[];selected_asset_id:string|null;selection_unavailable:boolean};
 type Action = 'rename'|'duplicate'|'createFrom'|'delete';
 type Props = {
  characters:CharacterSummary[]; activeId?:string; busy:boolean;
@@ -14,7 +15,7 @@ type Props = {
  loadTrash:()=>Promise<CharacterSummary[]>;
  onRestore:(id:string)=>Promise<void>;
  loading?:boolean; loadError?:unknown; onRetry?:()=>void;
- full?:boolean; onCreate?:()=>void; loadCovers?:(id:string)=>Promise<{id:string;name:string;role:string}[]>; onCover?:(id:string,asset:string|null)=>Promise<void>;
+ full?:boolean; onCreate?:()=>void; loadCovers?:(id:string)=>Promise<CoverOptions>; onCover?:(id:string,asset:string|null)=>Promise<void>;
 };
 
 export function CharacterLibrary({characters,activeId,busy,onOpen,onAction,loadTrash,onRestore,full=false,onCreate,loadCovers,onCover,loading=false,loadError=null,onRetry}:Props){
@@ -26,7 +27,8 @@ export function CharacterLibrary({characters,activeId,busy,onOpen,onAction,loadT
  const [error,setError]=useState<unknown>(null);
  const [query,setQuery]=useState(''),[sort,setSort]=useState('opened'),[view,setView]=useState<'grid'|'list'>('grid');
  const [coverCharacter,setCoverCharacter]=useState<CharacterSummary|null>(null),[covers,setCovers]=useState<{id:string;name:string;role:string}[]>([]);
- const [loadFailed,setLoadFailed]=useState(false);
+ const [loadFailed,setLoadFailed]=useState(false),[selectedCover,setSelectedCover]=useState<string|null>(null),[coverUnavailable,setCoverUnavailable]=useState(false),[coversLoaded,setCoversLoaded]=useState(false),[recentExpanded,setRecentExpanded]=useState(false);
+ const recentId=useId();
  const menuRef=useRef<HTMLDivElement>(null), triggerRef=useRef<HTMLButtonElement|null>(null);
  const dialogRef=useRef<HTMLElement>(null), returnFocus=useRef<HTMLElement|null>(null),trashRef=useRef<HTMLButtonElement>(null);
  const isDialogOpen=!!dialog||trashOpen||!!coverCharacter;
@@ -79,12 +81,13 @@ export function CharacterLibrary({characters,activeId,busy,onOpen,onAction,loadT
  }
  const title=dialog?t(`workspace.characterActions.${dialog.action}`):coverCharacter?t('workspace.library.coverTitle',{name:coverCharacter.name}):t('workspace.trash');
  const shown=[...characters].filter(c=>c.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())).sort((a,b)=>{const value=sort==='opened'?'last_opened_at':sort==='edited'?'last_edited_at':null;const date=value?(b[value]||'').localeCompare(a[value]||''):0;return date||a.name.localeCompare(b.name)||a.id.localeCompare(b.id);});
- async function reloadCovers(character:CharacterSummary){setError(null);setLoadFailed(false);setPending(true);try{setCovers(await loadCovers!(character.id));}catch(error){setError(error);setLoadFailed(true);}finally{setPending(false);}}
- async function openCovers(character:CharacterSummary){returnFocus.current=triggerRef.current;setMenu(null);setCovers([]);setCoverCharacter(character);await reloadCovers(character);}
+ async function reloadCovers(character:CharacterSummary){setError(null);setLoadFailed(false);setPending(true);try{const result=await loadCovers!(character.id);setCovers(result.assets);setSelectedCover(result.selected_asset_id);setCoverUnavailable(result.selection_unavailable);setCoversLoaded(true);}catch(error){setError(error);setLoadFailed(true);}finally{setPending(false);}}
+ async function openCovers(character:CharacterSummary){returnFocus.current=triggerRef.current;setMenu(null);setCovers([]);setSelectedCover(null);setCoverUnavailable(false);setCoversLoaded(false);setCoverCharacter(character);await reloadCovers(character);}
  async function chooseCover(asset:string|null){if(!coverCharacter)return;setPending(true);setError(null);try{await onCover!(coverCharacter.id,asset);setCoverCharacter(null);}catch(error){setError(error);}finally{setPending(false);}}
  return <>
   {full&&<><div className="library-heading"><div><h1>{t('workspace.characterLibrary')}</h1><p className="muted">{t('workspace.library.description')}</p></div><button className="primary" onClick={onCreate}>{t('workspace.newCharacter')}</button></div><div className="library-controls"><label>{t('workspace.library.search')}<input value={query} onChange={event=>setQuery(event.target.value)} /></label><label>{t('workspace.library.sort')}<select value={sort} onChange={event=>setSort(event.target.value)}><option value="opened">{t('workspace.library.recentlyOpened')}</option><option value="edited">{t('workspace.library.recentlyEdited')}</option><option value="name">{t('workspace.library.name')}</option></select></label><div className="actions" role="group" aria-label={t('workspace.library.view')}><button aria-pressed={view==='grid'} onClick={()=>setView('grid')}>{t('workspace.library.grid')}</button><button aria-pressed={view==='list'} onClick={()=>setView('list')}>{t('workspace.library.list')}</button></div></div>{loading?<p role="status">{t('workspace.library.loading')}</p>:loadError?<div role="alert" className="character-dialog-error">{interfaceError(loadError)} {onRetry&&<button onClick={onRetry}>{t('workspace.retry')}</button>}</div>:!shown.length&&<p className="muted">{t(characters.length?'workspace.library.noResults':'workspace.library.empty')}</p>}</>}
-  <div className={full?'full-character-list '+view:'project-list'}>{shown.map(character=><div className="project-row" key={character.id}>
+  {!full&&shown.length>0&&<button type="button" className="recent-toggle" aria-expanded={recentExpanded} aria-controls={recentId} onClick={()=>{setRecentExpanded(value=>!value);setMenu(null);}}>{t(recentExpanded?'workspace.library.hideRecent':'workspace.library.showRecent',{count:shown.length,number:formatNumber(shown.length)})}</button>}
+  <div id={full?undefined:recentId} className={full?'full-character-list '+view:'project-list'+(recentExpanded?'':' recent-collapsed')}>{shown.map(character=><div className="project-row" key={character.id}>
    <button className={'project '+(activeId===character.id?'active':'')} onClick={()=>onOpen(character.id)}>{full&&character.cover_asset_id?<img className="character-cover" src={'/api/assets/'+character.cover_asset_id+'/file'} alt=""/>:<span className="avatar">{character.name.charAt(0).toUpperCase()}</span>}{' '}<span className="project-name">{character.name}<SavedIndicators count={character.saved_card_changes}/></span></button>
    <div className="character-menu" ref={menu===character.id?menuRef:undefined}>
     <button className="icon character-menu-trigger" aria-label={t('workspace.characterMenu',{name:character.name})} aria-haspopup="menu" aria-expanded={menu===character.id} onClick={event=>{triggerRef.current=event.currentTarget;setMenu(menu===character.id?null:character.id);}} onKeyDown={event=>{if(event.key==='ArrowDown'){event.preventDefault();triggerRef.current=event.currentTarget;setMenu(character.id);}}}><MoreHorizontal size={18}/></button>
@@ -101,7 +104,7 @@ export function CharacterLibrary({characters,activeId,busy,onOpen,onAction,loadT
    {!!error&&<div className="character-dialog-error" role="alert">{interfaceError(error)}</div>}
    {pending&&<p role="status">{t('workspace.library.working')}</p>}
    {loadFailed&&<button onClick={()=>void (coverCharacter?reloadCovers(coverCharacter):reloadTrash())}>{t('workspace.retry')}</button>}
-   {coverCharacter?<><p>{t('workspace.library.coverHelp')}</p><div className="cover-options"><button disabled={pending} onClick={()=>void chooseCover(null)}>{t('workspace.library.automaticCover')}</button>{covers.map(asset=><button key={asset.id} disabled={pending} onClick={()=>void chooseCover(asset.id)}><img src={'/api/assets/'+asset.id+'/file'} alt=""/><span>{asset.name}</span></button>)}</div></>:dialog?<form onSubmit={event=>{event.preventDefault();void submit();}}>
+   {coverCharacter?<><p>{t('workspace.library.coverHelp')}</p>{coverUnavailable&&<p role="status">{t('workspace.library.coverUnavailable')}</p>}{coversLoaded&&<div className="cover-options"><button disabled={pending||loadFailed} aria-label={t('workspace.library.automaticCover')} aria-pressed={!coverUnavailable&&selectedCover===null} onClick={()=>void chooseCover(null)}>{t('workspace.library.automaticCover')}{!coverUnavailable&&selectedCover===null&&<span className="cover-selected">{t('workspace.library.selectedCover')}</span>}</button>{covers.map((asset,index)=><button key={asset.id} disabled={pending} aria-pressed={selectedCover===asset.id} aria-label={t('workspace.library.coverOption',{name:asset.name,role:t(`workspace.library.coverRoles.${asset.role}`),number:formatNumber(index+1),total:formatNumber(covers.length)})} onClick={()=>void chooseCover(asset.id)}><img src={'/api/assets/'+asset.id+'/file'} alt=""/><span>{asset.name}</span><small>{t('workspace.library.coverOptionDetail',{role:t(`workspace.library.coverRoles.${asset.role}`),number:formatNumber(index+1)})}</small>{selectedCover===asset.id&&<span className="cover-selected">{t('workspace.library.selectedCover')}</span>}</button>)}</div>}</>:dialog?<form onSubmit={event=>{event.preventDefault();void submit();}}>
     <p>{t(`workspace.characterActionHelp.${dialog.action}`,{name:dialog.character.name})}</p>
     {dialog.action!=='delete'&&<label>{t('workspace.characterName')}<input autoFocus required value={name} onChange={event=>setName(event.target.value)} /></label>}
     <div className="form-actions"><button type="button" disabled={pending} onClick={()=>setDialog(null)}>{t('workspace.cancel')}</button><button className="primary" disabled={pending||busy||(dialog.action!=='delete'&&!name.trim())}>{title}</button></div>

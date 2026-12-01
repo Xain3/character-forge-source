@@ -442,7 +442,23 @@
       "automaticCover": "Automatic",
       "openCharacter": "Open {{name}}",
       "loading": "Loading characters…",
-      "working": "Working…"
+      "working": "Working…",
+      "showRecent_one": "Show recent character ({{number}})",
+      "showRecent_other": "Show recent characters ({{number}})",
+      "hideRecent_one": "Hide recent character ({{number}})",
+      "hideRecent_other": "Hide recent characters ({{number}})",
+      "selectedCover": "Selected",
+      "coverUnavailable": "The selected cover is unavailable. The automatic cover is shown until you choose another.",
+      "coverOption": "{{name}}, {{role}}, image {{number}} of {{total}}",
+      "coverOptionDetail": "{{role}} · {{number}}",
+      "coverRoles": {
+        "source": "Source image",
+        "character": "Character reference",
+        "style": "Style reference",
+        "frame": "Frame",
+        "output": "Generated image",
+        "finished": "Finished artwork"
+      }
     }
   }
 }
