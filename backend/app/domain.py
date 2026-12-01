@@ -139,6 +139,8 @@ class BatchSaveReviewIn(Strict):
 class BatchExportOptionsIn(BatchCardsIn):
     export_options: ExportSettings | None = None
     base_versions: dict[str, str] | None = None
+class TemplateApplyIn(BatchCardsIn):
+    revision: int = Field(ge=1, strict=True)
 class TemplateSavedCardsIn(BatchCardsIn):
     revision: int = Field(ge=1, strict=True)
 class BatchTemplateIn(BatchCardsIn):

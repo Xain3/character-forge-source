@@ -495,8 +495,9 @@ describe('character workspace',()=>{
   expect(screen.queryByLabelText('Save current cards as a layout template')).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'My cards (1 card)'}));
   await screen.findByText('Pose prompt');
-  await waitFor(()=>expect(screen.getByRole('button',{name:'Add template cards'})).toBeEnabled());
-  fireEvent.click(screen.getByRole('button',{name:'Add template cards'}));
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Select template cards for character'})).toBeEnabled());
+  fireEvent.click(screen.getByRole('button',{name:'Select template cards for character'}));
+  fireEvent.click(screen.getByRole('button',{name:'Add to character'}));
   await screen.findByRole('heading',{name:'Copied pose'});
   expect(requests.some(r=>r.url==='/api/projects/p/card-templates/saved'&&r.method==='POST')).toBe(true);
  });

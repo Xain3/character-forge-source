@@ -8,7 +8,7 @@
       "list": "Available templates",
       "option_one": "{{name}} ({{formattedCount}} card)",
       "option_other": "{{name}} ({{formattedCount}} cards)",
-      "add": "Add template cards",
+      "add": "Select template cards for character",
       "added": "Layout template cards added",
       "confirmDelete": "Delete this saved layout template?",
       "delete": "Delete template",
@@ -75,7 +75,12 @@
       "selectedCount_other": "{{number}} cards selected",
       "characterSaveNotice": "Cards that are unlinked, changed, older, archived, or missing will be saved as new library cards when you save the layout.",
       "omittedParent": "A selected card’s parent is not selected. Its connection will be removed.",
-      "confirmAdd": "Add to draft"
+      "confirmAdd": "Add to draft",
+      "addSavedToTemplate": "Add saved cards to template",
+      "addCharacterToTemplate": "Add character cards to template",
+      "selectTemplateCards": "Select cards to add to character",
+      "confirmApply": "Add to character",
+      "confirmHistoricalEdit": "This draft is based on an older revision. Saving it as a new revision may omit later changes. Continue?"
     },
     "savedCards": {
       "heading": "Saved cards",

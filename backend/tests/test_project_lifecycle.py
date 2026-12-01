@@ -96,6 +96,25 @@ def test_template_pending_saved_cards_are_atomic(studio):
     assert len(client.get('/api/saved-cards').json()) == 1
 
 
+def test_apply_selected_cards_from_requested_template_revision(studio):
+    client, _, _ = studio
+    project = new_project(client)
+    original = [{'id': 'a', 'title': 'Parent'}, {'id': 'b', 'title': 'Child', 'parent_id': 'a'}]
+    result = client.post('/api/card-templates/drafts', json={'name': 'Layout', 'cards': original})
+    template = result.json()['id']
+    assert client.put('/api/card-templates/' + template, json={'name': 'Layout', 'cards': [{'id': 'c', 'title': 'Later'}], 'base_revision': 1}).status_code == 200
+    url = f'/api/projects/{project}/card-templates/{template}'
+    assert client.post(url, json={'revision': 1, 'card_ids': ['b', 'missing']}).status_code == 400
+    result = client.post(url, json={'revision': 1, 'card_ids': ['b']})
+    assert result.status_code == 201
+    assert result.json()[0]['title'] == 'Child'
+    assert result.json()[0]['parent_id'] is None
+    assert result.json()[0]['provenance']['revision'] == 1
+    both = client.post(url, json={'revision': 1, 'card_ids': ['a', 'b']}).json()
+    assert both[1]['parent_id'] == both[0]['id']
+    assert client.post(url, json={'revision': 99, 'card_ids': ['a']}).status_code == 404
+
+
 def test_duplicate_and_create_from_preserve_graph_without_history(studio, monkeypatch):
     client, session, assets = studio
     project = new_project(client)
