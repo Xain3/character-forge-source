@@ -66,7 +66,20 @@
       "closeDraft": "Close draft",
       "discardDraft": "Discard unsaved draft changes?",
       "invalidJson": "Parameters must be a JSON object and export options must be a JSON object or null.",
-      "requiredFields": "Enter a draft name and a title for each card."
+      "requiredFields": "Enter a draft name and a title for each card.",
+      "addFromSaved": "Add from saved",
+      "addFromCharacter": "Add from character",
+      "selectSaved": "Select saved cards for draft",
+      "selectCharacter": "Select character cards for draft",
+      "selectedCount_one": "{{number}} card selected",
+      "selectedCount_other": "{{number}} cards selected",
+      "characterSaveNotice": "Cards that are unlinked, changed, older, archived, or missing will be saved as new library cards when you save the layout.",
+      "omittedParent": "A selected card’s parent is not selected. Its connection will be removed.",
+      "confirmAdd": "Add to draft",
+      "filterCards": "Filter cards",
+      "noSavedCards": "There are no saved cards to add.",
+      "noCharacterCards": "This character has no cards to add.",
+      "noMatchingCards": "No cards match the filter."
     },
     "savedCards": {
       "heading": "Saved cards",

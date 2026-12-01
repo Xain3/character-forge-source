@@ -460,6 +460,22 @@ def test_save_selected_template_revision_cards_atomically(studio):
     assert client.post(url, json={'card_ids': ['parent'], 'revision': 9}).status_code == 404
 
 
+def test_template_pending_saved_cards_are_atomic(studio):
+    client, _, _ = studio
+    cards = [{'id': 'a', 'title': 'A'}, {'id': 'b', 'title': 'B', 'parent_id': 'a'}]
+    bad = client.post('/api/card-templates/drafts', json={'name': 'Broken', 'cards': cards, 'create_saved_card_ids': ['b', 'missing']})
+    assert bad.status_code == 400
+    assert client.get('/api/saved-cards').json() == []
+    created = client.post('/api/card-templates/drafts', json={'name': 'Layout', 'cards': cards, 'create_saved_card_ids': ['b']})
+    assert created.status_code == 201
+    source = created.json()['cards'][1]['saved_source']
+    assert client.get('/api/saved-cards/' + source['saved_card_id']).json()['card']['title'] == 'B'
+    assert created.json()['cards'][1]['parent_id'] == 'a'
+    conflict = client.put('/api/card-templates/' + created.json()['id'], json={'name': 'Layout', 'cards': cards, 'base_revision': 99, 'create_saved_card_ids': ['a']})
+    assert conflict.status_code == 409
+    assert len(client.get('/api/saved-cards').json()) == 1
+
+
 def test_duplicate_and_create_from_preserve_graph_without_history(studio, monkeypatch):
     client, session, assets = studio
     project = new_project(client)
