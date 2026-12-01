@@ -151,7 +151,7 @@ describe('character library actions',()=>{
   expect(localStorage.getItem('character-forge:last-character')).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'Trash'}));
   fireEvent.click(await screen.findByRole('button',{name:'Restore Alpha'}));
-  await screen.findByRole('button',{name:'A Alpha'});
+  await within(screen.getByRole('region',{name:'Character Library'})).findByRole('button',{name:'Open Alpha'});
   expect(localStorage.getItem('character-forge:last-character')).toBeNull();
   expect(screen.getByRole('heading',{name:/One character/})).toBeTruthy();
  });
