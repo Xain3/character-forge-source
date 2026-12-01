@@ -799,3 +799,23 @@ def test_worker_ignores_queued_runs_in_trashed_projects(studio, monkeypatch):
     assert not worker.tick()
     with session() as s:
         assert s.get(Record, 'queued').body['status'] == 'queued'
+
+
+def test_character_cover_selection_and_automatic_fallback(studio):
+    client, _, assets = studio
+    project = new_project(client)
+    other = new_project(client)
+    source = upload(client, project, 'source')
+    reference = upload(client, project, 'character')
+    foreign = upload(client, other, 'character')
+    summary = lambda: next(p for p in client.get('/api/projects').json() if p['id'] == project)
+    assert summary()['cover_asset_id'] == reference['id']
+    assert client.patch(f'/api/projects/{project}/cover', json={'asset_id': foreign['id']}).status_code == 400
+    assert client.patch(f'/api/projects/{project}/cover', json={'asset_id': source['id']}).status_code == 200
+    assert summary()['cover_asset_id'] == source['id']
+    (assets / source['path']).unlink()
+    assert summary()['cover_asset_id'] == reference['id']
+    assert client.patch(f'/api/projects/{project}/cover', json={'asset_id': None}).status_code == 200
+    assert summary()['cover_asset_id'] == reference['id']
+    assert client.delete(f'/api/assets/{reference["id"]}/reference').status_code == 200
+    assert summary()['cover_asset_id'] is None

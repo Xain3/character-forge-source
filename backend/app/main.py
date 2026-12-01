@@ -318,8 +318,18 @@ def projects():
     with Session() as s:
         sources = {row.id: row for row in records(s, 'saved_card')}
         cards = records(s, 'card')
-        return [{**serialize(p), 'saved_card_changes': library.changed_count([c.body for c in cards if c.project_id == p.id], sources)}
+        assets = records(s, 'asset')
+        return [{**serialize(p), 'cover_asset_id': character_cover(p, [a for a in assets if a.project_id == p.id]), 'saved_card_changes': library.changed_count([c.body for c in cards if c.project_id == p.id], sources)}
                 for p in records(s, 'project') if not p.body.get('trashed_at')]
+
+def character_cover(project, assets):
+    available = [a for a in assets if a.body.get('role') in ('source', 'character', 'style', 'frame', 'output', 'finished') and (DATA / 'assets' / a.body.get('path', '')).is_file()]
+    selected = next ( (a for a in available if a.id == project.body.get('cover_asset_id')), None)
+    if selected: return selected.id
+    references = sorted((a for a in available if a.body.get('role') == 'character'), key=lambda a: (a.created, a.id))
+    if references: return references[0].id
+    outputs = sorted((a for a in available if a.body.get('role') == 'output'), key=lambda a: (a.created, a.id), reverse=True)
+    return outputs[0].id if outputs else None
 @app.get('/api/projects/trash')
 def trashed_projects():
     with Session() as s: return [serialize(p) for p in records(s, 'project') if p.body.get('trashed_at')]
@@ -375,6 +385,7 @@ def duplicate_project(id: str, body: DuplicateProjectIn):
             project_body.pop('trashed_at', None)
             project_body.pop('last_edited_at', None)
             project_body.pop('last_opened_at', None)
+            project_body.pop('cover_asset_id', None)
             project_body['name'] = body.name
             project = Record(id=uuid4().hex, kind='project', body=project_body)
             s.add(project)
@@ -434,6 +445,18 @@ def record_project_open(id: str):
         project = get(s, id, 'project')
         project.body = {**project.body, 'last_opened_at': datetime.now(timezone.utc).isoformat()}
         return serialize(project)
+
+@app.patch('/api/projects/{id}/cover')
+def set_character_cover(id: str, body: CharacterCoverIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        project = get(s, id, 'project')
+        if body.asset_id is not None:
+            asset = s.get(Record, body.asset_id)
+            if not asset or asset.kind != 'asset' or asset.project_id != id or asset.body.get('role') not in ('source', 'character', 'style', 'frame', 'output', 'finished') or not (DATA / 'assets' / asset.body.get('path', '')).is_file():
+                raise HTTPException(400, 'Choose an available character image.')
+        project.body = {**project.body, 'cover_asset_id': body.asset_id}
+        return {'cover_asset_id': body.asset_id}
 
 @app.get('/api/projects/{id}')
 def project(id: str):

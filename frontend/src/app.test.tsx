@@ -348,7 +348,7 @@ describe('character workspace',()=>{
   ['last_opened','deleted','First'],
  ])('selects the correct startup character for %s with remembered ID %s',async(startup_page,lastId,title)=>{
   window.localStorage.setItem('character-forge:last-character',lastId);
-  const projects=[{id:'first',name:'First',created:'2026-01-01',last_edited_at:'2026-11-23T12:00:00'},{id:'second',name:'Second',created:'2026-01-02',last_edited_at:'2026-11-22T12:00:00'}];
+  const projects=[{id:'first',name:'First',created:'2026-01-01',last_edited_at:'2026-11-23T12:00:00'},{id:'second',name:'Second',created:'2026-01-02',last_opened_at:'2026-11-20T12:00:00',last_edited_at:'2026-11-22T12:00:00'}];
   vi.stubGlobal('EventSource',class{close(){} onmessage:any});
   vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
    let data:any={};
@@ -356,6 +356,7 @@ describe('character workspace',()=>{
    else if(url==='/api/workflows'||url==='/api/providers')data=[];
    else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null,open_character_on_startup:true,startup_page};
    else if(url==='/api/projects')data=projects;
+   else if(url.endsWith('/open'))data={last_opened_at:'2026-11-24T12:00:00'};
    else if(url.startsWith('/api/projects/'))data={...projects.find(p=>url.endsWith('/'+p.id)),instructions:'',cards:[],assets:[],runs:[]};
    return {ok:true,json:async()=>data};
   }));
@@ -378,8 +379,9 @@ describe('character workspace',()=>{
    else if(url==='/api/workflows')data=[];
    else if(url==='/api/providers')data=[{id:'openai',configured:true,default_model:'flare',models:[{id:'flare',label:'Flare',catalogued:true,active:true,capabilities:{},parameters:{}}]}];
    else if(url==='/api/settings'){if(opts.method==='PUT')settings=JSON.parse(opts.body);data=settings;}
-   else if(url==='/api/projects')data=[{id:'p',name:'Thalia'}];
+   else if(url==='/api/projects')data=[{id:'p',name:'Thalia',last_opened_at:'2026-01-01'}];
    else if(url==='/api/projects/p')data={id:'p',name:'Thalia',instructions:'',cards:[],assets:[],runs:[]};
+   else if(url==='/api/projects/p/open')data={last_opened_at:'2026-01-01'};
    return {ok:true,json:async()=>data};
   }));
   const first=render(<App/>);
@@ -508,7 +510,7 @@ describe('character workspace',()=>{
    if(url==='/api/presets')data={};
    else if(url==='/api/workflows'||url==='/api/providers'||url==='/api/saved-cards')data=[];
    else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null};
-   else if(url==='/api/projects')data=[{id:'p',name:'Thalia'},{id:'q',name:'Other'}];
+   else if(url==='/api/projects')data=[{id:'p',name:'Thalia',last_opened_at:'2026-01-02'},{id:'q',name:'Other',last_opened_at:'2026-01-01'}];
    else if(url==='/api/projects/p')data={id:'p',name:'Thalia',instructions:'',cards:[],assets:[],runs:[]};
    else if(url==='/api/projects/q')data={id:'q',name:'Other',instructions:'',cards:[],assets:[],runs:[]};
    else if(url==='/api/card-templates')data=[detail];

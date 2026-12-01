@@ -422,6 +422,25 @@
     "originalNoPreset": "Original card (no preset)",
     "originalPresetArchived": "This preset is archived. Restore it or choose another preset before creating the copy.",
     "builtinPresetGroup": "Built-in presets",
-    "customPresetGroup": "Custom presets"
+    "customPresetGroup": "Custom presets",
+    "library": {
+      "description": "Browse and manage your characters.",
+      "viewAll": "View all",
+      "search": "Search characters",
+      "sort": "Sort by",
+      "recentlyOpened": "Recently opened",
+      "recentlyEdited": "Recently edited",
+      "name": "Name",
+      "view": "Library view",
+      "grid": "Grid",
+      "list": "List",
+      "noResults": "No characters match your search.",
+      "empty": "Your character library is empty.",
+      "chooseCover": "Choose cover",
+      "coverTitle": "Choose a cover for {{name}}",
+      "coverHelp": "Choose an image or use the automatic cover.",
+      "automaticCover": "Automatic",
+      "openCharacter": "Open {{name}}"
+    }
   }
 }

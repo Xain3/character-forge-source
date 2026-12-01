@@ -5,7 +5,7 @@ import {interfaceError} from './i18n';
 import {SavedIndicators} from './SavedCardEditor';
 import './character-library.css';
 
-export type CharacterSummary = {id:string;name:string;created?:string;last_edited_at?:string;saved_card_changes?:number};
+export type CharacterSummary = {id:string;name:string;created?:string;last_edited_at?:string;last_opened_at?:string;cover_asset_id?:string|null;saved_card_changes?:number};
 type Action = 'rename'|'duplicate'|'createFrom'|'delete';
 type Props = {
  characters:CharacterSummary[]; activeId?:string; busy:boolean;
@@ -13,18 +13,21 @@ type Props = {
  onAction:(action:Action, character:CharacterSummary, name:string)=>Promise<void>;
  loadTrash:()=>Promise<CharacterSummary[]>;
  onRestore:(id:string)=>Promise<void>;
+ full?:boolean; onCreate?:()=>void; loadCovers?:(id:string)=>Promise<{id:string;name:string;role:string}[]>; onCover?:(id:string,asset:string|null)=>Promise<void>;
 };
 
-export function CharacterLibrary({characters,activeId,busy,onOpen,onAction,loadTrash,onRestore}:Props){
+export function CharacterLibrary({characters,activeId,busy,onOpen,onAction,loadTrash,onRestore,full=false,onCreate,loadCovers,onCover}:Props){
  const {t}=useTranslation();
  const [menu,setMenu]=useState<string|null>(null);
  const [dialog,setDialog]=useState<{action:Action;character:CharacterSummary}|null>(null);
  const [trashOpen,setTrashOpen]=useState(false),[trash,setTrash]=useState<CharacterSummary[]>([]);
  const [name,setName]=useState(''),[pending,setPending]=useState(false);
  const [error,setError]=useState<unknown>(null);
+ const [query,setQuery]=useState(''),[sort,setSort]=useState('opened'),[view,setView]=useState<'grid'|'list'>('grid');
+ const [coverCharacter,setCoverCharacter]=useState<CharacterSummary|null>(null),[covers,setCovers]=useState<{id:string;name:string;role:string}[]>([]);
  const menuRef=useRef<HTMLDivElement>(null), triggerRef=useRef<HTMLButtonElement|null>(null);
  const dialogRef=useRef<HTMLElement>(null), returnFocus=useRef<HTMLElement|null>(null);
- const isDialogOpen=!!dialog||trashOpen;
+ const isDialogOpen=!!dialog||trashOpen||!!coverCharacter;
 
  useEffect(()=>{
   if(!menu)return;
@@ -38,7 +41,7 @@ export function CharacterLibrary({characters,activeId,busy,onOpen,onAction,loadT
   const node=dialogRef.current;
   (node?.querySelector<HTMLElement>('input:not(:disabled), button:not(:disabled)')||node)?.focus();
   const keydown=(event:KeyboardEvent)=>{
-   if(event.key==='Escape'&&!pending){event.preventDefault();setDialog(null);setTrashOpen(false);}
+   if(event.key==='Escape'&&!pending){event.preventDefault();setDialog(null);setTrashOpen(false);setCoverCharacter(null);}
    if(event.key==='Tab'&&node){
     const items=Array.from(node.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), [href]'));
     if(!items.length){event.preventDefault();return;}
@@ -69,23 +72,28 @@ export function CharacterLibrary({characters,activeId,busy,onOpen,onAction,loadT
   setPending(true);
   try{await onAction(dialog.action,dialog.character,name.trim());setDialog(null);}catch(error){setError(error);}finally{setPending(false);}
  }
- const title=dialog?t(`workspace.characterActions.${dialog.action}`):t('workspace.trash');
+ const title=dialog?t(`workspace.characterActions.${dialog.action}`):coverCharacter?t('workspace.library.coverTitle',{name:coverCharacter.name}):t('workspace.trash');
+ const shown=[...characters].filter(c=>c.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())).sort((a,b)=>{const value=sort==='opened'?'last_opened_at':sort==='edited'?'last_edited_at':null;const date=value?(b[value]||'').localeCompare(a[value]||''):0;return date||a.name.localeCompare(b.name)||a.id.localeCompare(b.id);});
+ async function openCovers(character:CharacterSummary){returnFocus.current=triggerRef.current;setMenu(null);setError(null);setCovers([]);setCoverCharacter(character);setPending(true);try{setCovers(await loadCovers!(character.id));}catch(error){setError(error);}finally{setPending(false);}}
+ async function chooseCover(asset:string|null){if(!coverCharacter)return;setPending(true);setError(null);try{await onCover!(coverCharacter.id,asset);setCoverCharacter(null);}catch(error){setError(error);}finally{setPending(false);}}
  return <>
-  <div className="project-list">{characters.map(character=><div className="project-row" key={character.id}>
-   <button className={'project '+(activeId===character.id?'active':'')} onClick={()=>onOpen(character.id)}><span className="avatar">{character.name.charAt(0).toUpperCase()}</span>{' '}<span className="project-name">{character.name}<SavedIndicators count={character.saved_card_changes}/></span></button>
+  {full&&<><div className="library-heading"><div><h1>{t('workspace.characterLibrary')}</h1><p className="muted">{t('workspace.library.description')}</p></div><button className="primary" onClick={onCreate}>{t('workspace.newCharacter')}</button></div><div className="library-controls"><label>{t('workspace.library.search')}<input value={query} onChange={event=>setQuery(event.target.value)} /></label><label>{t('workspace.library.sort')}<select value={sort} onChange={event=>setSort(event.target.value)}><option value="opened">{t('workspace.library.recentlyOpened')}</option><option value="edited">{t('workspace.library.recentlyEdited')}</option><option value="name">{t('workspace.library.name')}</option></select></label><div className="actions" role="group" aria-label={t('workspace.library.view')}><button aria-pressed={view==='grid'} onClick={()=>setView('grid')}>{t('workspace.library.grid')}</button><button aria-pressed={view==='list'} onClick={()=>setView('list')}>{t('workspace.library.list')}</button></div></div>{!shown.length&&<p className="muted">{t(characters.length?'workspace.library.noResults':'workspace.library.empty')}</p>}</>}
+  <div className={full?'full-character-list '+view:'project-list'}>{shown.map(character=><div className="project-row" key={character.id}>
+   <button className={'project '+(activeId===character.id?'active':'')} onClick={()=>onOpen(character.id)}>{full&&character.cover_asset_id?<img className="character-cover" src={'/api/assets/'+character.cover_asset_id+'/file'} alt=""/>:<span className="avatar">{character.name.charAt(0).toUpperCase()}</span>}{' '}<span className="project-name">{character.name}<SavedIndicators count={character.saved_card_changes}/></span></button>
    <div className="character-menu" ref={menu===character.id?menuRef:undefined}>
     <button className="icon character-menu-trigger" aria-label={t('workspace.characterMenu',{name:character.name})} aria-haspopup="menu" aria-expanded={menu===character.id} onClick={event=>{triggerRef.current=event.currentTarget;setMenu(menu===character.id?null:character.id);}} onKeyDown={event=>{if(event.key==='ArrowDown'){event.preventDefault();triggerRef.current=event.currentTarget;setMenu(character.id);}}}><MoreHorizontal size={18}/></button>
     {menu===character.id&&<div className="character-menu-popup" role="menu" onKeyDown={event=>{const items=Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role=menuitem]:not(:disabled)'));const index=items.indexOf(document.activeElement as HTMLButtonElement);if(event.key==='Escape'){event.preventDefault();setMenu(null);triggerRef.current?.focus();}else if(event.key==='Tab'){setMenu(null);}else if(event.key==='ArrowDown'||event.key==='ArrowUp'||event.key==='Home'||event.key==='End'){event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?items.length-1:event.key==='ArrowDown'?(index+1)%items.length:(index<=0?items.length-1:index-1);items[next]?.focus();}}}>
      {(['rename','duplicate','createFrom','delete'] as const).map(action=><button type="button" role="menuitem" key={action} onClick={()=>showAction(action,character)}>{t(`workspace.characterActions.${action}`)}</button>)}
+     {full&&loadCovers&&onCover&&<button type="button" role="menuitem" onClick={()=>void openCovers(character)}>{t('workspace.library.chooseCover')}</button>}
      <button type="button" role="menuitem" disabled title={t('workspace.characterVariantUnavailable')}>{t('workspace.characterActions.variant')}</button>
     </div>}
    </div>
   </div>)}</div>
   <button className="trash-link" onClick={()=>void openTrash()}><span>{t('workspace.trash')}</span></button>
-  {isDialogOpen&&<div className="overlay" onPointerDown={event=>{if(event.target===event.currentTarget&&!pending){setDialog(null);setTrashOpen(false);}}}><section ref={dialogRef} className="modal" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
-   <div className="modal-heading"><h2>{title}</h2><button className="icon" aria-label={t('workspace.closeDialog')} disabled={pending} onClick={()=>{setDialog(null);setTrashOpen(false);}}><X/></button></div>
+  {isDialogOpen&&<div className="overlay" onPointerDown={event=>{if(event.target===event.currentTarget&&!pending){setDialog(null);setTrashOpen(false);setCoverCharacter(null);}}}><section ref={dialogRef} className="modal" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
+   <div className="modal-heading"><h2>{title}</h2><button className="icon" aria-label={t('workspace.closeDialog')} disabled={pending} onClick={()=>{setDialog(null);setTrashOpen(false);setCoverCharacter(null);}}><X/></button></div>
    {!!error&&<div className="character-dialog-error" role="alert">{interfaceError(error)}</div>}
-   {dialog?<form onSubmit={event=>{event.preventDefault();void submit();}}>
+   {coverCharacter?<><p>{t('workspace.library.coverHelp')}</p><div className="cover-options"><button disabled={pending} onClick={()=>void chooseCover(null)}>{t('workspace.library.automaticCover')}</button>{covers.map(asset=><button key={asset.id} disabled={pending} onClick={()=>void chooseCover(asset.id)}><img src={'/api/assets/'+asset.id+'/file'} alt=""/><span>{asset.name}</span></button>)}</div></>:dialog?<form onSubmit={event=>{event.preventDefault();void submit();}}>
     <p>{t(`workspace.characterActionHelp.${dialog.action}`,{name:dialog.character.name})}</p>
     {dialog.action!=='delete'&&<label>{t('workspace.characterName')}<input autoFocus required value={name} onChange={event=>setName(event.target.value)} /></label>}
     <div className="form-actions"><button type="button" disabled={pending} onClick={()=>setDialog(null)}>{t('workspace.cancel')}</button><button className="primary" disabled={pending||busy||(dialog.action!=='delete'&&!name.trim())}>{title}</button></div>

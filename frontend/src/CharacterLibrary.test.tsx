@@ -7,8 +7,8 @@ import {App} from './main';
 afterEach(()=>{cleanup();vi.unstubAllGlobals();localStorage.clear();});
 
 function setup(){
- let characters=[{id:'a',name:'Alpha'},{id:'b',name:'Beta'}];
- let trash:{id:string;name:string}[]=[];
+ let characters=[{id:'a',name:'Alpha',last_opened_at:'2026-01-02'}, {id:'b',name:'Beta',last_opened_at:'2026-01-01'}];
+ let trash:typeof characters=[];
  let instructions='original';
  const requests:{url:string;method:string;body:any}[]=[];
  let releaseSave:(()=>void)|null=null;
@@ -28,6 +28,7 @@ function setup(){
   else if(url==='/api/workflows'||url==='/api/providers')data=[];
   else if(url==='/api/projects/trash'){if(holdTrash)await new Promise<void>(resolve=>{releaseTrash=resolve;});data=[...trash];}
   else if(url==='/api/projects')data=[...characters];
+  else if(url.endsWith('/open')){const item=characters.find(item=>url.includes('/'+item.id+'/'));if(item)data=item;}
   else if(url.endsWith('/instructions')){if(holdSave)await new Promise<void>(resolve=>{releaseSave=resolve;});instructions=body.instructions;}
   else if(url.endsWith('/name')){const item=characters.find(item=>url.includes('/'+item.id+'/'));if(item)item.name=body.name;}
   else if(url.endsWith('/duplicate')){data={id:'copy',name:body.name};characters.push(data);}
@@ -167,4 +168,18 @@ describe('character library actions',()=>{
   expect((await within(dialog).findByRole('alert')).textContent).toBe('Stop active work first');
   expect(screen.getByRole('heading',{name:'Alpha'})).toBeTruthy();
  });
+});
+
+it('filters and sorts the full library and switches views', async()=>{
+ setup();render(<App/>);await screen.findByRole('heading',{name:'Alpha'});
+ fireEvent.click(screen.getByRole('button',{name:'View all'}));
+ expect(await screen.findByRole('heading',{name:'CHARACTER LIBRARY'})).toBeTruthy();
+ fireEvent.change(screen.getByLabelText('Search characters'),{target:{value:'bet'}});
+ expect(document.querySelectorAll('.full-character-list .project-row')).toHaveLength(1);
+ expect(within(document.querySelector('.full-character-list') as HTMLElement).getByRole('button',{name:'B Beta'})).toBeTruthy();
+ fireEvent.change(screen.getByLabelText('Search characters'),{target:{value:''}});
+ fireEvent.change(screen.getByLabelText('Sort by'),{target:{value:'name'}});
+ expect(document.querySelector('.full-character-list .project-name')?.textContent).toBe('Alpha');
+ fireEvent.click(screen.getByRole('button',{name:'List'}));
+ expect(document.querySelector('.full-character-list.list')).toBeTruthy();
 });
