@@ -88,6 +88,21 @@ describe('layout template manager',()=>{
   const body=(api.mock.calls.find(call=>call[1]==='POST') as unknown as [string,string,{cards:{id:string;parent_id:string|null}[]}])[2];
   expect(body.cards[1].parent_id).toBe(body.cards[0].id);
  });
+ it('applies selected cards from the displayed revision',async()=>{
+  const first=card('a','Earlier parent'),second=card('b','Earlier child','a');
+  const detail={id:'custom',name:'Custom',builtin:false,card_count:1,revision:2,cards:[card('c','Later')],revisions:[{revision:1,cards:[first,second]},{revision:2,cards:[card('c','Later')]}]};
+  const api=vi.fn(async(path:string)=>path==='/card-templates'?[detail]:path==='/card-templates/custom'?detail:[]);
+  render(<LayoutTemplates {...props} api={api}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Custom (1 card)'}));
+  await screen.findByLabelText('Inspect revision');
+  fireEvent.change(screen.getByLabelText('Inspect revision'),{target:{value:'1'}});
+  fireEvent.click(screen.getByRole('button',{name:'Select template cards for character'}));
+  const picker=screen.getByRole('dialog',{name:'Select cards to add to character'});
+  fireEvent.click(within(picker).getByLabelText('Earlier parent'));
+  expect(within(picker).getByRole('alert')).toHaveTextContent('parent is not selected');
+  fireEvent.click(within(picker).getByRole('button',{name:'Add to character'}));
+  await waitFor(()=>expect(api).toHaveBeenCalledWith('/projects/p/card-templates/custom','POST',{revision:1,card_ids:['b']}));
+ });
  it('closes a committed draft even if refreshing the library fails',async()=>{
   let saved=false;
   const api=vi.fn(async(path:string,method?:string)=>{if(method==='POST'){saved=true;return {id:'created'};}if(path==='/card-templates'&&saved)throw new Error('Refresh failed');if(path==='/card-templates')return [];return [];});
@@ -135,6 +150,30 @@ describe('layout template manager',()=>{
   expect(within(editor).getByText('0 cards selected')).toBeInTheDocument();
   expect(within(editor).getByLabelText('Source')).not.toBeChecked();
  });
+ it('disables applying an empty template revision',async()=>{
+  const empty={id:'empty',name:'Empty',builtin:false,card_count:0,revision:1,cards:[],revisions:[{revision:1,cards:[]}]};
+  const api=vi.fn(async(path:string)=>path==='/card-templates'?[empty]:path==='/card-templates/empty'?empty:[]);
+  render(<LayoutTemplates {...props} api={api}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Empty (0 cards)'}));
+  const apply=await screen.findByRole('button',{name:'Select template cards for character'});
+  await waitFor(()=>expect(apply).toBeDisabled());
+ });
+ it('opens template additions from the destination menu and closes the character dialog with Escape',async()=>{
+  const basic={id:'basic',name:'Basic',builtin:true,card_count:1,revision:1,cards:[card('a','Basic card')],revisions:[{revision:1,cards:[card('a','Basic card')]}]};
+  const api=vi.fn(async(path:string)=>path==='/card-templates'?[basic]:path==='/card-templates/basic'?basic:[]);
+  render(<LayoutTemplates {...props} api={api}/>);
+  const apply=await screen.findByRole('button',{name:'Select template cards for character'});
+  await waitFor(()=>expect(apply).toBeEnabled());
+  apply.focus();fireEvent.click(apply);
+  const dialog=screen.getByRole('dialog',{name:'Select cards to add to character'});
+  expect(within(dialog).getByLabelText('Basic card')).toHaveFocus();
+  fireEvent.keyDown(dialog,{key:'Escape'});
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(apply).toHaveFocus();
+  fireEvent.click(screen.getByText('Add cards'));
+  fireEvent.click(screen.getByRole('button',{name:'Blank new card'}));
+  expect(await screen.findByRole('dialog')).toBeInTheDocument();
+ });
  it('copies Basic as new, protects dirty drafts when applying, and validates JSON',async()=>{
   const basic={id:'basic',name:'Basic',builtin:true,card_count:1,revision:1,cards:[card('a','Basic card')],revisions:[{revision:1,cards:[card('a','Basic card')]}]};
   const api=vi.fn(async(path:string,method?:string)=>path==='/card-templates'?[basic]:path==='/saved-cards?include_archived=true'?[]:path==='/card-templates/basic'?basic:method==='POST'?{id:'new'}:{});
@@ -143,7 +182,7 @@ describe('layout template manager',()=>{
   fireEvent.click(await screen.findByRole('button',{name:'Copy Basic to draft'}));
   fireEvent.change(screen.getByLabelText('Draft name'),{target:{value:'My copy'}});
   const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
-  fireEvent.click(screen.getByRole('button',{name:'Add template cards'}));
+  fireEvent.click(screen.getByRole('button',{name:'Select template cards for character'}));
   expect(confirm).toHaveBeenCalledWith('Discard unsaved draft changes?');
   expect(showBoard).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText('Parameters (JSON object)'),{target:{value:'[]'}});
@@ -172,6 +211,7 @@ describe('layout template manager',()=>{
   expect(screen.getByLabelText('Inspect revision')).toHaveValue('3');
  });
  it('uses the current base revision when editing history and retains a stale draft',async()=>{
+  const confirm=vi.spyOn(window,'confirm').mockReturnValue(true);
   const detail={id:'custom',name:'Custom',builtin:false,card_count:1,revision:2,cards:[card('b','Current')],revisions:[{revision:1,cards:[card('a','Earlier')]},{revision:2,cards:[card('b','Current')]}]};
   const api=vi.fn(async(path:string,method?:string)=>{
    if(path==='/card-templates')return [detail];
@@ -188,6 +228,7 @@ describe('layout template manager',()=>{
   fireEvent.click(screen.getByRole('button',{name:'Edit layout'}));
   fireEvent.change(screen.getByLabelText('Draft name'),{target:{value:'Unsaved'}});
   fireEvent.click(screen.getByRole('button',{name:'Save new revision'}));
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining('older revision'));
   await waitFor(()=>expect(api).toHaveBeenCalledWith('/card-templates/custom','PUT',expect.objectContaining({base_revision:2,cards:[expect.objectContaining({title:'Earlier'})]})));
   expect(screen.getByLabelText('Draft name')).toHaveValue('Unsaved');
  });

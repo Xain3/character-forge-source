@@ -1267,7 +1267,7 @@ def delete_card_template(id: str):
     with Session.begin() as s: s.delete(editable_template(s, id))
     return {'ok': True}
 @app.post('/api/projects/{id}/card-templates/{template_id}', status_code=201)
-def apply_card_template(id: str, template_id: str):
+def apply_card_template(id: str, template_id: str, body: TemplateApplyIn | None = None):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         get(s, id, 'project')
@@ -1275,15 +1275,21 @@ def apply_card_template(id: str, template_id: str):
             detail = template_detail(None)
         else:
             detail = template_detail(get(s, template_id, 'card_template'))
-        cards = detail['cards']
-        validate_graph(cards)
+        revision = detail['revision'] if body is None else body.revision
+        selected_revision = next((item for item in detail['revisions'] if item['revision'] == revision), None)
+        if selected_revision is None: raise HTTPException(404, 'Template revision not found.')
+        all_cards = selected_revision['cards']
+        selected = {card['id'] for card in all_cards} if body is None else set(body.card_ids)
+        if body is not None and (len(selected) != len(body.card_ids) or not selected.issubset({card['id'] for card in all_cards})):
+            raise ValueError('Selected cards must be unique and belong to this template revision.')
+        cards = [card for card in all_cards if card['id'] in selected]
         ids = {card['id']: uuid4().hex for card in cards}
         new_cards = []
         for card in cards:
             data = {**library.content(card), 'parent_id': card.get('parent_id')}
             if card.get('saved_source'): data['saved_source'] = deepcopy(card['saved_source'])
-            if data['parent_id']: data['parent_id'] = ids[data['parent_id']]
-            data['provenance'] = {'template_id': template_id, 'revision': detail['revision']}
+            if data['parent_id']: data['parent_id'] = ids.get(data['parent_id'])
+            data['provenance'] = {'template_id': template_id, 'revision': revision}
             new_cards.append(Record(id=ids[card['id']], kind='card', project_id=id, body=data))
         validate_graph([serialize(c) for c in records(s, 'card', id)] + [{'id': c.id, **c.body} for c in new_cards])
         if new_cards: mark_project_edited(s, id)
