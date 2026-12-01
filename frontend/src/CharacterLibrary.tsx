@@ -15,13 +15,14 @@ type Props = {
  loadTrash:()=>Promise<CharacterSummary[]>;
  onRestore:(id:string)=>Promise<void>;
  homeSidebarExpanded?:boolean; onSidebarExpandedChange?:(expanded:boolean)=>void;
+ onViewAll?:()=>void;
  loading?:boolean; loadError?:unknown; onRetry?:()=>void; showTrash?:boolean;
  full?:boolean; onCreate?:()=>void; loadCovers?:(id:string)=>Promise<CoverOptions>; onCover?:(id:string,asset:string|null)=>Promise<void>;
 };
 
 export type CharacterLibraryHandle={openTrash:()=>Promise<void>};
 
-export const CharacterLibrary=React.forwardRef<CharacterLibraryHandle,Props>(function CharacterLibrary({characters,activeId,busy,onOpen,onAction,loadTrash,onRestore,homeSidebarExpanded=false,onSidebarExpandedChange,full=false,onCreate,loadCovers,onCover,loading=false,loadError=null,onRetry,showTrash=true},ref){
+export const CharacterLibrary=React.forwardRef<CharacterLibraryHandle,Props>(function CharacterLibrary({characters,activeId,busy,onOpen,onAction,loadTrash,onRestore,homeSidebarExpanded=false,onSidebarExpandedChange,onViewAll,full=false,onCreate,loadCovers,onCover,loading=false,loadError=null,onRetry,showTrash=true},ref){
  const {t}=useTranslation();
  const [menu,setMenu]=useState<string|null>(null);
  const [dialog,setDialog]=useState<{action:Action;character:CharacterSummary}|null>(null);
@@ -105,7 +106,9 @@ export const CharacterLibrary=React.forwardRef<CharacterLibraryHandle,Props>(fun
      <button type="button" role="menuitem" disabled title={t('workspace.characterVariantUnavailable')}>{t('workspace.characterActions.variant')}</button>
     </div>}
    </div>
-  </div>)}</div>
+  </div>)}
+   {!full&&onViewAll&&<button type="button" className="library-view-all" onClick={onViewAll}>{t('workspace.library.viewAll')}</button>}
+  </div>
   {!full&&showTrash&&trashButton}
   {isDialogOpen&&<div className="overlay" onPointerDown={event=>{if(event.target===event.currentTarget&&!pending){setDialog(null);setTrashOpen(false);setCoverCharacter(null);}}}><section ref={dialogRef} className="modal" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
    <div className="modal-heading"><h2>{title}</h2><button className="icon" aria-label={t('workspace.closeDialog')} disabled={pending} onClick={()=>{setDialog(null);setTrashOpen(false);setCoverCharacter(null);}}><X/></button></div>

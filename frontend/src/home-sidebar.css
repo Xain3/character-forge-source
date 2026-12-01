@@ -6,10 +6,11 @@
 .shell:has(.sidebar-collapsed) .project-list{width:100%;margin:0;display:flex;flex-direction:column;align-items:center;gap:0}
 .side-head-actions{display:flex;align-items:center;gap:4px;flex-shrink:0}
 .side-head-title{min-width:0}
-.side-head-actions .library-view-all{white-space:nowrap}
 .sidebar-toggle{flex:0 0 auto}
-.sidebar-collapsed .project-row{display:none}
+.project-list .library-view-all{grid-column:1/-1;justify-self:end;margin:4px 0 0;white-space:nowrap}
+.sidebar-collapsed .project-row,.sidebar-collapsed .library-view-all{display:none}
 @media(max-width:720px){
  .shell:has(.sidebar-collapsed) aside{width:100%;padding:6px 12px;align-items:flex-start}
  .shell:has(.sidebar-collapsed) .project-list{width:100%}
+ aside .project-list .library-view-all{margin-left:auto}
 }
