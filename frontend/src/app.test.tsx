@@ -530,6 +530,11 @@ describe('character workspace',()=>{
   await waitFor(()=>expect(confirm).toHaveBeenCalledTimes(2));
   expect(screen.getByRole('heading',{name:'Thalia'})).toBeTruthy();
   expect((screen.getByLabelText('Draft name') as HTMLInputElement).value).toBe('Unsaved');
+  expect(vi.mocked(fetch).mock.calls.filter(([url])=>url==='/api/projects/q/open')).toHaveLength(0);
+  fireEvent.click(screen.getByRole('button',{name:'View all'}));
+  await waitFor(()=>expect(confirm).toHaveBeenCalledTimes(3));
+  expect(screen.getByRole('heading',{name:'Thalia'})).toBeTruthy();
+  expect((screen.getByLabelText('Draft name') as HTMLInputElement).value).toBe('Unsaved');
  });
  it('protects a layout draft when storage refresh tries to navigate home',async()=>{
   const detail={id:'basic',name:'Basic',builtin:true,card_count:0,revision:1,cards:[],revisions:[{revision:1,cards:[]}]};

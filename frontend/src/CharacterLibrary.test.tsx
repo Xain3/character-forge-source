@@ -3,6 +3,7 @@ import React from 'react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {act, cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {App} from './main';
+import {CharacterLibrary} from './CharacterLibrary';
 
 afterEach(()=>{cleanup();vi.unstubAllGlobals();localStorage.clear();});
 
@@ -13,6 +14,7 @@ function setup(){
  const requests:{url:string;method:string;body:any}[]=[];
  let releaseSave:(()=>void)|null=null;
  let releaseRefresh:(()=>void)|null=null,holdRefresh=false;
+ let releaseList:(()=>void)|null=null,holdList=false;
  let releaseTrash:(()=>void)|null=null,holdTrash=false;
  let holdSave=false;
  let failDelete=false;
@@ -27,7 +29,7 @@ function setup(){
   else if(url==='/api/presets')data={};
   else if(url==='/api/workflows'||url==='/api/providers')data=[];
   else if(url==='/api/projects/trash'){if(holdTrash)await new Promise<void>(resolve=>{releaseTrash=resolve;});data=[...trash];}
-  else if(url==='/api/projects')data=[...characters];
+  else if(url==='/api/projects'){data=structuredClone(characters);if(holdList){holdList=false;await new Promise<void>(resolve=>{releaseList=resolve;});}}
   else if(url.endsWith('/open')){const item=characters.find(item=>url.includes('/'+item.id+'/'));if(item)data=item;}
   else if(url.endsWith('/instructions')){if(holdSave)await new Promise<void>(resolve=>{releaseSave=resolve;});instructions=body.instructions;}
   else if(url.endsWith('/name')){const item=characters.find(item=>url.includes('/'+item.id+'/'));if(item)item.name=body.name;}
@@ -40,7 +42,7 @@ function setup(){
   }
   return {ok:true,json:async()=>data};
  }));
- return {requests,hold:()=>{holdSave=true;},release:()=>releaseSave?.(),resume:()=>{holdSave=false;releaseSave?.();},savedInstructions:()=>instructions,refresh:()=>sources[0].onmessage?.(),holdRefresh:()=>{holdRefresh=true;sources[0].onmessage?.();},releaseRefresh:()=>releaseRefresh?.(),holdTrash:()=>{holdTrash=true;},releaseTrash:()=>{holdTrash=false;releaseTrash?.();},failDelete:()=>{failDelete=true;},remoteTrash:(id:string)=>{const item=characters.find(c=>c.id===id);if(item){trash.push(item);characters=characters.filter(c=>c!==item);}}};
+ return {requests,hold:()=>{holdSave=true;},release:()=>releaseSave?.(),resume:()=>{holdSave=false;releaseSave?.();},savedInstructions:()=>instructions,refresh:()=>sources[0].onmessage?.(),holdList:()=>{holdList=true;sources[0].onmessage?.();},delayNextList:()=>{holdList=true;},releaseList:()=>releaseList?.(),remoteRename:(id:string,name:string)=>{const item=characters.find(c=>c.id===id);if(item)item.name=name;},remoteOpen:(id:string,time:string)=>{const item=characters.find(c=>c.id===id);if(item)item.last_opened_at=time;},holdRefresh:()=>{holdRefresh=true;sources[0].onmessage?.();},releaseRefresh:()=>releaseRefresh?.(),resumeRefresh:()=>{holdRefresh=false;},holdTrash:()=>{holdTrash=true;},releaseTrash:()=>{holdTrash=false;releaseTrash?.();},failDelete:()=>{failDelete=true;},remoteTrash:(id:string)=>{const item=characters.find(c=>c.id===id);if(item){trash.push(item);characters=characters.filter(c=>c!==item);}}};
 }
 
 describe('character library actions',()=>{
@@ -74,6 +76,18 @@ describe('character library actions',()=>{
   state.release();
   await screen.findByRole('heading',{name:'Beta'});
   expect(state.requests.find(r=>r.url==='/api/projects/a/instructions')?.body).toEqual({instructions:'draft before switch'});
+ });
+ it('does not open a character when home is chosen while a navigation save is pending',async()=>{
+  const state=setup();render(<App/>);await screen.findByRole('heading',{name:'Alpha'});
+  fireEvent.change(screen.getByLabelText('Character instructions'),{target:{value:'save before leaving'}});
+  state.hold();fireEvent.blur(screen.getByLabelText('Character instructions'));
+  fireEvent.click(screen.getByRole('button',{name:'B Beta'}));
+  fireEvent.click(screen.getByRole('link',{name:'Character Forge home'}));
+  await act(async()=>{state.release();});
+  await screen.findByRole('heading',{name:/One character/});
+  expect(state.savedInstructions()).toBe('save before leaving');
+  expect(state.requests.filter(r=>r.url==='/api/projects/b/open')).toHaveLength(0);
+  expect(screen.queryByRole('heading',{name:'Beta'})).toBeNull();
  });
  it('does not replace a draft with an older pending refresh',async()=>{
   const state=setup();render(<App/>);await screen.findByRole('heading',{name:'Alpha'});
@@ -149,6 +163,42 @@ describe('character library actions',()=>{
   await screen.findByRole('heading',{name:/One character/});
   expect(localStorage.getItem('character-forge:last-character')).toBeNull();
  });
+ it('does not let an older library refresh undo a newer remote rename and open',async()=>{
+  const state=setup();render(<App/>);await screen.findByRole('heading',{name:'Alpha'});
+  await waitFor(()=>expect(state.requests.some(r=>r.url==='/api/projects/a/open')).toBe(true));
+  state.holdList();
+  await waitFor(()=>expect(state.requests.filter(r=>r.url==='/api/projects').length).toBeGreaterThan(2));
+  state.remoteRename('b','Renamed Beta');state.remoteOpen('b','2026-03-01');
+  await act(async()=>{window.dispatchEvent(new Event('focus'));});
+  await screen.findByRole('button',{name:'R Renamed Beta'});
+  await act(async()=>{state.releaseList();});
+  expect(screen.getByRole('button',{name:'R Renamed Beta'})).toBeTruthy();
+  expect(document.querySelector('.project-list .project-name')?.textContent).toBe('Renamed Beta');
+ });
+ it('does not let an older character response undo a remote rename',async()=>{
+  const state=setup();render(<App/>);await screen.findByRole('heading',{name:'Alpha'});
+  await waitFor(()=>expect(state.requests.some(r=>r.url==='/api/projects/a/open')).toBe(true));
+  state.holdRefresh();
+  await waitFor(()=>expect(state.requests.filter(r=>r.url==='/api/projects/a').length).toBeGreaterThan(1));
+  state.remoteRename('a','Remote Alpha');
+  state.resumeRefresh();
+  await act(async()=>{window.dispatchEvent(new Event('focus'));});
+  await screen.findByRole('heading',{name:'Remote Alpha'});
+  await act(async()=>{state.releaseRefresh();});
+  expect(screen.getByRole('heading',{name:'Remote Alpha'})).toBeTruthy();
+ });
+ it('finishes opening the requested character when a newer refresh overtakes its list request',async()=>{
+  const state=setup();render(<App/>);await screen.findByRole('heading',{name:'Alpha'});
+  await waitFor(()=>expect(state.requests.some(r=>r.url==='/api/projects/a/open')).toBe(true));
+  const before=state.requests.filter(r=>r.url==='/api/projects').length;
+  state.delayNextList();fireEvent.click(screen.getByRole('button',{name:'B Beta'}));
+  await waitFor(()=>expect(state.requests.filter(r=>r.url==='/api/projects').length).toBe(before+1));
+  await act(async()=>{window.dispatchEvent(new Event('focus'));});
+  await screen.findByRole('heading',{name:'Beta'});
+  await act(async()=>{state.releaseList();});
+  await waitFor(()=>expect(state.requests.filter(r=>r.url==='/api/projects/b/open')).toHaveLength(1));
+  expect(screen.getByRole('heading',{name:'Beta'})).toBeTruthy();
+ });
  it('keeps focus in the dialog while trash is loading',async()=>{
   const state=setup();render(<App/>);await screen.findByRole('heading',{name:'Alpha'});
   state.holdTrash();fireEvent.click(screen.getByRole('button',{name:'Trash'}));
@@ -182,4 +232,10 @@ it('filters and sorts the full library and switches views', async()=>{
  expect(document.querySelector('.full-character-list .project-name')?.textContent).toBe('Alpha');
  fireEvent.click(screen.getByRole('button',{name:'List'}));
  expect(document.querySelector('.full-character-list.list')).toBeTruthy();
+});
+
+it('orders never-opened characters after opened characters with deterministic ties',()=>{
+ const characters=[{id:'d',name:'Zoe'}, {id:'c',name:'Anna'}, {id:'b',name:'Beth',last_opened_at:'2026-01-01'}, {id:'a',name:'Ada',last_opened_at:'2026-01-01'}];
+ render(<CharacterLibrary full characters={characters} busy={false} onOpen={()=>{}} onAction={async()=>{}} loadTrash={async()=>[]} onRestore={async()=>{}}/>);
+ expect(Array.from(document.querySelectorAll('.full-character-list .project-name'),node=>node.textContent)).toEqual(['Ada','Beth','Anna','Zoe']);
 });

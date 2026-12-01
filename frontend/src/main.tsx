@@ -108,7 +108,7 @@ export function App({developerMode:initialDeveloperMode=false}:{developerMode?:b
  const cardExportDimensions=cardExportOptions.max_width===null
   ?cardExportOptions.max_height===null?t('workspace.cardExportOriginalDimensions'):t('workspace.cardExportMaxHeight',{height:formatNumber(cardExportOptions.max_height)})
   :cardExportOptions.max_height===null?t('workspace.cardExportMaxWidth',{width:formatNumber(cardExportOptions.max_width)}):t('workspace.cardExportMaxDimensions',{width:formatNumber(cardExportOptions.max_width),height:formatNumber(cardExportOptions.max_height)});
- const navigation=useRef(0),activeProject=useRef<string|null>(null),modeRequest=useRef(0);
+ const navigation=useRef(0),activeProject=useRef<string|null>(null),modeRequest=useRef(0),projectListRequest=useRef(0);
  const presetDirty=useRef(false),presetDraftBaseline=useRef(''),duplicatePresetDraft=useRef(false),presetCatalogRequest=useRef(0);
  const instructionDraft=useRef<{id:string;value:string}|null>(null),instructionRevision=useRef(0),instructionSave=useRef<Promise<void>|null>(null),characterRevision=useRef(0);
  async function act(fn:()=>Promise<unknown>){setError('');setBusy(true);try{await fn();}catch(e){setError(e);}finally{setBusy(false);}}
@@ -118,8 +118,39 @@ export function App({developerMode:initialDeveloperMode=false}:{developerMode?:b
  function setTab(next:string){if(next!==tab&&tab==='templates'&&!leaveLayout())return;if(next!==tab){setLibrarySelection(null);setSelected([]);}setTabState(next);}
  useEffect(()=>{if(!layoutDirty)return;const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue='';};window.addEventListener('beforeunload',warn);return ()=>window.removeEventListener('beforeunload',warn);},[layoutDirty]);
  function goHome(confirmed=false){if(!confirmed&&!leaveLayout())return;setShowCharacterLibrary(false);navigation.current++;activeProject.current=null;instructionDraft.current=null;instructionRevision.current++;setProject(null);setViewing(null);setSelected([]);setTabState('board');setNotice('');}
- async function refresh(id=project?.id){const version=navigation.current,revision=instructionRevision.current,characterVersion=characterRevision.current;const list:ProjectSummary[]=await api('/projects');if(characterVersion!==characterRevision.current)return;setProjects(list);const remembered=window.localStorage.getItem(lastCharacterKey);if(remembered&&!list.some(item=>item.id===remembered))clearRemembered(remembered);if(id&&version===navigation.current&&activeProject.current===id){if(!list.some(item=>item.id===id)){clearRemembered(id);goHome();return;}try{const updated:Project=await api('/projects/'+id);if(version===navigation.current&&activeProject.current===id)setProject(current=>({...updated,name:characterVersion!==characterRevision.current&&current?.id===id?current.name:updated.name,instructions:instructionDraft.current?.id===id?instructionDraft.current.value:revision!==instructionRevision.current&&current?.id===id?current.instructions:updated.instructions}));}catch(error){const latest:ProjectSummary[]=await api('/projects');setProjects(latest);if(version===navigation.current&&activeProject.current===id&&!latest.some(item=>item.id===id)){clearRemembered(id);goHome();return;}throw error;}}}
- async function openProject(id:string,confirmed=false){if(!confirmed&&!leaveLayout())return;setShowCharacterLibrary(false);const version=++navigation.current;activeProject.current=id;instructionDraft.current=null;instructionRevision.current++;setViewing(null);setSelected([]);setTabState('board');await refresh(id);if(version===navigation.current&&activeProject.current===id){window.localStorage.setItem(lastCharacterKey,id);const opened:ProjectSummary=await api('/projects/'+id+'/open','POST');if(version===navigation.current)setProjects(items=>items.map(item=>item.id===id?{...item,last_opened_at:opened.last_opened_at}:item));}}
+ async function refreshOnce(id=project?.id):Promise<boolean>{
+  const version=navigation.current,revision=instructionRevision.current,characterVersion=characterRevision.current,listRequest=++projectListRequest.current;
+  const list:ProjectSummary[]=await api('/projects');
+  if(listRequest!==projectListRequest.current||characterVersion!==characterRevision.current)return false;
+  setProjects(list);
+  const remembered=window.localStorage.getItem(lastCharacterKey);
+  if(remembered&&!list.some(item=>item.id===remembered))clearRemembered(remembered);
+  if(id&&version===navigation.current&&activeProject.current===id){
+   if(!list.some(item=>item.id===id)){clearRemembered(id);goHome();return true;}
+   try{
+    const updated:Project=await api('/projects/'+id);
+    if(listRequest!==projectListRequest.current)return false;
+    if(version===navigation.current&&activeProject.current===id)setProject(current=>({...updated,name:characterVersion!==characterRevision.current&&current?.id===id?current.name:updated.name,instructions:instructionDraft.current?.id===id?instructionDraft.current.value:revision!==instructionRevision.current&&current?.id===id?current.instructions:updated.instructions}));
+   }catch(error){
+    const latest:ProjectSummary[]=await api('/projects');
+    if(listRequest!==projectListRequest.current||characterVersion!==characterRevision.current)return false;
+    setProjects(latest);
+    if(version===navigation.current&&activeProject.current===id&&!latest.some(item=>item.id===id)){clearRemembered(id);goHome();return true;}
+    throw error;
+   }
+  }
+  return true;
+ }
+ async function refresh(id=project?.id):Promise<void>{await refreshOnce(id);}
+ async function openProject(id:string,confirmed=false){
+  if(!confirmed&&!leaveLayout())return;
+  setShowCharacterLibrary(false);const version=++navigation.current;activeProject.current=id;instructionDraft.current=null;instructionRevision.current++;setViewing(null);setSelected([]);setTabState('board');
+  while(version===navigation.current&&activeProject.current===id&&!await refreshOnce(id)){}
+  if(version===navigation.current&&activeProject.current===id){
+   window.localStorage.setItem(lastCharacterKey,id);const opened:ProjectSummary=await api('/projects/'+id+'/open','POST');
+   if(version===navigation.current){projectListRequest.current++;setProjects(items=>items.map(item=>item.id===id?{...item,last_opened_at:(item.last_opened_at||'')>(opened.last_opened_at||'')?item.last_opened_at:opened.last_opened_at}:item));}
+  }
+ }
  function saveInstructions(current:Project){const draft=instructionDraft.current;if(!draft||draft.id!==current.id)return;const value=draft.value,revision=instructionRevision.current,previous=instructionSave.current;const save=(async()=>{if(previous)await previous.catch(()=>{});await api('/projects/'+current.id+'/instructions','PATCH',{instructions:value});if(instructionDraft.current?.id===current.id&&instructionRevision.current===revision){instructionDraft.current=null;instructionRevision.current++;}})();instructionSave.current=save;void act(async()=>{try{await save;}finally{if(instructionSave.current===save)instructionSave.current=null;}});return save;}
  async function saveBeforeNavigation(){while(instructionSave.current||project&&instructionDraft.current?.id===project.id){if(instructionSave.current)await instructionSave.current;else if(project)await saveInstructions(project);}}
  async function refreshDeveloperMode(){const request=++modeRequest.current;try{const mode=configuredDeveloperMode(await api('/frontend-config'));if(request===modeRequest.current)setDeveloperMode(mode);}catch(error){if(request===modeRequest.current)console.error(diagnosticsI18n.t('configFailed'),error);}}
