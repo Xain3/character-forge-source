@@ -12,6 +12,8 @@
 
 Requires Python 3.12+ and Node.js 20.19+.
 
+In WSL, if `npm` resolves to the Windows installation or reports that it cannot find `node`, use nvm to select an installed Linux Node.js version meeting the minimum above (initialize nvm first if needed). Run frontend commands from `frontend/`, where `package.json` lives.
+
 ```bash
 uv sync
 cd frontend && npm ci

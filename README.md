@@ -66,7 +66,7 @@ In a second terminal, from `backend/`:
 
 Alternatively, run `make run` from the project root to start the worker.
 
-Open http://127.0.0.1:8000. Interactive API documentation is at `/docs`.
+Open <http://127.0.0.1:8000>. Interactive API documentation is at `/docs`.
 
 Alternatively, run `make build` or `.venv/bin/python common/scripts/studio.py` to build the frontend, migrate the database, and start the backend. The script resolves host and port in this order: `--host=...` and `--port=...` flags, exported `CHARFORGE_DEFAULT_HOST` and `CHARFORGE_DEFAULT_PORT`, then those same variables in the root `.env.local`. Unset or empty selected values fall back to `127.0.0.1` and `8000`. For example, set `CHARFORGE_DEFAULT_PORT=8002` in `.env.local` if port 8000 is occupied. `make build` keeps the backend running, so start the worker with `make run` in a separate terminal rather than chaining the commands with `&&`. Binding to a non-loopback address can expose this unauthenticated application to other machines.
 
@@ -79,6 +79,13 @@ dependencies from its lockfiles. Run it again after changing dependencies or
 switching to a branch with different lockfiles. The command replaces old
 `.venv` and `frontend/node_modules` symlinks with local installations, without
 changing their targets. `npm ci` replaces the worktree's installed Node packages.
+
+In WSL, activate a Linux Node.js installation in the shell before running
+setup or tests. For example, with nvm: `export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"`,
+`. "$NVM_DIR/nvm.sh"`, then `nvm use 20.19.6` (or select another installed
+Node.js version meeting the requirement above). Worktree dependencies do not
+include the Node.js runtime; Windows npm on PATH cannot reliably run tests from
+a WSL directory.
 
 If the repository's `.githooks` directory is configured as Git's hooks path and
 `charforge.worktreeSource` names the source checkout, the checkout hook copies
@@ -321,7 +328,7 @@ The app is intended for localhost use only, without accounts. Container ports bi
 docker compose up --build
 ```
 
-Open http://127.0.0.1:8000. The optional `.env.local` is not copied into images. Both services share a named data volume. Requires modern Docker Compose supporting optional env files.
+Open <http://127.0.0.1:8000>. The optional `.env.local` is not copied into images. Both services share a named data volume. Requires modern Docker Compose supporting optional env files.
 
 ## Checks
 
@@ -359,7 +366,6 @@ git push -u origin main
 ## Current boundaries
 
 Single-user local use; one active generation job; 2D output only; manual Foundry import. Google/Nano Banana, 3D meshes, public hosting, authentication, billing, a ComfyUI node editor, and full image painting are outside this release.
-
 
 ### Saved-card history
 
