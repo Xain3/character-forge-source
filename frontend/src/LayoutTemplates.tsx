@@ -59,13 +59,14 @@ export function LayoutTemplates({project,busy,api,act,refresh,notify,showBoard,w
  const selectedTemplateRef=useRef(chosen);
  const [draft,setDraft]=useState<Draft|null>(null),[savedCards,setSavedCards]=useState<SavedDetail[]>([]),[validation,setValidation]=useState('');
  const [editingCard,setEditingCard]=useState<Card|null>(null);
- const [savingDraft,setSavingDraft]=useState(false);
+ const [savingDraft,setSavingDraft]=useState(false),[pickerFilter,setPickerFilter]=useState('');
  const [addingBlank,setAddingBlank]=useState(false),[picker,setPicker]=useState<'saved'|'character'|null>(null),[picked,setPicked]=useState<string[]>([]),[pickedRevisions,setPickedRevisions]=useState<Record<string,number>>({});
  const [filter,setFilter]=useState('');
  useEffect(()=>{onDirtyChange?.(!!draft?.dirty);return ()=>onDirtyChange?.(false);},[draft?.dirty,onDirtyChange]);
  async function load(){const items:Template[]=await api('/card-templates');setTemplates(items);const saved=await api('/saved-cards?include_archived=true');setSavedCards(Array.isArray(saved)?saved:[]);}
  async function loadDetail(id:string){const result:Detail=await api('/card-templates/'+encodeURIComponent(id));return result&&Array.isArray(result.cards)&&Array.isArray(result.revisions)?result:null;}
- function chooseTemplate(id:string){selectedTemplateRef.current=id;setChosen(id);if(selection)onSelectionChange?.({templateId:id,revision:1,ids:[]});}
+ function resetPicker(){setPicker(null);setPicked([]);setPickedRevisions({});setPickerFilter('');}
+ function chooseTemplate(id:string){resetPicker();selectedTemplateRef.current=id;setChosen(id);if(selection)onSelectionChange?.({templateId:id,revision:1,ids:[]});}
  useEffect(()=>{void act(async()=>{await load();});},[]);
  useEffect(()=>{
   let active=true;setDetail(null);setRevision(null);
@@ -78,7 +79,7 @@ export function LayoutTemplates({project,busy,api,act,refresh,notify,showBoard,w
  const viewed=detail&&(revision===detail.revision?detail.cards:detail.revisions.find(item=>item.revision===revision)?.cards);
  const draftDisabled=busy||savingDraft;
  function discard(){return !draft?.dirty||window.confirm(t('components.layouts.discardDraft'));}
- function begin(cards:Card[],draftName:string,sourceId:string|null,baseRevision:number|null=null){if(!discard())return;setValidation('');setDraft({name:draftName,cards:cards.map(draftCard),sourceId,baseRevision,dirty:false});void act(async()=>{const items=await api('/saved-cards?include_archived=true');setSavedCards(Array.isArray(items)?items:[]);});}
+ function begin(cards:Card[],draftName:string,sourceId:string|null,baseRevision:number|null=null){if(!discard())return;resetPicker();setValidation('');setDraft({name:draftName,cards:cards.map(draftCard),sourceId,baseRevision,dirty:false});void act(async()=>{const items=await api('/saved-cards?include_archived=true');setSavedCards(Array.isArray(items)?items:[]);});}
  function update(fn:(draft:Draft)=>Draft){setDraft(current=>current?{...fn(current),dirty:true}:current);setValidation('');}
  function changeCard(id:string,patch:Partial<DraftCard>){update(current=>({...current,cards:current.cards.map(card=>card.id===id?{...card,...patch}:card)}));}
  function manageCard(card:DraftCard){try{setEditingCard(parseDraftCard(card));}catch{setValidation(t('components.layouts.invalidJson'));}}
@@ -114,16 +115,16 @@ export function LayoutTemplates({project,busy,api,act,refresh,notify,showBoard,w
     const create_saved_card_ids=pendingDraft.cards.filter(card=>card.pendingSaved).map(card=>card.id);
     const result=await api(asNew?'/card-templates/drafts':'/card-templates/'+encodeURIComponent(pendingDraft.sourceId!),asNew?'POST':'PUT',asNew?{name:pendingDraft.name.trim(),cards,create_saved_card_ids}:{name:pendingDraft.name.trim(),cards,create_saved_card_ids,base_revision:pendingDraft.baseRevision});
     const id=asNew?result.id:pendingDraft.sourceId!;
-    await load();
-    if(selectedTemplateRef.current===selectedAtStart){setDraft(current=>current===pendingDraft?null:current);setFilter('');chooseTemplate(id);
+    if(selectedTemplateRef.current===selectedAtStart){resetPicker();setDraft(current=>current===pendingDraft?null:current);setFilter('');chooseTemplate(id);
      if(id===selectedAtStart){const next=await loadDetail(id);if(selectedTemplateRef.current===id){setDetail(next);setRevision(next?.revision??null);}}
     }
     notify(new InterfaceError('components.layouts.saved'));
+    await load();
    });
   }finally{setSavingDraft(false);}
  }
  const draftEditor=draft&&<section className="layout-editor" aria-label={t('components.layouts.editor')}>
-  <div className="layout-editor-heading"><div><h3>{t('components.layouts.editor')}</h3><p className="muted">{t('components.layouts.draftExplanation')}</p></div><button type="button" className="icon layout-close-draft" aria-label={t('components.layouts.closeDraft')} disabled={draftDisabled} onClick={()=>{if(discard())setDraft(null);}}><X size={20}/></button></div>
+  <div className="layout-editor-heading"><div><h3>{t('components.layouts.editor')}</h3><p className="muted">{t('components.layouts.draftExplanation')}</p></div><button type="button" className="icon layout-close-draft" aria-label={t('components.layouts.closeDraft')} disabled={draftDisabled} onClick={()=>{if(discard()){resetPicker();setDraft(null);}}}><X size={20}/></button></div>
   <fieldset disabled={draftDisabled}>
    <label>{t('components.layouts.draftName')}<input maxLength={120} value={draft.name} onChange={e=>update(d=>({...d,name:e.target.value}))}/></label>
    <div className="layout-draft-grid">{draft.cards.map((card,index)=><article className="model-manager-row layout-draft-card" key={card.id} onDragOver={event=>event.preventDefault()} onDrop={event=>{event.preventDefault();const dragged=event.dataTransfer.getData('text/plain');if(dragged)update(d=>({...d,cards:moveCardBefore(d.cards,dragged,card.id)}));}}>
@@ -145,11 +146,13 @@ export function LayoutTemplates({project,busy,api,act,refresh,notify,showBoard,w
      <label>{t('components.layouts.exportOptions')}<textarea className="code" rows={3} value={card.exportText} onChange={e=>changeCard(card.id,{exportText:e.target.value})}/></label>
     </details>
    </article>)}
-   <div className="layout-add-actions">{(['character','saved','blank'] as const).map(kind=><button type="button" className="layout-add-card" key={kind} onClick={()=>{if(kind==='blank')setAddingBlank(true);else{setPicked([]);setPickedRevisions({});setPicker(kind);}}}><span aria-hidden="true">+</span><strong>{t(kind==='blank'?'components.layouts.addBlankCard':kind==='saved'?'components.layouts.addFromSaved':'components.layouts.addFromCharacter')}</strong></button>)}</div></div>
+   <div className="layout-add-actions">{(['character','saved','blank'] as const).map(kind=><button type="button" className="layout-add-card" key={kind} onClick={()=>{if(kind==='blank')setAddingBlank(true);else{resetPicker();setPicker(kind);}}}><span aria-hidden="true">+</span><strong>{t(kind==='blank'?'components.layouts.addBlankCard':kind==='saved'?'components.layouts.addFromSaved':'components.layouts.addFromCharacter')}</strong></button>)}</div></div>
    {picker&&<section aria-label={t(picker==='saved'?'components.layouts.selectSaved':'components.layouts.selectCharacter')}>
     <h4>{t(picker==='saved'?'components.layouts.selectSaved':'components.layouts.selectCharacter')}</h4>
     <p>{t('components.layouts.selectedCount',{count:picked.length,number:formatNumber(picked.length)})}</p>
-    {(picker==='saved'?savedCards.filter(item=>!item.archived).map(item=>({id:item.id,title:item.card.title})):project.cards).map(item=><div key={item.id}><label><input type="checkbox" checked={picked.includes(item.id)} onChange={e=>setPicked(ids=>e.target.checked?[...ids,item.id]:ids.filter(id=>id!==item.id))}/>{item.title}</label>{picker==='saved'&&picked.includes(item.id)&&<label>{t('components.savedHistory.revision')}<select value={pickedRevisions[item.id]||savedCards.find(card=>card.id===item.id)?.revision||1} onChange={e=>setPickedRevisions(revs=>({...revs,[item.id]:Number(e.target.value)}))}>{[...(savedCards.find(card=>card.id===item.id)?.revisions||[])].reverse().map(rev=><option key={rev.revision} value={rev.revision}>{t('components.layouts.revisionNumber',{number:formatNumber(rev.revision)})}</option>)}</select></label>}</div>)}
+    <label>{t('components.layouts.filterCards')}<input type="search" value={pickerFilter} onChange={e=>setPickerFilter(e.target.value)}/></label>
+    {!(picker==='saved'?savedCards.filter(item=>!item.archived):project.cards).length?<p>{t(picker==='saved'?'components.layouts.noSavedCards':'components.layouts.noCharacterCards')}</p>:!(picker==='saved'?savedCards.filter(item=>!item.archived).map(item=>item.card):project.cards).some(item=>item.title.toLocaleLowerCase().includes(pickerFilter.trim().toLocaleLowerCase()))&&<p>{t('components.layouts.noMatchingCards')}</p>}
+    <div className="layout-picker-list">{(picker==='saved'?savedCards.filter(item=>!item.archived).map(item=>({id:item.id,title:item.card.title})):project.cards).filter(item=>item.title.toLocaleLowerCase().includes(pickerFilter.trim().toLocaleLowerCase())).map(item=><div key={item.id}><label><input type="checkbox" checked={picked.includes(item.id)} onChange={e=>setPicked(ids=>e.target.checked?[...ids,item.id]:ids.filter(id=>id!==item.id))}/>{item.title}</label>{picker==='saved'&&picked.includes(item.id)&&<label>{t('components.savedHistory.revision')}<select value={pickedRevisions[item.id]||savedCards.find(card=>card.id===item.id)?.revision||1} onChange={e=>setPickedRevisions(revs=>({...revs,[item.id]:Number(e.target.value)}))}>{[...(savedCards.find(card=>card.id===item.id)?.revisions||[])].reverse().map(rev=><option key={rev.revision} value={rev.revision}>{t('components.layouts.revisionNumber',{number:formatNumber(rev.revision)})}</option>)}</select></label>}</div>)}</div>
     {picker==='character'&&<p className="muted">{t('components.layouts.characterSaveNotice')}</p>}
     {picker==='character'&&(project.cards as Card[]).some(card=>picked.includes(card.id)&&card.parent_id&&!picked.includes(card.parent_id))&&<p role="alert">{t('components.layouts.omittedParent')}</p>}
     <div className="actions"><button type="button" onClick={()=>setPicker(null)}>{t('common.cancel')}</button><button type="button" disabled={!picked.length} onClick={()=>{

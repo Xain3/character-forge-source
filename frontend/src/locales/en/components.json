@@ -75,7 +75,11 @@
       "selectedCount_other": "{{number}} cards selected",
       "characterSaveNotice": "Cards that are unlinked, changed, older, archived, or missing will be saved as new library cards when you save the layout.",
       "omittedParent": "A selected card’s parent is not selected. Its connection will be removed.",
-      "confirmAdd": "Add to draft"
+      "confirmAdd": "Add to draft",
+      "filterCards": "Filter cards",
+      "noSavedCards": "There are no saved cards to add.",
+      "noCharacterCards": "This character has no cards to add.",
+      "noMatchingCards": "No cards match the filter."
     },
     "savedCards": {
       "heading": "Saved cards",

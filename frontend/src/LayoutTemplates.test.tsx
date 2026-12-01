@@ -86,6 +86,35 @@ describe('layout template manager',()=>{
   const body=(api.mock.calls.find(call=>call[1]==='POST') as unknown as [string,string,{cards:{id:string;parent_id:string|null}[]}])[2];
   expect(body.cards[1].parent_id).toBe(body.cards[0].id);
  });
+ it('closes a committed draft even if refreshing the library fails',async()=>{
+  let saved=false;
+  const api=vi.fn(async(path:string,method?:string)=>{if(method==='POST'){saved=true;return {id:'created'};}if(path==='/card-templates'&&saved)throw new Error('Refresh failed');if(path==='/card-templates')return [];return [];});
+  const act=async(fn:()=>Promise<unknown>)=>{try{await fn();}catch{}};
+  render(<LayoutTemplates {...props} act={act} api={api}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'New blank draft'}));
+  fireEvent.change(screen.getByLabelText('Draft name'),{target:{value:'My layout'}});
+  fireEvent.click(screen.getByRole('button',{name:'Save as new template'}));
+  await waitFor(()=>expect(screen.queryByRole('region',{name:'Layout draft editor'})).toBeNull());
+  expect(api.mock.calls.filter(call=>call[1]==='POST')).toHaveLength(1);
+ });
+ it('resets the picker between drafts and filters the card list',async()=>{
+  const api=vi.fn(async(path:string)=>path==='/card-templates'?[]:[]);
+  render(<LayoutTemplates {...props} project={{id:'p',cards:[card('a','Alpha'),card('b','Beta')]}} api={api}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'New blank draft'}));
+  fireEvent.click(screen.getByRole('button',{name:'Add from character'}));
+  fireEvent.click(screen.getByLabelText('Alpha'));
+  fireEvent.change(screen.getByRole('searchbox',{name:'Filter cards'}),{target:{value:'Beta'}});
+  expect(screen.queryByLabelText('Alpha')).toBeNull();
+  expect(screen.getByLabelText('Beta')).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('searchbox',{name:'Filter cards'}),{target:{value:'zzz'}});
+  expect(screen.getByText('No cards match the filter.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Close draft'}));
+  fireEvent.click(screen.getByRole('button',{name:'New blank draft'}));
+  expect(screen.queryByRole('region',{name:'Select character cards for draft'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Add from character'}));
+  expect(screen.getByLabelText('Alpha')).not.toBeChecked();
+  expect(screen.getByRole('searchbox',{name:'Filter cards'})).toHaveValue('');
+ });
  it('copies Basic as new, protects dirty drafts when applying, and validates JSON',async()=>{
   const basic={id:'basic',name:'Basic',builtin:true,card_count:1,revision:1,cards:[card('a','Basic card')],revisions:[{revision:1,cards:[card('a','Basic card')]}]};
   const api=vi.fn(async(path:string,method?:string)=>path==='/card-templates'?[basic]:path==='/saved-cards?include_archived=true'?[]:path==='/card-templates/basic'?basic:method==='POST'?{id:'new'}:{});
