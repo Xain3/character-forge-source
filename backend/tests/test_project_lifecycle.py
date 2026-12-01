@@ -870,3 +870,32 @@ def test_open_history_is_visible_between_independent_clients(studio):
         assert other.delete(f'/api/projects/{first}').status_code == 200
         assert client.post(f'/api/projects/{first}/open').status_code == 404
         assert client.post(f'/api/projects/{first}/restore').json()['last_opened_at'] == first_open
+
+
+def test_character_cover_stops_checking_files_after_selected_or_first_available(studio, monkeypatch):
+    from pathlib import Path
+    client, session, _ = studio
+    project = new_project(client)
+    source = upload(client, project, 'source')
+    reference = upload(client, project, 'character')
+    other_ref = upload(client, project, 'character')
+    checked = []
+    original_is_file = Path.is_file
+    def counting_is_file(path):
+        checked.append(path.name)
+        return original_is_file(path)
+    monkeypatch.setattr(Path, 'is_file', counting_is_file)
+    assert client.patch(f'/api/projects/{project}/cover', json={'asset_id': source['id']}).status_code == 200
+    checked.clear()
+    summary = next(p for p in client.get('/api/projects').json() if p['id'] == project)
+    assert summary['cover_asset_id'] == source['id']
+    assert checked == [source['path']]
+    with session.begin() as s:
+        row = s.get(Record, project)
+        row.body = {k: v for k, v in row.body.items() if k != 'cover_asset_id'}
+    checked.clear()
+    summary = next(p for p in client.get('/api/projects').json() if p['id'] == project)
+    assert summary['cover_asset_id'] == reference['id']
+    assert checked == [reference['path']]
+    assert other_ref['path'] not in checked
+

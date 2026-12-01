@@ -322,17 +322,27 @@ def projects():
         return [{**serialize(p), 'cover_asset_id': character_cover(p, [a for a in assets if a.project_id == p.id]), 'saved_card_changes': library.changed_count([c.body for c in cards if c.project_id == p.id], sources)}
                 for p in records(s, 'project') if not p.body.get('trashed_at')]
 
+COVER_ASSET_ROLES = ('source', 'character', 'style', 'frame', 'output', 'finished')
+
+def cover_asset_available(asset):
+    return asset.body.get('role') in COVER_ASSET_ROLES and (DATA / 'assets' / asset.body.get('path', '')).is_file()
+
 def available_cover_assets(assets):
-    return [a for a in assets if a.body.get('role') in ('source', 'character', 'style', 'frame', 'output', 'finished') and (DATA / 'assets' / a.body.get('path', '')).is_file()]
+    return [a for a in assets if cover_asset_available(a)]
 
 def character_cover(project, assets):
-    available = available_cover_assets(assets)
-    selected = next ( (a for a in available if a.id == project.body.get('cover_asset_id')), None)
-    if selected: return selected.id
-    references = sorted((a for a in available if a.body.get('role') == 'character'), key=lambda a: (a.created, a.id))
-    if references: return references[0].id
-    outputs = sorted((a for a in available if a.body.get('role') == 'output'), key=lambda a: (a.created, a.id), reverse=True)
-    return outputs[0].id if outputs else None
+    selected_id = project.body.get('cover_asset_id')
+    if selected_id:
+        selected = next((a for a in assets if a.id == selected_id), None)
+        if selected and cover_asset_available(selected):
+            return selected.id
+    for asset in sorted((a for a in assets if a.body.get('role') == 'character'), key=lambda a: (a.created, a.id)):
+        if cover_asset_available(asset):
+            return asset.id
+    for asset in sorted((a for a in assets if a.body.get('role') == 'output'), key=lambda a: (a.created, a.id), reverse=True):
+        if cover_asset_available(asset):
+            return asset.id
+    return None
 @app.get('/api/projects/trash')
 def trashed_projects():
     with Session() as s: return [serialize(p) for p in records(s, 'project') if p.body.get('trashed_at')]

@@ -348,3 +348,105 @@ it('labels the home gallery and keeps a single accessible trash entry across nav
  expect(screen.getAllByRole('button',{name:'Trash'})).toHaveLength(1);
  expect(within(screen.getByRole('complementary')).getByRole('button',{name:'Trash'})).toBeTruthy();
 });
+
+it('updates recently edited ordering immediately after renaming a character',async()=>{
+ let characters=[{id:'a',name:'Alpha',last_edited_at:'2026-01-01',last_opened_at:'2026-01-02'},{id:'b',name:'Beta',last_edited_at:'2026-01-02',last_opened_at:'2026-01-01'}];
+ vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+ vi.stubGlobal('fetch',vi.fn(async(url:string,opts:any={})=>{
+  const method=opts.method||'GET',body=opts.body?JSON.parse(opts.body):null;
+  if(url==='/api/settings')return {ok:true,json:async()=>({startup_page:'home'})};
+  if(url==='/api/presets')return {ok:true,json:async()=>({})};
+  if(url==='/api/projects')return {ok:true,json:async()=>structuredClone(characters)};
+  if(url.endsWith('/name')&&method==='PATCH'){
+   const id=url.split('/')[3],item=characters.find(c=>c.id===id)!;
+   item.name=body.name;item.last_edited_at='2026-01-03';
+   return {ok:true,json:async()=>({...item})};
+  }
+  return {ok:true,json:async()=>[]};
+ }));
+ render(<App/>);
+ fireEvent.click(within(screen.getByRole('region',{name:'Character Library'})).getByRole('button',{name:'View all'}));
+ await screen.findByRole('heading',{name:'CHARACTER LIBRARY'});
+ fireEvent.change(screen.getByLabelText('Sort by'),{target:{value:'edited'}});
+ expect(Array.from(document.querySelectorAll('.full-character-list .project-name'),n=>n.textContent)).toEqual(['Beta','Alpha']);
+ fireEvent.click(within(document.querySelector('.full-character-list') as HTMLElement).getByRole('button',{name:'Actions for Alpha'}));
+ fireEvent.click(screen.getByRole('menuitem',{name:'Rename'}));
+ fireEvent.change(screen.getByLabelText('Character name'),{target:{value:'Alpha Edited'}});
+ fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Rename'}));
+ await waitFor(()=>expect(Array.from(document.querySelectorAll('.full-character-list .project-name'),n=>n.textContent)).toEqual(['Alpha Edited','Beta']));
+});
+
+it('preserves focus refresh updates and last_opened_at when focus occurs while POST /open is pending',async()=>{
+ let characters=[{id:'a',name:'Alpha',last_opened_at:'2026-01-01'},{id:'b',name:'Beta',last_opened_at:'2026-01-02'}];
+ let releaseOpen:(()=>void)|null=null;
+ vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+ vi.stubGlobal('fetch',vi.fn(async(url:string,opts:any={})=>{
+  const method=opts.method||'GET';
+  if(url==='/api/settings')return {ok:true,json:async()=>({startup_page:'home'})};
+  if(url==='/api/presets')return {ok:true,json:async()=>({})};
+  if(url==='/api/projects')return {ok:true,json:async()=>structuredClone(characters)};
+  if(url==='/api/projects/a/open'&&method==='POST'){
+   await new Promise<void>(resolve=>{releaseOpen=resolve;});
+   characters[0].last_opened_at='2026-01-05';
+   return {ok:true,json:async()=>({...characters[0]})};
+  }
+  if(url==='/api/projects/a')return {ok:true,json:async()=>({...characters[0],instructions:'',cards:[],assets:[],runs:[]})};
+  return {ok:true,json:async()=>[]};
+ }));
+ render(<App/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Open Alpha'}));
+ await waitFor(()=>expect(releaseOpen).not.toBeNull());
+ characters[1].name='Beta Remote';
+ await act(async()=>{window.dispatchEvent(new Event('focus'));});
+ await act(async()=>{releaseOpen?.();});
+ await screen.findByRole('button',{name:'B Beta Remote'});
+ expect(Array.from(document.querySelectorAll('.project-list .project-name'),n=>n.textContent)).toEqual(['Alpha','Beta Remote']);
+});
+
+it('guards initialization against newer refreshes without leaving the library stuck loading',async()=>{
+ let characters=[{id:'a',name:'Alpha',last_opened_at:'2026-01-01'}];
+ let releaseInitList:(()=>void)|null=null,initCalls=0;
+ vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+  if(url==='/api/settings')return {ok:true,json:async()=>({startup_page:'home'})};
+  if(url==='/api/presets')return {ok:true,json:async()=>({})};
+  if(url==='/api/projects'){
+   initCalls++;
+   if(initCalls===1){
+    const snapshot=structuredClone(characters);
+    await new Promise<void>(resolve=>{releaseInitList=resolve;});
+    return {ok:true,json:async()=>snapshot};
+   }
+   return {ok:true,json:async()=>structuredClone(characters)};
+  }
+  return {ok:true,json:async()=>[]};
+ }));
+ render(<App/>);
+ fireEvent.click(within(screen.getByRole('region',{name:'Character Library'})).getByRole('button',{name:'View all'}));
+ await waitFor(()=>expect(releaseInitList).not.toBeNull());
+ characters=[{id:'a',name:'Alpha Newer',last_opened_at:'2026-01-01'}];
+ await act(async()=>{window.dispatchEvent(new Event('focus'));});
+ await within(document.querySelector('.full-character-list') as HTMLElement).findByRole('button',{name:'A Alpha Newer'});
+ await act(async()=>{releaseInitList?.();});
+ await waitFor(()=>expect(screen.queryByText('Loading characters…')).toBeNull());
+ expect(within(document.querySelector('.full-character-list') as HTMLElement).getByRole('button',{name:'A Alpha Newer'})).toBeTruthy();
+});
+
+it('cancels pending startup navigation when home gallery View all is clicked during initialization',async()=>{
+ let releaseInit:(()=>void)|null=null;
+ vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+  if(url==='/api/settings')return {ok:true,json:async()=>({startup_page:'last_opened'})};
+  if(url==='/api/presets')return {ok:true,json:async()=>({})};
+  if(url==='/api/projects'){await new Promise<void>(resolve=>{releaseInit=resolve;});return {ok:true,json:async()=>[{id:'a',name:'Alpha',last_opened_at:'2026-01-01'}]};}
+  if(url==='/api/projects/a')return {ok:true,json:async()=>({id:'a',name:'Alpha',instructions:'',cards:[],assets:[],runs:[]})};
+  return {ok:true,json:async()=>[]};
+ }));
+ render(<App/>);
+ fireEvent.click(within(screen.getByRole('region',{name:'Character Library'})).getByRole('button',{name:'View all'}));
+ await waitFor(()=>expect(releaseInit).not.toBeNull());
+ await act(async()=>{releaseInit?.();});
+ expect(await screen.findByRole('heading',{name:'CHARACTER LIBRARY'})).toBeTruthy();
+ expect(screen.queryByRole('heading',{name:'Alpha'})).toBeNull();
+});
+
