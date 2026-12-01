@@ -1,5 +1,6 @@
 import asyncio
 import io
+import hashlib
 import json
 import os
 import re
@@ -62,6 +63,99 @@ def frontend_config(request: Request):
 def require_developer_mode(request: Request):
     if not request.app.state.developer_mode:
         raise HTTPException(status_code=403, detail='Developer mode is disabled.')
+
+DEVELOPER_SAMPLE_PREFIX = 'developer-sample-'
+
+def developer_sample_definitions():
+    with Path(__file__).with_name('developer_sample_characters.json').open(encoding='utf-8') as source:
+        samples = json.load(source)
+    if (not isinstance(samples, list) or len(samples) != 10
+            or any(not isinstance(item, dict) or not isinstance(item.get('id'), str)
+                   or not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', item['id']) for item in samples)
+            or len({item['id'] for item in samples}) != len(samples)):
+        raise HTTPException(500, 'The developer sample character catalog must contain exactly 10 entries.')
+    return samples
+
+def developer_sample_ids(samples):
+    return [DEVELOPER_SAMPLE_PREFIX + item['id'] for item in samples]
+
+def developer_sample_asset_path(name):
+    if not isinstance(name, str) or Path(name).name != name:
+        raise HTTPException(500, 'A developer sample character references an invalid asset path.')
+    asset_dir = DATA / 'assets'
+    path = asset_dir / name
+    if path.resolve().parent != asset_dir.resolve():
+        raise HTTPException(500, 'A developer sample character references an invalid asset path.')
+    return path
+
+def developer_sample_state(projects):
+    ordered = sorted(projects, key=lambda row: row.id)
+    version = hashlib.sha256(json.dumps([(row.id, row.created.isoformat()) for row in ordered]).encode()).hexdigest()
+    return {'project_ids': [row.id for row in ordered], 'version': version}
+
+@app.get('/api/developer/sample-characters')
+def developer_sample_status(request: Request):
+    require_developer_mode(request)
+    ids = set(developer_sample_ids(developer_sample_definitions()))
+    with Session() as s:
+        projects = [row for row in s.query(Record).filter(Record.id.in_(ids)).all() if row.kind == 'project']
+        state = developer_sample_state(projects)
+    return {'seeded': bool(projects), 'count': len(projects), 'total': len(ids), **state}
+
+@app.post('/api/developer/sample-characters/toggle')
+def toggle_developer_samples(request: Request, body: DeveloperSamplesToggleIn):
+    require_developer_mode(request)
+    samples = developer_sample_definitions()
+    ids = developer_sample_ids(samples)
+    files = set()
+    removed_count = 0
+    seeded = False
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        projects = []
+        for id in ids:
+            row = s.get(Record, id, populate_existing=True)
+            if row is not None and row.kind != 'project':
+                raise HTTPException(409, 'A developer sample character ID is already in use.')
+            if row is not None:
+                projects.append(row)
+        if body.expected_version != developer_sample_state(projects)['version'] or (body.action == 'seed') == bool(projects):
+            raise HTTPException(409, 'Sample characters changed. Close and reopen Developer tools, then try again.')
+        if body.action == 'remove':
+            project_ids = {row.id for row in projects}
+            children = s.query(Record).filter(Record.project_id.in_(project_ids)).all()
+            runs = [row for row in children if row.kind == 'run']
+            if any(run.body.get('status') in ACTIVE or run.body.get('worker_in_flight') for run in runs):
+                raise HTTPException(409, 'Cancel or finish active runs before removing developer sample characters.')
+            for row in children:
+                if row.kind == 'asset' and row.body.get('path'):
+                    files.add(developer_sample_asset_path(row.body['path']))
+                elif row.kind == 'run' and row.body.get('preview'):
+                    files.add(developer_sample_asset_path(row.body['preview']))
+                s.delete(row)
+            for project in projects:
+                s.delete(project)
+            removed_count = len(projects)
+        else:
+            if len(set(ids)) != len(ids):
+                raise HTTPException(500, 'The developer sample character catalog contains duplicate IDs.')
+            seeded = True
+            for sample in samples:
+                project = Record(id=DEVELOPER_SAMPLE_PREFIX + sample['id'], kind='project',
+                                 body=ProjectIn(name=sample['name'], instructions=sample['instructions']).model_dump())
+                s.add(project)
+                s.flush()
+                mark_project_edited(s, project.id)
+                for card in sample['cards']:
+                    s.add(Record(kind='card', project_id=project.id, body=CardIn.model_validate(card).model_dump()))
+            s.flush()
+            projects = [s.get(Record, id) for id in ids]
+        state = developer_sample_state(projects if seeded else [])
+    for path in files:
+        path.unlink(missing_ok=True)
+    count = len(samples) if seeded else 0
+    changed = len(samples) if seeded else removed_count
+    return {'seeded': seeded, 'count': count, 'changed': changed, 'total': len(samples), **state}
 
 @app.get('/api/presets')
 def presets(): return {item['id'][8:]: item['revisions'][-1]['preset']['prompt'] for item in builtin_presets.items()}
@@ -318,8 +412,31 @@ def projects():
     with Session() as s:
         sources = {row.id: row for row in records(s, 'saved_card')}
         cards = records(s, 'card')
-        return [{**serialize(p), 'saved_card_changes': library.changed_count([c.body for c in cards if c.project_id == p.id], sources)}
+        assets = records(s, 'asset')
+        return [{**serialize(p), 'cover_asset_id': character_cover(p, [a for a in assets if a.project_id == p.id]), 'saved_card_changes': library.changed_count([c.body for c in cards if c.project_id == p.id], sources)}
                 for p in records(s, 'project') if not p.body.get('trashed_at')]
+
+COVER_ASSET_ROLES = ('source', 'character', 'style', 'frame', 'output', 'finished')
+
+def cover_asset_available(asset):
+    return asset.body.get('role') in COVER_ASSET_ROLES and (DATA / 'assets' / asset.body.get('path', '')).is_file()
+
+def available_cover_assets(assets):
+    return [a for a in assets if cover_asset_available(a)]
+
+def character_cover(project, assets):
+    selected_id = project.body.get('cover_asset_id')
+    if selected_id:
+        selected = next((a for a in assets if a.id == selected_id), None)
+        if selected and cover_asset_available(selected):
+            return selected.id
+    for asset in sorted((a for a in assets if a.body.get('role') == 'character'), key=lambda a: (a.created, a.id)):
+        if cover_asset_available(asset):
+            return asset.id
+    for asset in sorted((a for a in assets if a.body.get('role') == 'output'), key=lambda a: (a.created, a.id), reverse=True):
+        if cover_asset_available(asset):
+            return asset.id
+    return None
 @app.get('/api/projects/trash')
 def trashed_projects():
     with Session() as s: return [serialize(p) for p in records(s, 'project') if p.body.get('trashed_at')]
@@ -374,6 +491,8 @@ def duplicate_project(id: str, body: DuplicateProjectIn):
             project_body = deepcopy(source.body)
             project_body.pop('trashed_at', None)
             project_body.pop('last_edited_at', None)
+            project_body.pop('last_opened_at', None)
+            project_body.pop('cover_asset_id', None)
             project_body['name'] = body.name
             project = Record(id=uuid4().hex, kind='project', body=project_body)
             s.add(project)
@@ -424,6 +543,38 @@ def restore_project(id: str):
             raise HTTPException(404, 'project not found')
         project.body = {k: v for k, v in project.body.items() if k != 'trashed_at'}
         return serialize(project)
+@app.post('/api/projects/{id}/open')
+def record_project_open(id: str):
+    # Reads and edits are not opens. Keep this explicit so background refreshes
+    # cannot change the shared library's ordering.
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        project = get(s, id, 'project')
+        project.body = {**project.body, 'last_opened_at': datetime.now(timezone.utc).isoformat()}
+        return serialize(project)
+
+@app.patch('/api/projects/{id}/cover')
+def set_character_cover(id: str, body: CharacterCoverIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        project = get(s, id, 'project')
+        if body.asset_id is not None:
+            asset = s.get(Record, body.asset_id)
+            if not asset or asset.kind != 'asset' or asset.project_id != id or asset.body.get('role') not in ('source', 'character', 'style', 'frame', 'output', 'finished') or not (DATA / 'assets' / asset.body.get('path', '')).is_file():
+                raise HTTPException(400, 'Choose an available character image.')
+        project.body = {**project.body, 'cover_asset_id': body.asset_id}
+        return {'cover_asset_id': body.asset_id}
+
+@app.get('/api/projects/{id}/cover-options')
+def character_cover_options(id: str):
+    with Session() as s:
+        project = get(s, id, 'project')
+        available = available_cover_assets(records(s, 'asset', id))
+        selected = project.body.get('cover_asset_id')
+        return {'assets': [serialize(asset) for asset in available],
+                'selected_asset_id': selected,
+                'selection_unavailable': bool(selected and not any(asset.id == selected for asset in available))}
+
 @app.get('/api/projects/{id}')
 def project(id: str):
     with Session() as s:
