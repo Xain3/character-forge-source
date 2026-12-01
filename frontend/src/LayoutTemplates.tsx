@@ -191,7 +191,7 @@ export function LayoutTemplates({project,busy,api,act,refresh,notify,showBoard,w
   </section>}
   </div></div>
   {!detail&&draftEditor}
-  {addingBlank&&<SavedCardEditor card={{id:newId(),title:'',prompt:'',provider:'openai',parameters:openaiDefaults?.(null)||{},workflow_id:null,parent_id:null,model_override:null,tags:[],export_options:null}} api={api} settingsContext={settingsContext} createMode templateDraft onClose={()=>setAddingBlank(false)} onApply={async next=>{update(d=>({...d,cards:[...d.cards,draftCard(next)]}));}} onSaved={async next=>{update(d=>({...d,cards:[...d.cards,draftCard(next)]}));await load();}}/>}
+  {addingBlank&&<SavedCardEditor card={{id:newId(),title:'',prompt:'',provider:'openai',parameters:openaiDefaults?.(null)||{},workflow_id:null,parent_id:null,model_override:null,tags:[],export_options:null}} api={api} settingsContext={settingsContext} createMode templateDraft onClose={()=>setAddingBlank(false)} onApply={async next=>{update(d=>({...d,cards:[...d.cards,draftCard(next)]}));}} onSaved={async next=>{update(d=>({...d,cards:[...d.cards,draftCard(next)]}));void act(async()=>{await load();});}}/>}
   {editingCard&&<SavedCardEditor card={editingCard} api={api} settingsContext={settingsContext} templateDraft parentTitle={draft?.cards.find(parent=>parent.id===editingCard.parent_id)?.title} onClose={()=>setEditingCard(null)} onApply={async next=>{changeCard(next.id,draftCard(next));}} onSaved={async next=>{changeCard(next.id,{...draftCard(next),pendingSaved:false});await load();await refresh();notify(new InterfaceError('components.savedHistory.saved'));}}/>}
  </section>;
 }
