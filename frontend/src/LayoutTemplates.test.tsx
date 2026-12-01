@@ -86,6 +86,24 @@ describe('layout template manager',()=>{
   const body=(api.mock.calls.find(call=>call[1]==='POST') as unknown as [string,string,{cards:{id:string;parent_id:string|null}[]}])[2];
   expect(body.cards[1].parent_id).toBe(body.cards[0].id);
  });
+ it('resets picker state when starting another draft',async()=>{
+  const source=card('source','Source');
+  const api=vi.fn(async(path:string)=>path==='/card-templates'?[]:path==='/saved-cards?include_archived=true'?[]:{});
+  render(<LayoutTemplates {...props} project={{id:'p',cards:[source]}} api={api}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'New blank draft'}));
+  let editor=screen.getByRole('region',{name:'Layout draft editor'});
+  fireEvent.click(within(editor).getByRole('button',{name:'Add from character'}));
+  fireEvent.click(within(editor).getByLabelText('Source'));
+  expect(within(editor).getByText('1 card selected')).toBeInTheDocument();
+  fireEvent.click(within(editor).getByRole('button',{name:'Close draft'}));
+
+  fireEvent.click(screen.getByRole('button',{name:'New blank draft'}));
+  editor=screen.getByRole('region',{name:'Layout draft editor'});
+  expect(within(editor).queryByRole('region',{name:'Select character cards for draft'})).not.toBeInTheDocument();
+  fireEvent.click(within(editor).getByRole('button',{name:'Add from character'}));
+  expect(within(editor).getByText('0 cards selected')).toBeInTheDocument();
+  expect(within(editor).getByLabelText('Source')).not.toBeChecked();
+ });
  it('copies Basic as new, protects dirty drafts when applying, and validates JSON',async()=>{
   const basic={id:'basic',name:'Basic',builtin:true,card_count:1,revision:1,cards:[card('a','Basic card')],revisions:[{revision:1,cards:[card('a','Basic card')]}]};
   const api=vi.fn(async(path:string,method?:string)=>path==='/card-templates'?[basic]:path==='/saved-cards?include_archived=true'?[]:path==='/card-templates/basic'?basic:method==='POST'?{id:'new'}:{});
@@ -338,4 +356,31 @@ it('uses the confirmation name for the saved copy of a layout draft card',async(
  expect(api).toHaveBeenCalledWith('/saved-cards/drafts','POST',expect.objectContaining({card:expect.objectContaining({title:'Library portrait',prompt:'Portrait prompt'}),include_connection:false}));
  const editor=screen.getByRole('region',{name:'Layout draft editor'});
  expect((within(editor).getByLabelText('Card title') as HTMLInputElement).value).toBe('Portrait');
+});
+
+it('closes the saved-card editor before refreshing the library',async()=>{
+ let failLibraryRefresh=false;
+ const api=vi.fn(async(path:string,method='GET',body?:any)=>{
+  if(path==='/card-templates')return [];
+  if(path==='/saved-cards?include_archived=true'){
+   if(failLibraryRefresh)throw new Error('Library refresh failed');
+   return [];
+  }
+  if(path==='/saved-cards/drafts'&&method==='POST')return {id:'saved',revision:1,card:body.card};
+  return {};
+ });
+ const act=async(fn:()=>Promise<unknown>)=>{try{await fn();}catch{}};
+ render(<LayoutTemplates {...props} act={act} api={api}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'New blank draft'}));
+ fireEvent.click(screen.getByRole('button',{name:'Add blank card'}));
+ const dialog=await screen.findByRole('dialog',{name:'Create saved card'});
+ fireEvent.change(within(dialog).getByLabelText('Card title'),{target:{value:'Inserted'}});
+ failLibraryRefresh=true;
+ fireEvent.click(within(dialog).getByRole('button',{name:'Save as new card'}));
+
+ await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+ expect(api).toHaveBeenCalledWith('/saved-cards/drafts','POST',expect.objectContaining({card:expect.objectContaining({title:'Inserted'})}));
+ const editor=screen.getByRole('region',{name:'Layout draft editor'});
+ expect(within(editor).getAllByLabelText('Card title')).toHaveLength(1);
+ expect(within(editor).getByLabelText('Card title')).toHaveValue('Inserted');
 });
