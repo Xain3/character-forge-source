@@ -239,3 +239,65 @@ it('orders never-opened characters after opened characters with deterministic ti
  render(<CharacterLibrary full characters={characters} busy={false} onOpen={()=>{}} onAction={async()=>{}} loadTrash={async()=>[]} onRestore={async()=>{}}/>);
  expect(Array.from(document.querySelectorAll('.full-character-list .project-name'),node=>node.textContent)).toEqual(['Ada','Beth','Anna','Zoe']);
 });
+
+it('shows loading and a retryable error instead of an empty library',async()=>{
+ let release:(value:any)=>void=()=>{};let calls=0;
+ vi.stubGlobal('EventSource',class{close(){} onmessage:any});
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+  if(url==='/api/projects'){
+   calls++;
+   if(calls===1)return new Promise(resolve=>{release=resolve;});
+   return {ok:true,json:async()=>[{id:'a',name:'Alpha'}]};
+  }
+  const data=url==='/api/settings'?{startup_page:'home'}:url==='/api/presets'?{}:[];
+  return {ok:true,json:async()=>data};
+ }));
+ render(<App/>);fireEvent.click(screen.getAllByRole('button',{name:'View all'})[0]);
+ expect((await screen.findByRole('status')).textContent).toContain('Loading characters');
+ expect(screen.queryByText('Your character library is empty.')).toBeNull();
+ await waitFor(()=>expect(calls).toBe(1));
+ await act(async()=>{release({ok:false,json:async()=>({detail:'Library unavailable'})});});
+ expect((await screen.findByRole('alert')).textContent).toContain('Library unavailable');
+ expect(screen.queryByText('Your character library is empty.')).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Retry'}));
+ expect(await screen.findByRole('button',{name:'A Alpha'})).toBeTruthy();
+});
+
+it('retries failed trash and cover loads and keeps keyboard focus in the dialog',async()=>{
+ const loadTrash=vi.fn().mockRejectedValueOnce(new Error('Trash unavailable')).mockResolvedValue([{id:'t',name:'Trashed'}]);
+ const loadCovers=vi.fn().mockRejectedValueOnce(new Error('Images unavailable')).mockResolvedValue([{id:'image',name:'Portrait',role:'output'}]);
+ const onCover=vi.fn().mockResolvedValue(undefined);
+ render(<CharacterLibrary full characters={[{id:'a',name:'Alpha'}]} busy={false} onOpen={()=>{}} onAction={async()=>{}} loadTrash={loadTrash} onRestore={async()=>{}} loadCovers={loadCovers} onCover={onCover}/>);
+ const trash=screen.getByRole('button',{name:'Trash'});fireEvent.click(trash);
+ let dialog=await screen.findByRole('dialog',{name:'Trash'});
+ expect((await within(dialog).findByRole('alert')).textContent).toContain('Trash unavailable');
+ fireEvent.click(within(dialog).getByRole('button',{name:'Retry'}));
+ expect(await within(dialog).findByRole('button',{name:'Restore Trashed'})).toBeTruthy();
+ fireEvent.keyDown(document,{key:'Escape'});await waitFor(()=>expect(document.activeElement).toBe(trash));
+ const trigger=screen.getByRole('button',{name:'Actions for Alpha'});fireEvent.keyDown(trigger,{key:'ArrowDown'});
+ const menu=screen.getByRole('menu');fireEvent.keyDown(menu,{key:'End'});
+ expect(document.activeElement).toBe(screen.getByRole('menuitem',{name:'Choose cover'}));
+ fireEvent.click(screen.getByRole('menuitem',{name:'Choose cover'}));
+ dialog=await screen.findByRole('dialog',{name:'Choose a cover for Alpha'});
+ expect((await within(dialog).findByRole('alert')).textContent).toContain('Images unavailable');
+ fireEvent.click(within(dialog).getByRole('button',{name:'Retry'}));
+ const portrait=await within(dialog).findByRole('button',{name:'Portrait'});
+ portrait.focus();fireEvent.keyDown(document,{key:'Tab'});
+ expect(document.activeElement).toBe(within(dialog).getByRole('button',{name:'Close dialog'}));
+ fireEvent.click(portrait);await waitFor(()=>expect(onCover).toHaveBeenCalledWith('a','image'));
+ await waitFor(()=>expect(document.activeElement).toBe(trigger));
+});
+
+it('searches and switches views with a large collection',()=>{
+ const many=Array.from({length:300},(_,i)=>({id:String(i),name:`Character ${String(i).padStart(3,'0')}`}));
+ const onOpen=vi.fn();
+ render(<CharacterLibrary full characters={many} busy={false} onOpen={onOpen} onAction={async()=>{}} loadTrash={async()=>[]} onRestore={async()=>{}}/>);
+ expect(document.querySelectorAll('.full-character-list .project-row')).toHaveLength(300);
+ fireEvent.change(screen.getByLabelText('Search characters'),{target:{value:'character 299'}});
+ expect(document.querySelectorAll('.full-character-list .project-row')).toHaveLength(1);
+ fireEvent.click(screen.getByRole('button',{name:'List'}));
+ fireEvent.click(screen.getByRole('button',{name:'C Character 299'}));
+ expect(onOpen).toHaveBeenCalledWith('299');
+ fireEvent.change(screen.getByLabelText('Search characters'),{target:{value:'no match'}});
+ expect(screen.getByText('No characters match your search.')).toBeTruthy();
+});

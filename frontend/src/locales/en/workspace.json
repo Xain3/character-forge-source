@@ -440,7 +440,9 @@
       "coverTitle": "Choose a cover for {{name}}",
       "coverHelp": "Choose an image or use the automatic cover.",
       "automaticCover": "Automatic",
-      "openCharacter": "Open {{name}}"
+      "openCharacter": "Open {{name}}",
+      "loading": "Loading characters…",
+      "working": "Working…"
     }
   }
 }

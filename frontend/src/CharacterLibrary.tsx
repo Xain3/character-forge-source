@@ -13,10 +13,11 @@ type Props = {
  onAction:(action:Action, character:CharacterSummary, name:string)=>Promise<void>;
  loadTrash:()=>Promise<CharacterSummary[]>;
  onRestore:(id:string)=>Promise<void>;
+ loading?:boolean; loadError?:unknown; onRetry?:()=>void;
  full?:boolean; onCreate?:()=>void; loadCovers?:(id:string)=>Promise<{id:string;name:string;role:string}[]>; onCover?:(id:string,asset:string|null)=>Promise<void>;
 };
 
-export function CharacterLibrary({characters,activeId,busy,onOpen,onAction,loadTrash,onRestore,full=false,onCreate,loadCovers,onCover}:Props){
+export function CharacterLibrary({characters,activeId,busy,onOpen,onAction,loadTrash,onRestore,full=false,onCreate,loadCovers,onCover,loading=false,loadError=null,onRetry}:Props){
  const {t}=useTranslation();
  const [menu,setMenu]=useState<string|null>(null);
  const [dialog,setDialog]=useState<{action:Action;character:CharacterSummary}|null>(null);
@@ -25,8 +26,9 @@ export function CharacterLibrary({characters,activeId,busy,onOpen,onAction,loadT
  const [error,setError]=useState<unknown>(null);
  const [query,setQuery]=useState(''),[sort,setSort]=useState('opened'),[view,setView]=useState<'grid'|'list'>('grid');
  const [coverCharacter,setCoverCharacter]=useState<CharacterSummary|null>(null),[covers,setCovers]=useState<{id:string;name:string;role:string}[]>([]);
+ const [loadFailed,setLoadFailed]=useState(false);
  const menuRef=useRef<HTMLDivElement>(null), triggerRef=useRef<HTMLButtonElement|null>(null);
- const dialogRef=useRef<HTMLElement>(null), returnFocus=useRef<HTMLElement|null>(null);
+ const dialogRef=useRef<HTMLElement>(null), returnFocus=useRef<HTMLElement|null>(null),trashRef=useRef<HTMLButtonElement>(null);
  const isDialogOpen=!!dialog||trashOpen||!!coverCharacter;
 
  useEffect(()=>{
@@ -46,25 +48,28 @@ export function CharacterLibrary({characters,activeId,busy,onOpen,onAction,loadT
     const items=Array.from(node.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), [href]'));
     if(!items.length){event.preventDefault();return;}
     const first=items[0],last=items[items.length-1];
-    if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
+    if(!node.contains(document.activeElement)){event.preventDefault();(event.shiftKey?last:first).focus();}
+    else if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
     else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
    }
   };
   document.addEventListener('keydown',keydown);
   return()=>document.removeEventListener('keydown',keydown);
  },[isDialogOpen,pending]);
- useEffect(()=>{if(!isDialogOpen&&returnFocus.current){if(returnFocus.current.isConnected)returnFocus.current.focus();else document.querySelector<HTMLElement>('.trash-link')?.focus();returnFocus.current=null;}},[isDialogOpen]);
+ useEffect(()=>{if(!isDialogOpen&&returnFocus.current){if(returnFocus.current.isConnected)returnFocus.current.focus();else trashRef.current?.focus();returnFocus.current=null;}},[isDialogOpen]);
  function showAction(action:Action,character:CharacterSummary){
   returnFocus.current=triggerRef.current;
-  setError(null);
+  setError(null);setLoadFailed(false);
   setMenu(null);setName(action==='rename'?character.name:t('workspace.characterCopyName',{name:character.name}));
   setDialog({action,character});
  }
- async function openTrash(){
-  returnFocus.current=document.activeElement as HTMLElement;
-  setError(null);
-  setTrashOpen(true);setPending(true);
-  try{setTrash(await loadTrash());}catch(error){setError(error);}finally{setPending(false);}
+ async function reloadTrash(){
+  setError(null);setLoadFailed(false);setPending(true);
+  try{setTrash(await loadTrash());}catch(error){setError(error);setLoadFailed(true);}finally{setPending(false);}
+ }
+ async function openTrash(trigger:HTMLElement){
+  returnFocus.current=trigger;setTrash([]);setTrashOpen(true);
+  await reloadTrash();
  }
  async function submit(){
   if(!dialog)return;
@@ -74,10 +79,11 @@ export function CharacterLibrary({characters,activeId,busy,onOpen,onAction,loadT
  }
  const title=dialog?t(`workspace.characterActions.${dialog.action}`):coverCharacter?t('workspace.library.coverTitle',{name:coverCharacter.name}):t('workspace.trash');
  const shown=[...characters].filter(c=>c.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())).sort((a,b)=>{const value=sort==='opened'?'last_opened_at':sort==='edited'?'last_edited_at':null;const date=value?(b[value]||'').localeCompare(a[value]||''):0;return date||a.name.localeCompare(b.name)||a.id.localeCompare(b.id);});
- async function openCovers(character:CharacterSummary){returnFocus.current=triggerRef.current;setMenu(null);setError(null);setCovers([]);setCoverCharacter(character);setPending(true);try{setCovers(await loadCovers!(character.id));}catch(error){setError(error);}finally{setPending(false);}}
+ async function reloadCovers(character:CharacterSummary){setError(null);setLoadFailed(false);setPending(true);try{setCovers(await loadCovers!(character.id));}catch(error){setError(error);setLoadFailed(true);}finally{setPending(false);}}
+ async function openCovers(character:CharacterSummary){returnFocus.current=triggerRef.current;setMenu(null);setCovers([]);setCoverCharacter(character);await reloadCovers(character);}
  async function chooseCover(asset:string|null){if(!coverCharacter)return;setPending(true);setError(null);try{await onCover!(coverCharacter.id,asset);setCoverCharacter(null);}catch(error){setError(error);}finally{setPending(false);}}
  return <>
-  {full&&<><div className="library-heading"><div><h1>{t('workspace.characterLibrary')}</h1><p className="muted">{t('workspace.library.description')}</p></div><button className="primary" onClick={onCreate}>{t('workspace.newCharacter')}</button></div><div className="library-controls"><label>{t('workspace.library.search')}<input value={query} onChange={event=>setQuery(event.target.value)} /></label><label>{t('workspace.library.sort')}<select value={sort} onChange={event=>setSort(event.target.value)}><option value="opened">{t('workspace.library.recentlyOpened')}</option><option value="edited">{t('workspace.library.recentlyEdited')}</option><option value="name">{t('workspace.library.name')}</option></select></label><div className="actions" role="group" aria-label={t('workspace.library.view')}><button aria-pressed={view==='grid'} onClick={()=>setView('grid')}>{t('workspace.library.grid')}</button><button aria-pressed={view==='list'} onClick={()=>setView('list')}>{t('workspace.library.list')}</button></div></div>{!shown.length&&<p className="muted">{t(characters.length?'workspace.library.noResults':'workspace.library.empty')}</p>}</>}
+  {full&&<><div className="library-heading"><div><h1>{t('workspace.characterLibrary')}</h1><p className="muted">{t('workspace.library.description')}</p></div><button className="primary" onClick={onCreate}>{t('workspace.newCharacter')}</button></div><div className="library-controls"><label>{t('workspace.library.search')}<input value={query} onChange={event=>setQuery(event.target.value)} /></label><label>{t('workspace.library.sort')}<select value={sort} onChange={event=>setSort(event.target.value)}><option value="opened">{t('workspace.library.recentlyOpened')}</option><option value="edited">{t('workspace.library.recentlyEdited')}</option><option value="name">{t('workspace.library.name')}</option></select></label><div className="actions" role="group" aria-label={t('workspace.library.view')}><button aria-pressed={view==='grid'} onClick={()=>setView('grid')}>{t('workspace.library.grid')}</button><button aria-pressed={view==='list'} onClick={()=>setView('list')}>{t('workspace.library.list')}</button></div></div>{loading?<p role="status">{t('workspace.library.loading')}</p>:loadError?<div role="alert" className="character-dialog-error">{interfaceError(loadError)} {onRetry&&<button onClick={onRetry}>{t('workspace.retry')}</button>}</div>:!shown.length&&<p className="muted">{t(characters.length?'workspace.library.noResults':'workspace.library.empty')}</p>}</>}
   <div className={full?'full-character-list '+view:'project-list'}>{shown.map(character=><div className="project-row" key={character.id}>
    <button className={'project '+(activeId===character.id?'active':'')} onClick={()=>onOpen(character.id)}>{full&&character.cover_asset_id?<img className="character-cover" src={'/api/assets/'+character.cover_asset_id+'/file'} alt=""/>:<span className="avatar">{character.name.charAt(0).toUpperCase()}</span>}{' '}<span className="project-name">{character.name}<SavedIndicators count={character.saved_card_changes}/></span></button>
    <div className="character-menu" ref={menu===character.id?menuRef:undefined}>
@@ -89,10 +95,12 @@ export function CharacterLibrary({characters,activeId,busy,onOpen,onAction,loadT
     </div>}
    </div>
   </div>)}</div>
-  <button className="trash-link" onClick={()=>void openTrash()}><span>{t('workspace.trash')}</span></button>
+  <button ref={trashRef} className="trash-link" onClick={event=>void openTrash(event.currentTarget)}><span>{t('workspace.trash')}</span></button>
   {isDialogOpen&&<div className="overlay" onPointerDown={event=>{if(event.target===event.currentTarget&&!pending){setDialog(null);setTrashOpen(false);setCoverCharacter(null);}}}><section ref={dialogRef} className="modal" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
    <div className="modal-heading"><h2>{title}</h2><button className="icon" aria-label={t('workspace.closeDialog')} disabled={pending} onClick={()=>{setDialog(null);setTrashOpen(false);setCoverCharacter(null);}}><X/></button></div>
    {!!error&&<div className="character-dialog-error" role="alert">{interfaceError(error)}</div>}
+   {pending&&<p role="status">{t('workspace.library.working')}</p>}
+   {loadFailed&&<button onClick={()=>void (coverCharacter?reloadCovers(coverCharacter):reloadTrash())}>{t('workspace.retry')}</button>}
    {coverCharacter?<><p>{t('workspace.library.coverHelp')}</p><div className="cover-options"><button disabled={pending} onClick={()=>void chooseCover(null)}>{t('workspace.library.automaticCover')}</button>{covers.map(asset=><button key={asset.id} disabled={pending} onClick={()=>void chooseCover(asset.id)}><img src={'/api/assets/'+asset.id+'/file'} alt=""/><span>{asset.name}</span></button>)}</div></>:dialog?<form onSubmit={event=>{event.preventDefault();void submit();}}>
     <p>{t(`workspace.characterActionHelp.${dialog.action}`,{name:dialog.character.name})}</p>
     {dialog.action!=='delete'&&<label>{t('workspace.characterName')}<input autoFocus required value={name} onChange={event=>setName(event.target.value)} /></label>}
