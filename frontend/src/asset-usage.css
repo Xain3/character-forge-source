@@ -5,3 +5,4 @@
 .asset-use-result{margin-bottom:10px}
 button.asset-usage-badge{background:transparent;border-color:var(--color-border-control);color:var(--color-text-primary)}
 .asset-usage-overlay{z-index:150}.asset-usage-dialog h3{font-size:.9rem}.asset-usage-dialog ul{padding-left:22px;overflow-wrap:anywhere}.asset-usage-dialog li{margin:8px 0}.asset-usage-dialog details{margin-top:20px}.asset-usage-dialog summary{cursor:pointer}
+.gallery .gallery-info .actions>button{font-size:.875rem}
