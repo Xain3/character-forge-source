@@ -33,6 +33,13 @@ function setup(){
 }
 
 describe('folder browser',()=>{
+ it('opens membership management from an accessible icon and restores focus',async()=>{
+  const state=setup();render(state.renderBrowser());await screen.findByRole('option',{name:'First'});
+  const trigger=screen.getByRole('button',{name:'Manage folders for Alpha'});
+  expect(trigger).toHaveAttribute('title','Manage folders for Alpha');expect(trigger).toHaveTextContent('');expect(trigger.querySelector('svg')).toHaveAttribute('aria-hidden','true');
+  trigger.focus();fireEvent.click(trigger);expect(screen.getByRole('dialog',{name:'Folders for Alpha'})).toBeInTheDocument();
+  fireEvent.keyDown(document,{key:'Escape'});expect(trigger).toHaveFocus();
+ });
  it('filters unfiled and folder views, persists multiple memberships and isolates scopes',async()=>{
   const state=setup(),result=render(state.renderBrowser());
   await screen.findByRole('option',{name:'First'});

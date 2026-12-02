@@ -1,4 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
+import {Folder as FolderIcon} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
 import {InterfaceError, interfaceError} from './i18n';
 import './folder-browser.css';
@@ -73,7 +74,7 @@ export function FolderBrowser<T extends Item>({scope,items,request,onContentsCha
   {!loaded&&!error&&<p role="status">{t('workspace.folders.loading')}</p>}
   {!!error&&!dialog&&<div role="alert" className="character-dialog-error">{interfaceError(error)} <button type="button" onClick={()=>void reload()}>{t('workspace.retry')}</button></div>}
   {loaded&&!shown.length&&view!=='all'&&<p>{t('workspace.folders.empty')}</p>}
-  {children(shown,item=><button type="button" disabled={!loaded||pending} onClick={()=>startMembership(item)} aria-label={t('workspace.folders.manageItem',{name:item.name})}>{t('workspace.folders.manage')}</button>,view)}
+  {children(shown,item=><button type="button" className="icon folder-manage" disabled={!loaded||pending} onClick={()=>startMembership(item)} aria-label={t('workspace.folders.manageItem',{name:item.name})} title={t('workspace.folders.manageItem',{name:item.name})}><FolderIcon size={18} aria-hidden="true"/></button>,view)}
   {dialog&&<div className="overlay"><section className="modal folder-dialog" role="dialog" aria-modal="true" aria-label={title} ref={dialogRef} tabIndex={-1}>
    <h2>{title}</h2>
    {!!error&&<div role="alert" className="character-dialog-error">{interfaceError(error)}</div>}
