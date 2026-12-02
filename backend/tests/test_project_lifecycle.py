@@ -1551,3 +1551,29 @@ def test_character_cover_stops_checking_files_after_selected_or_first_available(
     assert checked == [reference['path']]
     assert other_ref['path'] not in checked
 
+
+
+def test_retry_after_parent_output_deleted_reports_missing_result(studio):
+    client, session, assets = studio
+    project = new_project(client)
+    folder = client.post(f'/api/folders/{project}', json={'name': 'F'}).json()['id']
+    add_image(session, assets, 'image', project)
+    client.put(f'/api/folders/{project}/items/image', json={'folder_ids': [folder]})
+    with session.begin() as s:
+        s.add(Record(id='parent', kind='run', project_id=project, body={'status': 'completed', 'outputs': ['image'], 'selected': 'image'}))
+        s.add(Record(id='child', kind='run', project_id=project, body={'parent_run_id': 'parent', 'status': 'cancelled'}))
+    assert client.post(f'/api/folders/{project}/{folder}/delete', json=delete_review(['image'], ['image'], [])).status_code == 200
+    response = client.post('/api/runs/child/retry')
+    assert response.status_code == 409
+    assert 'no remaining results' in response.json()['detail']
+    with session() as s:
+        assert s.get(Record, 'child').body['status'] == 'cancelled'
+
+def test_membership_editor_rejects_stale_memberships(studio):
+    client, session, assets = studio
+    project = new_project(client)
+    folder = client.post('/api/folders/characters', json={'name': 'F'}).json()['id']
+    assert client.put(f'/api/folders/characters/items/{project}', json={'folder_ids': [folder]}).status_code == 200
+    response = client.put(f'/api/folders/characters/items/{project}', json={'folder_ids': [], 'expected_folder_ids': []})
+    assert response.status_code == 409
+    assert client.get('/api/folders/characters').json()[0]['item_ids'] == [project]

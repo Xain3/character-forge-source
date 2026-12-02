@@ -16,12 +16,17 @@ export function FolderBrowser<T extends Item>({scope,items,request,onContentsCha
  const [loaded,setLoaded]=useState(false),[pending,setPending]=useState(false),[error,setError]=useState<unknown>(null);
  const [dialog,setDialog]=useState<Dialog|null>(null),[name,setName]=useState(''),[selected,setSelected]=useState<string[]>([]);
  const [deleteContents,setDeleteContents]=useState(false),[deleteIds,setDeleteIds]=useState<string[]>([]),[reviewFolders,setReviewFolders]=useState<Folder[]>([]);
+ const [expectedMemberships,setExpectedMemberships]=useState<string[]>([]);
  const [sharedChoices,setSharedChoices]=useState<Record<string,'retain'|'delete'>>({});
  const dialogRef=useRef<HTMLElement>(null),viewRef=useRef<HTMLSelectElement>(null),returnFocus=useRef<HTMLElement|null>(null),generation=useRef(0);
  const base='/folders/'+encodeURIComponent(scope);
  async function load(){const result:Folder[]=await request(base);if(!Array.isArray(result))throw new InterfaceError('workspace.folders.invalidResponse');return result;}
  async function reload(){const version=generation.current;setError(null);setLoaded(false);try{const result=await load();if(generation.current!==version)return;await onContentsChanged();if(generation.current!==version)return;setFolders(result);setView(current=>current==='all'||current==='unfiled'||result.some(folder=>folder.id===current)?current:'all');setLoaded(true);}catch(e){if(generation.current===version)setError(e);}}
  useEffect(()=>{const version=++generation.current;setFolders([]);setView('all');setLoaded(false);setPending(false);setDialog(null);setError(null);void load().then(result=>{if(generation.current===version){setFolders(result);setLoaded(true);}}).catch(e=>{if(generation.current===version)setError(e);});return()=>{generation.current++;};},[scope]);
+ useEffect(()=>{
+  let active=true;const refresh=()=>{if(dialog?.kind==='membership'||pending)return;const version=generation.current;void load().then(result=>{if(!active||generation.current!==version)return;setFolders(result);setView(current=>current==='all'||current==='unfiled'||result.some(folder=>folder.id===current)?current:'all');setLoaded(true);}).catch(e=>{if(active&&generation.current===version)setError(e);});};
+  window.addEventListener('focus',refresh);window.addEventListener('storage',refresh);return()=>{active=false;window.removeEventListener('focus',refresh);window.removeEventListener('storage',refresh);};
+ },[scope,dialog?.kind,pending]);
  useEffect(()=>{
   if(!dialog){if(pending)return;if(returnFocus.current){if(returnFocus.current.isConnected)returnFocus.current.focus();else viewRef.current?.focus();}returnFocus.current=null;return;}
   const node=dialogRef.current;node?.querySelector<HTMLElement>('input:not(:disabled), select:not(:disabled), button:not(:disabled)')?.focus();
@@ -39,14 +44,14 @@ export function FolderBrowser<T extends Item>({scope,items,request,onContentsCha
   try{const current=await load();if(generation.current!==version)return;const target=current.find(f=>f.id===dialog.folder!.id);if(!target)throw new InterfaceError('workspace.folders.missing');await onContentsChanged();if(generation.current!==version)return;setFolders(current);setReviewFolders(current);setDeleteContents(false);setDeleteIds([]);setSharedChoices({});setDialog({kind:'delete',folder:target});}catch(e){if(generation.current===version)setError(e);}finally{if(generation.current===version)setPending(false);}
  }
  function memberships(id:string){return folders.filter(folder=>folder.item_ids.includes(id)).map(folder=>folder.id);}
- function startMembership(item:T){setSelected(memberships(item.id));open({kind:'membership',item});}
+ async function startMembership(item:T){const version=generation.current,trigger=document.activeElement instanceof HTMLElement?document.activeElement:null;setPending(true);setError(null);try{const current=await load();if(generation.current!==version)return;const ids=current.filter(folder=>folder.item_ids.includes(item.id)).map(folder=>folder.id);setFolders(current);setSelected(ids);setExpectedMemberships(ids);open({kind:'membership',item},trigger);}catch(e){if(generation.current===version)setError(e);}finally{if(generation.current===version)setPending(false);}}
  async function submit(){
   if(!dialog||pending||reviewIncomplete)return;const version=generation.current;setPending(true);setError(null);
   try{
    if(dialog.kind==='create'||dialog.kind==='rename'){
     const trimmed=name.trim();if(!trimmed||trimmed.length>120)throw new InterfaceError('workspace.folders.invalidName');
     await request(dialog.kind==='create'?base:base+'/'+encodeURIComponent(dialog.folder!.id),dialog.kind==='create'?'POST':'PATCH',{name:trimmed});
-   }else if(dialog.kind==='membership')await request(base+'/items/'+encodeURIComponent(dialog.item.id),'PUT',{folder_ids:selected});
+   }else if(dialog.kind==='membership')await request(base+'/items/'+encodeURIComponent(dialog.item.id),'PUT',{folder_ids:selected,expected_folder_ids:expectedMemberships});
    else if(dialog.kind==='delete'){
     const target=dialog.folder!;
     if(deleteContents){const members=target.item_ids;const shared=members.filter(id=>reviewFolders.some(f=>f.id!==target.id&&f.item_ids.includes(id)));const deletions=members.filter(id=>items.some(item=>item.id===id)&&(shared.includes(id)?sharedChoices[id]==='delete':deleteIds.includes(id)));await request(base+'/'+encodeURIComponent(target.id)+'/delete','POST',{expected_members:members,expected_shared:shared,delete_item_ids:deletions,retain_item_ids:members.filter(id=>!deletions.includes(id))});}
@@ -74,7 +79,7 @@ export function FolderBrowser<T extends Item>({scope,items,request,onContentsCha
   {!loaded&&!error&&<p role="status">{t('workspace.folders.loading')}</p>}
   {!!error&&!dialog&&<div role="alert" className="character-dialog-error">{interfaceError(error)} <button type="button" onClick={()=>void reload()}>{t('workspace.retry')}</button></div>}
   {loaded&&!shown.length&&view!=='all'&&<p>{t('workspace.folders.empty')}</p>}
-  {children(shown,item=><button type="button" className="icon folder-manage" disabled={!loaded||pending} onClick={()=>startMembership(item)} aria-label={t('workspace.folders.manageItem',{name:item.name})} title={t('workspace.folders.manageItem',{name:item.name})}><FolderIcon size={18} aria-hidden="true"/></button>,view)}
+  {children(shown,item=><button type="button" className="icon folder-manage" disabled={!loaded||pending} onClick={()=>void startMembership(item)} aria-label={t('workspace.folders.manageItem',{name:item.name})} title={t('workspace.folders.manageItem',{name:item.name})}><FolderIcon size={18} aria-hidden="true"/></button>,view)}
   {dialog&&<div className="overlay"><section className="modal folder-dialog" role="dialog" aria-modal="true" aria-label={title} ref={dialogRef} tabIndex={-1}>
    <h2>{title}</h2>
    {!!error&&<div role="alert" className="character-dialog-error">{interfaceError(error)}</div>}

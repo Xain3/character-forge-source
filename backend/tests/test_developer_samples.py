@@ -96,3 +96,15 @@ def test_stale_seed_and_remove_requests_do_not_reverse_the_intended_action(clien
     response = client.post('/api/developer/sample-characters/toggle', json={'action':'remove', 'expected_version':seeded['version']})
     assert response.status_code == 409
     assert client.get('/api/developer/sample-characters').json()['count'] == 10
+
+
+def test_removing_samples_clears_folder_memberships_before_reseed(client):
+    assert toggle(client, 'seed').status_code == 200
+    sample = developer_sample_ids(developer_sample_definitions())[0]
+    other = client.post('/api/projects', json={'name': 'Other'}).json()['id']
+    folder = client.post('/api/folders/characters', json={'name': 'Favorites'}).json()['id']
+    for item in (sample, other):
+        assert client.put(f'/api/folders/characters/items/{item}', json={'folder_ids': [folder]}).status_code == 200
+    assert toggle(client, 'remove').status_code == 200
+    assert toggle(client, 'seed').status_code == 200
+    assert client.get('/api/folders/characters').json()[0]['item_ids'] == [other]

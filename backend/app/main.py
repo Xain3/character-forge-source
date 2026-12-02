@@ -135,6 +135,8 @@ def toggle_developer_samples(request: Request, body: DeveloperSamplesToggleIn):
                 elif row.kind == 'run' and row.body.get('preview'):
                     files.add(developer_sample_asset_path(row.body['preview']))
                 s.delete(row)
+            for folder in scoped_folders(s, 'character_folder', None):
+                folder.body = {**folder.body, 'item_ids': [item_id for item_id in folder.body.get('item_ids', []) if item_id not in project_ids]}
             for project in projects:
                 s.delete(project)
             removed_count = len(projects)
@@ -463,6 +465,9 @@ def set_folder_memberships(scope: str, item_id: str, body: FolderMembershipIn):
             raise ValueError('Choose an image from this character’s gallery.')
         folders = scoped_folders(s, kind, project_id)
         selected = set(body.folder_ids)
+        current = {folder.id for folder in folders if item_id in folder.body.get('item_ids', [])}
+        if body.expected_folder_ids is not None and set(body.expected_folder_ids) != current:
+            raise HTTPException(409, 'Folder memberships changed. Close and reopen the editor, then try again.')
         if not selected.issubset({folder.id for folder in folders}):
             raise ValueError('Choose folders from the same library.')
         for folder in folders:
@@ -1573,6 +1578,10 @@ def retry(id: str):
         r=get(s,id,'run')
         if r.body['status'] not in ['failed','cancelled','interrupted']: raise ValueError('Only failed, cancelled, or interrupted runs can be retried')
         if r.body.get('worker_in_flight'): raise ValueError('Wait for the local worker to finish cancelling this run.')
+        if r.body.get('parent_run_id'):
+            parent = get(s, r.body['parent_run_id'], 'run')
+            if parent.body.get('status') == 'completed' and not parent.body.get('selected') and not parent.body.get('outputs'):
+                raise HTTPException(409, 'The parent generation has no remaining results. Create a new pipeline to continue.')
         r.body={**r.body,'status':'waiting' if r.body.get('parent_run_id') else 'queued','message':'Retry queued'}
     return {'ok':True}
 @app.post('/api/runs/{id}/select/{asset_id}')

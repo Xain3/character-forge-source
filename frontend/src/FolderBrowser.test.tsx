@@ -37,7 +37,7 @@ describe('folder browser',()=>{
   const state=setup();render(state.renderBrowser());await screen.findByRole('option',{name:'First'});
   const trigger=screen.getByRole('button',{name:'Manage folders for Alpha'});
   expect(trigger).toHaveAttribute('title','Manage folders for Alpha');expect(trigger).toHaveTextContent('');expect(trigger.querySelector('svg')).toHaveAttribute('aria-hidden','true');
-  trigger.focus();fireEvent.click(trigger);expect(screen.getByRole('dialog',{name:'Folders for Alpha'})).toBeInTheDocument();
+  trigger.focus();fireEvent.click(trigger);expect(await screen.findByRole('dialog',{name:'Folders for Alpha'})).toBeInTheDocument();
   fireEvent.keyDown(document,{key:'Escape'});expect(trigger).toHaveFocus();
  });
  it('filters unfiled and folder views, persists multiple memberships and isolates scopes',async()=>{
@@ -47,17 +47,17 @@ describe('folder browser',()=>{
   expect(screen.getByText('Gamma')).toBeTruthy();expect(screen.queryByText('Alpha')).toBeNull();
   fireEvent.change(screen.getByLabelText('Folder view'),{target:{value:'one'}});
   expect(screen.getByText('Alpha')).toBeTruthy();expect(screen.queryByText('Gamma')).toBeNull();
-  fireEvent.click(screen.getByRole('button',{name:'Manage folders for Alpha'}));
+  fireEvent.click(screen.getByRole('button',{name:'Manage folders for Alpha'}));await screen.findByRole('dialog');
   fireEvent.click(screen.getByText('Add to another folder or remove memberships'));
   fireEvent.click(screen.getByLabelText('Second'));
   fireEvent.click(screen.getByRole('button',{name:'Save'}));
-  await waitFor(()=>expect(state.calls).toContainEqual({path:'/folders/characters/items/a',method:'PUT',body:{folder_ids:['one','two']}}));
+  await waitFor(()=>expect(state.calls).toContainEqual({path:'/folders/characters/items/a',method:'PUT',body:{folder_ids:['one','two'],expected_folder_ids:['one']}}));
   await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
   result.unmount();render(state.renderBrowser());await screen.findByRole('option',{name:'Second'});
   fireEvent.change(screen.getByLabelText('Folder view'),{target:{value:'two'}});expect(screen.getByText('Alpha')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button',{name:'Manage folders for Alpha'}));
+  fireEvent.click(screen.getByRole('button',{name:'Manage folders for Alpha'}));await screen.findByRole('dialog');
   fireEvent.change(screen.getByLabelText('Move to folder'),{target:{value:'one'}});fireEvent.click(screen.getByRole('button',{name:'Save'}));
-  await waitFor(()=>expect(state.calls).toContainEqual({path:'/folders/characters/items/a',method:'PUT',body:{folder_ids:['one']}}));
+  await waitFor(()=>expect(state.calls).toContainEqual({path:'/folders/characters/items/a',method:'PUT',body:{folder_ids:['one'],expected_folder_ids:['one','two']}}));
   await waitFor(()=>expect(screen.queryByText('Alpha')).toBeNull());
   result.unmount();cleanup();render(state.renderBrowser('hero'));await screen.findByRole('option',{name:'Gallery folder'});expect(screen.queryByRole('option',{name:'First'})).toBeNull();
  });
@@ -165,19 +165,19 @@ describe('folder browser',()=>{
  it('keeps the membership dialog open with an error when saving fails and does not refresh contents',async()=>{
   const changed=vi.fn(async()=>{});const request=vi.fn(async(path:string,method='GET')=>{if(method==='PUT')throw new Error('Choose folders from the same library.');return [{id:'one',name:'First',item_ids:[]}];});
   render2(request,undefined,'characters',changed);await screen.findByRole('option',{name:'First'});
-  fireEvent.click(screen.getByRole('button',{name:'Manage folders for Alpha'}));fireEvent.change(screen.getByLabelText('Move to folder'),{target:{value:'one'}});fireEvent.click(screen.getByRole('button',{name:'Save'}));
+  fireEvent.click(screen.getByRole('button',{name:'Manage folders for Alpha'}));await screen.findByRole('dialog');fireEvent.change(screen.getByLabelText('Move to folder'),{target:{value:'one'}});fireEvent.click(screen.getByRole('button',{name:'Save'}));
   expect(await screen.findByRole('alert')).toHaveTextContent('Choose folders from the same library.');expect(screen.getByRole('dialog')).toBeInTheDocument();expect(changed).not.toHaveBeenCalled();
  });
  it('shows the multiple-folders placeholder, unfiles with an empty selection, and guides users without folders',async()=>{
   const calls:any[]=[];const folders=[{id:'one',name:'First',item_ids:['a']},{id:'two',name:'Second',item_ids:['a']}];
   const request=vi.fn(async(path:string,method='GET',body?:any)=>{calls.push({path,method,body});return method==='GET'?folders:{ok:true};});
   render2(request);await screen.findByRole('option',{name:'First'});
-  fireEvent.click(screen.getByRole('button',{name:'Manage folders for Alpha'}));
+  fireEvent.click(screen.getByRole('button',{name:'Manage folders for Alpha'}));await screen.findByRole('dialog');
   expect(screen.getByRole('option',{name:'Multiple folders'})).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Move to folder'),{target:{value:''}});fireEvent.click(screen.getByRole('button',{name:'Save'}));
-  await waitFor(()=>expect(calls).toContainEqual({path:'/folders/characters/items/a',method:'PUT',body:{folder_ids:[]}}));
+  await waitFor(()=>expect(calls).toContainEqual({path:'/folders/characters/items/a',method:'PUT',body:{folder_ids:[],expected_folder_ids:['one','two']}}));
   cleanup();render2(vi.fn(async()=>[]));await screen.findByRole('option',{name:'All'});
-  fireEvent.click(screen.getByRole('button',{name:'Manage folders for Alpha'}));expect(screen.getByText('Create a folder to organize this item.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Manage folders for Alpha'}));await screen.findByRole('dialog');expect(screen.getByText('Create a folder to organize this item.')).toBeInTheDocument();
  });
  it('returns to All after deleting the selected folder and keeps contents when contents deletion is unchecked',async()=>{
   const calls:any[]=[];let folders=[{id:'one',name:'First',item_ids:['a']}];
@@ -247,7 +247,7 @@ describe('folder browser',()=>{
  it('url-encodes scope and folder identifiers',async()=>{
   const calls:string[]=[];const request=vi.fn(async(path:string,method='GET')=>{calls.push(method+' '+path);return method==='GET'?[{id:'a/b',name:'Odd',item_ids:[]}]:{ok:true};});
   render2(request,[{id:'i d',name:'Item'}],'scope/x');await screen.findByRole('option',{name:'Odd'});
-  fireEvent.click(screen.getByRole('button',{name:'Manage folders for Item'}));fireEvent.click(screen.getByRole('button',{name:'Save'}));
+  fireEvent.click(screen.getByRole('button',{name:'Manage folders for Item'}));await screen.findByRole('dialog');fireEvent.click(screen.getByRole('button',{name:'Save'}));
   await waitFor(()=>expect(calls).toContain('PUT /folders/scope%2Fx/items/i%20d'));
  });
 
@@ -298,4 +298,20 @@ describe('folder browser',()=>{
   expect(screen.getByRole('button',{name:'Rename folder'})).toBeDisabled();expect(screen.getByRole('button',{name:'New folder'})).toBeDisabled();expect(screen.getByRole('button',{name:'Manage folders for Alpha'})).toBeDisabled();expect(screen.getByLabelText('Folder view')).toBeDisabled();
   hold=false;release([{id:'one',name:'First',item_ids:['a']}]);await screen.findByRole('dialog');
  });
+});
+
+
+it('refreshes external memberships and preserves an open delete review',async()=>{
+ const folders:Folder[]=[{id:'one',name:'First',item_ids:['a']}];
+ const request=vi.fn(async()=>structuredClone(folders));
+ render(<FolderBrowser scope="characters" items={[{id:'a',name:'Alpha'},{id:'b',name:'Beta'}]} request={request} onContentsChanged={async()=>{}}>{(items,membership)=><div>{items.map(i=><div key={i.id}>{i.name}{membership(i)}</div>)}</div>}</FolderBrowser>);
+ await screen.findByRole('option',{name:'First'});
+ folders[0].item_ids=['b'];fireEvent.focus(window);
+ await waitFor(()=>{fireEvent.change(screen.getByLabelText('Folder view'),{target:{value:'one'}});expect(screen.queryByText('Alpha')).toBeNull();});
+ fireEvent.click(screen.getByRole('button',{name:'Manage folders for Beta'}));
+ const membership=await screen.findByRole('dialog');expect(within(membership).getByLabelText('Move to folder')).toHaveValue('one');
+ fireEvent.click(within(membership).getByRole('button',{name:'Cancel'}));
+ fireEvent.click(screen.getByRole('button',{name:'Delete folder'}));const review=await screen.findByRole('dialog');
+ folders[0].item_ids=['a'];fireEvent.focus(window);fireEvent.click(within(review).getByLabelText('Delete selected contents as well'));
+ expect(within(review).getByLabelText('Beta')).toBeInTheDocument();expect(within(review).queryByLabelText('Alpha')).toBeNull();
 });
