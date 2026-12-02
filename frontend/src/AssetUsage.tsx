@@ -1,6 +1,6 @@
 import React, {useEffect, useId, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {History, X} from 'lucide-react';
+import {History, Layers, X} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
 import {formatDate, formatNumber} from './i18n';
 import './asset-usage.css';
@@ -42,9 +42,9 @@ export function AssetUsage({name,kind,usage,versions,series}:{name:string;kind:'
  useEffect(()=>{if(open)dialog.current?.querySelector<HTMLButtonElement>('button')?.focus();},[open]);
  function close(){setOpen(false);trigger.current?.focus();}
  const historyLabel=t(`workspace.assetUsage.${kind}.hasHistory`);
- const content=<>{label}{previous.length>0&&<History size={14} aria-hidden="true"/>}</>;
+ const content=<><Layers size={15} aria-hidden="true"/>{formatNumber(count)}{previous.length>0&&<History size={14} aria-hidden="true"/>}</>;
  return <>
-  {hasUsage?<button ref={trigger} type="button" className="asset-usage-badge" aria-label={t(`workspace.assetUsage.${kind}.${previous.length?'openWithHistory':'open'}`,{name,number:formatNumber(count)})} title={previous.length?historyLabel:undefined} aria-haspopup="dialog" onClick={()=>setOpen(true)}>{content}</button>:<span className="asset-usage-badge">{content}</span>}
+  {hasUsage?<button ref={trigger} type="button" className="asset-usage-badge" aria-label={t(`workspace.assetUsage.${kind}.${previous.length?'openWithHistory':'open'}`,{name,number:formatNumber(count)})} title={previous.length?historyLabel:undefined} aria-haspopup="dialog" onClick={()=>setOpen(true)}>{content}</button>:<span className="asset-usage-badge" role="img" aria-label={label}>{content}</span>}
   {open&&createPortal(<div className="overlay asset-usage-overlay" onPointerDown={event=>{if(event.target===event.currentTarget)close();}}><section ref={dialog} className="modal asset-usage-dialog" role="dialog" aria-modal="true" aria-labelledby={heading} onKeyDown={event=>{
    if(event.key==='Escape'){event.stopPropagation();close();}
    if(event.key==='Tab'){

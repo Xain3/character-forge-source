@@ -219,9 +219,11 @@
     "selected": "Selected",
     "useResult": "Use result",
     "assetUsage": {
+      "usedIn": "Used in",
+      "asReference": "As reference",
       "input": {
-        "count_one": "Reference input · {{number}} card",
-        "count_other": "Reference input · {{number}} cards",
+        "count_one": "{{number}} card used this image as input in its latest generation",
+        "count_other": "{{number}} cards used this image as input in their latest generation",
         "hasHistory": "Used as input in previous generations",
         "open": "Show cards using {{name}} as input; {{number}} in their latest generation",
         "openWithHistory": "Show cards using {{name}} as input; {{number}} in their latest generation, also used in previous generations",
@@ -229,8 +231,8 @@
         "noLatest": "No cards used this image as input in their latest generation."
       },
       "result": {
-        "count_one": "Latest result · {{number}} card",
-        "count_other": "Latest result · {{number}} cards",
+        "count_one": "{{number}} card selected this image as a result in its latest generation",
+        "count_other": "{{number}} cards selected this image as a result in their latest generation",
         "hasHistory": "Selected in previous generations",
         "open": "Show cards selecting {{name}} as a result; {{number}} in their latest generation",
         "openWithHistory": "Show cards selecting {{name}} as a result; {{number}} in their latest generation, also selected in previous generations",

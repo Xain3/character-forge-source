@@ -50,7 +50,7 @@ describe('asset usage',()=>{
   expect(screen.getByText('No cards used this image as input in their latest generation.')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Close card usage'}));
   view.rerender(<AssetUsage name="Unused" kind="input" versions={new Map()} series={new Map()}/>);
-  expect(screen.getByText('Reference input · 0 cards')).toBeTruthy();
+  expect(screen.getByRole('img',{name:'0 cards used this image as input in their latest generation'})).toBeTruthy();
   expect(screen.queryByRole('button')).toBeNull();
  });
  it('counts selected results per card and distinguishes earlier generations',()=>{
@@ -86,8 +86,10 @@ describe('asset usage',()=>{
   fireEvent.click(await screen.findByRole('button',{name:/Asset gallery/}));
   const first=screen.getByRole('heading',{name:/First/}).closest('article')!;
   const second=screen.getByRole('heading',{name:/Second/}).closest('article')!;
-  expect(within(first).getByText('Latest result · 1 card')).toBeTruthy();
-  expect(within(first).getByText('Reference input · 1 card')).toBeTruthy();
+  expect(within(first).getByText('Used in')).toBeTruthy();
+  expect(within(first).getByText('As reference')).toBeTruthy();
+  expect(within(first).getByRole('button',{name:'Show cards selecting First as a result; 1 in their latest generation'}).textContent).toBe('1');
+  expect(within(first).getByRole('button',{name:'Show cards using First as input; 1 in their latest generation'}).textContent).toBe('1');
   expect(within(first).queryByText('Selected for workflow')).toBeNull();
   fireEvent.click(within(first).getByRole('button',{name:'Generation details for First'}));
   fireEvent.click(screen.getByRole('menuitem',{name:'View Metadata'}));
@@ -99,10 +101,10 @@ describe('asset usage',()=>{
   fireEvent.click(within(first).getByRole('button',{name:'Show cards selecting First as a result; 1 in their latest generation'}));
   expect(within(screen.getByRole('dialog')).getByText('Portrait')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Close card usage'}));
-  expect(within(second).getByText('Latest result · 0 cards')).toBeTruthy();
+  expect(within(second).getByRole('img',{name:'0 cards selected this image as a result in their latest generation'})).toBeTruthy();
   expect(request.mock.calls.some(([url])=>url.includes('/select/'))).toBe(false);
   fireEvent.click(within(second).getByRole('button',{name:'Use result'}));
   await waitFor(()=>expect(request.mock.calls.some(([url])=>url==='/api/runs/generation/select/second')).toBe(true));
-  await waitFor(()=>expect(within(second).getByText('Latest result · 1 card')).toBeTruthy());
+  await waitFor(()=>expect(within(second).getByRole('button',{name:'Show cards selecting Second as a result; 1 in their latest generation'})).toBeTruthy());
  });
 });
