@@ -90,6 +90,7 @@ class TemplateCardIn(CardIn):
 class TemplateDraftIn(Strict):
     name: str = Field(min_length=1, max_length=120)
     cards: list[TemplateCardIn]
+    character_card_ids: list[str] = Field(default_factory=list)
     @field_validator('name')
     @classmethod
     def normalize_name(cls, value):
@@ -138,6 +139,8 @@ class BatchSaveReviewIn(Strict):
 class BatchExportOptionsIn(BatchCardsIn):
     export_options: ExportSettings | None = None
     base_versions: dict[str, str] | None = None
+class TemplateApplyIn(BatchCardsIn):
+    revision: int = Field(ge=1, strict=True)
 class TemplateSavedCardsIn(BatchCardsIn):
     revision: int = Field(ge=1, strict=True)
 class BatchTemplateIn(BatchCardsIn):

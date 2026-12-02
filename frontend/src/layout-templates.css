@@ -38,3 +38,7 @@
 .layout-template-list.count-below button{flex-direction:column;align-items:flex-start;gap:3px}
 .layout-detail{min-width:0}
 @media(max-width:720px){.layout-browser{grid-template-columns:1fr}.layout-inspect,.layout-editor{padding:14px}.layout-manager .actions{align-items:stretch}.layout-editor-heading{align-items:flex-start}.layout-card-order{gap:4px}}
+
+.layout-picker{display:grid;gap:10px;margin:16px 0;padding:16px;border:1px solid var(--color-border-control);border-radius:8px}
+.layout-picker>label,.layout-picker>div:not(.actions){display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.layout-picker p{margin:0}

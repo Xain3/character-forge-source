@@ -20,7 +20,7 @@ afterEach(async()=>{
  vi.restoreAllMocks();
 });
 
-const card={id:'c',title:'<Hero>',parent_id:'parent'};
+const card={id:'c',title:'<Hero>',parent_id:'parent',prompt:'',provider:'openai',parameters:{},workflow_id:null};
 const run={id:'r',card_id:'c',status:'completed',message:'Provider text {{raw}}',outputs:['image'],created:'2026-11-23T20:15:00'};
 const libraryProps={project:{id:'p',cards:[card]},busy:false,act:async(fn:()=>Promise<unknown>)=>{await fn();},refresh:vi.fn(),notify:vi.fn(),showBoard:vi.fn(),startSelection:vi.fn(),defaults:{}};
 const changeLanguage=async(locale:string)=>{await act(async()=>{await i18n.changeLanguage(locale);});};

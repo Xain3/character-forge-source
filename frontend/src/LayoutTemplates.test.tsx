@@ -34,7 +34,7 @@ describe('layout template manager',()=>{
   const api=vi.fn(async(path:string,method?:string,body?:any)=>{
    requests.push({path,method,body});
    if(path==='/card-templates')return [{id:'custom',name:'Custom',builtin:false,card_count:2}];
-   if(path==='/saved-cards?include_archived=true')return [{id:'s',card:card('source','Saved')}];
+   if(path==='/saved-cards?include_archived=true')return [{id:'s',card:card('source','Saved'),revision:1,revisions:[{revision:1,card:card('source','Saved')}]} ];
    if(path==='/card-templates/custom'&&method==='PUT'){detail={...detail,name:body.name,cards:body.cards,revision:3};return detail;}
    if(path==='/card-templates/custom')return detail;
    return {};
@@ -46,11 +46,11 @@ describe('layout template manager',()=>{
   expect(screen.queryByText('Uses output from First')).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Inspect revision'),{target:{value:'2'}});
   fireEvent.click(screen.getByRole('button',{name:'Edit layout'}));
-  await screen.findByRole('option',{name:'Saved'});
   const editor=screen.getByRole('region',{name:'Layout draft editor'});
   fireEvent.change(within(editor).getByLabelText('Draft name'),{target:{value:'Revised'}});
-  fireEvent.change(within(editor).getByLabelText('Saved card'),{target:{value:'s'}});
-  fireEvent.click(within(editor).getByRole('button',{name:'Add saved card to draft'}));
+  fireEvent.click(within(editor).getByRole('button',{name:'Add from saved'}));
+  fireEvent.click(within(editor).getByRole('checkbox',{name:'Saved'}));
+  fireEvent.click(within(editor).getByRole('button',{name:'Add to template draft'}));
   const savedPosition=within(editor).getByLabelText('Position for Saved');
   fireEvent.change(savedPosition,{target:{value:'2'}});
   fireEvent.blur(savedPosition);
@@ -76,7 +76,8 @@ describe('layout template manager',()=>{
   fireEvent.click(await screen.findByRole('button',{name:'Copy Basic to draft'}));
   fireEvent.change(screen.getByLabelText('Draft name'),{target:{value:'My copy'}});
   const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
-  fireEvent.click(screen.getByRole('button',{name:'Add template cards'}));
+  fireEvent.click(screen.getByRole('button',{name:'Add template cards to character'}));
+  fireEvent.click(screen.getByRole('button',{name:'Add to character'}));
   expect(confirm).toHaveBeenCalledWith('Discard unsaved draft changes?');
   expect(showBoard).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText('Parameters (JSON object)'),{target:{value:'[]'}});
@@ -113,6 +114,7 @@ describe('layout template manager',()=>{
    if(path==='/card-templates/custom')return detail;
    return {};
   });
+  vi.spyOn(window,'confirm').mockReturnValue(true);
   const act=async(fn:()=>Promise<unknown>)=>{try{await fn();}catch{}};
   render(<LayoutTemplates {...props} act={act} api={api}/>);
   fireEvent.click(await screen.findByRole('button',{name:'Custom (1 card)'}));
@@ -320,4 +322,42 @@ it('uses the confirmation name for the saved copy of a layout draft card',async(
  expect(api).toHaveBeenCalledWith('/saved-cards/drafts','POST',expect.objectContaining({card:expect.objectContaining({title:'Library portrait',prompt:'Portrait prompt'}),include_connection:false}));
  const editor=screen.getByRole('region',{name:'Layout draft editor'});
  expect((within(editor).getByLabelText('Card title') as HTMLInputElement).value).toBe('Portrait');
+});
+
+it('copies selected character cards into a draft without writing until save',async()=>{
+ const basic={id:'basic',name:'Basic',builtin:true,card_count:0,revision:1,cards:[],revisions:[{revision:1,cards:[]}]};
+ const api=vi.fn(async(path:string,method?:string,_body?:unknown)=>path==='/card-templates'?[basic]:path==='/card-templates/basic'?basic:path==='/saved-cards?include_archived=true'?[]:method==='POST'?{id:'new'}:{});
+ render(<LayoutTemplates {...props} project={{id:'p',cards:[card('parent','Parent'),card('child','Child','parent')]}} api={api}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Create template'}));
+ fireEvent.change(screen.getByLabelText('Draft name'),{target:{value:'My layout'}});
+ fireEvent.click(screen.getByRole('button',{name:'Add from character'}));
+ fireEvent.click(screen.getByRole('checkbox',{name:'Child'}));
+ expect(screen.getByRole('alert')).toHaveTextContent('unselected parent');
+ fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
+ expect(screen.queryByLabelText('Position for Child')).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'Add from character'}));
+ fireEvent.click(screen.getByRole('checkbox',{name:'Parent'}));
+ fireEvent.click(screen.getByRole('checkbox',{name:'Child'}));
+ fireEvent.click(screen.getByRole('button',{name:'Add to template draft'}));
+ expect(api.mock.calls.some(([,method])=>method==='POST')).toBe(false);
+ fireEvent.click(screen.getByRole('button',{name:'Save as new template'}));
+ await waitFor(()=>expect(api).toHaveBeenCalledWith('/card-templates/drafts','POST',expect.objectContaining({character_card_ids:expect.any(Array)})));
+ const payload=api.mock.calls.find(([path,method])=>path==='/card-templates/drafts'&&method==='POST')![2] as any;
+ expect(payload.character_card_ids).toHaveLength(2);
+ expect(payload.cards[1].parent_id).toBe(payload.cards[0].id);
+});
+
+it('applies the selected displayed revision and warns about omitted parents',async()=>{
+ const earlier=[card('a','Earlier parent'),card('b','Earlier child','a')];
+ const detail={id:'basic',name:'Basic',builtin:true,card_count:1,revision:2,cards:[card('c','Latest')],revisions:[{revision:1,cards:earlier},{revision:2,cards:[card('c','Latest')]}]};
+ const api=vi.fn(async(path:string)=>path==='/card-templates'?[detail]:path==='/card-templates/basic'?detail:[]);
+ render(<LayoutTemplates {...props} api={api}/>);
+ fireEvent.change(await screen.findByLabelText('Inspect revision'),{target:{value:'1'}});
+ fireEvent.click(screen.getByRole('button',{name:'Add template cards to character'}));
+ const picker=screen.getByRole('region',{name:'Select template cards to add to character'});
+ expect(within(picker).getByText('2 selected')).toBeInTheDocument();
+ fireEvent.click(within(picker).getByRole('checkbox',{name:'Earlier parent'}));
+ expect(within(picker).getByRole('alert')).toHaveTextContent('unselected parent');
+ fireEvent.click(within(picker).getByRole('button',{name:'Add to character'}));
+ await waitFor(()=>expect(api).toHaveBeenCalledWith('/projects/p/card-templates/basic','POST',{revision:1,card_ids:['b']}));
 });

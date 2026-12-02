@@ -495,8 +495,9 @@ describe('character workspace',()=>{
   expect(screen.queryByLabelText('Save current cards as a layout template')).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'My cards (1 card)'}));
   await screen.findByText('Pose prompt');
-  await waitFor(()=>expect(screen.getByRole('button',{name:'Add template cards'})).toBeEnabled());
-  fireEvent.click(screen.getByRole('button',{name:'Add template cards'}));
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Add template cards to character'})).toBeEnabled());
+  fireEvent.click(screen.getByRole('button',{name:'Add template cards to character'}));
+  fireEvent.click(screen.getByRole('button',{name:'Add to character'}));
   await screen.findByRole('heading',{name:'Copied pose'});
   expect(requests.some(r=>r.url==='/api/projects/p/card-templates/saved'&&r.method==='POST')).toBe(true);
  });
@@ -519,11 +520,11 @@ describe('character workspace',()=>{
   render(<App/>);
   await screen.findByRole('heading',{name:'Thalia'});
   fireEvent.click(screen.getByRole('button',{name:'Layout templates'}));
-  fireEvent.click(await screen.findByRole('button',{name:'New blank draft'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Create template'}));
   fireEvent.change(screen.getByLabelText('Draft name'),{target:{value:'Unsaved'}});
   fireEvent.click(screen.getByRole('button',{name:'Saved cards'}));
   expect((screen.getByLabelText('Draft name') as HTMLInputElement).value).toBe('Unsaved');
-  await waitFor(()=>expect((screen.getByRole('button',{name:'New blank draft'}) as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(()=>expect((screen.getByRole('button',{name:'Create template'}) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole('button',{name:'O Other'}));
   await waitFor(()=>expect(confirm).toHaveBeenCalledTimes(2));
   expect(screen.getByRole('heading',{name:'Thalia'})).toBeTruthy();
@@ -548,7 +549,7 @@ describe('character workspace',()=>{
   render(<App/>);
   await screen.findByRole('heading',{name:'Thalia'});
   fireEvent.click(screen.getByRole('button',{name:'Layout templates'}));
-  fireEvent.click(await screen.findByRole('button',{name:'New blank draft'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Create template'}));
   fireEvent.change(screen.getByLabelText('Draft name'),{target:{value:'Unsaved'}});
   projectExists=false;
   act(()=>{window.dispatchEvent(new Event('storage'));});
