@@ -29,6 +29,7 @@ class FolderNameIn(Strict):
 
 class FolderMembershipIn(Strict):
     folder_ids: list[str]
+    expected_folder_ids: list[str] | None = None
 
 class FolderDeleteIn(Strict):
     expected_members: list[str]
