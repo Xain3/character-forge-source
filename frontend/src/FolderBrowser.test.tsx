@@ -119,4 +119,176 @@ describe('folder browser',()=>{
   await waitFor(()=>expect(state.calls).toContainEqual({path:'/folders/characters/one/delete',method:'POST',body:{expected_members:['a','b','missing','c'],expected_shared:['b','missing','c'],delete_item_ids:['a','c'],retain_item_ids:['b','missing']}}));
   await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
  });
+
+ function render2(request:any,items=[{id:'a',name:'Alpha'},{id:'b',name:'Beta'}],scope='characters',changed=vi.fn(async()=>{})){
+  return render(<FolderBrowser scope={scope} items={items} request={request} onContentsChanged={changed}>{(shown,membership)=><div>{shown.map(item=><div key={item.id}><span>{item.name}</span>{membership(item)}</div>)}</div>}</FolderBrowser>);
+ }
+ it('shows a retryable error when folders fail to load and disables folder actions until loaded',async()=>{
+  let fail=true;const request=vi.fn(async()=>{if(fail)throw new Error('Server down');return [{id:'one',name:'First',item_ids:['a']}];});
+  render2(request);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Server down');
+  expect(screen.getByRole('button',{name:'New folder'})).toBeDisabled();expect(screen.getByLabelText('Folder view')).toBeDisabled();
+  fail=false;fireEvent.click(screen.getByRole('button',{name:'Retry'}));
+  await screen.findByRole('option',{name:'First'});expect(screen.queryByRole('alert')).toBeNull();expect(screen.getByRole('button',{name:'New folder'})).toBeEnabled();
+ });
+ it('treats a non-list folder response as a load failure',async()=>{
+  render2(vi.fn(async()=>({unexpected:true})));
+  expect(await screen.findByRole('alert')).toBeInTheDocument();expect(screen.queryByRole('option',{name:'First'})).toBeNull();
+ });
+ it('shows empty-state text for empty folders and an unfiled view with nothing unfiled',async()=>{
+  const request=vi.fn(async()=>[{id:'one',name:'Empty',item_ids:[]},{id:'two',name:'Full',item_ids:['a','b']}]);
+  render2(request);await screen.findByRole('option',{name:'Empty'});
+  fireEvent.change(screen.getByLabelText('Folder view'),{target:{value:'one'}});expect(screen.getByText('No items in this folder view.')).toBeInTheDocument();expect(screen.queryByText('Alpha')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Folder view'),{target:{value:'unfiled'}});expect(screen.getByText('No items in this folder view.')).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Folder view'),{target:{value:'all'}});expect(screen.queryByText('No items in this folder view.')).toBeNull();expect(screen.getByText('Alpha')).toBeInTheDocument();
+ });
+ it('ignores folder ids that no longer match any visible item in a folder view',async()=>{
+  render2(vi.fn(async()=>[{id:'one',name:'Ghosts',item_ids:['gone']}]));await screen.findByRole('option',{name:'Ghosts'});
+  fireEvent.change(screen.getByLabelText('Folder view'),{target:{value:'one'}});expect(screen.queryByText('Alpha')).toBeNull();expect(screen.getByText('No items in this folder view.')).toBeInTheDocument();
+ });
+ it('disables saving blank folder names and sends trimmed names',async()=>{
+  const calls:any[]=[];const request=vi.fn(async(path:string,method='GET',body?:any)=>{calls.push({path,method,body});return method==='GET'?[]:{ok:true};});
+  render2(request);await screen.findByRole('option',{name:'All'});
+  fireEvent.click(screen.getByRole('button',{name:'New folder'}));const save=screen.getByRole('button',{name:'Save'});expect(save).toBeDisabled();
+  const input=screen.getByLabelText('Folder name');expect(input).toHaveAttribute('maxlength','120');
+  fireEvent.change(input,{target:{value:'   '}});expect(save).toBeDisabled();
+  fireEvent.change(input,{target:{value:'  Spaced  '}});expect(save).toBeEnabled();fireEvent.click(save);
+  await waitFor(()=>expect(calls).toContainEqual({path:'/folders/characters',method:'POST',body:{name:'Spaced'}}));
+ });
+ it('keeps the membership dialog open with an error when saving fails and does not refresh contents',async()=>{
+  const changed=vi.fn(async()=>{});const request=vi.fn(async(path:string,method='GET')=>{if(method==='PUT')throw new Error('Choose folders from the same library.');return [{id:'one',name:'First',item_ids:[]}];});
+  render2(request,undefined,'characters',changed);await screen.findByRole('option',{name:'First'});
+  fireEvent.click(screen.getByRole('button',{name:'Manage folders for Alpha'}));fireEvent.change(screen.getByLabelText('Move to folder'),{target:{value:'one'}});fireEvent.click(screen.getByRole('button',{name:'Save'}));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Choose folders from the same library.');expect(screen.getByRole('dialog')).toBeInTheDocument();expect(changed).not.toHaveBeenCalled();
+ });
+ it('shows the multiple-folders placeholder, unfiles with an empty selection, and guides users without folders',async()=>{
+  const calls:any[]=[];const folders=[{id:'one',name:'First',item_ids:['a']},{id:'two',name:'Second',item_ids:['a']}];
+  const request=vi.fn(async(path:string,method='GET',body?:any)=>{calls.push({path,method,body});return method==='GET'?folders:{ok:true};});
+  render2(request);await screen.findByRole('option',{name:'First'});
+  fireEvent.click(screen.getByRole('button',{name:'Manage folders for Alpha'}));
+  expect(screen.getByRole('option',{name:'Multiple folders'})).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Move to folder'),{target:{value:''}});fireEvent.click(screen.getByRole('button',{name:'Save'}));
+  await waitFor(()=>expect(calls).toContainEqual({path:'/folders/characters/items/a',method:'PUT',body:{folder_ids:[]}}));
+  cleanup();render2(vi.fn(async()=>[]));await screen.findByRole('option',{name:'All'});
+  fireEvent.click(screen.getByRole('button',{name:'Manage folders for Alpha'}));expect(screen.getByText('Create a folder to organize this item.')).toBeInTheDocument();
+ });
+ it('returns to All after deleting the selected folder and keeps contents when contents deletion is unchecked',async()=>{
+  const calls:any[]=[];let folders=[{id:'one',name:'First',item_ids:['a']}];
+  const request=vi.fn(async(path:string,method='GET',body?:any)=>{calls.push({path,method,body});if(method==='DELETE')folders=[];return method==='GET'?folders:{ok:true};});
+  render2(request);await screen.findByRole('option',{name:'First'});
+  fireEvent.change(screen.getByLabelText('Folder view'),{target:{value:'one'}});fireEvent.click(screen.getByRole('button',{name:'Delete folder'}));
+  const dialog=await screen.findByRole('dialog');expect(within(dialog).getByLabelText('Delete selected contents as well')).not.toBeChecked();
+  fireEvent.click(within(dialog).getByRole('button',{name:'Delete folder'}));
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+  expect(calls.some(call=>call.method==='POST')).toBe(false);expect((screen.getByLabelText('Folder view') as HTMLSelectElement).value).toBe('all');expect(screen.getByText('Alpha')).toBeInTheDocument();
+ });
+ it('lets users retain unshared members and never deletes unavailable unshared members',async()=>{
+  const calls:any[]=[];const folders=[{id:'one',name:'First',item_ids:['a','b','gone']}];
+  const request=vi.fn(async(path:string,method='GET',body?:any)=>{calls.push({path,method,body});return method==='GET'?folders:{ok:true};});
+  render2(request);await screen.findByRole('option',{name:'First'});
+  fireEvent.change(screen.getByLabelText('Folder view'),{target:{value:'one'}});fireEvent.click(screen.getByRole('button',{name:'Delete folder'}));
+  const dialog=await screen.findByRole('dialog');fireEvent.click(within(dialog).getByLabelText('Delete selected contents as well'));
+  expect(within(dialog).getByLabelText('Alpha')).toBeChecked();expect(within(dialog).getByLabelText('Beta')).toBeChecked();
+  expect(within(dialog).getByLabelText(/Unavailable item: gone/)).toBeDisabled();expect(within(dialog).getByLabelText(/Unavailable item: gone/)).not.toBeChecked();
+  fireEvent.click(within(dialog).getByLabelText('Beta'));fireEvent.click(within(dialog).getByRole('button',{name:'Delete folder'}));
+  await waitFor(()=>expect(calls).toContainEqual({path:'/folders/characters/one/delete',method:'POST',body:{expected_members:['a','b','gone'],expected_shared:[],delete_item_ids:['a'],retain_item_ids:['b','gone']}}));
+ });
+ it('posts empty lists when deleting the contents of an empty folder',async()=>{
+  const calls:any[]=[];const request=vi.fn(async(path:string,method='GET',body?:any)=>{calls.push({path,method,body});return method==='GET'?[{id:'one',name:'Empty',item_ids:[]}]:{ok:true};});
+  render2(request);await screen.findByRole('option',{name:'Empty'});
+  fireEvent.change(screen.getByLabelText('Folder view'),{target:{value:'one'}});fireEvent.click(screen.getByRole('button',{name:'Delete folder'}));
+  const dialog=await screen.findByRole('dialog');fireEvent.click(within(dialog).getByLabelText('Delete selected contents as well'));
+  expect(within(dialog).getByText('This folder has no members.')).toBeInTheDocument();fireEvent.click(within(dialog).getByRole('button',{name:'Delete folder'}));
+  await waitFor(()=>expect(calls).toContainEqual({path:'/folders/characters/one/delete',method:'POST',body:{expected_members:[],expected_shared:[],delete_item_ids:[],retain_item_ids:[]}}));
+ });
+ it('reports a folder deleted elsewhere when opening or reloading a review',async()=>{
+  let folders=[{id:'one',name:'First',item_ids:['a']}];const request=vi.fn(async()=>folders);
+  render2(request);await screen.findByRole('option',{name:'First'});
+  fireEvent.change(screen.getByLabelText('Folder view'),{target:{value:'one'}});folders=[];
+  fireEvent.click(screen.getByRole('button',{name:'Delete folder'}));
+  expect(await screen.findByRole('alert')).toHaveTextContent('no longer exists');expect(screen.queryByRole('dialog')).toBeNull();
+ });
+ it('ignores Escape while a request is pending and blocks double submission',async()=>{
+  let release:()=>void=()=>{};let posts=0;
+  const request=vi.fn(async(path:string,method='GET')=>{if(method==='POST'){posts++;await new Promise<void>(resolve=>{release=resolve;});return {ok:true};}return [];});
+  render2(request);await screen.findByRole('option',{name:'All'});
+  fireEvent.click(screen.getByRole('button',{name:'New folder'}));fireEvent.change(screen.getByLabelText('Folder name'),{target:{value:'Once'}});
+  fireEvent.click(screen.getByRole('button',{name:'Save'}));fireEvent.submit(screen.getByRole('dialog').querySelector('form')!);
+  fireEvent.keyDown(document,{key:'Escape'});expect(screen.getByRole('dialog')).toBeInTheDocument();expect(posts).toBe(1);
+  release();await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());expect(posts).toBe(1);
+ });
+ it('discards a slow response for a previous scope after switching scopes',async()=>{
+  let resolveSlow:(value:Folder[])=>void=()=>{};
+  const request=vi.fn((path:string)=>path.endsWith('/slow')?new Promise<Folder[]>(resolve=>{resolveSlow=resolve;}):Promise.resolve([{id:'fast',name:'Fast folder',item_ids:[]}]));
+  const items=[{id:'a',name:'Alpha'}],changed=vi.fn(async()=>{});
+  const child=(shown:any[])=><div>{shown.length}</div>;
+  const result=render(<FolderBrowser scope="slow" items={items} request={request} onContentsChanged={changed}>{child}</FolderBrowser>);
+  result.rerender(<FolderBrowser scope="fast" items={items} request={request} onContentsChanged={changed}>{child}</FolderBrowser>);
+  await screen.findByRole('option',{name:'Fast folder'});
+  resolveSlow([{id:'slow',name:'Slow folder',item_ids:[]}]);await new Promise(resolve=>setTimeout(resolve,0));
+  expect(screen.queryByRole('option',{name:'Slow folder'})).toBeNull();expect(screen.getByRole('option',{name:'Fast folder'})).toBeInTheDocument();
+ });
+ it('resets the selected view when the scope changes',async()=>{
+  const request=vi.fn(async(path:string)=>[{id:path.includes('one')?'x':'y',name:'Folder',item_ids:['a']}]);
+  const items=[{id:'a',name:'Alpha'},{id:'b',name:'Beta'}],changed=vi.fn(async()=>{});
+  const child=(shown:any[])=><div>{shown.map(item=><span key={item.id}>{item.name}</span>)}</div>;
+  const result=render(<FolderBrowser scope="one" items={items} request={request} onContentsChanged={changed}>{child}</FolderBrowser>);
+  await screen.findByRole('option',{name:'Folder'});fireEvent.change(screen.getByLabelText('Folder view'),{target:{value:'x'}});expect(screen.queryByText('Beta')).toBeNull();
+  result.rerender(<FolderBrowser scope="two" items={items} request={request} onContentsChanged={changed}>{child}</FolderBrowser>);
+  await waitFor(()=>expect((screen.getByLabelText('Folder view') as HTMLSelectElement).value).toBe('all'));expect(screen.getByText('Beta')).toBeInTheDocument();
+ });
+ it('url-encodes scope and folder identifiers',async()=>{
+  const calls:string[]=[];const request=vi.fn(async(path:string,method='GET')=>{calls.push(method+' '+path);return method==='GET'?[{id:'a/b',name:'Odd',item_ids:[]}]:{ok:true};});
+  render2(request,[{id:'i d',name:'Item'}],'scope/x');await screen.findByRole('option',{name:'Odd'});
+  fireEvent.click(screen.getByRole('button',{name:'Manage folders for Item'}));fireEvent.click(screen.getByRole('button',{name:'Save'}));
+  await waitFor(()=>expect(calls).toContain('PUT /folders/scope%2Fx/items/i%20d'));
+ });
+
+ it('ignores a post-mutation reload that resolves after the scope changed',async()=>{
+  let release:(value:Folder[])=>void=()=>{};let loads=0;
+  const request=vi.fn((path:string,method='GET')=>{
+   if(method!=='GET')return Promise.resolve({ok:true});
+   if(path==='/folders/a'){loads++;return loads===1?Promise.resolve([{id:'fa',name:'A folder',item_ids:[]}]):new Promise<Folder[]>(resolve=>{release=resolve;});}
+   return Promise.resolve([{id:'fb',name:'B folder',item_ids:[]}]);
+  });
+  const items=[{id:'i',name:'Item'}],changed=vi.fn(async()=>{}),child=(shown:any[],membership:any)=><div>{shown.map(item=><span key={item.id}>{membership(item)}</span>)}</div>;
+  const result=render(<FolderBrowser scope="a" items={items} request={request} onContentsChanged={changed}>{child}</FolderBrowser>);
+  await screen.findByRole('option',{name:'A folder'});
+  fireEvent.click(screen.getByRole('button',{name:'New folder'}));fireEvent.change(screen.getByLabelText('Folder name'),{target:{value:'X'}});fireEvent.click(screen.getByRole('button',{name:'Save'}));
+  await waitFor(()=>expect(loads).toBe(2));
+  result.rerender(<FolderBrowser scope="b" items={items} request={request} onContentsChanged={changed}>{child}</FolderBrowser>);
+  await screen.findByRole('option',{name:'B folder'});
+  release([{id:'late',name:'Late A folder',item_ids:[]}]);await new Promise(resolve=>setTimeout(resolve,0));
+  expect(screen.queryByRole('option',{name:'Late A folder'})).toBeNull();expect(screen.getByRole('option',{name:'B folder'})).toBeInTheDocument();
+ });
+ it('does not apply a stale delete-review reload after the dialog was dismissed and reopened',async()=>{
+  let folders=[{id:'one',name:'First',item_ids:['a']}];let slow:null|((value:Folder[])=>void)=null;let hold=false;
+  const request=vi.fn((path:string)=>hold?new Promise<Folder[]>(resolve=>{slow=resolve;}):Promise.resolve(structuredClone(folders)));
+  render2(request);await screen.findByRole('option',{name:'First'});
+  fireEvent.change(screen.getByLabelText('Folder view'),{target:{value:'one'}});fireEvent.click(screen.getByRole('button',{name:'Delete folder'}));
+  const dialog=await screen.findByRole('dialog');hold=true;fireEvent.click(within(dialog).getByRole('button',{name:'Reload review'}));
+  expect(within(dialog).getByRole('button',{name:'Cancel'})).toBeDisabled();expect(within(dialog).getByRole('button',{name:'Delete folder'})).toBeDisabled();
+  fireEvent.keyDown(document,{key:'Escape'});expect(screen.getByRole('dialog')).toBeInTheDocument();
+  hold=false;slow!([{id:'one',name:'First',item_ids:['a','b']}]);
+  await waitFor(()=>expect(within(dialog).getByRole('button',{name:'Cancel'})).toBeEnabled());
+ });
+ it('shows a refresh error but keeps the mutation result when the follow-up refresh fails',async()=>{
+  let fail=false;let folders:Folder[]=[];
+  const request=vi.fn(async(path:string,method='GET',body?:any)=>{
+   if(method==='POST'){folders=[{id:'n',name:body.name,item_ids:[]}];fail=true;return {ok:true};}
+   if(fail)throw new Error('Refresh failed');return structuredClone(folders);
+  });
+  render2(request);await screen.findByRole('option',{name:'All'});
+  fireEvent.click(screen.getByRole('button',{name:'New folder'}));fireEvent.change(screen.getByLabelText('Folder name'),{target:{value:'N'}});fireEvent.click(screen.getByRole('button',{name:'Save'}));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Refresh failed');expect(screen.queryByRole('dialog')).toBeNull();expect(screen.getByRole('button',{name:'New folder'})).toBeDisabled();
+  fail=false;fireEvent.click(screen.getByRole('button',{name:'Retry'}));await screen.findByRole('option',{name:'N'});
+ });
+ it('prevents opening other folder actions while a delete review is loading',async()=>{
+  let release:(value:Folder[])=>void=()=>{};let hold=false;
+  const request=vi.fn((path:string)=>hold?new Promise<Folder[]>(resolve=>{release=resolve;}):Promise.resolve([{id:'one',name:'First',item_ids:['a']}]));
+  render2(request);await screen.findByRole('option',{name:'First'});
+  fireEvent.change(screen.getByLabelText('Folder view'),{target:{value:'one'}});hold=true;fireEvent.click(screen.getByRole('button',{name:'Delete folder'}));
+  expect(screen.getByRole('button',{name:'Rename folder'})).toBeDisabled();expect(screen.getByRole('button',{name:'New folder'})).toBeDisabled();expect(screen.getByRole('button',{name:'Manage folders for Alpha'})).toBeDisabled();expect(screen.getByLabelText('Folder view')).toBeDisabled();
+  hold=false;release([{id:'one',name:'First',item_ids:['a']}]);await screen.findByRole('dialog');
+ });
 });

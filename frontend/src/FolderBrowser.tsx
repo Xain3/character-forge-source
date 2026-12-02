@@ -19,8 +19,8 @@ export function FolderBrowser<T extends Item>({scope,items,request,onContentsCha
  const dialogRef=useRef<HTMLElement>(null),viewRef=useRef<HTMLSelectElement>(null),returnFocus=useRef<HTMLElement|null>(null),generation=useRef(0);
  const base='/folders/'+encodeURIComponent(scope);
  async function load(){const result:Folder[]=await request(base);if(!Array.isArray(result))throw new InterfaceError('workspace.folders.invalidResponse');return result;}
- async function reload(){setError(null);setLoaded(false);try{const result=await load();await onContentsChanged();setFolders(result);setView(current=>current==='all'||current==='unfiled'||result.some(folder=>folder.id===current)?current:'all');setLoaded(true);}catch(e){setError(e);}}
- useEffect(()=>{const version=++generation.current;setFolders([]);setView('all');setLoaded(false);setError(null);void load().then(result=>{if(generation.current===version){setFolders(result);setLoaded(true);}}).catch(e=>{if(generation.current===version)setError(e);});return()=>{generation.current++;};},[scope]);
+ async function reload(){const version=generation.current;setError(null);setLoaded(false);try{const result=await load();if(generation.current!==version)return;await onContentsChanged();if(generation.current!==version)return;setFolders(result);setView(current=>current==='all'||current==='unfiled'||result.some(folder=>folder.id===current)?current:'all');setLoaded(true);}catch(e){if(generation.current===version)setError(e);}}
+ useEffect(()=>{const version=++generation.current;setFolders([]);setView('all');setLoaded(false);setPending(false);setDialog(null);setError(null);void load().then(result=>{if(generation.current===version){setFolders(result);setLoaded(true);}}).catch(e=>{if(generation.current===version)setError(e);});return()=>{generation.current++;};},[scope]);
  useEffect(()=>{
   if(!dialog){if(pending)return;if(returnFocus.current){if(returnFocus.current.isConnected)returnFocus.current.focus();else viewRef.current?.focus();}returnFocus.current=null;return;}
   const node=dialogRef.current;node?.querySelector<HTMLElement>('input:not(:disabled), select:not(:disabled), button:not(:disabled)')?.focus();
@@ -31,16 +31,16 @@ export function FolderBrowser<T extends Item>({scope,items,request,onContentsCha
   document.addEventListener('keydown',keydown);return()=>document.removeEventListener('keydown',keydown);
  },[!!dialog,pending]);
  function open(next:Dialog,trigger?:HTMLElement|null){returnFocus.current=trigger||(document.activeElement instanceof HTMLElement?document.activeElement:null);setError(null);setDialog(next);}
- async function openDelete(folder:Folder){const trigger=document.activeElement instanceof HTMLElement?document.activeElement:null;setPending(true);setError(null);try{const current=await load();const target=current.find(f=>f.id===folder.id);if(!target)throw new InterfaceError('workspace.folders.missing');setFolders(current);setReviewFolders(current);setDeleteContents(false);setDeleteIds([]);setSharedChoices({});open({kind:'delete',folder:target},trigger);}catch(e){setError(e);}finally{setPending(false);}}
+ async function openDelete(folder:Folder){const version=generation.current,trigger=document.activeElement instanceof HTMLElement?document.activeElement:null;setPending(true);setError(null);try{const current=await load();if(generation.current!==version)return;const target=current.find(f=>f.id===folder.id);if(!target)throw new InterfaceError('workspace.folders.missing');setFolders(current);setReviewFolders(current);setDeleteContents(false);setDeleteIds([]);setSharedChoices({});open({kind:'delete',folder:target},trigger);}catch(e){if(generation.current===version)setError(e);}finally{if(generation.current===version)setPending(false);}}
  async function reloadReview(){
   if(dialog?.kind!=='delete'||!dialog.folder)return;
-  setPending(true);setError(null);
-  try{const current=await load();const target=current.find(f=>f.id===dialog.folder!.id);if(!target)throw new InterfaceError('workspace.folders.missing');await onContentsChanged();setFolders(current);setReviewFolders(current);setDeleteContents(false);setDeleteIds([]);setSharedChoices({});setDialog({kind:'delete',folder:target});}catch(e){setError(e);}finally{setPending(false);}
+  const version=generation.current;setPending(true);setError(null);
+  try{const current=await load();if(generation.current!==version)return;const target=current.find(f=>f.id===dialog.folder!.id);if(!target)throw new InterfaceError('workspace.folders.missing');await onContentsChanged();if(generation.current!==version)return;setFolders(current);setReviewFolders(current);setDeleteContents(false);setDeleteIds([]);setSharedChoices({});setDialog({kind:'delete',folder:target});}catch(e){if(generation.current===version)setError(e);}finally{if(generation.current===version)setPending(false);}
  }
  function memberships(id:string){return folders.filter(folder=>folder.item_ids.includes(id)).map(folder=>folder.id);}
  function startMembership(item:T){setSelected(memberships(item.id));open({kind:'membership',item});}
  async function submit(){
-  if(!dialog||pending||reviewIncomplete)return;setPending(true);setError(null);
+  if(!dialog||pending||reviewIncomplete)return;const version=generation.current;setPending(true);setError(null);
   try{
    if(dialog.kind==='create'||dialog.kind==='rename'){
     const trimmed=name.trim();if(!trimmed||trimmed.length>120)throw new InterfaceError('workspace.folders.invalidName');
@@ -50,11 +50,12 @@ export function FolderBrowser<T extends Item>({scope,items,request,onContentsCha
     const target=dialog.folder!;
     if(deleteContents){const members=target.item_ids;const shared=members.filter(id=>reviewFolders.some(f=>f.id!==target.id&&f.item_ids.includes(id)));const deletions=members.filter(id=>items.some(item=>item.id===id)&&(shared.includes(id)?sharedChoices[id]==='delete':deleteIds.includes(id)));await request(base+'/'+encodeURIComponent(target.id)+'/delete','POST',{expected_members:members,expected_shared:shared,delete_item_ids:deletions,retain_item_ids:members.filter(id=>!deletions.includes(id))});}
     else await request(base+'/'+encodeURIComponent(target.id),'DELETE');
-    setView('all');
+    if(generation.current===version)setView('all');
    }
+   if(generation.current!==version)return;
    setDialog(null);
-   try{const updated=await load();setFolders(updated);setLoaded(true);await onContentsChanged();}catch(e){setLoaded(false);setError(e);}
-  }catch(e){setError(e);}finally{setPending(false);}
+   try{const updated=await load();if(generation.current!==version)return;setFolders(updated);setLoaded(true);await onContentsChanged();}catch(e){if(generation.current===version){setLoaded(false);setError(e);}}
+  }catch(e){if(generation.current===version)setError(e);}finally{if(generation.current===version)setPending(false);}
  }
  const folder=folders.find(f=>f.id===view);
  const shown=items.filter(item=>view==='all'||(view==='unfiled'?memberships(item.id).length===0:!!folder?.item_ids.includes(item.id)));
