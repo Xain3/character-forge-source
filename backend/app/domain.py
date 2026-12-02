@@ -21,11 +21,10 @@ class Strict(BaseModel):
 class FolderNameIn(Strict):
     name: str = Field(min_length=1, max_length=120)
 
-    @field_validator('name')
+    @field_validator('name', mode='before')
     @classmethod
     def normalize_name(cls, value):
-        value = value.strip()
-        if not value: raise ValueError('Folder name cannot be blank.')
+        if isinstance(value, str): value = value.strip()
         return value
 
 class FolderMembershipIn(Strict):

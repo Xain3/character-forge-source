@@ -552,7 +552,12 @@ def cleanup_deleted_folder_assets():
             if any(any(ref.get('id') == asset.id or ref.get('path') == path for ref in run.body.get('snapshot', {}).get('references', [])) for run in runs):
                 continue
             try:
-                (DATA / 'assets' / path).unlink(missing_ok=True)
+                asset_dir = DATA / 'assets'
+                file_path = asset_dir / path
+                if file_path.resolve().parent != asset_dir.resolve():
+                    logging.getLogger(__name__).warning('Invalid deleted image path %s', path)
+                    continue
+                file_path.unlink(missing_ok=True)
             except OSError:
                 logging.getLogger(__name__).exception('Could not remove deleted image file %s', path)
                 continue
