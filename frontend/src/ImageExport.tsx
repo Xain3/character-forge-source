@@ -38,7 +38,7 @@ export function ImageExport({id,downloadLabel,options=defaultExportOptions,onCon
    items[next]?.focus();
   }else if(e.key==='Home'||e.key==='End'){e.preventDefault();items[e.key==='Home'?0:items.length-1]?.focus();}
  }} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setMenuOpen(false);}}>
-  {unchanged?<a className="button image-download-primary" href={original} aria-label={label}><Download size={16}/>{label}</a>:<button type="button" className="button image-download-primary" disabled={pending} aria-label={label} onClick={()=>void download()}><Download size={16}/>{label}</button>}
+  {unchanged?<a className="button image-download-primary" href={original} aria-label={label} title={label}><Download size={16}/><span>{label}</span></a>:<button type="button" className="button image-download-primary" disabled={pending} aria-label={label} title={label} onClick={()=>void download()}><Download size={16}/><span>{label}</span></button>}
   <button ref={trigger} type="button" className="image-download-options" aria-label={t('imageExport.options')} aria-haspopup="menu" aria-expanded={menuOpen} onClick={()=>setMenuOpen(!menuOpen)}><ChevronDown size={16}/></button>
   {menuOpen&&<div className="image-download-menu" role="menu">
    <button ref={firstMenuItem} type="button" role="menuitem" onClick={showDownloadAs}>{t('imageExport.downloadAs')}</button>

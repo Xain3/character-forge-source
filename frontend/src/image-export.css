@@ -3,6 +3,11 @@
 .image-download > .button,.image-download > button{height:36px}
 .image-download-primary.button{border-radius:7px 0 0 7px}
 .image-download-options{border-radius:0 7px 7px 0;border-left:0;padding:9px}
+.gallery-info>.actions>button,.gallery-info>.actions>.image-download{flex:1 1 auto}
+.gallery-info>.actions>.image-download{max-width:100%}
+.gallery-info>.actions>.image-download>.image-download-primary{flex:1;min-width:0}
+.gallery-info>.actions>.image-download>.image-download-primary svg{flex-shrink:0}
+.gallery-info>.actions>.image-download>.image-download-primary span{overflow:hidden;text-overflow:ellipsis}
 .image-download-menu{position:absolute;z-index:200;top:calc(100% + 6px);right:0;min-width:max-content;display:grid;gap:4px;padding:5px;background:var(--color-surface-raised);border:1px solid var(--color-border-surface);border-radius:7px;box-shadow:0 8px 24px var(--color-shadow)}
 .gallery .actions .image-download-menu button,.gallery .actions .image-download-menu .button{font-size:.875rem}
 main .gallery > article{overflow:visible}
