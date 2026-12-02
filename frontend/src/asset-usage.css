@@ -1,0 +1,4 @@
+.asset-usage-badge{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--color-border-control);border-radius:7px;padding:6px 8px;color:var(--color-text-muted);font-size:.75rem}
+.asset-usage-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+button.asset-usage-badge{background:transparent;color:var(--color-text-primary)}
+.asset-usage-overlay{z-index:150}.asset-usage-dialog h3{font-size:.9rem}.asset-usage-dialog ul{padding-left:22px;overflow-wrap:anywhere}.asset-usage-dialog li{margin:8px 0}.asset-usage-dialog details{margin-top:20px}.asset-usage-dialog summary{cursor:pointer}

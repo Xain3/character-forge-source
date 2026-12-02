@@ -218,6 +218,30 @@
     "generationSeriesVersion": "S{{series}} · v{{version}}",
     "selected": "Selected",
     "useResult": "Use result",
+    "assetUsage": {
+      "input": {
+        "count_one": "Reference input · {{number}} card",
+        "count_other": "Reference input · {{number}} cards",
+        "hasHistory": "Used as input in previous generations",
+        "open": "Show cards using {{name}} as input; {{number}} in their latest generation",
+        "openWithHistory": "Show cards using {{name}} as input; {{number}} in their latest generation, also used in previous generations",
+        "title": "Cards using {{name}} as input",
+        "noLatest": "No cards used this image as input in their latest generation."
+      },
+      "result": {
+        "count_one": "Latest result · {{number}} card",
+        "count_other": "Latest result · {{number}} cards",
+        "hasHistory": "Selected in previous generations",
+        "open": "Show cards selecting {{name}} as a result; {{number}} in their latest generation",
+        "openWithHistory": "Show cards selecting {{name}} as a result; {{number}} in their latest generation, also selected in previous generations",
+        "title": "Cards selecting {{name}} as a result",
+        "noLatest": "No cards selected this image as a result in their latest generation."
+      },
+      "close": "Close card usage",
+      "latest": "Latest generations",
+      "previous_one": "Previous generations ({{number}})",
+      "previous_other": "Previous generations ({{number}})"
+    },
     "tokenTools": "Token tools",
     "downloadAsset": "Download {{name}}",
     "cardExportOptions": "Export options",
