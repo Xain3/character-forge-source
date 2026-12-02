@@ -5,7 +5,7 @@ import {useTranslation} from 'react-i18next';
 import i18n from './i18n';
 import './generation-details.css';
 
-type Run = {id:string;snapshot?:unknown};
+type Run = {id:string;snapshot?:unknown;selected?:string|null};
 type Asset = {id:string;run_id?:string;source_id?:string};
 
 export function assetGenerationRun<T extends Run>(asset:Asset,assets:Asset[],runs:T[]):T|undefined{
@@ -84,7 +84,7 @@ export function GenerationDetails({title,run,asset}:{title:string;run?:Run;asset
   }}>
    <div className="modal-heading"><h2 id={heading}>{t(dialog==='prompt'?'generationDetails.promptTitle':'generationDetails.metadataTitle',{title})}</h2><button type="button" className="icon" aria-label={t('generationDetails.close')} onClick={close}><X/></button></div>
    <div className="generation-details-content" tabIndex={0}>
-    {dialog==='prompt'?prompts.length?<><p className="muted">{t('generationDetails.promptExplanation')}</p>{prompts.map(([label,text])=><section key={label}><h3>{label}</h3><pre>{text}</pre></section>)}</>:<p className="muted">{t(run?'generationDetails.noRunPrompt':'generationDetails.noAssetPrompt')}</p>:<><p className="muted">{t('generationDetails.metadataExplanation')}</p>{!run&&<p className="muted">{t('generationDetails.noRun')}</p>}<pre>{JSON.stringify({...(asset?{asset}:{}),...(run?{run}:{})},null,2)}</pre></>}
+    {dialog==='prompt'?prompts.length?<><p className="muted">{t('generationDetails.promptExplanation')}</p>{prompts.map(([label,text])=><section key={label}><h3>{label}</h3><pre>{text}</pre></section>)}</>:<p className="muted">{t(run?'generationDetails.noRunPrompt':'generationDetails.noAssetPrompt')}</p>:<><p className="muted">{t('generationDetails.metadataExplanation')}</p>{asset&&run?.selected===asset.id&&<p>{t('generationDetails.chosenOutput')}</p>}{!run&&<p className="muted">{t('generationDetails.noRun')}</p>}<pre>{JSON.stringify({...(asset?{asset}:{}),...(run?{run}:{})},null,2)}</pre></>}
    </div>
   </section></div>,document.body)}
  </>;

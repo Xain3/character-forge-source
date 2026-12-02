@@ -163,6 +163,7 @@
     "noRunPrompt": "No saved prompt is available for this run.",
     "noAssetPrompt": "No saved prompt is available for this asset.",
     "metadataExplanation": "Read-only metadata stored in the application database, including the saved request snapshot when available.",
+    "chosenOutput": "Chosen output for this run",
     "noRun": "No generation run is associated with this asset."
   },
   "modelManager": {
