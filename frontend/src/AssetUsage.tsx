@@ -56,7 +56,7 @@ export function AssetUsage({name,kind,usage,versions,series}:{name:string;kind:'
    <div className="modal-heading"><h2 id={heading}>{t(`workspace.assetUsage.${kind}.title`,{name})}</h2><button type="button" className="icon" aria-label={t('workspace.assetUsage.close')} onClick={close}><X size={18}/></button></div>
    <h3>{t('workspace.assetUsage.latest')}</h3>
    {latest.length?<ul>{latest.map(({card})=><li key={card.id}>{card.title}</li>)}</ul>:<p>{t(`workspace.assetUsage.${kind}.noLatest`)}</p>}
-   {previous.length>0&&<details><summary>{t('workspace.assetUsage.previous',{count:previous.length,number:formatNumber(previous.length)})}</summary><ul>{previous.map(({card,run})=><li key={run.id}>{card.title}{versions.has(run.id)&&<span> {t((series.get(run.id)||1)>1?'workspace.generationSeriesVersion':'workspace.generationVersion',{series:formatNumber(series.get(run.id)||1),version:formatNumber(versions.get(run.id)!)})}</span>}{run.created&&<span> · {formatDate(run.created,{dateStyle:'medium',timeStyle:'short'})}</span>}</li>)}</ul></details>}
+   {previous.length>0&&<details><summary>{t('workspace.assetUsage.previous',{count:previous.length,number:formatNumber(previous.length)})}</summary><ul>{previous.map(({card,run})=><li key={run.id}>{card.title}{versions.has(run.id)&&<span> {t((series.get(run.id)||1)>1?'workspace.generationSeriesVersion':'workspace.generationVersion',{series:formatNumber(series.get(run.id)||1),version:formatNumber(versions.get(run.id)!)})}</span>}{run.created&&<span> · {formatDate(/(?:Z|[+-]\d{2}:\d{2})$/i.test(run.created)?run.created:run.created+'Z',{dateStyle:'medium',timeStyle:'short'})}</span>}</li>)}</ul></details>}
   </section></div>,document.body)}
  </>;
 }
