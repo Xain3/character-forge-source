@@ -1,0 +1,102 @@
+[
+  {
+    "id": "ilyra-fenwake",
+    "name": "Ilyra Fenwake",
+    "instructions": "Ilyra is a marshland herbalist with warm brown skin, moss-green eyes, and dark curls threaded with tiny white flowers. She wears layered reed-fiber robes, a weathered leather satchel, and a carved alder staff. Keep her gentle expression, practical clothing, and botanical details consistent.",
+    "cards": [
+      {"title": "Field portrait", "prompt": "A calm field portrait of Ilyra among misty marsh reeds at dawn, holding a small bundle of medicinal herbs."},
+      {"title": "Gathering herbs", "prompt": "Ilyra carefully gathers glowing marsh herbs beside a quiet pool, her satchel open and alder staff resting nearby."},
+      {"title": "Adventurer token", "prompt": "A clear top-down tabletop token of Ilyra with her alder staff and herb satchel, isolated against a plain light background."}
+    ]
+  },
+  {
+    "id": "kestrel-vane",
+    "name": "Kestrel Vane",
+    "instructions": "Kestrel is a quick-witted sky courier with copper-brown skin, a short wind-tossed black bob, and a brass flight monocle over one eye. She wears a blue flight coat, red scarf, fingerless gloves, and a compact winged glider pack. Preserve the monocle, scarf, and practical aviator silhouette.",
+    "cards": [
+      {"title": "Courier portrait", "prompt": "A confident portrait of Kestrel with her brass monocle catching the sunrise above a cloud sea."},
+      {"title": "Windward flight", "prompt": "Kestrel leans into the wind while gliding between floating islands, red scarf streaming behind her."},
+      {"title": "Adventurer token", "prompt": "A readable top-down tabletop token of Kestrel with her folded glider pack, isolated against a plain light background."}
+    ]
+  },
+  {
+    "id": "varo-glass-tide",
+    "name": "Varo Glass-Tide",
+    "instructions": "Varo is a patient reef cartographer, a blue-green sea elf with silver freckles, long braided teal hair, and translucent finned ears. He wears a coral-red surveyor coat, shell-inlaid compass, and waterproof map case. Keep his quiet focus, sea-glass palette, and cartography tools recognizable.",
+    "cards": [
+      {"title": "Cartographer portrait", "prompt": "A thoughtful portrait of Varo studying a hand-drawn reef chart beside a tide pool."},
+      {"title": "Mapping the reef", "prompt": "Varo sketches a luminous coral reef from a rocky ledge as tiny fish drift through the clear water."},
+      {"title": "Adventurer token", "prompt": "A crisp top-down tabletop token of Varo with map case and compass, isolated against a plain light background."}
+    ]
+  },
+  {
+    "id": "nima-emberstep",
+    "name": "Nima Emberstep",
+    "instructions": "Nima is a clockwork dancer with deep umber skin, bright amber eyes, and a neat crown of tightly coiled hair. Fine copper mechanisms are visible at her wrists and ankles beneath a plum-and-gold performance outfit. Preserve her expressive pose, elegant costume, and small precise clockwork details.",
+    "cards": [
+      {"title": "Stage portrait", "prompt": "A poised portrait of Nima beneath warm theater lights, copper wrist gears glinting softly."},
+      {"title": "Clockwork pirouette", "prompt": "Nima performs a sweeping dance turn on a wooden stage, ribbons tracing a circle around her."},
+      {"title": "Adventurer token", "prompt": "A distinct top-down tabletop token of Nima in a balanced dance pose, isolated against a plain light background."}
+    ]
+  },
+  {
+    "id": "orren-bellweather",
+    "name": "Orren Bellweather",
+    "instructions": "Orren is an elderly storm archivist with dark skin, silver locs tied with blue cord, round spectacles, and a patient smile. His indigo traveling coat is stitched with small cloud symbols; he carries a copper barometer and a stack of weather journals. Keep his scholarly warmth and storm motifs.",
+    "cards": [
+      {"title": "Archivist portrait", "prompt": "A welcoming portrait of Orren in his archive, surrounded by weather journals and brass instruments."},
+      {"title": "Reading the storm", "prompt": "Orren checks his copper barometer on a windswept cliff as distant lightning illuminates the clouds."},
+      {"title": "Adventurer token", "prompt": "A legible top-down tabletop token of Orren with spectacles and barometer, isolated against a plain light background."}
+    ]
+  },
+  {
+    "id": "sable-quill",
+    "name": "Sable Quill",
+    "instructions": "Sable is a raven knight with warm gray skin, dark eyes, and a close-cropped undercut. She wears matte charcoal armor with feather-shaped plates, a weathered violet mantle, and carries a narrow silver longsword. Keep her grounded, disciplined bearing and avoid adding wings or a bird head.",
+    "cards": [
+      {"title": "Knight portrait", "prompt": "A composed portrait of Sable in feather-patterned armor, violet mantle resting over one shoulder."},
+      {"title": "Rookery guard", "prompt": "Sable stands watch at an old stone rookery, silver sword lowered while ravens circle overhead."},
+      {"title": "Adventurer token", "prompt": "A high-contrast top-down tabletop token of Sable with longsword and violet mantle, isolated against a plain light background."}
+    ]
+  },
+  {
+    "id": "brindle-mossfoot",
+    "name": "Brindle Mossfoot",
+    "instructions": "Brindle is a cheerful mushroom-folk tinkerer, short and round with a russet cap dotted by pale spots, a soft mossy beard, and bright black eyes. They wear patched green overalls, a tool belt, and carry a tiny brass kettle. Preserve the friendly expression and mushroom-like silhouette.",
+    "cards": [
+      {"title": "Tinkerer portrait", "prompt": "A cheerful portrait of Brindle holding a tiny brass kettle in a cluttered woodland workshop."},
+      {"title": "Kettle repair", "prompt": "Brindle repairs a humming brass kettle beneath a giant mushroom, surrounded by tiny tools and moss."},
+      {"title": "Adventurer token", "prompt": "A bold top-down tabletop token of Brindle with tool belt and spotted cap, isolated against a plain light background."}
+    ]
+  },
+  {
+    "id": "tamsin-farcoil",
+    "name": "Tamsin Farcoil",
+    "instructions": "Tamsin is a dragon mechanic, a sturdy young woman with dark auburn skin, golden eyes, and one small curved horn at each temple. She wears a soot-marked workshop apron over sturdy clothes and carries a wrench nearly as long as her arm. Keep both horns, practical gear, and confident grin.",
+    "cards": [
+      {"title": "Mechanic portrait", "prompt": "A lively portrait of Tamsin with a large wrench over one shoulder, workshop sparks glowing behind her."},
+      {"title": "Airship repair", "prompt": "Tamsin adjusts a brass engine on an airship deck, sleeves rolled up and tools arranged nearby."},
+      {"title": "Adventurer token", "prompt": "A clear top-down tabletop token of Tamsin with wrench and small curved horns, isolated against a plain light background."}
+    ]
+  },
+  {
+    "id": "lumen-thistlevale",
+    "name": "Lumen of Thistle Vale",
+    "instructions": "Lumen is a small lantern spirit with a translucent golden body, soft teal flame-hair, and a face full of curious wonder. They float inside an ornate green-bronze lantern frame hung with tiny bells. Keep the compact lantern silhouette and gentle magical glow; do not make Lumen look like a human child.",
+    "cards": [
+      {"title": "Lantern portrait", "prompt": "A gentle portrait of Lumen glowing inside their green-bronze lantern among twilight thistles."},
+      {"title": "Leading the way", "prompt": "Lumen floats ahead through a shadowy forest path, their warm light revealing tiny blue flowers."},
+      {"title": "Adventurer token", "prompt": "A simple top-down tabletop token of Lumen's ornate lantern with teal flame, isolated against a plain dark background."}
+    ]
+  },
+  {
+    "id": "harth-stonewake",
+    "name": "Harth Stonewake",
+    "instructions": "Harth is a gentle hill giant and keeper of old roads, with weathered slate-gray skin, mossy brows, and a short beard braided with tiny stones. He wears a patched ochre cloak and carries a walking staff carved with mile markers. Preserve his immense scale, kindly eyes, and road-keeper details.",
+    "cards": [
+      {"title": "Road keeper portrait", "prompt": "A kind portrait of Harth resting beside an ancient road marker, a tiny village visible far below."},
+      {"title": "Crossing the pass", "prompt": "Harth carefully steps across a mountain pass while holding his carved walking staff and protecting a small caravan."},
+      {"title": "Adventurer token", "prompt": "A readable top-down tabletop token of Harth with his carved staff and ochre cloak, isolated against a plain light background."}
+    ]
+  }
+]

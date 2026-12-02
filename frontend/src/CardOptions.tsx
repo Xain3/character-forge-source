@@ -1,6 +1,6 @@
 import React, {useEffect, useId, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {Bookmark, MoreHorizontal, Trash2, X} from 'lucide-react';
+import {Bookmark, Copy, MoreHorizontal, Trash2, X} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
 import i18n, {interfaceError} from './i18n';
 import './card-options.css';
@@ -11,12 +11,13 @@ type Props = {
  busy:boolean;
  onManage?:()=>void;
  onSaveRevision?:()=>void;
+ onDuplicate?:()=>void;
  canRevise?:boolean;
  onDelete:()=>Promise<void>;
  onSave:(includeConnection:boolean,savedTitle:string)=>Promise<void>;
 };
 
-export function CardOptions({title,hasParent,busy,onDelete,onSave,onManage,onSaveRevision,canRevise}:Props){
+export function CardOptions({title,hasParent,busy,onDelete,onSave,onManage,onSaveRevision,onDuplicate,canRevise}:Props){
  const {t}=useTranslation(undefined,{i18n});
  const [savedTitle,setSavedTitle]=useState(title);
  const [open,setOpen]=useState(false),[dialog,setDialog]=useState<'delete'|'save'|null>(null);
@@ -47,6 +48,7 @@ export function CardOptions({title,hasParent,busy,onDelete,onSave,onManage,onSav
   <div className="card-options" ref={container}>
    <button ref={trigger} type="button" className="icon" aria-label={t('cardOptions.optionsFor',{title})} aria-haspopup="menu" aria-expanded={open} disabled={busy} onClick={()=>setOpen(!open)}><MoreHorizontal size={18}/></button>
    {open&&<div className="card-options-menu" role="menu">
+    {onDuplicate&&<button type="button" role="menuitem" onClick={()=>{setOpen(false);onDuplicate();}}><Copy size={15}/>{t('cardOptions.duplicate')}</button>}
     {onManage&&<button type="button" role="menuitem" onClick={()=>{setOpen(false);onManage();}}>{t('components.savedHistory.manage')}</button>}
     {onSaveRevision&&<button type="button" role="menuitem" disabled={!canRevise} onClick={()=>{setOpen(false);onSaveRevision();}}>{t('components.savedHistory.saveRevision')}</button>}
     <button type="button" role="menuitem" onClick={()=>show('save')}><Bookmark size={15}/>{saveLabel}</button>

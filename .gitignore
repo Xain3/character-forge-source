@@ -11,3 +11,5 @@ data/
 .playwright-mcp
 .tmp/**
 !.tmp/README.md
+backend/app/.builtin-presets.lock
+backend/app/.builtin-presets-*

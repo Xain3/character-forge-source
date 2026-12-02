@@ -5,6 +5,8 @@ import i18n, {formatNumber, InterfaceError} from './i18n';
 import {SavedCardEditor} from './SavedCardEditor';
 import type {SavedCopy, SavedDetail} from './savedCards';
 import type {CardSettingsContext} from './SavedCardSettings';
+import {PresetUpdate} from './PresetUpdate';
+import type {PrimitivePreset} from './PrimitivePresets';
 export {LayoutTemplates} from './LayoutTemplates';
 
 type Card = {id:string;title:string;parent_id:string|null};
@@ -21,9 +23,10 @@ type Props = {
  startSelection:(source:'character'|'template')=>void;
  defaults:Record<string,unknown>;
  settingsContext?:CardSettingsContext;
+ presets?:PrimitivePreset[];
 };
 
-export function SavedCards({project,busy,api,act,refresh,notify,showBoard,startSelection,defaults,settingsContext}:Props){
+export function SavedCards({project,busy,api,act,refresh,notify,showBoard,startSelection,defaults,settingsContext,presets=[]}:Props){
  const {t}=useTranslation(undefined,{i18n});
  const [saved,setSaved]=useState<SavedCard[]>([]),[loaded,setLoaded]=useState(false);
  const [includeArchived,setIncludeArchived]=useState(false),[editing,setEditing]=useState<SavedCopy|null>(null),[revisions,setRevisions]=useState<Record<string,number>>({});
@@ -33,9 +36,10 @@ export function SavedCards({project,busy,api,act,refresh,notify,showBoard,startS
  return <section className="template-controls">
   <div className="saved-library-actions"><button type="button" onClick={()=>startSelection('character')}>{t('components.savedCards.addFromCharacter')}<ChevronRight size={16}/></button><button type="button" onClick={()=>startSelection('template')}>{t('components.savedCards.addFromTemplate')}<ChevronRight size={16}/></button><button type="button" onClick={()=>setEditing({id:'new',title:'',prompt:'',provider:'openai',parameters:defaults,workflow_id:null,parent_id:null})}><Plus size={16}/>{t('components.savedCards.createNew')}</button></div>
   {loaded&&(saved.length===0?<p className="muted">{t('components.savedCards.empty')}</p>:<div className="saved-card-list">{saved.map(item=><article className="model-manager-row saved-library-card" key={item.id}>
-   <div className="saved-library-heading"><h3>{item.card.title}</h3><span className="saved-library-status">{item.archived?t('components.savedHistory.archivedLabel'):t('components.layouts.revisionNumber',{number:formatNumber(item.revision||1)})}</span></div>
+   <div className="saved-library-heading"><h3>{item.card.title}</h3><span className="saved-library-status">{item.archived?t('components.savedHistory.archivedLabel'):t('components.savedHistory.revisionBadge',{number:formatNumber(item.revision||1)})}</span></div>
    <p className="muted">{item.connection_metadata?t('components.savedCards.connection',{provider:providerLabel(item.card.provider),title:item.connection_metadata.parent_card.title}):providerLabel(item.card.provider)}</p>
    <p>{item.card.prompt}</p><p className="muted">{t('components.savedHistory.historyHelp')}</p>
+   {!item.archived&&<PresetUpdate card={item.card} kind="saved" targetId={item.id} presets={presets} api={api} disabled={busy} onApplied={async()=>{await load();await refresh();}}/>}
    <label>{t('components.savedHistory.revision')}<select value={revisions[item.id]||item.revision||1} onChange={e=>setRevisions(values=>({...values,[item.id]:Number(e.target.value)}))}>{[...(item.revisions||[{revision:1}])].reverse().map(rev=><option key={rev.revision} value={rev.revision}>{t(rev.revision===(item.revision||1)?'components.savedHistory.latestRevision':'components.layouts.revisionNumber',{number:formatNumber(rev.revision)})}</option>)}</select></label>
    <div className="actions"><button type="button" disabled={busy||item.archived} onClick={()=>void act(async()=>{const number=revisions[item.id]||item.revision||1;await api('/projects/'+project.id+'/saved-cards/'+item.id,'POST',number===(item.revision||1)?undefined:{revision:number});await refresh();notify(new InterfaceError('components.savedCards.added'));showBoard();})}>{t('components.savedCards.add')}</button>
    <button type="button" disabled={busy} onClick={()=>{const rev=revisions[item.id]||item.revision||1;const selected=item.revisions?.find(version=>version.revision===rev)?.card||item.card;setEditing({...selected,id:item.id,parent_id:null,saved_source:{saved_card_id:item.id,revision:rev}});}}>{t('components.savedHistory.inspect')}</button>

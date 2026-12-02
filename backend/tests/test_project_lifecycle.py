@@ -1,5 +1,6 @@
 import asyncio
 import io
+import json
 import os
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -45,6 +46,29 @@ def new_card(client, project, **kwargs):
     return client.post(f'/api/projects/{project}/cards', json={'title': 'Pose', **kwargs}).json()['id']
 
 
+def test_open_history_is_explicit_shared_and_not_copied(studio):
+    client, _, _ = studio
+    project = new_project(client)
+    original = client.get(f'/api/projects/{project}').json()
+    assert 'last_opened_at' not in original
+    client.patch(f'/api/projects/{project}/name', json={'name': 'Renamed'})
+    edited = client.get(f'/api/projects/{project}').json()
+    assert 'last_opened_at' not in edited
+
+    opened = client.post(f'/api/projects/{project}/open').json()
+    assert opened['last_opened_at']
+    assert opened['last_edited_at'] == edited['last_edited_at']
+    assert client.get('/api/projects').json()[0]['last_opened_at'] == opened['last_opened_at']
+    assert client.get(f'/api/projects/{project}').json()['last_opened_at'] == opened['last_opened_at']
+    copy = client.post(f'/api/projects/{project}/duplicate', json={'name': 'Copy', 'include_references': False}).json()
+    assert 'last_opened_at' not in copy
+    assert client.delete(f'/api/projects/{project}').status_code == 200
+    assert client.post(f'/api/projects/{project}/open').status_code == 404
+    restored = client.post(f'/api/projects/{project}/restore').json()
+    assert restored['last_opened_at'] == opened['last_opened_at']
+    assert client.post('/api/projects/missing/open').status_code == 404
+
+
 def image():
     data = io.BytesIO()
     Image.new('RGBA', (8, 8), 'red').save(data, format='PNG')
@@ -55,6 +79,362 @@ def upload(client, project, role):
     response = client.post(f'/api/projects/{project}/assets', files={'file': ('image.png', image(), 'image/png')}, data={'role': role})
     assert response.status_code == 201
     return response.json()
+
+
+def test_primitive_preset_history_and_archive_are_independent_of_existing_cards(studio):
+    client, _, _ = studio
+    builtins = client.get('/api/primitive-presets').json()
+    builtin = next(item for item in builtins if item['id'] == 'builtin:Pose')
+    created = client.post('/api/primitive-presets', json=builtin['preset'])
+    assert created.status_code == 201
+    preset = created.json()
+    assert preset['revision'] == 1 and not preset['builtin']
+    project = new_project(client)
+    card = new_card(client, project, prompt='User-authored prompt')
+    update = {**preset['preset'], 'prompt': 'Updated prompt', 'base_revision': 1}
+    response = client.put('/api/primitive-presets/' + preset['id'], json=update)
+    assert response.status_code == 200 and response.json()['revision'] == 2
+    assert response.json()['revisions'][0]['preset'] == builtin['preset']
+    assert client.put('/api/primitive-presets/' + preset['id'], json=update).status_code == 409
+    assert client.put('/api/primitive-presets/builtin:Pose', json=update).status_code == 403
+    url = '/api/primitive-presets/' + preset['id']
+    assert client.post(url + '/archive', json={'base_version': preset['edit_version']}).status_code == 409
+    assert client.post(url + '/archive').json()['archived']
+    assert preset['id'] not in [item['id'] for item in client.get('/api/primitive-presets').json()]
+    assert preset['id'] in [item['id'] for item in client.get('/api/primitive-presets?include_archived=true').json()]
+    assert client.put(url, json={**update, 'base_revision': 2}).status_code == 409
+    assert not client.post(url + '/restore').json()['archived']
+    assert next(item for item in client.get('/api/projects/' + project).json()['cards'] if item['id'] == card)['prompt'] == 'User-authored prompt'
+
+
+def test_primitive_preset_requires_nonblank_title_and_prompt(studio):
+    client, _, _ = studio
+    for data in ({'title': ' ', 'prompt': 'Prompt'}, {'title': 'Title', 'prompt': '  '}, {'title': 'Title'}):
+        assert client.post('/api/primitive-presets', json=data).status_code == 422
+
+
+def test_preset_workflow_uses_comfyui_and_rejects_conflicting_provider(studio):
+    client, _, _ = studio
+    body = {'title': 'Workflow', 'prompt': 'Prompt', 'workflow_id': 'not-yet-imported'}
+    response = client.post('/api/primitive-presets', json=body)
+    assert response.status_code == 201 and response.json()['preset']['provider'] == 'comfyui'
+    assert client.post('/api/primitive-presets', json={**body, 'provider': 'openai'}).status_code == 422
+
+
+def test_preset_source_survives_card_and_saved_layout_copies(studio):
+    client, _, _ = studio
+    preset = client.post('/api/primitive-presets', json={'title': 'Custom', 'prompt': 'Starting text'}).json()
+    source = {'preset_id': preset['id'], 'revision': 1}
+    project = new_project(client)
+    response = client.post(f'/api/projects/{project}/cards', json={'title': 'Edited', 'prompt': 'My prompt', 'preset_source': source})
+    assert response.status_code == 201
+    card = response.json()
+    assert card['preset_source'] == source
+    assert client.put('/api/cards/' + card['id'], json={'title': 'Edited again', 'prompt': 'My prompt'}).json()['preset_source'] == source
+    assert client.put('/api/cards/' + card['id'], json={'title': 'Edited', 'preset_source': {'preset_id': 'builtin:Pose', 'revision': 1}}).status_code == 400
+    saved = client.post('/api/saved-cards', json={'card_id': card['id'], 'include_connection': False}).json()
+    assert saved['card']['preset_source'] == source
+    changed_source = {'preset_id': 'builtin:Pose', 'revision': 1}
+    assert client.put('/api/saved-cards/' + saved['id'], json={'card': {**saved['card'], 'preset_source': changed_source}, 'base_revision': 1, 'source_revision': 1}).status_code == 400
+    template = client.post('/api/card-templates', json={'name': 'Layout', 'project_id': project}).json()
+    detail = client.get('/api/card-templates/' + template['id']).json()
+    assert detail['cards'][0]['preset_source'] == source
+    changed_card = {**detail['cards'][0], 'preset_source': changed_source}
+    assert client.put('/api/card-templates/' + template['id'], json={'name': 'Layout', 'cards': [changed_card], 'base_revision': 1}).status_code == 400
+    assert client.post('/api/projects/' + project + '/card-templates/' + template['id']).json()[0]['preset_source'] == source
+    assert client.post(f'/api/projects/{project}/cards', json={'title': 'Bad', 'preset_source': {'preset_id': preset['id'], 'revision': 99}}).status_code == 400
+    client.post('/api/primitive-presets/' + preset['id'] + '/archive')
+    assert client.post(f'/api/projects/{project}/cards', json={'title': 'Bad', 'preset_source': source}).status_code == 400
+
+
+def test_preset_update_reviews_conflicts_and_preserves_independent_copies(studio):
+    client, _, _ = studio
+    original = {'title': 'Original', 'prompt': 'Old prompt', 'parameters': {'quality': 'low', 'size': 'auto'}}
+    preset = client.post('/api/primitive-presets', json=original).json()
+    source = {'preset_id': preset['id'], 'revision': 1}
+    project = new_project(client)
+    card = client.post(f'/api/projects/{project}/cards', json={**original, 'prompt': 'My prompt', 'parameters': {'quality': 'high', 'size': 'auto', 'extra': 42}, 'preset_source': source}).json()
+    saved = client.post('/api/saved-cards', json={'card_id': card['id'], 'include_connection': False}).json()
+    template = client.post('/api/card-templates', json={'name': 'Layout', 'project_id': project}).json()
+    url = '/api/primitive-presets/' + preset['id']
+    second = {'title': 'Second', 'prompt': 'Middle', 'parameters': {'quality': 'medium', 'size': 'auto'}, 'base_revision': 1}
+    assert client.put(url, json=second).status_code == 200
+    latest = {'title': 'Latest', 'prompt': 'New prompt', 'parameters': {'quality': 'medium', 'new': 7}, 'base_revision': 2}
+    assert client.put(url, json=latest).status_code == 200
+    review_url = '/api/preset-updates/card/' + card['id']
+    preview = client.get(review_url).json()
+    changes = {item['key']: item for item in preview['changes']}
+    assert preview['source_revision'] == 1 and preview['target_revision'] == 3
+    assert changes['field:title']['default_apply']
+    assert changes['field:prompt']['conflict'] and not changes['field:prompt']['default_apply']
+    assert changes['parameter:quality']['conflict'] and not changes['parameter:quality']['default_apply']
+    assert changes['parameter:new']['conflict'] and not changes['parameter:new']['default_apply']
+    assert changes['parameter:size']['removed'] and not changes['parameter:size']['proposed_specified']
+    request = {'base_version': preview['base_version'], 'preset_version': preview['preset_version'], 'target_revision': 3, 'selected': ['field:title', 'parameter:new']}
+    assert client.post(review_url, json={**request, 'selected': ['parameter:size']}).status_code == 400
+    updated = client.post(review_url, json=request)
+    assert updated.status_code == 200
+    data = updated.json()
+    assert data['title'] == 'Latest' and data['prompt'] == 'My prompt'
+    assert data['parameters'] == {'quality': 'high', 'size': 'auto', 'extra': 42, 'new': 7}
+    assert data['preset_source']['revision'] == 3
+    assert client.post(review_url, json=request).status_code == 409
+    assert client.get('/api/saved-cards/' + saved['id']).json()['revision'] == 1
+    assert client.get('/api/card-templates/' + template['id']).json()['revision'] == 1
+    for kind, id, suffix in [('saved', saved['id'], ''), ('template', template['id'], '?card_id=' + card['id'])]:
+        target = f'/api/preset-updates/{kind}/{id}' + suffix
+        preview = client.get(target).json()
+        assert client.post(target, json={'base_version': preview['base_version'], 'preset_version': preview['preset_version'], 'target_revision': 3, 'selected': ['field:prompt']}).status_code == 200
+        assert client.post(target, json={'base_version': preview['base_version'], 'preset_version': preview['preset_version'], 'target_revision': 3, 'selected': []}).status_code == 409
+    assert client.get('/api/saved-cards/' + saved['id']).json()['revision'] == 2
+    assert client.get('/api/card-templates/' + template['id']).json()['revision'] == 2
+    assert client.get('/api/projects/' + project).json()['cards'][0]['prompt'] == 'My prompt'
+
+
+def test_preset_update_rejects_retained_workflow_with_openai(studio):
+    client, _, _ = studio
+    original = {'title': 'Workflow', 'prompt': 'Old', 'provider': 'comfyui', 'workflow_id': 'workflow'}
+    preset = client.post('/api/primitive-presets', json=original).json()
+    project = new_project(client)
+    card = client.post(f'/api/projects/{project}/cards', json={**original, 'preset_source': {'preset_id': preset['id'], 'revision': 1}}).json()
+    assert client.put('/api/primitive-presets/' + preset['id'], json={'title': 'Workflow', 'prompt': 'New', 'provider': 'openai', 'base_revision': 1}).status_code == 200
+    target = '/api/preset-updates/card/' + card['id']
+    review = client.get(target).json()
+    request = {'base_version': review['base_version'], 'preset_version': review['preset_version'], 'target_revision': 2, 'selected': ['field:provider']}
+    response = client.post(target, json=request)
+    assert response.status_code == 400 and 'explicitly reset the workflow' in response.text
+    unchanged = client.get('/api/projects/' + project).json()['cards'][0]
+    assert unchanged['provider'] == 'comfyui' and unchanged['workflow_id'] == 'workflow' and unchanged['preset_source']['revision'] == 1
+    assert client.post(target, json={**request, 'selected': ['field:prompt']}).status_code == 200
+
+
+def test_verified_preset_revisions_flow_between_board_saved_cards_and_templates(studio):
+    from app import saved_cards as library
+    client, _, _ = studio
+    preset = client.post('/api/primitive-presets', json={'title': 'Starter', 'prompt': 'Old'}).json()
+    project = new_project(client)
+    card = client.post(f'/api/projects/{project}/cards', json={'title': 'Starter', 'prompt': 'Old', 'preset_source': {'preset_id': preset['id'], 'revision': 1}}).json()
+    saved = client.post('/api/saved-cards', json={'card_id': card['id'], 'include_connection': False}).json()
+    other = client.post(f"/api/projects/{project}/saved-cards/{saved['id']}", json={}).json()
+    template = client.post('/api/card-templates', json={'name': 'Layout', 'project_id': project}).json()
+    assert client.put('/api/primitive-presets/' + preset['id'], json={'title': 'Starter', 'prompt': 'New', 'base_revision': 1}).status_code == 200
+    target = '/api/preset-updates/card/' + card['id']
+    review = client.get(target).json()
+    assert client.post(target, json={'base_version': review['base_version'], 'preset_version': review['preset_version'], 'target_revision': 2, 'selected': ['field:prompt']}).status_code == 200
+    board = next(item for item in client.get('/api/projects/' + project).json()['cards'] if item['id'] == card['id'])
+    draft = {'card': library.content(board), 'card_id': card['id'], 'base_card_version': board['edit_version'], 'base_revision': 1, 'source_revision': 1}
+    assert client.put('/api/saved-cards/' + saved['id'], json={**draft, 'base_card_version': 'stale'}).status_code == 409
+    revised = client.put('/api/saved-cards/' + saved['id'], json=draft)
+    assert revised.status_code == 200 and revised.json()['card']['preset_source']['revision'] == 2
+    current = next(item for item in client.get('/api/projects/' + project).json()['cards'] if item['id'] == other['id'])
+    updated = {**revised.json()['card'], 'base_version': current['edit_version'], 'saved_revision': 2}
+    assert client.put('/api/cards/' + other['id'], json={**updated, 'base_version': 'stale'}).status_code == 409
+    assert client.put('/api/cards/' + other['id'], json={**updated, 'saved_revision': 1}).status_code == 400
+    assert client.put('/api/cards/' + other['id'], json=updated).json()['preset_source']['revision'] == 2
+    detail = client.get('/api/card-templates/' + template['id']).json()
+    cards = detail['cards']
+    item = next(item for item in cards if item['id'] == card['id'])
+    item.update(revised.json()['card'])
+    item['saved_source']['revision'] = 2
+    payload = {'name': 'Layout', 'cards': cards, 'base_revision': detail['revision']}
+    forged = [{**entry, 'preset_source': {'preset_id': preset['id'], 'revision': 99}} if entry['id'] == card['id'] else entry for entry in cards]
+    assert client.put('/api/card-templates/' + template['id'], json={**payload, 'cards': forged}).status_code == 400
+    assert client.put('/api/card-templates/' + template['id'], json={**payload, 'base_revision': 99}).status_code == 409
+    response = client.put('/api/card-templates/' + template['id'], json=payload)
+    assert response.status_code == 200 and next(entry for entry in response.json()['cards'] if entry['id'] == card['id'])['preset_source']['revision'] == 2
+
+
+def test_preset_update_rejects_stale_preview_and_keeps_archived_history_available(studio):
+    client, _, _ = studio
+    original = {'title': 'Original', 'prompt': 'Old'}
+    preset = client.post('/api/primitive-presets', json=original).json()
+    project = new_project(client)
+    card = client.post(f'/api/projects/{project}/cards', json={**original, 'preset_source': {'preset_id': preset['id'], 'revision': 1}}).json()
+    url = '/api/primitive-presets/' + preset['id']
+    assert client.put(url, json={'title': 'Next', 'prompt': 'Next', 'base_revision': 1}).status_code == 200
+    review_url = '/api/preset-updates/card/' + card['id']
+    preview = client.get(review_url).json()
+    assert client.put(url, json={'title': 'Latest', 'prompt': 'Latest', 'base_revision': 2}).status_code == 200
+    old_request = {'base_version': preview['base_version'], 'preset_version': preview['preset_version'], 'target_revision': 2, 'selected': ['field:prompt']}
+    assert client.post(review_url, json=old_request).status_code == 409
+    assert client.get('/api/projects/' + project).json()['cards'][0]['prompt'] == 'Old'
+    assert client.post(url + '/archive').status_code == 200
+    preview = client.get(review_url).json()
+    assert preview['target_revision'] == 3
+    assert client.post(review_url, json={'base_version': preview['base_version'], 'preset_version': preview['preset_version'], 'target_revision': 3, 'selected': ['field:prompt']}).json()['prompt'] == 'Latest'
+
+
+def test_preset_update_compares_parameter_types_without_coercion(studio):
+    client, _, _ = studio
+    preset = client.post('/api/primitive-presets', json={'title': 'Starter', 'prompt': 'Prompt', 'parameters': {'flag': 1}}).json()
+    project = new_project(client)
+    card = client.post(f'/api/projects/{project}/cards', json={'title': 'Starter', 'prompt': 'Prompt', 'parameters': {'flag': True}, 'preset_source': {'preset_id': preset['id'], 'revision': 1}}).json()
+    client.put('/api/primitive-presets/' + preset['id'], json={'title': 'Starter', 'prompt': 'Prompt', 'parameters': {'flag': 2}, 'base_revision': 1})
+    review = client.get('/api/preset-updates/card/' + card['id']).json()
+    change = next(item for item in review['changes'] if item['key'] == 'parameter:flag')
+    assert change['conflict'] and not change['default_apply']
+
+
+def test_preset_updates_compare_tags_and_normalized_export_options(studio):
+    client, _, _ = studio
+    original = {'title': 'Starter', 'prompt': 'Prompt', 'tags': ['one'], 'export_options': {'format': 'png'}}
+    preset = client.post('/api/primitive-presets', json=original).json()
+    project = new_project(client)
+    card = client.post(f'/api/projects/{project}/cards', json={**original, 'preset_source': {'preset_id': preset['id'], 'revision': 1}}).json()
+    changed = {'title': 'Starter', 'prompt': 'Prompt', 'tags': ['two'], 'export_options': {'format': 'jpeg'}, 'base_revision': 1}
+    assert client.put('/api/primitive-presets/' + preset['id'], json=changed).status_code == 200
+    url = '/api/preset-updates/card/' + card['id']
+    preview = client.get(url).json(); changes = {item['key']: item for item in preview['changes']}
+    assert changes['field:tags']['default_apply'] and changes['field:export_options']['default_apply']
+    updated = client.post(url, json={'base_version': preview['base_version'], 'preset_version': preview['preset_version'], 'target_revision': 2, 'selected': ['field:tags', 'field:export_options']}).json()
+    assert updated['tags'] == ['two'] and updated['export_options']['format'] == 'jpeg' and updated['export_options']['quality'] == 90
+
+
+def test_preset_update_requires_confirmation_for_skipped_compatibility_resets(studio):
+    client, _, _ = studio
+    preset = client.post('/api/primitive-presets', json={'title': 'Starter', 'prompt': 'Prompt', 'parameters': {'quality': 'low'}}).json()
+    project = new_project(client)
+    card = client.post(f'/api/projects/{project}/cards', json={'title': 'Starter', 'prompt': 'Prompt', 'parameters': {'quality': 'high'}, 'preset_source': {'preset_id': preset['id'], 'revision': 1}}).json()
+    url = '/api/primitive-presets/' + preset['id']
+    reset = {'setting': 'parameter:quality', 'reason': 'Old quality is incompatible', 'action': 'inherit'}
+    assert client.put(url, json={'title': 'Starter', 'prompt': 'Prompt', 'parameters': {'quality': 'medium'}, 'base_revision': 1, 'reset_proposals': [reset]}).status_code == 200
+    assert client.put(url, json={'title': 'Latest', 'prompt': 'Prompt', 'parameters': {'quality': 'medium'}, 'base_revision': 2}).status_code == 200
+    target = '/api/preset-updates/card/' + card['id']
+    preview = client.get(target).json()
+    proposal = next(item for item in preview['changes'] if item.get('reset'))
+    assert proposal['reset_revision'] == 2 and proposal['inherit'] and not proposal['default_apply']
+    request = {'base_version': preview['base_version'], 'preset_version': preview['preset_version'], 'target_revision': 3, 'selected': [proposal['key']]}
+    assert client.post(target, json=request).status_code == 400
+    assert client.get('/api/projects/' + project).json()['cards'][0]['parameters']['quality'] == 'high'
+    assert client.post(target, json={**request, 'selected': [proposal['key'], 'parameter:quality'], 'confirm_resets': True}).status_code == 400
+    updated = client.post(target, json={**request, 'confirm_resets': True}).json()
+    assert 'quality' not in updated['parameters'] and updated['preset_source']['revision'] == 3
+
+
+def test_replacement_reset_is_normalized_and_its_preview_matches_result(studio):
+    client, _, _ = studio
+    preset = client.post('/api/primitive-presets', json={'title': 'Starter', 'prompt': 'Prompt'}).json()
+    project = new_project(client)
+    card = client.post(f'/api/projects/{project}/cards', json={'title': 'Starter', 'prompt': 'Prompt', 'preset_source': {'preset_id': preset['id'], 'revision': 1}}).json()
+    url = '/api/primitive-presets/' + preset['id']
+    reset = {'setting': 'field:export_options', 'reason': 'New format needed', 'action': 'replace', 'value': {'format': 'png'}}
+    assert client.put(url, json={'title': 'Starter', 'prompt': 'Prompt', 'base_revision': 1, 'reset_proposals': [reset]}).status_code == 200
+    target = '/api/preset-updates/card/' + card['id']
+    preview = client.get(target).json()
+    proposal = next(item for item in preview['changes'] if item.get('reset'))
+    assert proposal['proposed']['format'] == 'png' and proposal['proposed']['quality'] == 90
+    updated = client.post(target, json={'base_version': preview['base_version'], 'preset_version': preview['preset_version'], 'target_revision': 2, 'selected': [proposal['key']], 'confirm_resets': True}).json()
+    assert updated['export_options'] == proposal['proposed']
+
+
+def test_developer_builtin_catalog_is_guarded_versioned_and_updates_basic(studio, tmp_path, monkeypatch):
+    from app import builtin_presets
+    client, _, _ = studio
+    path = tmp_path / 'builtin_presets.json'
+    path.write_bytes(builtin_presets.PATH.read_bytes())
+    monkeypatch.setattr(builtin_presets, 'PATH', path)
+    monkeypatch.setattr(builtin_presets, 'LOCK', tmp_path / 'builtin.lock')
+    monkeypatch.setattr(builtin_presets, 'available', lambda: True)
+    before = path.read_bytes()
+    url = '/api/primitive-presets/builtin:Pose'
+    revision = {'title': 'New Pose', 'prompt': 'New prompt', 'base_revision': 1}
+    assert client.put(url, json=revision).status_code == 403
+    assert path.read_bytes() == before
+    client.app.state.developer_mode = True
+    builtin = next(item for item in client.get('/api/primitive-presets').json() if item['id'] == 'builtin:Pose')
+    digest = builtin['catalog_hash']
+    assert client.put(url, json={**revision, 'catalog_hash': digest, 'confirmed': False}).status_code == 400
+    assert client.put(url, json={**revision, 'catalog_hash': 'stale', 'confirmed': True}).status_code == 409
+    assert path.read_bytes() == before
+    project = new_project(client)
+    old = client.post(f'/api/projects/{project}/card-templates/basic').json()
+    assert client.put(url, json={**revision, 'catalog_hash': digest, 'confirmed': True}).status_code == 200
+    changed = next(item for item in client.get('/api/primitive-presets').json() if item['id'] == 'builtin:Pose')
+    assert changed['revision'] == 2 and len(changed['revisions']) == 2
+    assert client.get('/api/card-templates/basic').json()['cards'][0]['title'] == 'New Pose'
+    assert client.get('/api/projects/' + project).json()['cards'][0]['title'] == old[0]['title']
+    preview = client.get('/api/preset-updates/card/' + old[0]['id']).json()
+    assert preview['target_revision'] == 2
+    catalog_before = path.read_bytes()
+    manually_edited = json.loads(catalog_before)
+    manually_edited['presets'][0]['revisions'][-1]['preset']['prompt'] = 'Out-of-band edit'
+    manually_edited['presets'][0]['revisions'][-1]['reset_proposals'] = [{'setting': 'field:export_options', 'reason': 'Compatibility', 'action': 'replace', 'value': {'format': 'png'}}]
+    path.write_text(json.dumps(manually_edited), encoding='utf-8')
+    stale = {'base_version': preview['base_version'], 'preset_version': preview['preset_version'], 'target_revision': 2, 'selected': ['field:prompt']}
+    assert client.post('/api/preset-updates/card/' + old[0]['id'], json=stale).status_code == 409
+    reread = client.get('/api/preset-updates/card/' + old[0]['id']).json()
+    assert next(item for item in reread['changes'] if item.get('reset'))['proposed']['quality'] == 90
+    path.write_bytes(catalog_before)
+    assert client.post(url + '/archive', json={'catalog_hash': changed['catalog_hash'], 'confirmed': True}).status_code == 200
+    assert len(client.get('/api/card-templates/basic').json()['cards']) == len(builtin_presets.items(True)) - 1
+    archived = next(item for item in client.get('/api/primitive-presets?include_archived=true').json() if item['id'] == 'builtin:Pose')
+    assert client.post(url + '/restore', json={'catalog_hash': archived['catalog_hash'], 'confirmed': True}).status_code == 200
+    client.app.state.developer_mode = False
+    normal = next(item for item in client.get('/api/primitive-presets').json() if item['id'] == 'builtin:Pose')
+    assert len(normal['revisions']) == 1 and normal['revisions'][0]['revision'] == 2
+
+
+def test_custom_preset_cleanup_retains_referenced_history(studio):
+    client, _, _ = studio
+    preset = client.post('/api/primitive-presets', json={'title': 'Starter', 'prompt': 'Prompt'}).json()
+    project = new_project(client)
+    card = client.post(f'/api/projects/{project}/cards', json={'title': 'Starter', 'preset_source': {'preset_id': preset['id'], 'revision': 1}}).json()
+    url = '/api/primitive-presets/' + preset['id']
+    archived = client.post(url + '/archive').json()
+    assert client.post(url + '/cleanup', json={'base_version': archived['edit_version'], 'confirmed': False}).status_code == 400
+    result = client.post(url + '/cleanup', json={'base_version': archived['edit_version'], 'confirmed': True}).json()
+    assert result['history_retained']
+    retained = next(item for item in client.get('/api/primitive-presets?include_archived=true').json() if item['id'] == preset['id'])
+    assert retained['purged'] and retained['revisions'][0]['preset']['prompt'] == 'Prompt'
+    assert client.post(url + '/restore').status_code == 409
+    assert client.get('/api/projects/' + project).json()['cards'][0]['id'] == card['id']
+    unused = client.post('/api/primitive-presets', json={'title': 'Unused', 'prompt': 'Prompt'}).json()
+    unused_url = '/api/primitive-presets/' + unused['id']
+    archived = client.post(unused_url + '/archive').json()
+    assert not client.post(unused_url + '/cleanup', json={'base_version': archived['edit_version'], 'confirmed': True}).json()['history_retained']
+    assert unused['id'] not in [item['id'] for item in client.get('/api/primitive-presets?include_archived=true').json()]
+
+
+def test_promotion_requires_developer_confirmation_and_current_custom_revision(studio, tmp_path, monkeypatch):
+    from app import builtin_presets
+    client, _, _ = studio
+    path = tmp_path / 'builtin_presets.json'; path.write_bytes(builtin_presets.PATH.read_bytes())
+    monkeypatch.setattr(builtin_presets, 'PATH', path)
+    monkeypatch.setattr(builtin_presets, 'LOCK', tmp_path / 'builtin.lock')
+    monkeypatch.setattr(builtin_presets, 'available', lambda: True)
+    custom = client.post('/api/primitive-presets', json={'title': 'Custom', 'prompt': 'Prompt'}).json()
+    url = '/api/primitive-presets/' + custom['id'] + '/promote'
+    request = {'catalog_hash': builtin_presets.read()[1], 'confirmed': True, 'source_revision': 1}
+    assert client.post(url, json=request).status_code == 403
+    client.app.state.developer_mode = True
+    assert client.post(url, json={**request, 'confirmed': False}).status_code == 400
+    assert client.post(url, json={**request, 'source_revision': 2}).status_code == 409
+    monkeypatch.setattr(builtin_presets, 'available', lambda: False)
+    assert client.post(url, json=request).status_code == 409
+    monkeypatch.setattr(builtin_presets, 'available', lambda: True)
+    promoted = client.post(url, json=request)
+    assert promoted.status_code == 201
+    id = promoted.json()['id']
+    assert next(item for item in client.get('/api/primitive-presets').json() if item['id'] == id)['preset']['title'] == 'Custom'
+    assert custom['id'] in [item['id'] for item in client.get('/api/primitive-presets').json()]
+
+
+def test_cleanup_preserves_history_referenced_only_by_old_run_snapshot(studio):
+    client, session, _ = studio
+    preset = client.post('/api/primitive-presets', json={'title': 'Old', 'prompt': 'Prompt'}).json()
+    with session.begin() as s:
+        s.add(Record(kind='run', body={'snapshot': {'card': {'preset_source': {'preset_id': preset['id'], 'revision': 1}}}}))
+    url = '/api/primitive-presets/' + preset['id']
+    archived = client.post(url + '/archive').json()
+    response = client.post(url + '/cleanup', json={'base_version': archived['edit_version'], 'confirmed': True})
+    assert response.status_code == 200 and response.json()['history_retained']
+    retained = next(item for item in client.get('/api/primitive-presets?include_archived=true').json() if item['id'] == preset['id'])
+    assert retained['purged'] and retained['revisions'][0]['revision'] == 1
+    assert client.post(url + '/cleanup', json={'base_version': retained['edit_version'], 'confirmed': True}).status_code == 409
+    with session.begin() as s:
+        s.query(Record).filter_by(kind='run').delete()
+    response = client.post(url + '/cleanup', json={'base_version': retained['edit_version'], 'confirmed': True})
+    assert response.status_code == 200 and not response.json()['history_retained']
 
 
 def test_save_selected_template_revision_cards_atomically(studio):
@@ -78,6 +458,41 @@ def test_save_selected_template_revision_cards_atomically(studio):
     assert all(card['card']['parent_id'] is None for card in saved)
     assert all(card['connection_metadata'] is None for card in saved)
     assert client.post(url, json={'card_ids': ['parent'], 'revision': 9}).status_code == 404
+
+
+def test_template_pending_saved_cards_are_atomic(studio):
+    client, _, _ = studio
+    cards = [{'id': 'a', 'title': 'A'}, {'id': 'b', 'title': 'B', 'parent_id': 'a'}]
+    bad = client.post('/api/card-templates/drafts', json={'name': 'Broken', 'cards': cards, 'create_saved_card_ids': ['b', 'missing']})
+    assert bad.status_code == 400
+    assert client.get('/api/saved-cards').json() == []
+    created = client.post('/api/card-templates/drafts', json={'name': 'Layout', 'cards': cards, 'create_saved_card_ids': ['b']})
+    assert created.status_code == 201
+    source = created.json()['cards'][1]['saved_source']
+    assert client.get('/api/saved-cards/' + source['saved_card_id']).json()['card']['title'] == 'B'
+    assert created.json()['cards'][1]['parent_id'] == 'a'
+    conflict = client.put('/api/card-templates/' + created.json()['id'], json={'name': 'Layout', 'cards': cards, 'base_revision': 99, 'create_saved_card_ids': ['a']})
+    assert conflict.status_code == 409
+    assert len(client.get('/api/saved-cards').json()) == 1
+
+
+def test_apply_selected_cards_from_requested_template_revision(studio):
+    client, _, _ = studio
+    project = new_project(client)
+    original = [{'id': 'a', 'title': 'Parent'}, {'id': 'b', 'title': 'Child', 'parent_id': 'a'}]
+    result = client.post('/api/card-templates/drafts', json={'name': 'Layout', 'cards': original})
+    template = result.json()['id']
+    assert client.put('/api/card-templates/' + template, json={'name': 'Layout', 'cards': [{'id': 'c', 'title': 'Later'}], 'base_revision': 1}).status_code == 200
+    url = f'/api/projects/{project}/card-templates/{template}'
+    assert client.post(url, json={'revision': 1, 'card_ids': ['b', 'missing']}).status_code == 400
+    result = client.post(url, json={'revision': 1, 'card_ids': ['b']})
+    assert result.status_code == 201
+    assert result.json()[0]['title'] == 'Child'
+    assert result.json()[0]['parent_id'] is None
+    assert result.json()[0]['provenance']['revision'] == 1
+    both = client.post(url, json={'revision': 1, 'card_ids': ['a', 'b']}).json()
+    assert both[1]['parent_id'] == both[0]['id']
+    assert client.post(url, json={'revision': 99, 'card_ids': ['a']}).status_code == 404
 
 
 def test_duplicate_and_create_from_preserve_graph_without_history(studio, monkeypatch):
@@ -419,3 +834,103 @@ def test_worker_ignores_queued_runs_in_trashed_projects(studio, monkeypatch):
     assert not worker.tick()
     with session() as s:
         assert s.get(Record, 'queued').body['status'] == 'queued'
+
+
+def test_character_cover_selection_and_automatic_fallback(studio):
+    client, _, assets = studio
+    project = new_project(client)
+    other = new_project(client)
+    source = upload(client, project, 'source')
+    reference = upload(client, project, 'character')
+    foreign = upload(client, other, 'character')
+    summary = lambda: next(p for p in client.get('/api/projects').json() if p['id'] == project)
+    assert summary()['cover_asset_id'] == reference['id']
+    options = client.get(f'/api/projects/{project}/cover-options').json()
+    assert options['selected_asset_id'] is None and not options['selection_unavailable']
+    assert {a['id'] for a in options['assets']} == {source['id'], reference['id']}
+    assert client.patch(f'/api/projects/{project}/cover', json={'asset_id': foreign['id']}).status_code == 400
+    assert client.patch(f'/api/projects/{project}/cover', json={'asset_id': source['id']}).status_code == 200
+    assert summary()['cover_asset_id'] == source['id']
+    assert client.get(f'/api/projects/{project}/cover-options').json()['selected_asset_id'] == source['id']
+    (assets / source['path']).unlink()
+    assert summary()['cover_asset_id'] == reference['id']
+    options = client.get(f'/api/projects/{project}/cover-options').json()
+    assert options['selection_unavailable'] and options['selected_asset_id'] == source['id']
+    assert [a['id'] for a in options['assets']] == [reference['id']]
+    assert client.patch(f'/api/projects/{project}/cover', json={'asset_id': None}).status_code == 200
+    assert summary()['cover_asset_id'] == reference['id']
+    assert client.delete(f'/api/assets/{reference["id"]}/reference').status_code == 200
+    assert summary()['cover_asset_id'] is None
+    assert client.get(f'/api/projects/{project}/cover-options').json()['assets'] == []
+
+
+def test_generated_and_finished_covers_fall_back_when_unavailable(studio, monkeypatch):
+    client, _, assets = studio
+    project = new_project(client)
+    card = new_card(client, project)
+    monkeypatch.setattr(providers, 'generate', lambda *_: [image()])
+    outputs = []
+    for _ in range(2):
+        run = client.post(f'/api/projects/{project}/runs', json={'card_ids': [card]}).json()[0]
+        assert worker.tick()
+        outputs.append(next(item for item in client.get(f'/api/projects/{project}').json()['runs'] if item['id'] == run['id'])['outputs'][0])
+    summary = lambda: next(p for p in client.get('/api/projects').json() if p['id'] == project)
+    assert summary()['cover_asset_id'] == outputs[1]
+    finished = client.post(f'/api/assets/{outputs[0]}/finish', json={'size': 64, 'frame_width': 0}).json()
+    assert client.patch(f'/api/projects/{project}/cover', json={'asset_id': finished['id']}).status_code == 200
+    assert summary()['cover_asset_id'] == finished['id']
+    (assets / finished['path']).unlink()
+    assert summary()['cover_asset_id'] == outputs[1]
+    assert client.patch(f'/api/projects/{project}/cover', json={'asset_id': finished['id']}).status_code == 400
+    assert client.delete(f'/api/assets/{outputs[1]}').status_code == 200
+    assert summary()['cover_asset_id'] == outputs[0]
+    reference = upload(client, project, 'character')
+    assert summary()['cover_asset_id'] == reference['id']
+    copy = client.post(f'/api/projects/{project}/duplicate', json={'name': 'Copy', 'include_references': False}).json()
+    assert copy.get('cover_asset_id') is None
+    assert next(p for p in client.get('/api/projects').json() if p['id'] == copy['id'])['cover_asset_id'] is None
+
+
+def test_open_history_is_visible_between_independent_clients(studio):
+    client, _, _ = studio
+    first, second = new_project(client), new_project(client)
+    with TestClient(main.app, raise_server_exceptions=False) as other:
+        first_open = client.post(f'/api/projects/{first}/open').json()['last_opened_at']
+        second_open = other.post(f'/api/projects/{second}/open').json()['last_opened_at']
+        for browser in (client, other):
+            shared = {p['id']: p for p in browser.get('/api/projects').json()}
+            assert shared[first]['last_opened_at'] == first_open
+            assert shared[second]['last_opened_at'] == second_open
+        assert second_open >= first_open
+        assert other.delete(f'/api/projects/{first}').status_code == 200
+        assert client.post(f'/api/projects/{first}/open').status_code == 404
+        assert client.post(f'/api/projects/{first}/restore').json()['last_opened_at'] == first_open
+
+
+def test_character_cover_stops_checking_files_after_selected_or_first_available(studio, monkeypatch):
+    from pathlib import Path
+    client, session, _ = studio
+    project = new_project(client)
+    source = upload(client, project, 'source')
+    reference = upload(client, project, 'character')
+    other_ref = upload(client, project, 'character')
+    checked = []
+    original_is_file = Path.is_file
+    def counting_is_file(path):
+        checked.append(path.name)
+        return original_is_file(path)
+    monkeypatch.setattr(Path, 'is_file', counting_is_file)
+    assert client.patch(f'/api/projects/{project}/cover', json={'asset_id': source['id']}).status_code == 200
+    checked.clear()
+    summary = next(p for p in client.get('/api/projects').json() if p['id'] == project)
+    assert summary['cover_asset_id'] == source['id']
+    assert checked == [source['path']]
+    with session.begin() as s:
+        row = s.get(Record, project)
+        row.body = {k: v for k, v in row.body.items() if k != 'cover_asset_id'}
+    checked.clear()
+    summary = next(p for p in client.get('/api/projects').json() if p['id'] == project)
+    assert summary['cover_asset_id'] == reference['id']
+    assert checked == [reference['path']]
+    assert other_ref['path'] not in checked
+

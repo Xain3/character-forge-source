@@ -30,6 +30,10 @@ environment variables, which take precedence over `.env.local`. Values accept
 `true`/`false`, `yes`/`no`, `on`/`off`, or `1`/`0`. The interface displays a
 developer mode indicator when enabled by the backend; changing the mode requires
 restarting the backend.
+When enabled, the header's gold wrench opens Developer tools, which provide a
+toggle for seeding 10 reusable sample characters and permanently removing those
+seeded characters and their project data. Their original profiles and starter
+cards are stored in `backend/app/developer_sample_characters.json`.
 
 On Linux, run `make stop` from another terminal to stop this checkout's launcher, API, worker, and Vite frontend development server, including separately launched processes. It sends SIGTERM and waits up to 15 seconds; it reports a failure if a process does not exit. It only targets processes owned by the current user with the documented commands and working directories, not containers or unrelated processes. Do not start new instances while stopping. Stopping a worker can interrupt generation; a provider may continue processing or charge for an already submitted request.
 
@@ -66,7 +70,7 @@ In a second terminal, from `backend/`:
 
 Alternatively, run `make run` from the project root to start the worker.
 
-Open http://127.0.0.1:8000. Interactive API documentation is at `/docs`.
+Open <http://127.0.0.1:8000>. Interactive API documentation is at `/docs`.
 
 Alternatively, run `make build` or `.venv/bin/python common/scripts/studio.py` to build the frontend, migrate the database, and start the backend. The script resolves host and port in this order: `--host=...` and `--port=...` flags, exported `CHARFORGE_DEFAULT_HOST` and `CHARFORGE_DEFAULT_PORT`, then those same variables in the root `.env.local`. Unset or empty selected values fall back to `127.0.0.1` and `8000`. For example, set `CHARFORGE_DEFAULT_PORT=8002` in `.env.local` if port 8000 is occupied. `make build` keeps the backend running, so start the worker with `make run` in a separate terminal rather than chaining the commands with `&&`. Binding to a non-loopback address can expose this unauthenticated application to other machines.
 
@@ -79,6 +83,13 @@ dependencies from its lockfiles. Run it again after changing dependencies or
 switching to a branch with different lockfiles. The command replaces old
 `.venv` and `frontend/node_modules` symlinks with local installations, without
 changing their targets. `npm ci` replaces the worktree's installed Node packages.
+
+In WSL, activate a Linux Node.js installation in the shell before running
+setup or tests. For example, with nvm: `export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"`,
+`. "$NVM_DIR/nvm.sh"`, then `nvm use 20.19.6` (or select another installed
+Node.js version meeting the requirement above). Worktree dependencies do not
+include the Node.js runtime; Windows npm on PATH cannot reliably run tests from
+a WSL directory.
 
 If the repository's `.githooks` directory is configured as Git's hooks path and
 `charforge.worktreeSource` names the source checkout, the checkout hook copies
@@ -181,7 +192,7 @@ Use a character's three-dot menu to rename it, duplicate it, or move it to trash
 Moving a character to trash hides it from the library and startup choices but retains its cards, images, references, history, and preview state. Open Trash from the library to restore it with its original identity and data. Trash has no automatic expiry or permanent deletion in this version. Finish or explicitly cancel any queued, waiting, blocked, or running generations before trashing; moving a character to trash does not cancel provider work. After cancellation, trash remains blocked until the local worker finishes handling the run. An already active ComfyUI job may continue on the shared server even after local cancellation. Saved cards, layout templates, and global preferences are independent and remain available.
 
 1. Create a character. Add character instructions and optional source, character (up to three), and style references. Text-only starts are supported.
-2. Add cards from editable presets, select a backend, and customize prompts and parameters. Use **Layout templates** to inspect and apply the built-in Basic template (one card per preset), or save all current cards as a reusable template. Applying a layout appends independent copies in order, preserving their internal pipeline connections and workflow and model selections; it does not copy images, runs, or character instructions. Use **Saved cards** to save, add, or delete reusable individual cards. For a connected card, choose whether to save its connection as metadata or omit it. Connection metadata is informational only: adding a saved card never restores the connection; connect it manually if needed. Both layouts and saved cards retain workflow and model selections.
+2. Add cards from starting presets, select a backend, and customize prompts and parameters. Use **Layout templates** to inspect and apply the built-in Basic template (one card per built-in preset), or save all current cards as a reusable template. Applying a layout appends independent copies in order, preserving their internal pipeline connections and workflow and model selections; it does not copy images, runs, or character instructions. Use **Saved cards** to save, add, or delete reusable individual cards. For a connected card, choose whether to save its connection as metadata or omit it. Connection metadata is informational only: adding a saved card never restores the connection; connect it manually if needed. Both layouts and saved cards retain workflow and model selections.
    For models with image size metadata, choose a resolution by aspect ratio or enter custom dimensions with an optional enforced ratio. Presets follow the selected model's rules; existing sizes that do not meet those rules are preserved until changed. For models with a fixed size list, edited sizes must be listed for the selected model.
 3. Run cards independently with project references, or connect parent cards and choose **Run all**. If images already exist, choose to run missing cards (recommended), export a ZIP and run all, or run all without exporting. Regenerating changes the card preview but keeps older images in the gallery and run history. Running missing cards reuses existing parent results; select a parent result in the gallery first if it has multiple outputs. Newly generated parents with multiple outputs pause dependent cards until a result is selected.
 4. Review status in Run history, retry failures explicitly, or enter feedback below a gallery image to create a revision using the original saved configuration. Generated images are labelled v1, v2, and so on within each card's generation series; alternatives from the same run share a version. Click a card's version badge to browse thumbnails across all series, including images cleared from its preview. Unavailable images are labelled rather than removed from history. **Use as main image** persistently changes only the card preview, not its prompt, images, or pipeline result selections. A new generation or edit resumes automatic previews. Click a card image to view and download it. **Clear** removes existing images from that card's preview but keeps them in the gallery; later generations appear normally. **Delete** permanently removes the displayed image. Images used by saved generations or needed by pending dependent runs cannot be deleted.
@@ -190,6 +201,14 @@ Moving a character to trash hides it from the library and startup choices but re
 Select cards on the board to run them or use the arrow beside **Run selected** to tag, save, or delete them. **Save cards** adds the selected cards to Saved cards, with an option to retain connection metadata. **Save cards as new template** also saves each card to Saved cards and preserves connections within the template. If a parent is not selected, choose whether to include it and its ancestors or disconnect it in the template. Saved cards remain independent snapshots, and their connection metadata is informational; templates remain usable even if saved cards or original cards are deleted. Tags appear on each card and can be removed there. Deleting cards keeps generated images and run history; dependent cards must also be selected or disconnected first. Tags are retained in saved cards and layout templates.
 
 In **Layout templates**, inspect a template's ordered cards and connections before applying its latest revision. Start a blank draft or edit a template in the independent editor, where cards can be configured, reordered, connected, and added individually from Saved cards. Saving changes creates a new revision; saving as a new template creates a separate history. Inspect an older revision and restore it as a new current revision when needed. Basic is read-only but can be copied. Renaming, editing, restoring, or deleting a template does not change cards already applied to a character.
+
+**Settings → Manage card presets** manages the starting points for new cards. Inspect or duplicate a built-in preset, create a custom one, or edit a custom preset to save a new revision. Archived custom presets are hidden from new-card choices and can be restored from the manager. Presets require a title and prompt; optional model, provider, workflow, parameter, tag, and export settings override the applicable defaults when a card is created. Existing cards, saved cards, and layouts do not change when a preset is edited or archived. Saved cards are configured reusable snapshots, while layout templates are reusable sets of cards; neither is a preset.
+
+When a newer preset revision is available, **Preset update available** lets you review changes for the project card, saved card, or saved layout card. The review compares the original preset, current card, and latest preset per setting. It keeps independent edits and settings whose earlier inherited defaults are unknown unless you explicitly select a replacement. When the latest preset omits a setting, the card's value remains an override. Applying an update to a saved card or layout creates a new revision of that library item; updating a project card does not revise its saved-card source.
+
+Existing cards keep their preset source. Use the card's **Duplicate card** action to start a separate copy and, if desired, choose a different preset; the editor asks before replacing the copied configuration. A custom preset can propose compatibility resets when a revision is saved. Each proposal identifies a setting, explains the reason, and either supplies a replacement value or requests the inherited default. Updates include proposals from skipped revisions, leave them unselected, and require a separate confirmation before applying them. For parameters, inheriting a default removes the parameter override; for the model or workflow it clears the override, and for the provider it restores the application default.
+
+Archive is the normal way to remove a preset from new-card choices. The separate **Permanently clean up** action is available for archived custom presets and asks for confirmation. If any card, saved revision, layout, or run still references a preset, its history remains available for those references; otherwise it is removed. Built-in presets are read-only in normal mode. In developer mode, a writable source checkout permits confirmed edits, archival, restoration, and promotion of a custom preset to the reviewable `backend/app/builtin_presets.json` catalog. These operations keep earlier built-in versions and reject stale edits. They are unavailable in installed or read-only deployments without a writable source checkout. Basic uses the active built-ins and their current settings for future applications; existing cards and saved layouts do not change automatically.
 
 Use the three-dot menu on an individual card to save it to Saved cards or delete it. Deletion requires confirmation and is blocked if another card still depends on it.
 
@@ -313,7 +332,7 @@ The app is intended for localhost use only, without accounts. Container ports bi
 docker compose up --build
 ```
 
-Open http://127.0.0.1:8000. The optional `.env.local` is not copied into images. Both services share a named data volume. Requires modern Docker Compose supporting optional env files.
+Open <http://127.0.0.1:8000>. The optional `.env.local` is not copied into images. Both services share a named data volume. Requires modern Docker Compose supporting optional env files.
 
 ## Checks
 
@@ -351,7 +370,6 @@ git push -u origin main
 ## Current boundaries
 
 Single-user local use; one active generation job; 2D output only; manual Foundry import. Google/Nano Banana, 3D meshes, public hosting, authentication, billing, a ComfyUI node editor, and full image painting are outside this release.
-
 
 ### Saved-card history
 

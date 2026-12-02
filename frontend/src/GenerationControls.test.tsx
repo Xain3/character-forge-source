@@ -123,10 +123,12 @@ describe('card version controls',()=>{
   vi.stubGlobal('fetch',vi.fn(async(url:string,opts:{body?:string}={})=>{
    let data:unknown={};
    if(url==='/api/presets')data={};
+   else if(url==='/api/primitive-presets'||url==='/api/primitive-presets?include_archived=true')data=[];
    else if(url==='/api/workflows'||url==='/api/providers')data=[];
    else if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null};
    else if(url==='/api/projects')data=[{id:'p',name:'Hero'}];
    else if(url==='/api/projects/p')data={id:'p',name:'Hero',instructions:'',cards:structuredClone(cards),assets,runs};
+   else if(url==='/api/projects/p/open')data={last_opened_at:'2026-01-01'};
    else{
     const body=opts.body?JSON.parse(opts.body):undefined;
     requests.push({url,body});
