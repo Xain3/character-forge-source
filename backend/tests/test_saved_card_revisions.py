@@ -348,3 +348,46 @@ def test_layout_draft_connection_uses_parent_title(studio):
     response = client.put('/api/saved-cards/' + saved['id'], json={'card': data, 'include_connection': True, 'parent_title': 'Parent Name', 'base_revision': 1, 'source_revision': 1})
     assert response.status_code == 200, response.text
     assert response.json()['connection_metadata']['parent_card']['title'] == 'Parent Name'
+
+
+def test_character_draft_cards_save_atomically_and_preserve_sources(studio):
+    client, _, _ = studio
+    project = new_project(client)
+    linked_id = new_card(client, project, title='Linked')
+    changed_id = new_card(client, project, title='Changed')
+    linked = save(client, linked_id)
+    changed = save(client, changed_id)
+    character_changed = copy(client, project, changed_id)
+    assert client.put('/api/cards/'+changed_id, json={**content(character_changed), 'prompt':'Override'}).status_code == 200
+    cards = [{**content(c), 'id':c['id'], 'saved_source':c.get('saved_source')} for c in (copy(client,project,linked_id), copy(client,project,changed_id))]
+    before = len(client.get('/api/saved-cards').json())
+    invalid = cards + [{**cards[0], 'id':'invalid', 'saved_source':{'saved_card_id':'missing','revision':1}}]
+    response = client.post('/api/card-templates/drafts', json={'name':'Fail', 'cards':invalid, 'character_card_ids':[changed_id]})
+    assert response.status_code == 400
+    assert len(client.get('/api/saved-cards').json()) == before
+    result = client.post('/api/card-templates/drafts', json={'name':'Layout', 'cards':cards, 'character_card_ids':[linked_id,changed_id]})
+    assert result.status_code == 201, result.text
+    result_cards = result.json()['cards']
+    assert result_cards[0]['saved_source']['saved_card_id'] == linked['id']
+    new_source = result_cards[1]['saved_source']['saved_card_id']
+    assert new_source != changed['id']
+    assert client.get('/api/saved-cards/'+new_source).json()['card']['prompt'] == 'Override'
+    assert copy(client,project,changed_id)['saved_source']['saved_card_id'] == changed['id']
+
+
+def test_apply_selected_cards_from_historical_revision(studio):
+    client, _, _ = studio
+    project = new_project(client)
+    cards = [{'id':'parent','title':'Parent'}, {'id':'child','title':'Child','parent_id':'parent'}]
+    template = client.post('/api/card-templates/drafts', json={'name':'Layout','cards':cards}).json()
+    url = '/api/card-templates/'+template['id']
+    updated = [{**card, 'title':'New '+card['title']} for card in template['cards']]
+    assert client.put(url, json={'name':'Layout','cards':updated,'base_revision':1}).status_code == 200
+    apply = f"/api/projects/{project}/card-templates/{template['id']}"
+    both = client.post(apply,json={'revision':1,'card_ids':['parent','child']}).json()
+    assert [card['title'] for card in both] == ['Parent','Child']
+    assert both[1]['parent_id'] == both[0]['id']
+    assert both[0]['provenance']['revision'] == 1
+    child = client.post(apply,json={'revision':1,'card_ids':['child']}).json()
+    assert child[0]['parent_id'] is None
+    assert client.post(apply,json={'revision':1,'card_ids':['bad']}).status_code == 400

@@ -1196,6 +1196,19 @@ def materialize_template_saved_cards(s, cards, ids):
             s.flush()
             card['saved_source'] = {'saved_card_id': saved.id, 'revision': 1}
 
+def prepare_draft_character_cards(s, cards, ids):
+    selected = set(ids)
+    if len(selected) != len(ids) or not selected.issubset({card['id'] for card in cards}):
+        raise ValueError('Character draft card IDs must be unique and belong to the draft.')
+    sources = {row.id: row for row in records(s, 'saved_card')}
+    for card in cards:
+        if card['id'] not in selected: continue
+        status = library.status(card, sources)
+        if not card.get('saved_source') or not status or any(status.get(key) for key in ('missing', 'archived', 'outdated', 'overridden')):
+            saved = Record(kind='saved_card', body={'card': library.content(card), 'connection_metadata': None})
+            s.add(saved); s.flush()
+            card['saved_source'] = {'saved_card_id': saved.id, 'revision': 1}
+
 @app.post('/api/card-templates/drafts', status_code=201)
 def create_card_template_draft(body: TemplateDraftIn):
     with Session.begin() as s:
@@ -1203,6 +1216,7 @@ def create_card_template_draft(body: TemplateDraftIn):
         cards = [card.model_dump(exclude_none=False) for card in body.cards]
         validate_graph(cards)
         materialize_template_saved_cards(s, cards, body.create_saved_card_ids)
+        prepare_draft_character_cards(s, cards, body.character_card_ids)
         validate_template_sources(s, cards)
         template = Record(kind='card_template', body={'name': body.name, 'cards': cards,
                                                        'revisions': [{'revision': 1, 'cards': deepcopy(cards)}]})
@@ -1231,6 +1245,7 @@ def update_card_template(id: str, body: TemplateUpdateIn):
                 retain_preset_source(card, original, trusted)
         validate_graph(cards)
         materialize_template_saved_cards(s, cards, body.create_saved_card_ids)
+        prepare_draft_character_cards(s, cards, body.character_card_ids)
         validate_template_sources(s, cards)
         revisions.append({'revision': revisions[-1]['revision'] + 1, 'cards': deepcopy(cards)})
         template.body = {**template.body, 'name': body.name, 'cards': cards, 'revisions': revisions}

@@ -206,6 +206,7 @@ class TemplateDraftIn(Strict):
     name: str = Field(min_length=1, max_length=120)
     cards: list[TemplateCardIn]
     create_saved_card_ids: list[str] = Field(default_factory=list)
+    character_card_ids: list[str] = Field(default_factory=list)
     @field_validator('name')
     @classmethod
     def normalize_name(cls, value):
