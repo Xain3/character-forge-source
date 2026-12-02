@@ -3,8 +3,9 @@ import io
 import json
 import os
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
-from threading import Event
+from threading import Barrier, Event
 
 os.environ['DATA_DIR'] = tempfile.mkdtemp(prefix='forge-test-')
 
@@ -40,6 +41,622 @@ def studio(tmp_path, monkeypatch):
 
 def new_project(client):
     return client.post('/api/projects', json={'name': 'Original', 'instructions': 'Keep markings'}).json()['id']
+
+
+def test_folder_scopes_names_memberships_and_safe_deletion(studio):
+    client, session, _ = studio
+    first = new_project(client)
+    second = new_project(client)
+    library = client.post('/api/folders/characters', json={'name': '  Campaign  '})
+    assert library.status_code == 201
+    library_id = library.json()['id']
+    assert library.json()['name'] == 'Campaign'
+    assert client.post('/api/folders/characters', json={'name': 'campaign'}).status_code == 400
+    assert client.post('/api/folders/characters', json={'name': '  '}).status_code == 422
+    other = client.post('/api/folders/characters', json={'name': 'Other'}).json()['id']
+    assert client.patch(f'/api/folders/characters/{other}', json={'name': 'CAMPAIGN'}).status_code == 400
+    gallery = client.post(f'/api/folders/{first}', json={'name': 'Campaign'}).json()['id']
+    second_gallery = client.post(f'/api/folders/{second}', json={'name': 'campaign'}).json()['id']
+    assert client.put(f'/api/folders/characters/items/{first}', json={'folder_ids': [library_id, other]}).status_code == 200
+    folders = client.get('/api/folders/characters').json()
+    assert all(first in folder['item_ids'] for folder in folders)
+    assert client.put(f'/api/folders/characters/items/{first}', json={'folder_ids': [gallery]}).status_code == 400
+    assert client.get('/api/folders/characters').json() == folders
+    assert client.patch(f'/api/folders/characters/{other}', json={'name': ' Second '}).json()['name'] == 'Second'
+    with session.begin() as s:
+        s.add(Record(id='gallery-image', kind='asset', project_id=first, body={'role': 'source', 'name': 'image', 'path': 'image.png'}))
+    assert client.put(f'/api/folders/{first}/items/gallery-image', json={'folder_ids': [gallery]}).status_code == 200
+    assert client.put(f'/api/folders/{first}/items/gallery-image', json={'folder_ids': [second_gallery]}).status_code == 400
+    assert client.put(f'/api/folders/{second}/items/gallery-image', json={'folder_ids': [second_gallery]}).status_code == 400
+    assert client.get(f'/api/folders/{first}').json()[0]['item_ids'] == ['gallery-image']
+    assert client.get(f'/api/folders/{second}').json()[0]['item_ids'] == []
+    duplicate = client.post(f'/api/projects/{first}/duplicate', json={'name': 'Copy', 'include_references': False}).json()['id']
+    assert all(duplicate not in folder['item_ids'] for folder in client.get('/api/folders/characters').json())
+    assert client.delete(f'/api/folders/characters/{library_id}').status_code == 200
+    assert client.get('/api/folders/characters').json()[0]['item_ids'] == [first]
+    assert client.delete(f'/api/projects/{first}').status_code == 200
+    assert client.put(f'/api/folders/characters/items/{first}', json={'folder_ids': []}).status_code == 404
+    assert client.post(f'/api/projects/{first}/restore').status_code == 200
+    assert client.get('/api/folders/characters').json()[0]['item_ids'] == [first]
+    assert client.put(f'/api/folders/characters/items/{first}', json={'folder_ids': []}).status_code == 200
+    assert client.get('/api/folders/characters').json()[0]['item_ids'] == []
+    assert client.get(f'/api/projects/{first}').status_code == 200
+    assert client.delete(f'/api/folders/{second}/{gallery}').status_code == 404
+    assert client.delete(f'/api/folders/{first}/{gallery}').status_code == 200
+    with session() as s:
+        assert s.get(Record, 'gallery-image').body['role'] == 'source'
+
+
+def test_folder_deletion_review_blocks_stale_and_active_character_batches(studio):
+    client, session, _ = studio
+    first, second = new_project(client), new_project(client)
+    folder = client.post('/api/folders/characters', json={'name': 'Adventure'}).json()['id']
+    other = client.post('/api/folders/characters', json={'name': 'Other'}).json()['id']
+    client.put(f'/api/folders/characters/items/{first}', json={'folder_ids': [folder, other]})
+    client.put(f'/api/folders/characters/items/{second}', json={'folder_ids': [folder]})
+    review = {'expected_members': [first, second], 'expected_shared': [first],
+              'delete_item_ids': [first, second], 'retain_item_ids': []}
+    with session.begin() as s:
+        s.add(Record(id='active-run', kind='run', project_id=second, body={'status': 'running'}))
+    response = client.post(f'/api/folders/characters/{folder}/delete', json=review)
+    assert response.status_code == 409
+    assert client.get('/api/folders/characters').json()[0]['item_ids'] == [first, second]
+    assert len(client.get('/api/projects').json()) == 2
+    with session.begin() as s:
+        s.get(Record, 'active-run').body = {'status': 'completed'}
+    stale = {**review, 'expected_shared': []}
+    assert client.post(f'/api/folders/characters/{folder}/delete', json=stale).status_code == 409
+    incomplete = {**review, 'delete_item_ids': [second]}
+    assert client.post(f'/api/folders/characters/{folder}/delete', json=incomplete).status_code == 409
+    review['delete_item_ids'], review['retain_item_ids'] = [second], [first]
+    assert client.post(f'/api/folders/characters/{folder}/delete', json=review).status_code == 200
+    assert client.get('/api/folders/characters').json()[0]['item_ids'] == [first]
+    assert [row['id'] for row in client.get('/api/projects/trash').json()] == [second]
+    assert client.get(f'/api/projects/{first}').status_code == 200
+
+
+def test_folder_deletion_preserves_protected_images_and_saved_history(studio):
+    client, session, assets = studio
+    project = new_project(client)
+    folder = client.post(f'/api/folders/{project}', json={'name': 'Images'}).json()['id']
+    for asset_id, role in [('output-image', 'output'), ('source-image', 'source'), ('finished-image', 'finished')]:
+        (assets / f'{asset_id}.png').write_bytes(b'image')
+        with session.begin() as s:
+            s.add(Record(id=asset_id, kind='asset', project_id=project, body={'role': role, 'path': f'{asset_id}.png', 'name': asset_id}))
+        assert client.put(f'/api/folders/{project}/items/{asset_id}', json={'folder_ids': [folder]}).status_code == 200
+    with session.begin() as s:
+        s.add(Record(id='saved-run', kind='run', project_id=project, body={'status': 'completed', 'outputs': ['output-image'], 'selected': 'output-image', 'preview': 'preview.png', 'snapshot': {'references': [{'id': 'source-image', 'path': 'source-image.png'}]}}))
+    members = ['output-image', 'source-image', 'finished-image']
+    review = {'expected_members': members, 'expected_shared': [], 'delete_item_ids': members, 'retain_item_ids': []}
+    response = client.post(f'/api/folders/{project}/{folder}/delete', json=review)
+    assert response.status_code == 400
+    assert 'saved generation' in response.json()['detail']
+    assert set(client.get(f'/api/folders/{project}').json()[0]['item_ids']) == set(members)
+    with session() as s:
+        assert all(s.get(Record, asset_id).body['role'] != 'deleted' for asset_id in members)
+        assert s.get(Record, 'saved-run').body['outputs'] == ['output-image']
+    assert all((assets / f'{asset_id}.png').exists() for asset_id in members)
+    review['delete_item_ids'], review['retain_item_ids'] = ['output-image', 'finished-image'], ['source-image']
+    assert client.post(f'/api/folders/{project}/{folder}/delete', json=review).status_code == 200
+    with session() as s:
+        assert s.get(Record, 'saved-run').body['outputs'] == []
+        assert s.get(Record, 'saved-run').body['selected'] is None
+        assert s.get(Record, 'saved-run').body['snapshot']['references'][0]['id'] == 'source-image'
+        assert s.get(Record, 'source-image').body['role'] == 'source'
+        assert s.get(Record, 'finished-image').body['role'] == 'deleted'
+    assert (assets / 'source-image.png').exists()
+    assert not (assets / 'output-image.png').exists()
+    assert not (assets / 'finished-image.png').exists()
+
+
+def test_folder_deletion_rechecks_shared_membership_and_pending_work(studio):
+    client, session, assets = studio
+    project = new_project(client)
+    folder = client.post(f'/api/folders/{project}', json={'name': 'Images'}).json()['id']
+    other = client.post(f'/api/folders/{project}', json={'name': 'Other'}).json()['id']
+    (assets / 'image.png').write_bytes(b'image')
+    with session.begin() as s:
+        s.add(Record(id='image', kind='asset', project_id=project, body={'role': 'output', 'path': 'image.png', 'name': 'image'}))
+        s.add(Record(id='parent', kind='run', project_id=project, body={'status': 'completed', 'outputs': ['image'], 'selected': 'image'}))
+        s.add(Record(id='child', kind='run', project_id=project, body={'status': 'waiting', 'parent_run_id': 'parent'}))
+    client.put(f'/api/folders/{project}/items/image', json={'folder_ids': [folder]})
+    review = {'expected_members': ['image'], 'expected_shared': [], 'delete_item_ids': ['image'], 'retain_item_ids': []}
+    assert client.post(f'/api/folders/{project}/{folder}/delete', json=review).status_code == 400
+    assert (assets / 'image.png').exists()
+    client.put(f'/api/folders/{project}/items/image', json={'folder_ids': [folder, other]})
+    assert client.post(f'/api/folders/{project}/{folder}/delete', json=review).status_code == 409
+    with session.begin() as s:
+        s.get(Record, 'child').body = {'status': 'completed', 'parent_run_id': 'parent'}
+        s.get(Record, 'image').body = {'role': 'archived', 'path': 'image.png', 'name': 'image'}
+    review['expected_shared'] = ['image']
+    assert client.post(f'/api/folders/{project}/{folder}/delete', json=review).status_code == 409
+    review['delete_item_ids'], review['retain_item_ids'] = [], ['image']
+    assert client.post(f'/api/folders/{project}/{folder}/delete', json=review).status_code == 200
+    assert client.get(f'/api/folders/{project}').json()[0]['item_ids'] == ['image']
+    assert (assets / 'image.png').exists()
+
+
+def test_folder_deletion_database_failure_keeps_files_and_records(studio, monkeypatch):
+    client, session, assets = studio
+    project = new_project(client)
+    folder = client.post(f'/api/folders/{project}', json={'name': 'Images'}).json()['id']
+    (assets / 'image.png').write_bytes(b'image')
+    with session.begin() as s:
+        s.add(Record(id='image', kind='asset', project_id=project, body={'role': 'source', 'path': 'image.png', 'name': 'image'}))
+    client.put(f'/api/folders/{project}/items/image', json={'folder_ids': [folder]})
+    def fail_edit(*args):
+        raise RuntimeError('database update failed')
+    monkeypatch.setattr(main, 'mark_project_edited', fail_edit)
+    review = {'expected_members': ['image'], 'expected_shared': [], 'delete_item_ids': ['image'], 'retain_item_ids': []}
+    assert client.post(f'/api/folders/{project}/{folder}/delete', json=review).status_code == 500
+    assert (assets / 'image.png').read_bytes() == b'image'
+    assert client.get(f'/api/folders/{project}').json()[0]['item_ids'] == ['image']
+    with session() as s:
+        assert s.get(Record, 'image').body['role'] == 'source'
+
+
+def test_folder_deletion_retries_failed_file_cleanup(studio, monkeypatch):
+    client, session, assets = studio
+    project = new_project(client)
+    folder = client.post(f'/api/folders/{project}', json={'name': 'Images'}).json()['id']
+    path = assets / 'image.png'
+    path.write_bytes(b'image')
+    with session.begin() as s:
+        s.add(Record(id='image', kind='asset', project_id=project, body={'role': 'source', 'path': 'image.png', 'name': 'image'}))
+    client.put(f'/api/folders/{project}/items/image', json={'folder_ids': [folder]})
+    review = {'expected_members': ['image'], 'expected_shared': [], 'delete_item_ids': ['image'], 'retain_item_ids': []}
+    unlink = type(path).unlink
+    def fail_unlink(target, *args, **kwargs):
+        if target == path: raise OSError('file is busy')
+        return unlink(target, *args, **kwargs)
+    with monkeypatch.context() as patch:
+        patch.setattr(type(path), 'unlink', fail_unlink)
+        assert client.post(f'/api/folders/{project}/{folder}/delete', json=review).status_code == 200
+    with session() as s:
+        assert s.get(Record, 'image').body['folder_cleanup_pending'] is True
+    assert path.exists()
+    main.cleanup_deleted_folder_assets()
+    assert not path.exists()
+    with session() as s:
+        assert 'folder_cleanup_pending' not in s.get(Record, 'image').body
+
+
+def add_image(session, assets, asset_id, project, role='output', path=None, write=True):
+    path = path or f'{asset_id}.png'
+    if write: (assets / path).write_bytes(b'image')
+    with session.begin() as s:
+        s.add(Record(id=asset_id, kind='asset', project_id=project, body={'role': role, 'path': path, 'name': asset_id}))
+
+
+def delete_review(members, delete, retain, shared=()):
+    return {'expected_members': members, 'expected_shared': list(shared), 'delete_item_ids': delete, 'retain_item_ids': retain}
+
+
+def test_folder_name_validation_edges(studio):
+    client, _, _ = studio
+    assert client.post('/api/folders/characters', json={'name': 'x' * 120}).status_code == 201
+    assert client.post('/api/folders/characters', json={'name': 'y' * 121}).status_code == 422
+    assert client.post('/api/folders/characters', json={'name': ''}).status_code == 422
+    assert client.post('/api/folders/characters', json={}).status_code == 422
+    assert client.post('/api/folders/characters', json={'name': 'Extra', 'item_ids': []}).status_code == 422
+    assert client.post('/api/folders/characters', json={'name': ' ' + 'z' * 120 + ' '}).status_code == 201
+    assert client.post('/api/folders/characters', json={'name': 'Straße'}).status_code == 201
+    assert client.post('/api/folders/characters', json={'name': 'STRASSE'}).status_code == 400
+    own = client.post('/api/folders/characters', json={'name': 'Own'}).json()['id']
+    assert client.patch(f'/api/folders/characters/{own}', json={'name': 'Own'}).status_code == 200
+    assert client.patch(f'/api/folders/characters/{own}', json={'name': 'OWN'}).json()['name'] == 'OWN'
+
+
+def test_folder_unknown_scopes_and_mismatched_ids_are_not_found(studio):
+    client, _, _ = studio
+    project = new_project(client)
+    other = new_project(client)
+    card = new_card(client, project)
+    assert client.get('/api/folders/missing').status_code == 404
+    assert client.post('/api/folders/missing', json={'name': 'A'}).status_code == 404
+    assert client.get(f'/api/folders/{card}').status_code == 404
+    library = client.post('/api/folders/characters', json={'name': 'Library'}).json()['id']
+    gallery = client.post(f'/api/folders/{project}', json={'name': 'Gallery'}).json()['id']
+    assert client.patch(f'/api/folders/{project}/{library}', json={'name': 'X'}).status_code == 404
+    assert client.patch(f'/api/folders/characters/{gallery}', json={'name': 'X'}).status_code == 404
+    assert client.patch(f'/api/folders/{other}/{gallery}', json={'name': 'X'}).status_code == 404
+    assert client.patch(f'/api/folders/characters/{card}', json={'name': 'X'}).status_code == 404
+    assert client.delete(f'/api/folders/characters/{card}').status_code == 404
+    assert client.delete('/api/folders/characters/nope').status_code == 404
+    assert client.post(f'/api/folders/characters/{gallery}/delete', json=delete_review([], [], [])).status_code == 404
+    assert client.delete(f'/api/folders/characters/{library}').status_code == 200
+    assert client.delete(f'/api/folders/characters/{library}').status_code == 404
+
+
+def test_folder_membership_edge_cases(studio):
+    client, session, assets = studio
+    project = new_project(client)
+    first = client.post('/api/folders/characters', json={'name': 'A'}).json()['id']
+    assert client.put(f'/api/folders/characters/items/{project}', json={'folder_ids': [first, first]}).status_code == 200
+    assert client.get('/api/folders/characters').json()[0]['item_ids'] == [project]
+    assert client.put(f'/api/folders/characters/items/{project}', json={'folder_ids': ['missing']}).status_code == 400
+    assert client.put(f'/api/folders/characters/items/{project}', json={'folder_ids': [first, 'missing']}).status_code == 400
+    assert client.get('/api/folders/characters').json()[0]['item_ids'] == [project]
+    assert client.put(f'/api/folders/characters/items/{project}', json={}).status_code == 422
+    assert client.put('/api/folders/characters/items/unknown', json={'folder_ids': []}).status_code == 404
+    assert client.put(f'/api/folders/characters/items/{project}', json={'folder_ids': [], 'extra': 1}).status_code == 422
+    gallery = client.post(f'/api/folders/{project}', json={'name': 'G'}).json()['id']
+    for asset_id, role in [('ref', 'character'), ('style', 'style'), ('gone', 'deleted'), ('misc', 'other')]:
+        add_image(session, assets, asset_id, project, role)
+        assert client.put(f'/api/folders/{project}/items/{asset_id}', json={'folder_ids': [gallery]}).status_code == 400
+    assert client.put(f'/api/folders/{project}/items/{project}', json={'folder_ids': [gallery]}).status_code in (400, 404)
+    assert client.get(f'/api/folders/{project}').json()[0]['item_ids'] == []
+
+
+def test_folder_membership_remove_from_all_and_new_items_start_unfiled(studio):
+    client, session, assets = studio
+    project = new_project(client)
+    one = client.post(f'/api/folders/{project}', json={'name': 'One'}).json()['id']
+    two = client.post(f'/api/folders/{project}', json={'name': 'Two'}).json()['id']
+    add_image(session, assets, 'a', project, 'finished')
+    add_image(session, assets, 'b', project, 'source')
+    assert client.put(f'/api/folders/{project}/items/a', json={'folder_ids': [one, two]}).status_code == 200
+    assert client.put(f'/api/folders/{project}/items/b', json={'folder_ids': [two]}).status_code == 200
+    assert client.put(f'/api/folders/{project}/items/a', json={'folder_ids': []}).status_code == 200
+    members = {folder['id']: folder['item_ids'] for folder in client.get(f'/api/folders/{project}').json()}
+    assert members == {one: [], two: ['b']}
+    assert client.get(f'/api/projects/{project}').status_code == 200
+
+
+def test_folder_deletion_review_rejects_malformed_partitions(studio):
+    client, _, _ = studio
+    first, second = new_project(client), new_project(client)
+    folder = client.post('/api/folders/characters', json={'name': 'F'}).json()['id']
+    client.put(f'/api/folders/characters/items/{first}', json={'folder_ids': [folder]})
+    url = f'/api/folders/characters/{folder}/delete'
+    assert client.post(url, json=delete_review([first], [first], [first])).status_code == 409
+    assert client.post(url, json=delete_review([first], [], [])).status_code == 409
+    assert client.post(url, json=delete_review([first], [first, second], [])).status_code == 409
+    assert client.post(url, json=delete_review([first], [first], [second])).status_code == 409
+    assert client.post(url, json=delete_review([], [first], [])).status_code == 409
+    assert client.post(url, json={**delete_review([first], [first], []), 'extra': 1}).status_code == 422
+    assert client.post(url, json={'expected_members': [first]}).status_code == 422
+    assert [row['id'] for row in client.get('/api/projects/trash').json()] == []
+    assert client.get('/api/folders/characters').json()[0]['item_ids'] == [first]
+
+
+def test_empty_folder_deletion_review_succeeds(studio):
+    client, _, _ = studio
+    folder = client.post('/api/folders/characters', json={'name': 'Empty'}).json()['id']
+    assert client.post(f'/api/folders/characters/{folder}/delete', json=delete_review([], [], [])).status_code == 200
+    assert client.get('/api/folders/characters').json() == []
+
+
+def test_character_folder_deletion_edge_cases(studio):
+    client, session, _ = studio
+    keep, trash, queued, in_flight = (new_project(client) for _ in range(4))
+    folder = client.post('/api/folders/characters', json={'name': 'F'}).json()['id']
+    other = client.post('/api/folders/characters', json={'name': 'O'}).json()['id']
+    client.put(f'/api/folders/characters/items/{keep}', json={'folder_ids': [folder, other]})
+    client.put(f'/api/folders/characters/items/{trash}', json={'folder_ids': [folder, other]})
+    url = f'/api/folders/characters/{folder}/delete'
+    review = delete_review([keep, trash], [trash], [keep], [keep, trash])
+    assert client.post(url, json=review).status_code == 200
+    by_id = {row['id']: row['item_ids'] for row in client.get('/api/folders/characters').json()}
+    assert by_id == {other: [keep]}
+    assert [row['id'] for row in client.get('/api/projects/trash').json()] == [trash]
+    folder2 = client.post('/api/folders/characters', json={'name': 'Busy'}).json()['id']
+    client.put(f'/api/folders/characters/items/{queued}', json={'folder_ids': [folder2]})
+    client.put(f'/api/folders/characters/items/{in_flight}', json={'folder_ids': [folder2]})
+    with session.begin() as s:
+        s.add(Record(id='q', kind='run', project_id=queued, body={'status': 'queued'}))
+        s.add(Record(id='f', kind='run', project_id=in_flight, body={'status': 'cancelled', 'worker_in_flight': True}))
+    members = [queued, in_flight]
+    url2 = f'/api/folders/characters/{folder2}/delete'
+    assert client.post(url2, json=delete_review(members, [queued], [in_flight])).status_code == 409
+    assert client.post(url2, json=delete_review(members, [in_flight], [queued])).status_code == 409
+    assert client.post(url2, json=delete_review(members, [], members)).status_code == 200
+    assert [row['id'] for row in client.get('/api/projects/trash').json()] == [trash]
+    assert client.get(f'/api/projects/{queued}').status_code == 200
+
+
+def test_character_folder_deletion_retaining_a_trashed_member_succeeds(studio):
+    client, _, _ = studio
+    project = new_project(client)
+    folder = client.post('/api/folders/characters', json={'name': 'F'}).json()['id']
+    client.put(f'/api/folders/characters/items/{project}', json={'folder_ids': [folder]})
+    client.delete(f'/api/projects/{project}')
+    response = client.post(f'/api/folders/characters/{folder}/delete', json=delete_review([project], [], [project]))
+    assert response.status_code == 200
+    assert client.get('/api/folders/characters').json() == []
+    assert [row['id'] for row in client.get('/api/projects/trash').json()] == [project]
+
+
+def test_gallery_folder_deletion_blocked_batch_changes_nothing(studio):
+    client, session, assets = studio
+    project = new_project(client)
+    folder = client.post(f'/api/folders/{project}', json={'name': 'F'}).json()['id']
+    for asset_id in ('free', 'used'):
+        add_image(session, assets, asset_id, project)
+        client.put(f'/api/folders/{project}/items/{asset_id}', json={'folder_ids': [folder]})
+    with session.begin() as s:
+        s.add(Record(id='r', kind='run', project_id=project, body={'status': 'completed', 'outputs': ['free'], 'selected': 'free', 'snapshot': {'references': [{'path': 'used.png'}]}}))
+    review = delete_review(['free', 'used'], ['free', 'used'], [])
+    assert client.post(f'/api/folders/{project}/{folder}/delete', json=review).status_code == 400
+    with session() as s:
+        assert s.get(Record, 'free').body['role'] == 'output'
+        assert s.get(Record, 'r').body['outputs'] == ['free']
+        assert s.get(Record, 'r').body['selected'] == 'free'
+    assert (assets / 'free.png').exists() and (assets / 'used.png').exists()
+    assert client.get(f'/api/folders/{project}').json()[0]['item_ids'] == ['free', 'used']
+
+
+def test_gallery_folder_deletion_shared_path_and_cross_project_images(studio):
+    client, session, assets = studio
+    project, other = new_project(client), new_project(client)
+    folder = client.post(f'/api/folders/{project}', json={'name': 'F'}).json()['id']
+    add_image(session, assets, 'one', project, path='same.png')
+    add_image(session, assets, 'two', other, path='same.png', write=False)
+    client.put(f'/api/folders/{project}/items/one', json={'folder_ids': [folder]})
+    review = delete_review(['one'], ['one'], [])
+    assert client.post(f'/api/folders/{project}/{folder}/delete', json=review).status_code == 400
+    assert (assets / 'same.png').exists()
+    with session.begin() as s:
+        s.get(Record, 'two').body = {'role': 'deleted', 'path': 'same.png', 'name': 'two'}
+    assert client.post(f'/api/folders/{project}/{folder}/delete', json=review).status_code == 200
+    assert not (assets / 'same.png').exists()
+    folder2 = client.post(f'/api/folders/{project}', json={'name': 'G'}).json()['id']
+    add_image(session, assets, 'foreign', other)
+    with session.begin() as s:
+        s.get(Record, folder2).body = {'name': 'G', 'item_ids': ['foreign']}
+    response = client.post(f'/api/folders/{project}/{folder2}/delete', json=delete_review(['foreign'], ['foreign'], []))
+    assert response.status_code == 409
+    assert (assets / 'foreign.png').exists()
+    with session() as s:
+        assert s.get(Record, 'foreign').body['role'] == 'output'
+
+
+def test_gallery_folder_deletion_cleans_other_memberships_previews_and_multi_output_runs(studio):
+    client, session, assets = studio
+    project = new_project(client)
+    folder = client.post(f'/api/folders/{project}', json={'name': 'F'}).json()['id']
+    other = client.post(f'/api/folders/{project}', json={'name': 'O'}).json()['id']
+    for asset_id in ('gone', 'stays'):
+        add_image(session, assets, asset_id, project)
+    client.put(f'/api/folders/{project}/items/gone', json={'folder_ids': [folder, other]})
+    client.put(f'/api/folders/{project}/items/stays', json={'folder_ids': [folder]})
+    with session.begin() as s:
+        s.add(Record(id='run', kind='run', project_id=project, body={'status': 'completed', 'outputs': ['gone', 'stays'], 'selected': 'stays', 'preview': 'p.png'}))
+        s.add(Record(id='prev', kind='card_preview', project_id=project, body={'asset_id': 'gone'}))
+        s.add(Record(id='prev2', kind='card_preview', project_id=project, body={'asset_id': 'stays'}))
+    review = delete_review(['gone', 'stays'], ['gone'], ['stays'], ['gone'])
+    assert client.post(f'/api/folders/{project}/{folder}/delete', json=review).status_code == 200
+    assert client.get(f'/api/folders/{project}').json()[0]['item_ids'] == []
+    with session() as s:
+        run = s.get(Record, 'run').body
+        assert run['outputs'] == ['stays'] and run['selected'] == 'stays' and run['preview'] == 'p.png'
+        assert s.get(Record, 'prev') is None and s.get(Record, 'prev2') is not None
+    assert not (assets / 'gone.png').exists() and (assets / 'stays.png').exists()
+
+
+def test_gallery_folder_deletion_allows_finished_dependent_runs_and_blocks_all_pending_states(studio):
+    client, session, assets = studio
+    project = new_project(client)
+    folder = client.post(f'/api/folders/{project}', json={'name': 'F'}).json()['id']
+    add_image(session, assets, 'image', project)
+    client.put(f'/api/folders/{project}/items/image', json={'folder_ids': [folder]})
+    review = delete_review(['image'], ['image'], [])
+    with session.begin() as s:
+        s.add(Record(id='parent', kind='run', project_id=project, body={'status': 'completed', 'outputs': ['image'], 'selected': 'image'}))
+        s.add(Record(id='child', kind='run', project_id=project, body={'parent_run_id': 'parent', 'status': 'completed', 'worker_in_flight': True}))
+    assert client.post(f'/api/folders/{project}/{folder}/delete', json=review).status_code == 400
+    for status in ('queued', 'running', 'blocked'):
+        with session.begin() as s:
+            s.get(Record, 'child').body = {'parent_run_id': 'parent', 'status': status}
+        assert client.post(f'/api/folders/{project}/{folder}/delete', json=review).status_code == 400
+    with session.begin() as s:
+        s.get(Record, 'child').body = {'parent_run_id': 'parent', 'status': 'failed'}
+    assert client.post(f'/api/folders/{project}/{folder}/delete', json=review).status_code == 200
+
+
+def test_deleted_folder_assets_cleanup_edge_cases(studio, tmp_path):
+    client, session, assets = studio
+    project = new_project(client)
+    outside = tmp_path / 'outside.txt'
+    outside.write_bytes(b'keep')
+    main.cleanup_deleted_folder_assets()
+    add_image(session, assets, 'missing-file', project, write=False)
+    add_image(session, assets, 'traversal', project, path='../outside.txt', write=False)
+    add_image(session, assets, 'referenced', project)
+    add_image(session, assets, 'shared', project, path='shared.png')
+    add_image(session, assets, 'live', project, path='shared.png', write=False)
+    with session.begin() as s:
+        for asset_id in ('missing-file', 'traversal', 'referenced', 'shared'):
+            asset = s.get(Record, asset_id)
+            asset.body = {**asset.body, 'role': 'deleted', 'folder_cleanup_pending': True}
+        s.add(Record(id='old', kind='run', project_id=project, body={'status': 'completed', 'snapshot': {'references': [{'id': 'referenced'}]}}))
+    main.cleanup_deleted_folder_assets()
+    assert outside.read_bytes() == b'keep'
+    assert (assets / 'referenced.png').exists() and (assets / 'shared.png').exists()
+    with session() as s:
+        assert 'folder_cleanup_pending' not in s.get(Record, 'missing-file').body
+        assert s.get(Record, 'referenced').body['folder_cleanup_pending'] is True
+        assert s.get(Record, 'shared').body['folder_cleanup_pending'] is True
+
+
+def test_gallery_folders_are_isolated_per_character_and_survive_character_trash_cycles(studio):
+    client, session, assets = studio
+    first, second = new_project(client), new_project(client)
+    folder = client.post(f'/api/folders/{first}', json={'name': 'Keep'}).json()['id']
+    add_image(session, assets, 'img', first)
+    client.put(f'/api/folders/{first}/items/img', json={'folder_ids': [folder]})
+    assert client.get(f'/api/folders/{second}').json() == []
+    client.delete(f'/api/projects/{first}')
+    client.post(f'/api/projects/{first}/restore')
+    assert client.get(f'/api/folders/{first}').json()[0]['item_ids'] == ['img']
+    copy = client.post(f'/api/projects/{first}/duplicate', json={'name': 'Copy', 'include_references': True}).json()['id']
+    assert client.get(f'/api/folders/{copy}').json() == []
+
+
+def run_together(count, call):
+    barrier = Barrier(count)
+    def task(index):
+        barrier.wait(5)
+        return call(index)
+    with ThreadPoolExecutor(max_workers=count) as pool:
+        return [future.result(timeout=20) for future in [pool.submit(task, index) for index in range(count)]]
+
+
+def widen_race(monkeypatch, name):
+    original = getattr(main, name)
+    def slow(*args, **kwargs):
+        result = original(*args, **kwargs)
+        time.sleep(0.1)
+        return result
+    monkeypatch.setattr(main, name, slow)
+
+
+def test_concurrent_folder_creation_with_same_name_creates_one_folder(studio, monkeypatch):
+    client, _, _ = studio
+    widen_race(monkeypatch, 'folder_name_available')
+    codes = sorted(r.status_code for r in run_together(4, lambda i: client.post('/api/folders/characters', json={'name': f'Same{" " * i}'.lower() if i % 2 else 'SAME'})))
+    assert codes == [201, 400, 400, 400]
+    assert len(client.get('/api/folders/characters').json()) == 1
+
+
+def test_concurrent_rename_to_same_name_leaves_unique_names(studio, monkeypatch):
+    client, _, _ = studio
+    ids = [client.post('/api/folders/characters', json={'name': f'F{i}'}).json()['id'] for i in range(3)]
+    widen_race(monkeypatch, 'folder_name_available')
+    codes = sorted(r.status_code for r in run_together(3, lambda i: client.patch(f'/api/folders/characters/{ids[i]}', json={'name': 'Target'})))
+    assert codes == [200, 400, 400]
+    names = [folder['name'].casefold() for folder in client.get('/api/folders/characters').json()]
+    assert len(names) == len(set(names))
+
+
+def test_concurrent_memberships_for_different_items_do_not_lose_updates(studio, monkeypatch):
+    client, _, _ = studio
+    projects = [new_project(client) for _ in range(4)]
+    folder = client.post('/api/folders/characters', json={'name': 'Shared'}).json()['id']
+    widen_race(monkeypatch, 'scoped_folders')
+    responses = run_together(4, lambda i: client.put(f'/api/folders/characters/items/{projects[i]}', json={'folder_ids': [folder]}))
+    assert [r.status_code for r in responses] == [200] * 4
+    assert sorted(client.get('/api/folders/characters').json()[0]['item_ids']) == sorted(projects)
+
+
+def test_concurrent_rename_and_membership_change_keep_both_edits(studio, monkeypatch):
+    client, _, _ = studio
+    project = new_project(client)
+    folder = client.post('/api/folders/characters', json={'name': 'Old'}).json()['id']
+    widen_race(monkeypatch, 'scoped_folders')
+    calls = [lambda: client.patch(f'/api/folders/characters/{folder}', json={'name': 'New'}),
+             lambda: client.put(f'/api/folders/characters/items/{project}', json={'folder_ids': [folder]})]
+    assert [r.status_code for r in run_together(2, lambda i: calls[i]())] == [200, 200]
+    result = client.get('/api/folders/characters').json()[0]
+    assert result['name'] == 'New' and result['item_ids'] == [project]
+
+
+def test_concurrent_membership_and_folder_delete_never_leave_orphans(studio, monkeypatch):
+    client, _, _ = studio
+    project = new_project(client)
+    folder = client.post('/api/folders/characters', json={'name': 'Gone'}).json()['id']
+    widen_race(monkeypatch, 'folder_by_id')
+    calls = [lambda: client.delete(f'/api/folders/characters/{folder}'),
+             lambda: client.put(f'/api/folders/characters/items/{project}', json={'folder_ids': [folder]})]
+    codes = [r.status_code for r in run_together(2, lambda i: calls[i]())]
+    assert codes[0] == 200 and codes[1] in (200, 400)
+    assert client.get('/api/folders/characters').json() == []
+    assert client.get(f'/api/projects/{project}').status_code == 200
+
+
+def test_concurrent_identical_character_folder_deletions_apply_once(studio):
+    client, _, _ = studio
+    project = new_project(client)
+    folder = client.post('/api/folders/characters', json={'name': 'F'}).json()['id']
+    client.put(f'/api/folders/characters/items/{project}', json={'folder_ids': [folder]})
+    url = f'/api/folders/characters/{folder}/delete'
+    codes = sorted(r.status_code for r in run_together(3, lambda i: client.post(url, json=delete_review([project], [project], []))))
+    assert codes == [200, 404, 404]
+    assert [row['id'] for row in client.get('/api/projects/trash').json()] == [project]
+    assert client.post(f'/api/projects/{project}/restore').status_code == 200
+
+
+def test_membership_change_during_delete_review_makes_review_stale(studio, monkeypatch):
+    client, _, _ = studio
+    first, second = new_project(client), new_project(client)
+    folder = client.post('/api/folders/characters', json={'name': 'F'}).json()['id']
+    other = client.post('/api/folders/characters', json={'name': 'O'}).json()['id']
+    client.put(f'/api/folders/characters/items/{first}', json={'folder_ids': [folder]})
+    widen_race(monkeypatch, 'scoped_folders')
+    review = delete_review([first], [first], [])
+    calls = [lambda: client.post(f'/api/folders/characters/{folder}/delete', json=review),
+             lambda: client.put(f'/api/folders/characters/items/{first}', json={'folder_ids': [folder, other]})]
+    codes = [r.status_code for r in run_together(2, lambda i: calls[i]())]
+    trash = [row['id'] for row in client.get('/api/projects/trash').json()]
+    if codes[0] == 200:
+        assert trash == [first]
+        assert all(first not in f['item_ids'] for f in client.get('/api/folders/characters').json())
+    else:
+        assert codes == [409, 200] and trash == []
+        assert client.get(f'/api/projects/{first}').status_code == 200
+
+
+def test_character_folder_deletion_racing_with_run_submission_never_trashes_active_character(studio):
+    client, session, _ = studio
+    project = new_project(client)
+    card = new_card(client, project)
+    folder = client.post('/api/folders/characters', json={'name': 'F'}).json()['id']
+    client.put(f'/api/folders/characters/items/{project}', json={'folder_ids': [folder]})
+    calls = [lambda: client.post(f'/api/folders/characters/{folder}/delete', json=delete_review([project], [project], [])),
+             lambda: client.post(f'/api/projects/{project}/runs', json={'card_ids': [card]})]
+    deletion, submission = run_together(2, lambda i: calls[i]())
+    with session() as s:
+        active = [r for r in records(s, 'run', project) if r.body.get('status') in main.ACTIVE]
+    trashed = [row['id'] for row in client.get('/api/projects/trash').json()]
+    assert not (trashed and active)
+    assert (deletion.status_code, submission.status_code) in [(200, 400), (200, 404), (200, 409), (409, 201)]
+
+
+def test_gallery_folder_deletion_blocked_while_worker_has_dependent_run_in_flight(studio, monkeypatch):
+    client, session, assets = studio
+    project = new_project(client)
+    folder = client.post(f'/api/folders/{project}', json={'name': 'F'}).json()['id']
+    add_image(session, assets, 'image', project)
+    client.put(f'/api/folders/{project}/items/image', json={'folder_ids': [folder]})
+    with session.begin() as s:
+        s.add(Record(id='parent', kind='run', project_id=project, body={'status': 'completed', 'outputs': ['image'], 'selected': 'image'}))
+        s.add(Record(id='child', kind='run', project_id=project, body={'parent_run_id': 'parent', 'status': 'running', 'worker_in_flight': True}))
+    review = delete_review(['image'], ['image'], [])
+    for _ in range(3):
+        codes = [r.status_code for r in run_together(3, lambda i: client.post(f'/api/folders/{project}/{folder}/delete', json=review))]
+        assert codes == [400, 400, 400]
+    assert (assets / 'image.png').exists()
+
+
+def test_concurrent_gallery_deletions_and_cleanup_remove_file_once(studio):
+    client, session, assets = studio
+    project = new_project(client)
+    folder = client.post(f'/api/folders/{project}', json={'name': 'F'}).json()['id']
+    add_image(session, assets, 'image', project)
+    client.put(f'/api/folders/{project}/items/image', json={'folder_ids': [folder]})
+    review = delete_review(['image'], ['image'], [])
+    def call(index):
+        if index == 0: return client.post(f'/api/folders/{project}/{folder}/delete', json=review).status_code
+        main.cleanup_deleted_folder_assets()
+        return 'cleanup'
+    results = run_together(4, call)
+    assert results.count(200) == 1 and all(r in (200, 404, 409, 'cleanup') for r in results)
+    assert not (assets / 'image.png').exists()
+    with session() as s:
+        body = s.get(Record, 'image').body
+        assert body['role'] == 'deleted' and 'folder_cleanup_pending' not in body
+
+
+def test_concurrent_image_import_style_changes_keep_gallery_membership_consistent(studio, monkeypatch):
+    client, session, assets = studio
+    project = new_project(client)
+    folders = [client.post(f'/api/folders/{project}', json={'name': f'F{i}'}).json()['id'] for i in range(2)]
+    for asset_id in ('a', 'b'):
+        add_image(session, assets, asset_id, project, 'source')
+    widen_race(monkeypatch, 'scoped_folders')
+    run_together(4, lambda i: client.put(f'/api/folders/{project}/items/{"ab"[i % 2]}', json={'folder_ids': [folders[(i // 2) % 2]]}))
+    members = [m for folder in client.get(f'/api/folders/{project}').json() for m in folder['item_ids']]
+    assert sorted(members) == ['a', 'b']
 
 
 def new_card(client, project, **kwargs):
@@ -934,3 +1551,29 @@ def test_character_cover_stops_checking_files_after_selected_or_first_available(
     assert checked == [reference['path']]
     assert other_ref['path'] not in checked
 
+
+
+def test_retry_after_parent_output_deleted_reports_missing_result(studio):
+    client, session, assets = studio
+    project = new_project(client)
+    folder = client.post(f'/api/folders/{project}', json={'name': 'F'}).json()['id']
+    add_image(session, assets, 'image', project)
+    client.put(f'/api/folders/{project}/items/image', json={'folder_ids': [folder]})
+    with session.begin() as s:
+        s.add(Record(id='parent', kind='run', project_id=project, body={'status': 'completed', 'outputs': ['image'], 'selected': 'image'}))
+        s.add(Record(id='child', kind='run', project_id=project, body={'parent_run_id': 'parent', 'status': 'cancelled'}))
+    assert client.post(f'/api/folders/{project}/{folder}/delete', json=delete_review(['image'], ['image'], [])).status_code == 200
+    response = client.post('/api/runs/child/retry')
+    assert response.status_code == 409
+    assert 'no remaining results' in response.json()['detail']
+    with session() as s:
+        assert s.get(Record, 'child').body['status'] == 'cancelled'
+
+def test_membership_editor_rejects_stale_memberships(studio):
+    client, session, assets = studio
+    project = new_project(client)
+    folder = client.post('/api/folders/characters', json={'name': 'F'}).json()['id']
+    assert client.put(f'/api/folders/characters/items/{project}', json={'folder_ids': [folder]}).status_code == 200
+    response = client.put(f'/api/folders/characters/items/{project}', json={'folder_ids': [], 'expected_folder_ids': []})
+    assert response.status_code == 409
+    assert client.get('/api/folders/characters').json()[0]['item_ids'] == [project]

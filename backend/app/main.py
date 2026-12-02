@@ -2,6 +2,7 @@ import asyncio
 import io
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -34,6 +35,7 @@ async def lifespan(app):
     app.state.developer_mode = developer_mode_enabled()
     command.upgrade(Config(str(ROOT / 'backend' / 'alembic.ini')), 'head')
     cleanup_incomplete_project_copies()
+    cleanup_deleted_folder_assets()
     yield
 app = FastAPI(title='Character Forge', lifespan=lifespan)
 
@@ -133,6 +135,8 @@ def toggle_developer_samples(request: Request, body: DeveloperSamplesToggleIn):
                 elif row.kind == 'run' and row.body.get('preview'):
                     files.add(developer_sample_asset_path(row.body['preview']))
                 s.delete(row)
+            for folder in scoped_folders(s, 'character_folder', None):
+                folder.body = {**folder.body, 'item_ids': [item_id for item_id in folder.body.get('item_ids', []) if item_id not in project_ids]}
             for project in projects:
                 s.delete(project)
             removed_count = len(projects)
@@ -407,6 +411,163 @@ def save_model_preferences(body: ModelPreferencesIn):
         else:
             s.add(Record(id='model_preferences', kind='model_preferences', body=data))
     return {'saved': True}
+def folder_scope(s, scope):
+    if scope == 'characters': return 'character_folder', None
+    get(s, scope, 'project')
+    return 'gallery_folder', scope
+
+def scoped_folders(s, kind, project_id):
+    return [row for row in records(s, kind) if row.project_id == project_id]
+
+def folder_by_id(s, kind, project_id, folder_id):
+    folder = s.get(Record, folder_id)
+    if not folder or folder.kind != kind or folder.project_id != project_id:
+        raise HTTPException(404, 'Folder not found.')
+    return folder
+
+def folder_name_available(s, kind, project_id, name, except_id=None):
+    if any(row.id != except_id and row.body['name'].casefold() == name.casefold() for row in scoped_folders(s, kind, project_id)):
+        raise ValueError('A folder with this name already exists.')
+
+@app.get('/api/folders/{scope}')
+def list_folders(scope: str):
+    with Session() as s:
+        kind, project_id = folder_scope(s, scope)
+        return [serialize(row) for row in scoped_folders(s, kind, project_id)]
+
+@app.post('/api/folders/{scope}', status_code=201)
+def create_folder(scope: str, body: FolderNameIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        kind, project_id = folder_scope(s, scope)
+        folder_name_available(s, kind, project_id, body.name)
+        row = Record(kind=kind, project_id=project_id, body={'name': body.name, 'item_ids': []})
+        s.add(row); s.flush()
+        return serialize(row)
+
+@app.patch('/api/folders/{scope}/{folder_id}')
+def rename_folder(scope: str, folder_id: str, body: FolderNameIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        kind, project_id = folder_scope(s, scope)
+        row = folder_by_id(s, kind, project_id, folder_id)
+        folder_name_available(s, kind, project_id, body.name, row.id)
+        row.body = {**row.body, 'name': body.name}
+        return serialize(row)
+
+@app.put('/api/folders/{scope}/items/{item_id}')
+def set_folder_memberships(scope: str, item_id: str, body: FolderMembershipIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        kind, project_id = folder_scope(s, scope)
+        item = get(s, item_id, 'project' if kind == 'character_folder' else 'asset')
+        if kind == 'gallery_folder' and (item.project_id != project_id or item.body.get('role') not in ('source', 'output', 'finished')):
+            raise ValueError('Choose an image from this character’s gallery.')
+        folders = scoped_folders(s, kind, project_id)
+        selected = set(body.folder_ids)
+        current = {folder.id for folder in folders if item_id in folder.body.get('item_ids', [])}
+        if body.expected_folder_ids is not None and set(body.expected_folder_ids) != current:
+            raise HTTPException(409, 'Folder memberships changed. Close and reopen the editor, then try again.')
+        if not selected.issubset({folder.id for folder in folders}):
+            raise ValueError('Choose folders from the same library.')
+        for folder in folders:
+            ids = [member_id for member_id in folder.body.get('item_ids', []) if member_id != item_id]
+            if folder.id in selected: ids.append(item_id)
+            folder.body = {**folder.body, 'item_ids': ids}
+    return {'ok': True}
+
+@app.delete('/api/folders/{scope}/{folder_id}')
+def delete_folder(scope: str, folder_id: str):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        kind, project_id = folder_scope(s, scope)
+        s.delete(folder_by_id(s, kind, project_id, folder_id))
+    return {'ok': True}
+
+@app.post('/api/folders/{scope}/{folder_id}/delete')
+def delete_folder_contents(scope: str, folder_id: str, body: FolderDeleteIn):
+    cleanup_needed = False
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        kind, project_id = folder_scope(s, scope)
+        folder = folder_by_id(s, kind, project_id, folder_id)
+        folders = scoped_folders(s, kind, project_id)
+        members = set(folder.body.get('item_ids', []))
+        shared = members & {item_id for other in folders if other.id != folder.id for item_id in other.body.get('item_ids', [])}
+        deleting, retaining = set(body.delete_item_ids), set(body.retain_item_ids)
+        if (set(body.expected_members) != members or set(body.expected_shared) != shared
+                or deleting & retaining or deleting | retaining != members):
+            raise HTTPException(409, 'The folder contents changed. Review your choices again.')
+        items = [get(s, item_id, 'project' if kind == 'character_folder' else 'asset') for item_id in deleting]
+        if kind == 'character_folder':
+            for item in items:
+                if any(run.body.get('status') in ACTIVE or run.body.get('worker_in_flight') for run in records(s, 'run', item.id)):
+                    raise HTTPException(409, 'Cancel or finish active runs before moving this project to trash.')
+            for item in items:
+                item.body = {**item.body, 'trashed_at': datetime.now(timezone.utc).isoformat()}
+        else:
+            runs = records(s, 'run', project_id)
+            all_assets = records(s, 'asset')
+            all_runs = records(s, 'run')
+            for item in items:
+                if item.project_id != project_id or item.body.get('role') not in ('source', 'output', 'finished'):
+                    raise HTTPException(409, 'An image is no longer available in this gallery. Review your choices again.')
+                path = item.body['path']
+                if any(any(ref.get('id') == item.id or ref.get('path') == path for ref in run.body.get('snapshot', {}).get('references', [])) for run in all_runs):
+                    raise ValueError('This image is used by a saved generation and cannot be deleted.')
+                if any(run.body.get('selected') == item.id and any(child.body.get('parent_run_id') == run.id and (child.body.get('status') in ACTIVE or child.body.get('worker_in_flight')) for child in runs) for run in runs):
+                    raise ValueError('This image is needed by a pending dependent generation.')
+                if any(other.id not in deleting and other.body.get('role') != 'deleted' and other.body.get('path') == path for other in all_assets):
+                    raise ValueError('This image file is used by another asset and cannot be deleted.')
+            for item in items:
+                for run in runs:
+                    if item.id not in run.body.get('outputs', []): continue
+                    remaining = [output for output in run.body['outputs'] if output != item.id]
+                    run.body = {**run.body, 'outputs': remaining,
+                                'preview': run.body.get('preview') if remaining else None,
+                                'selected': None if run.body.get('selected') == item.id else run.body.get('selected')}
+                item.body = {**item.body, 'role': 'deleted', 'folder_cleanup_pending': True}
+                for preview in records(s, 'card_preview', project_id):
+                    if preview.body.get('asset_id') == item.id: s.delete(preview)
+            if items:
+                mark_project_edited(s, project_id)
+                cleanup_needed = True
+        for other in folders:
+            if other.id != folder.id and deleting:
+                other.body = {**other.body, 'item_ids': [item_id for item_id in other.body.get('item_ids', []) if item_id not in deleting]}
+        s.delete(folder)
+    if cleanup_needed:
+        try:
+            cleanup_deleted_folder_assets()
+        except Exception:
+            logging.getLogger(__name__).exception('Could not clean up deleted folder images')
+    return {'ok': True}
+
+def cleanup_deleted_folder_assets():
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        assets = records(s, 'asset')
+        pending = [asset for asset in assets if asset.body.get('role') == 'deleted' and asset.body.get('folder_cleanup_pending')]
+        if not pending: return
+        runs = records(s, 'run')
+        for asset in pending:
+            path = asset.body['path']
+            if any(other.id != asset.id and other.body.get('role') != 'deleted' and other.body.get('path') == path for other in assets):
+                continue
+            if any(any(ref.get('id') == asset.id or ref.get('path') == path for ref in run.body.get('snapshot', {}).get('references', [])) for run in runs):
+                continue
+            try:
+                asset_dir = DATA / 'assets'
+                file_path = asset_dir / path
+                if file_path.resolve().parent != asset_dir.resolve():
+                    logging.getLogger(__name__).warning('Invalid deleted image path %s', path)
+                    continue
+                file_path.unlink(missing_ok=True)
+            except OSError:
+                logging.getLogger(__name__).exception('Could not remove deleted image file %s', path)
+                continue
+            asset.body = {key: value for key, value in asset.body.items() if key != 'folder_cleanup_pending'}
+
 @app.get('/api/projects')
 def projects():
     with Session() as s:
@@ -1417,6 +1578,10 @@ def retry(id: str):
         r=get(s,id,'run')
         if r.body['status'] not in ['failed','cancelled','interrupted']: raise ValueError('Only failed, cancelled, or interrupted runs can be retried')
         if r.body.get('worker_in_flight'): raise ValueError('Wait for the local worker to finish cancelling this run.')
+        if r.body.get('parent_run_id'):
+            parent = get(s, r.body['parent_run_id'], 'run')
+            if parent.body.get('status') == 'completed' and not parent.body.get('selected') and not parent.body.get('outputs'):
+                raise HTTPException(409, 'The parent generation has no remaining results. Create a new pipeline to continue.')
         r.body={**r.body,'status':'waiting' if r.body.get('parent_run_id') else 'queued','message':'Retry queued'}
     return {'ok':True}
 @app.post('/api/runs/{id}/select/{asset_id}')
