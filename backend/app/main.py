@@ -407,6 +407,76 @@ def save_model_preferences(body: ModelPreferencesIn):
         else:
             s.add(Record(id='model_preferences', kind='model_preferences', body=data))
     return {'saved': True}
+def folder_scope(s, scope):
+    if scope == 'characters': return 'character_folder', None
+    get(s, scope, 'project')
+    return 'gallery_folder', scope
+
+def scoped_folders(s, kind, project_id):
+    return [row for row in records(s, kind) if row.project_id == project_id]
+
+def folder_by_id(s, kind, project_id, folder_id):
+    folder = s.get(Record, folder_id)
+    if not folder or folder.kind != kind or folder.project_id != project_id:
+        raise HTTPException(404, 'Folder not found.')
+    return folder
+
+def folder_name_available(s, kind, project_id, name, except_id=None):
+    if any(row.id != except_id and row.body['name'].casefold() == name.casefold() for row in scoped_folders(s, kind, project_id)):
+        raise ValueError('A folder with this name already exists.')
+
+@app.get('/api/folders/{scope}')
+def list_folders(scope: str):
+    with Session() as s:
+        kind, project_id = folder_scope(s, scope)
+        return [serialize(row) for row in scoped_folders(s, kind, project_id)]
+
+@app.post('/api/folders/{scope}', status_code=201)
+def create_folder(scope: str, body: FolderNameIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        kind, project_id = folder_scope(s, scope)
+        folder_name_available(s, kind, project_id, body.name)
+        row = Record(kind=kind, project_id=project_id, body={'name': body.name, 'item_ids': []})
+        s.add(row); s.flush()
+        return serialize(row)
+
+@app.patch('/api/folders/{scope}/{folder_id}')
+def rename_folder(scope: str, folder_id: str, body: FolderNameIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        kind, project_id = folder_scope(s, scope)
+        row = folder_by_id(s, kind, project_id, folder_id)
+        folder_name_available(s, kind, project_id, body.name, row.id)
+        row.body = {**row.body, 'name': body.name}
+        return serialize(row)
+
+@app.put('/api/folders/{scope}/items/{item_id}')
+def set_folder_memberships(scope: str, item_id: str, body: FolderMembershipIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        kind, project_id = folder_scope(s, scope)
+        item = get(s, item_id, 'project' if kind == 'character_folder' else 'asset')
+        if kind == 'gallery_folder' and (item.project_id != project_id or item.body.get('role') not in ('source', 'output', 'finished')):
+            raise ValueError('Choose an image from this character’s gallery.')
+        folders = scoped_folders(s, kind, project_id)
+        selected = set(body.folder_ids)
+        if not selected.issubset({folder.id for folder in folders}):
+            raise ValueError('Choose folders from the same library.')
+        for folder in folders:
+            ids = [member_id for member_id in folder.body.get('item_ids', []) if member_id != item_id]
+            if folder.id in selected: ids.append(item_id)
+            folder.body = {**folder.body, 'item_ids': ids}
+    return {'ok': True}
+
+@app.delete('/api/folders/{scope}/{folder_id}')
+def delete_folder(scope: str, folder_id: str):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        kind, project_id = folder_scope(s, scope)
+        s.delete(folder_by_id(s, kind, project_id, folder_id))
+    return {'ok': True}
+
 @app.get('/api/projects')
 def projects():
     with Session() as s:

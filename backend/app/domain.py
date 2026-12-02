@@ -18,6 +18,25 @@ DEFAULT_INSTRUCTIONS = 'Preserve the identity of the referenced subject across v
 class Strict(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
+class FolderNameIn(Strict):
+    name: str = Field(min_length=1, max_length=120)
+
+    @field_validator('name')
+    @classmethod
+    def normalize_name(cls, value):
+        value = value.strip()
+        if not value: raise ValueError('Folder name cannot be blank.')
+        return value
+
+class FolderMembershipIn(Strict):
+    folder_ids: list[str]
+
+class FolderDeleteIn(Strict):
+    expected_members: list[str]
+    expected_shared: list[str]
+    delete_item_ids: list[str]
+    retain_item_ids: list[str]
+
 class CharacterCoverIn(Strict):
     asset_id: str | None
 

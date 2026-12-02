@@ -42,6 +42,50 @@ def new_project(client):
     return client.post('/api/projects', json={'name': 'Original', 'instructions': 'Keep markings'}).json()['id']
 
 
+def test_folder_scopes_names_memberships_and_safe_deletion(studio):
+    client, session, _ = studio
+    first = new_project(client)
+    second = new_project(client)
+    library = client.post('/api/folders/characters', json={'name': '  Campaign  '})
+    assert library.status_code == 201
+    library_id = library.json()['id']
+    assert library.json()['name'] == 'Campaign'
+    assert client.post('/api/folders/characters', json={'name': 'campaign'}).status_code == 400
+    assert client.post('/api/folders/characters', json={'name': '  '}).status_code == 422
+    other = client.post('/api/folders/characters', json={'name': 'Other'}).json()['id']
+    assert client.patch(f'/api/folders/characters/{other}', json={'name': 'CAMPAIGN'}).status_code == 400
+    gallery = client.post(f'/api/folders/{first}', json={'name': 'Campaign'}).json()['id']
+    second_gallery = client.post(f'/api/folders/{second}', json={'name': 'campaign'}).json()['id']
+    assert client.put(f'/api/folders/characters/items/{first}', json={'folder_ids': [library_id, other]}).status_code == 200
+    folders = client.get('/api/folders/characters').json()
+    assert all(first in folder['item_ids'] for folder in folders)
+    assert client.put(f'/api/folders/characters/items/{first}', json={'folder_ids': [gallery]}).status_code == 400
+    assert client.get('/api/folders/characters').json() == folders
+    assert client.patch(f'/api/folders/characters/{other}', json={'name': ' Second '}).json()['name'] == 'Second'
+    with session.begin() as s:
+        s.add(Record(id='gallery-image', kind='asset', project_id=first, body={'role': 'source', 'name': 'image', 'path': 'image.png'}))
+    assert client.put(f'/api/folders/{first}/items/gallery-image', json={'folder_ids': [gallery]}).status_code == 200
+    assert client.put(f'/api/folders/{first}/items/gallery-image', json={'folder_ids': [second_gallery]}).status_code == 400
+    assert client.put(f'/api/folders/{second}/items/gallery-image', json={'folder_ids': [second_gallery]}).status_code == 400
+    assert client.get(f'/api/folders/{first}').json()[0]['item_ids'] == ['gallery-image']
+    assert client.get(f'/api/folders/{second}').json()[0]['item_ids'] == []
+    duplicate = client.post(f'/api/projects/{first}/duplicate', json={'name': 'Copy', 'include_references': False}).json()['id']
+    assert all(duplicate not in folder['item_ids'] for folder in client.get('/api/folders/characters').json())
+    assert client.delete(f'/api/folders/characters/{library_id}').status_code == 200
+    assert client.get('/api/folders/characters').json()[0]['item_ids'] == [first]
+    assert client.delete(f'/api/projects/{first}').status_code == 200
+    assert client.put(f'/api/folders/characters/items/{first}', json={'folder_ids': []}).status_code == 404
+    assert client.post(f'/api/projects/{first}/restore').status_code == 200
+    assert client.get('/api/folders/characters').json()[0]['item_ids'] == [first]
+    assert client.put(f'/api/folders/characters/items/{first}', json={'folder_ids': []}).status_code == 200
+    assert client.get('/api/folders/characters').json()[0]['item_ids'] == []
+    assert client.get(f'/api/projects/{first}').status_code == 200
+    assert client.delete(f'/api/folders/{second}/{gallery}').status_code == 404
+    assert client.delete(f'/api/folders/{first}/{gallery}').status_code == 200
+    with session() as s:
+        assert s.get(Record, 'gallery-image').body['role'] == 'source'
+
+
 def new_card(client, project, **kwargs):
     return client.post(f'/api/projects/{project}/cards', json={'title': 'Pose', **kwargs}).json()['id']
 
