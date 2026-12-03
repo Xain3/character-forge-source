@@ -33,7 +33,9 @@ describe('card options', () => {
     fireEvent.mouseDown(document.body);
     expect(screen.queryByRole('menu')).toBeNull();
     fireEvent.click(trigger);
-    fireEvent.click(screen.getByRole('menuitem', {name: 'Delete card'}));
+    const deleteAction = screen.getByRole('menuitem', {name: 'Delete card'});
+    expect(deleteAction.classList.contains('menu-danger')).toBe(true);
+    fireEvent.click(deleteAction);
     expect(onDelete).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog').textContent).toContain(
       'Generated images and run history will remain',
