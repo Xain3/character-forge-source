@@ -2309,7 +2309,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   request={api}
                   onContentsChanged={() => refresh(project.id)}
                 >
-                  {(galleryItems, membership) => (
+                  {(galleryItems, membership, _view, reloadFolders) => (
                     <>
                       <div className="toolbar">
                         <div>
@@ -2373,6 +2373,22 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                                     title={a.name}
                                     asset={a}
                                     run={r || assetGenerationRun(a, project.assets, project.runs)}
+                                    onDelete={() => {
+                                      if (
+                                        window.confirm(
+                                          t('workspace.deleteGalleryImageConfirmation', {
+                                            name: a.name,
+                                          }),
+                                        )
+                                      )
+                                        void act(async () => {
+                                          await api(
+                                            '/assets/' + encodeURIComponent(a.id),
+                                            'DELETE',
+                                          );
+                                          await reloadFolders();
+                                        });
+                                    }}
                                   />
                                 </div>
                                 <div className="asset-usage-panel">

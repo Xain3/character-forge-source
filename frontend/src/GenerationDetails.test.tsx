@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {cleanup, fireEvent, render, screen, within} from '@testing-library/react';
+import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {assetGenerationRun, GenerationDetails} from './GenerationDetails';
 import {VersionHistory} from './GenerationControls';
 import {App} from './main';
@@ -166,5 +166,56 @@ describe('saved generation details', () => {
       asset,
       run,
     });
+  });
+  it('confirms gallery deletion, reports a rejected deletion, and refreshes the gallery', async () => {
+    vi.stubGlobal(
+      'EventSource',
+      class {
+        close() {}
+      },
+    );
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    vi.stubGlobal('confirm', confirm);
+    let present = true;
+    let reject = true;
+    const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
+      let data: unknown = [];
+      if (url === '/api/assets/imported' && options?.method === 'DELETE') {
+        if (reject) return {ok: false, json: async () => ({detail: 'Image is in use'})};
+        present = false;
+        data = {ok: true};
+      } else if (url === '/api/settings')
+        data = {instructions: '', comfyui_url: '', openai_model: null};
+      else if (url === '/api/projects') data = [{id: 'p', name: 'Hero'}];
+      else if (url === '/api/projects/p')
+        data = {
+          id: 'p',
+          name: 'Hero',
+          instructions: '',
+          cards: [],
+          runs: [],
+          assets: present
+            ? [{id: 'imported', name: 'Imported', role: 'source', path: 'image.png'}]
+            : [],
+        };
+      return {ok: true, json: async () => data};
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', {name: /Asset gallery/}));
+    const openMenu = () =>
+      fireEvent.click(screen.getByRole('button', {name: 'Generation details for Imported'}));
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Delete image'}));
+    expect(confirm).toHaveBeenCalledWith('Permanently delete Imported? This cannot be undone.');
+    expect(fetchMock.mock.calls.some(([url]) => url === '/api/assets/imported')).toBe(false);
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Delete image'}));
+    expect(await screen.findByText('Image is in use')).toBeTruthy();
+    expect(screen.getByRole('heading', {name: 'Imported'})).toBeTruthy();
+    reject = false;
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Delete image'}));
+    await waitFor(() => expect(screen.queryByRole('heading', {name: 'Imported'})).toBeNull());
   });
 });

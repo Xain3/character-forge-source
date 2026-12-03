@@ -530,6 +530,34 @@ def delete_folder(scope: str, folder_id: str):
         s.delete(folder_by_id(s, kind, project_id, folder_id))
     return {'ok': True}
 
+def delete_gallery_assets(s, project_id, items):
+    deleting = {item.id for item in items}
+    runs = records(s, 'run', project_id)
+    all_assets = records(s, 'asset')
+    all_runs = records(s, 'run')
+    for item in items:
+        if item.project_id != project_id or item.body.get('role') not in ('source', 'output', 'finished'):
+            raise HTTPException(409, 'An image is no longer available in this gallery. Review your choices again.')
+        path = item.body['path']
+        if any(any(ref.get('id') == item.id or ref.get('path') == path for ref in run.body.get('snapshot', {}).get('references', [])) for run in all_runs):
+            raise ValueError('This image is used by a saved generation and cannot be deleted.')
+        if any(run.body.get('selected') == item.id and any(child.body.get('parent_run_id') == run.id and (child.body.get('status') in ACTIVE or child.body.get('worker_in_flight')) for child in runs) for run in runs):
+            raise ValueError('This image is needed by a pending dependent generation.')
+        if any(other.id not in deleting and other.body.get('role') != 'deleted' and other.body.get('path') == path for other in all_assets):
+            raise ValueError('This image file is used by another asset and cannot be deleted.')
+    for item in items:
+        for run in runs:
+            if item.id not in run.body.get('outputs', []): continue
+            remaining = [output for output in run.body['outputs'] if output != item.id]
+            run.body = {**run.body, 'outputs': remaining,
+                        'preview': run.body.get('preview') if remaining else None,
+                        'selected': None if run.body.get('selected') == item.id else run.body.get('selected')}
+        item.body = {**item.body, 'role': 'deleted', 'folder_cleanup_pending': True}
+        for preview in records(s, 'card_preview', project_id):
+            if preview.body.get('asset_id') == item.id: s.delete(preview)
+    if items:
+        mark_project_edited(s, project_id)
+
 @app.post('/api/folders/{scope}/{folder_id}/delete')
 def delete_folder_contents(scope: str, folder_id: str, body: FolderDeleteIn):
     cleanup_needed = False
@@ -552,32 +580,8 @@ def delete_folder_contents(scope: str, folder_id: str, body: FolderDeleteIn):
             for item in items:
                 item.body = {**item.body, 'trashed_at': datetime.now(timezone.utc).isoformat()}
         else:
-            runs = records(s, 'run', project_id)
-            all_assets = records(s, 'asset')
-            all_runs = records(s, 'run')
-            for item in items:
-                if item.project_id != project_id or item.body.get('role') not in ('source', 'output', 'finished'):
-                    raise HTTPException(409, 'An image is no longer available in this gallery. Review your choices again.')
-                path = item.body['path']
-                if any(any(ref.get('id') == item.id or ref.get('path') == path for ref in run.body.get('snapshot', {}).get('references', [])) for run in all_runs):
-                    raise ValueError('This image is used by a saved generation and cannot be deleted.')
-                if any(run.body.get('selected') == item.id and any(child.body.get('parent_run_id') == run.id and (child.body.get('status') in ACTIVE or child.body.get('worker_in_flight')) for child in runs) for run in runs):
-                    raise ValueError('This image is needed by a pending dependent generation.')
-                if any(other.id not in deleting and other.body.get('role') != 'deleted' and other.body.get('path') == path for other in all_assets):
-                    raise ValueError('This image file is used by another asset and cannot be deleted.')
-            for item in items:
-                for run in runs:
-                    if item.id not in run.body.get('outputs', []): continue
-                    remaining = [output for output in run.body['outputs'] if output != item.id]
-                    run.body = {**run.body, 'outputs': remaining,
-                                'preview': run.body.get('preview') if remaining else None,
-                                'selected': None if run.body.get('selected') == item.id else run.body.get('selected')}
-                item.body = {**item.body, 'role': 'deleted', 'folder_cleanup_pending': True}
-                for preview in records(s, 'card_preview', project_id):
-                    if preview.body.get('asset_id') == item.id: s.delete(preview)
-            if items:
-                mark_project_edited(s, project_id)
-                cleanup_needed = True
+            delete_gallery_assets(s, project_id, items)
+            cleanup_needed = bool(items)
         for other in folders:
             if other.id != folder.id and deleting:
                 other.body = {**other.body, 'item_ids': [item_id for item_id in other.body.get('item_ids', []) if item_id not in deleting]}
@@ -1582,23 +1586,16 @@ def delete_output(id: str):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         asset = get(s, id, 'asset')
-        if asset.body['role'] != 'output': raise ValueError('Only generated images can be deleted here.')
-        runs = records(s, 'run', asset.project_id)
-        if any(any(ref.get('id') == id for ref in run.body.get('snapshot', {}).get('references', [])) for run in runs):
-            raise ValueError('This image is used by a saved generation and cannot be deleted.')
-        for run in runs:
-            if id not in run.body.get('outputs', []): continue
-            if run.body.get('selected') == id and any(child.body.get('parent_run_id') == run.id and child.body['status'] in ['waiting', 'blocked'] for child in runs):
-                raise ValueError('This image is needed by a pending dependent generation.')
-            remaining = [output for output in run.body['outputs'] if output != id]
-            run.body = {**run.body, 'outputs': remaining,
-                        'preview': run.body.get('preview') if remaining else None,
-                        'selected': None if run.body.get('selected') == id else run.body.get('selected')}
-        (DATA / 'assets' / asset.body['path']).unlink()
-        asset.body = {**asset.body, 'role': 'deleted'}
-        for main in records(s, 'card_preview', asset.project_id):
-            if main.body['asset_id'] == id: s.delete(main)
-        mark_project_edited(s, asset.project_id)
+        if asset.body.get('role') not in ('source', 'output', 'finished'):
+            raise ValueError('Only gallery images can be deleted here.')
+        delete_gallery_assets(s, asset.project_id, [asset])
+        for folder in scoped_folders(s, 'gallery_folder', asset.project_id):
+            if id in folder.body.get('item_ids', []):
+                folder.body = {**folder.body, 'item_ids': [item_id for item_id in folder.body['item_ids'] if item_id != id]}
+    try:
+        cleanup_deleted_folder_assets()
+    except Exception:
+        logging.getLogger(__name__).exception('Could not clean up deleted gallery image')
     return {'ok': True}
 @app.post('/api/projects/{id}/runs', status_code=201)
 def run(id: str, body: RunIn):
