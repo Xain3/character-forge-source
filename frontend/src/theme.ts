@@ -1,4 +1,6 @@
+export type ThemeMode = 'system' | 'dark' | 'light';
 export type Theme = {
+  mode: ThemeMode;
   bodyFont: string;
   headingFont: string;
   accent: string;
@@ -7,7 +9,9 @@ export type Theme = {
 };
 
 export const themeStorageKey = 'character-forge:theme';
+export const themeChangeEvent = 'character-forge:theme-change';
 export const emptyTheme: Theme = {
+  mode: 'system',
   bodyFont: '',
   headingFont: '',
   accent: '',
@@ -16,18 +20,21 @@ export const emptyTheme: Theme = {
 };
 const styleId = 'character-forge-theme';
 const customStyleId = 'character-forge-custom-theme';
+let stopFollowingSystem: (() => void) | undefined;
 
 export function readTheme(): Theme {
   try {
     const parsed: unknown = JSON.parse(window.localStorage.getItem(themeStorageKey) || 'null');
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {...emptyTheme};
     const values = parsed as Record<string, unknown>;
-    return Object.fromEntries(
-      Object.keys(emptyTheme).map((key) => [
-        key,
-        typeof values[key] === 'string' ? values[key] : '',
-      ]),
-    ) as Theme;
+    return {
+      mode: values.mode === 'light' || values.mode === 'dark' ? values.mode : 'system',
+      bodyFont: typeof values.bodyFont === 'string' ? values.bodyFont : '',
+      headingFont: typeof values.headingFont === 'string' ? values.headingFont : '',
+      accent: typeof values.accent === 'string' ? values.accent : '',
+      buttonRadius: typeof values.buttonRadius === 'string' ? values.buttonRadius : '',
+      css: typeof values.css === 'string' ? values.css : '',
+    };
   } catch {
     return {...emptyTheme};
   }
@@ -51,6 +58,23 @@ export function validTheme(theme: Theme): boolean {
 }
 
 export function applyTheme(theme: Theme) {
+  stopFollowingSystem?.();
+  stopFollowingSystem = undefined;
+  if (theme.mode === 'system') {
+    if (typeof window.matchMedia === 'function') {
+      const preference = window.matchMedia('(prefers-color-scheme: dark)');
+      const updateMode = () => {
+        document.documentElement.dataset.theme = preference.matches ? 'dark' : 'light';
+      };
+      updateMode();
+      preference.addEventListener('change', updateMode);
+      stopFollowingSystem = () => preference.removeEventListener('change', updateMode);
+    } else {
+      document.documentElement.dataset.theme = 'dark';
+    }
+  } else {
+    document.documentElement.dataset.theme = theme.mode;
+  }
   let element = document.getElementById(styleId) as HTMLStyleElement | null;
   if (!element) {
     element = document.createElement('style');
@@ -86,6 +110,7 @@ export function saveTheme(theme: Theme) {
   if (!validTheme(theme)) throw new Error('Invalid theme');
   window.localStorage.setItem(themeStorageKey, JSON.stringify(theme));
   applyTheme(theme);
+  window.dispatchEvent(new Event(themeChangeEvent));
 }
 
 export function initializeTheme() {

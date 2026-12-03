@@ -16,7 +16,7 @@ The palette and semantic colors are defined in [palette.css](../frontend/src/pal
 
 ## Theming
 
-Studio settings includes Appearance controls for body and heading font stacks, accent color and button radius, plus an advanced CSS editor. Select **Apply appearance** to save and apply the theme immediately in this browser; **Reset appearance** restores the default. Appearance is independent of the studio settings save button. The current appearance remains the default when fields are blank.
+The workspace header has an icon button beside the settings button that cycles between System, Light and Dark. System is the default and follows the device's color scheme as it changes. Studio settings also provides these modes, controls for body and heading font stacks, accent color and button radius, plus an advanced CSS editor. Select **Apply appearance** to save custom styling; **Reset appearance** restores System and clears customizations. Appearance is independent of the studio settings save button. Switching modes from either control preserves customizations, including advanced CSS.
 
 ```text
 Theme
@@ -29,13 +29,13 @@ Theme
 
 | Theme group | Parameters | Current implementation |
 | --- | --- | --- |
-| Colors | Semantic `--color-*` roles, including surfaces, text, borders and statuses. | The accent control also sets accent hover, muted accent, focus and selected borders. Advanced CSS can override any role independently, including `--color-on-accent` for contrast. |
+| Colors | Semantic `--color-*` roles, including surfaces, text, borders and statuses. | System selects the device's dark or light preference; [light-theme.css](../frontend/src/light-theme.css) supplies light values. The accent control also sets accent hover, muted accent, focus and selected borders. Advanced CSS can override any role independently, including `--color-on-accent` for contrast. |
 | Typography | Body, heading, display and code font stacks; base and control sizes and body line height. | Shared tokens are in [theme.css](../frontend/src/theme.css); other text styles can be overridden by selectors. |
 | Geometry | Button, input, card and dialog radii and button padding. | Shared tokens cover common components; other dimensions and spacing can be overridden by selectors. |
 | Effects and states | Dialog and menu shadows, focus, hover, disabled states and motion. | Dialog and menu appearance have shared tokens; other effects and states can be overridden by selectors. |
 | Component overrides | Styles for buttons, inputs, cards, tabs, menus and dialogs. | Advanced CSS is appended after the application styles; normal CSS specificity still applies. |
 
-Examples of the shared CSS tokens and their defaults:
+Examples of the shared CSS tokens and their dark-mode defaults:
 
 ```css
 :root {
@@ -62,7 +62,7 @@ Examples of the shared CSS tokens and their defaults:
 
 The global button rules consume `--button-background`, `--button-text`, padding and radius. Split buttons retain square inner corners and use the shared radius on their outside edges. Cards and their image corners share `--radius-card`; floating menus share the menu tokens. Advanced CSS can override tokens or target selectors and states directly. For example, `:root { --radius-card: 4px; }` changes card corners, while `.primary:hover { filter: brightness(1.05); }` customizes a state. Rules apply document-wide, including portal-rendered dialogs.
 
-Font-family tokens select fonts but do not load them: use installed fonts or define a font with `@font-face` in advanced CSS, and include fallbacks. The bundled Google Fonts import loads only the default fonts. Custom CSS is applied as written, so theme authors should check alternate fonts for overflow, contrast, keyboard focus, reduced motion and responsive states. CSS custom properties cannot be substituted into media-query conditions; use media queries directly in advanced CSS when needed. Theme persistence and application are implemented in [theme.ts](../frontend/src/theme.ts), and the editor in [ThemeSettings.tsx](../frontend/src/ThemeSettings.tsx).
+Font-family tokens select fonts but do not load them: use installed fonts or define a font with `@font-face` in advanced CSS, and include fallbacks. The bundled Google Fonts import loads only the default fonts. Custom CSS is applied as written, so theme authors should check alternate fonts for overflow, contrast, keyboard focus, reduced motion and responsive states. CSS custom properties cannot be substituted into media-query conditions; use media queries directly in advanced CSS when needed. Theme persistence and application are implemented in [theme.ts](../frontend/src/theme.ts), and the editor in [ThemeSettings.tsx](../frontend/src/ThemeSettings.tsx). The header icon cycles System, Light and Dark, while [ThemeModeSelector](../frontend/src/ThemeModeSelector.tsx) remains available for selection controls elsewhere.
 
 ## Visual foundations
 
@@ -128,13 +128,13 @@ The code contains accessibility practices such as labels for icon buttons, `:foc
 
 | Area | Components | Responsibility |
 | --- | --- | --- |
-| Shell and character navigation | [App](../frontend/src/main.tsx), [CharacterLibrary](../frontend/src/CharacterLibrary.tsx), [FolderBrowser](../frontend/src/FolderBrowser.tsx) | Header, sidebar, character navigation, references, workspace tabs and folder filtering/membership. |
+| Shell and character navigation | [App](../frontend/src/main.tsx), [ThemeModeButton](../frontend/src/ThemeModeButton.tsx), [CharacterLibrary](../frontend/src/CharacterLibrary.tsx), [FolderBrowser](../frontend/src/FolderBrowser.tsx) | Header, quick theme switching, sidebar, character navigation, references, workspace tabs and folder filtering/membership. |
 | Generation board | [GenerationControls, VersionHistory and PromptPreview](../frontend/src/GenerationControls.tsx), [RunAllButton](../frontend/src/RunAllButton.tsx), [CardOptions](../frontend/src/CardOptions.tsx), [SelectedCardActions](../frontend/src/SelectedCardActions.tsx), [ArchivedCards](../frontend/src/ArchivedCards.tsx) | Run and edit cards, inspect versions and prompts, perform card and bulk actions, restore archived cards. |
 | Card settings | [SizeControl](../frontend/src/SizeControl.tsx), [CardModelInfo](../frontend/src/CardModelInfo.tsx), [CardAvailabilityNotice](../frontend/src/CardAvailabilityNotice.tsx), [SavedCardSettings](../frontend/src/SavedCardSettings.tsx) | Model information, availability, parameters and reusable settings editing. |
 | Card libraries | [SavedCards](../frontend/src/CardLibraries.tsx), [SavedCardEditor and SavedIndicators](../frontend/src/SavedCardEditor.tsx), [LayoutTemplates](../frontend/src/LayoutTemplates.tsx), [PrimitivePresets](../frontend/src/PrimitivePresets.tsx), [PresetUpdate](../frontend/src/PresetUpdate.tsx) | Save, reuse and edit card definitions, templates and generation presets. |
 | Assets and provenance | [ImageViewer](../frontend/src/ImageViewer.tsx), [GenerationDetails](../frontend/src/GenerationDetails.tsx), [AssetUsage](../frontend/src/AssetUsage.tsx) | View and manage images, inspect prompts/metadata and show use as input or result. |
 | Export | [ImageExport and CardExportOptionsDialog](../frontend/src/ImageExport.tsx), [ProjectExport and ProjectExportDialog](../frontend/src/ProjectExport.tsx) | Download individual images or project assets and configure export options. |
-| Studio settings | [ModelManager](../frontend/src/ModelManager.tsx), [LanguageSettings](../frontend/src/LanguageSettings.tsx), [DeveloperToolsDialog](../frontend/src/DeveloperToolsDialog.tsx), [DeveloperSamples](../frontend/src/DeveloperSamples.tsx) | Model preferences, language and developer tools. Workflow and token editors also live in [main.tsx](../frontend/src/main.tsx). |
+| Studio settings | [ModelManager](../frontend/src/ModelManager.tsx), [LanguageSettings](../frontend/src/LanguageSettings.tsx), [ThemeSettings](../frontend/src/ThemeSettings.tsx), [DeveloperToolsDialog](../frontend/src/DeveloperToolsDialog.tsx), [DeveloperSamples](../frontend/src/DeveloperSamples.tsx) | Model preferences, language, detailed appearance customization and developer tools. Workflow and token editors also live in [main.tsx](../frontend/src/main.tsx). |
 
 ## Layout and responsive behavior
 

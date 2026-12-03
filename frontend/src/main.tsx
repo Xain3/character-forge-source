@@ -43,6 +43,7 @@ import {CardAvailabilityNotice} from './CardAvailabilityNotice';
 import {cardContent, type SavedCopy, type SavedLink} from './savedCards';
 import {LanguageSettings} from './LanguageSettings';
 import {ThemeSettings} from './ThemeSettings';
+import {ThemeModeButton} from './ThemeModeButton';
 import {initializeTheme} from './theme';
 import diagnosticsI18n from './diagnosticsI18n';
 import {
@@ -71,6 +72,7 @@ import {DeveloperSamples} from './DeveloperSamples';
 import {DeveloperToolsDialog} from './DeveloperToolsDialog';
 import {retainCards, selectAllCards, selectCard, selectionState} from './cardSelection';
 import './style.css';
+import './light-theme.css';
 import './home-sidebar.css';
 import './button-interactions.css';
 import './studio-settings.css';
@@ -1373,6 +1375,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               </option>
             ))}
           </select>
+          <ThemeModeButton onError={() => setError(new InterfaceError('themeSettings.failed'))} />
           <button
             className="icon"
             aria-label={t('workspace.settings')}
