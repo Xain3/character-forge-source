@@ -259,7 +259,7 @@ describe('character workspace', () => {
       .mockReturnValue(true);
     render(<App developerMode />);
     await screen.findByRole('heading', {name: 'Sample'});
-    fireEvent.click(screen.getByRole('button', {name: 'Layout templates'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Card sets'}));
     fireEvent.click(await screen.findByRole('button', {name: 'New blank draft'}));
     fireEvent.change(screen.getByLabelText('Draft name'), {target: {value: 'Unsaved'}});
     fireEvent.click(screen.getByRole('button', {name: 'Open developer tools'}));
@@ -831,12 +831,12 @@ describe('character workspace', () => {
     );
     const view = render(<App />);
     await screen.findByRole('heading', {name: 'Thalia'});
-    fireEvent.click(screen.getByRole('button', {name: 'Layout templates'}));
-    const list = await screen.findByRole('navigation', {name: 'Available templates'});
+    fireEvent.click(screen.getByRole('button', {name: 'Card sets'}));
+    const list = await screen.findByRole('navigation', {name: 'Available card sets'});
     expect(list).not.toHaveClass('count-below');
     fireEvent.click(screen.getByRole('button', {name: 'Settings'}));
     const dialog = screen.getByRole('dialog', {name: 'Studio settings'});
-    fireEvent.change(within(dialog).getByLabelText('Template card count position'), {
+    fireEvent.change(within(dialog).getByLabelText('Card count position in sets'), {
       target: {value: 'below'},
     });
     fireEvent.submit(dialog.querySelector('form')!);
@@ -845,19 +845,19 @@ describe('character workspace', () => {
     view.unmount();
     render(<App />);
     await screen.findByRole('heading', {name: 'Thalia'});
-    fireEvent.click(screen.getByRole('button', {name: 'Layout templates'}));
-    expect(await screen.findByRole('navigation', {name: 'Available templates'})).toHaveClass(
+    fireEvent.click(screen.getByRole('button', {name: 'Card sets'}));
+    expect(await screen.findByRole('navigation', {name: 'Available card sets'})).toHaveClass(
       'count-below',
     );
     fireEvent.click(screen.getByRole('button', {name: 'Settings'}));
     const reopened = screen.getByRole('dialog', {name: 'Studio settings'});
-    expect(within(reopened).getByLabelText('Template card count position')).toHaveValue('below');
-    fireEvent.change(within(reopened).getByLabelText('Template card count position'), {
+    expect(within(reopened).getByLabelText('Card count position in sets')).toHaveValue('below');
+    fireEvent.change(within(reopened).getByLabelText('Card count position in sets'), {
       target: {value: 'right'},
     });
     fireEvent.submit(reopened.querySelector('form')!);
     await waitFor(() =>
-      expect(screen.getByRole('navigation', {name: 'Available templates'})).not.toHaveClass(
+      expect(screen.getByRole('navigation', {name: 'Available card sets'})).not.toHaveClass(
         'count-below',
       ),
     );
@@ -1478,9 +1478,9 @@ describe('character workspace', () => {
     await screen.findByRole('heading', {name: 'Thalia'});
     fireEvent.click(screen.getByLabelText('Select Pose'));
     fireEvent.click(screen.getByRole('button', {name: 'Selected card actions'}));
-    fireEvent.click(screen.getByRole('menuitem', {name: 'Save cards as new template'}));
-    fireEvent.change(screen.getByLabelText('Template name'), {target: {value: 'My cards'}});
-    fireEvent.click(screen.getByRole('button', {name: 'Save template'}));
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Save cards as new card set'}));
+    fireEvent.change(screen.getByLabelText('Card set name'), {target: {value: 'My cards'}});
+    fireEvent.click(screen.getByRole('button', {name: 'Save card set'}));
     await waitFor(() =>
       expect(
         requests.find(
@@ -1489,17 +1489,17 @@ describe('character workspace', () => {
       ).toEqual({name: 'My cards', card_ids: ['a'], parent_policy: 'require_selected'}),
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    fireEvent.click(screen.getByRole('button', {name: 'Layout templates'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Card sets'}));
     expect(await screen.findByRole('button', {name: 'Basic (8 cards)'})).toBeTruthy();
     expect(screen.queryByLabelText('Save current cards as a layout template')).toBeNull();
     fireEvent.click(screen.getByRole('button', {name: 'My cards (1 card)'}));
     await screen.findByText('Pose prompt');
     await waitFor(() =>
       expect(
-        screen.getByRole('button', {name: 'Select template cards for character'}),
+        screen.getByRole('button', {name: 'Select cards from set for character'}),
       ).toBeEnabled(),
     );
-    fireEvent.click(screen.getByRole('button', {name: 'Select template cards for character'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Select cards from set for character'}));
     fireEvent.click(screen.getByRole('button', {name: 'Add to character'}));
     await screen.findByRole('heading', {name: 'Copied pose'});
     expect(
@@ -1549,7 +1549,7 @@ describe('character workspace', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     render(<App />);
     await screen.findByRole('heading', {name: 'Thalia'});
-    fireEvent.click(screen.getByRole('button', {name: 'Layout templates'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Card sets'}));
     fireEvent.click(await screen.findByRole('button', {name: 'New blank draft'}));
     fireEvent.change(screen.getByLabelText('Draft name'), {target: {value: 'Unsaved'}});
     fireEvent.click(screen.getByRole('button', {name: 'Saved cards'}));
@@ -1614,7 +1614,7 @@ describe('character workspace', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     render(<App />);
     await screen.findByRole('heading', {name: 'Thalia'});
-    fireEvent.click(screen.getByRole('button', {name: 'Layout templates'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Card sets'}));
     fireEvent.click(await screen.findByRole('button', {name: 'New blank draft'}));
     fireEvent.change(screen.getByLabelText('Draft name'), {target: {value: 'Unsaved'}});
     projectExists = false;
@@ -1705,7 +1705,7 @@ describe('character workspace', () => {
     );
     render(<App />);
     await screen.findByRole('heading', {name: 'Thalia'});
-    fireEvent.click(screen.getByRole('button', {name: 'Layout templates'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Card sets'}));
     fireEvent.click(await screen.findByRole('button', {name: 'Copy Basic to draft'}));
     const modelSelect = screen.getByLabelText('OpenAI model override');
     expect(within(modelSelect).getByRole('option', {name: 'Active model'})).toBeTruthy();
@@ -1878,7 +1878,7 @@ describe('character workspace', () => {
     render(<App />);
     await screen.findByRole('heading', {name: 'Thalia'});
     fireEvent.click(screen.getByRole('button', {name: 'Saved cards'}));
-    fireEvent.click(screen.getByRole('button', {name: 'Add from template'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Add from card set'}));
     fireEvent.click(await screen.findByLabelText('Select First'));
     fireEvent.click(screen.getByLabelText('Select Second'));
     expect(screen.getByText('2 cards selected')).toBeInTheDocument();
