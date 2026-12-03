@@ -590,10 +590,12 @@ def test_membership_change_during_delete_review_makes_review_stale(studio, monke
     trash = [row['id'] for row in client.get('/api/projects/trash').json()]
     if codes[0] == 200:
         assert trash == [first]
+        assert client.get(f'/api/projects/{second}').status_code == 200
         assert all(first not in f['item_ids'] for f in client.get('/api/folders/characters').json())
     else:
         assert codes == [409, 200] and trash == []
         assert client.get(f'/api/projects/{first}').status_code == 200
+        assert client.get(f'/api/projects/{second}').status_code == 200
 
 
 def test_character_folder_deletion_racing_with_run_submission_never_trashes_active_character(studio):
