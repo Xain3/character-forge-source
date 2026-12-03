@@ -4,7 +4,6 @@
 .selected-actions-trigger{height:100%;margin-left:-1px;padding:9px;border-top-left-radius:0;border-bottom-left-radius:0}
 .selected-actions-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:10;min-width:170px;padding:5px;background:var(--menu-background);border:1px solid var(--menu-border);border-radius:var(--menu-radius);box-shadow:var(--menu-shadow)}
 .selected-actions-menu button{display:flex;width:100%;justify-content:flex-start;background:transparent;border:0;text-align:left}
-.selected-actions-menu .selected-actions-delete{color:var(--color-danger)}
 .card-tags{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
 .card-tag{display:inline-flex;align-items:center;gap:3px;max-width:100%;padding:3px 4px 3px 8px;border:1px solid var(--color-border-selected);border-radius:5px;color:var(--color-accent-muted);font-size:.7rem;overflow-wrap:anywhere}
 .card-tag button{padding:2px;border:0;background:transparent;color:inherit}

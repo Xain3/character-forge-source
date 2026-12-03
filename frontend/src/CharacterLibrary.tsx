@@ -1,9 +1,10 @@
 import React, {useEffect, useId, useImperativeHandle, useRef, useState} from 'react';
-import {MoreHorizontal, X} from './icons';
+import {MoreHorizontal, Trash2, X} from './icons';
 import {useTranslation} from 'react-i18next';
 import {formatNumber, interfaceError} from './i18n';
 import {SavedIndicators} from './SavedCardEditor';
 import './character-library.css';
+import './menu.css';
 
 export type CharacterSummary = {
   id: string;
@@ -263,9 +264,11 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
     const trashButton = (
       <button
         ref={trashRef}
-        className={full ? 'secondary' : 'trash-link'}
+        type="button"
+        className="trash-link"
         onClick={(event) => void openTrash(event.currentTarget)}
       >
+        <Trash2 size={17} />
         <span>{t('workspace.trash')}</span>
       </button>
     );
@@ -279,7 +282,6 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                 <p className="muted">{t('workspace.library.description')}</p>
               </div>
               <div className="library-heading-actions">
-                {showTrash && trashButton}
                 <button className="primary" onClick={onCreate}>
                   {t('workspace.newCharacter')}
                 </button>
@@ -298,13 +300,16 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                   <option value="name">{t('workspace.library.name')}</option>
                 </select>
               </label>
-              <div className="actions" role="group" aria-label={t('workspace.library.view')}>
-                <button aria-pressed={view === 'grid'} onClick={() => setView('grid')}>
-                  {t('workspace.library.grid')}
-                </button>
-                <button aria-pressed={view === 'list'} onClick={() => setView('list')}>
-                  {t('workspace.library.list')}
-                </button>
+              <div className="library-view-controls">
+                <div className="actions" role="group" aria-label={t('workspace.library.view')}>
+                  <button aria-pressed={view === 'grid'} onClick={() => setView('grid')}>
+                    {t('workspace.library.grid')}
+                  </button>
+                  <button aria-pressed={view === 'list'} onClick={() => setView('list')}>
+                    {t('workspace.library.list')}
+                  </button>
+                </div>
+                {showTrash && <div className="library-trash-control">{trashButton}</div>}
               </div>
             </div>
             {loading ? (
@@ -438,7 +443,7 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                         }
                       }}
                     >
-                      {(['rename', 'duplicate', 'createFrom', 'delete'] as const).map((action) => (
+                      {(['rename', 'duplicate', 'createFrom'] as const).map((action) => (
                         <button
                           type="button"
                           role="menuitem"
@@ -464,6 +469,14 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                         title={t('workspace.characterVariantUnavailable')}
                       >
                         {t('workspace.characterActions.variant')}
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="menu-danger"
+                        onClick={() => showAction('delete', character)}
+                      >
+                        {t('workspace.characterActions.delete')}
                       </button>
                     </div>
                   )}

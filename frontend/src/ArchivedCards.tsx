@@ -1,6 +1,7 @@
 import React, {useEffect, useRef} from 'react';
 import {ChevronDown, RefreshCw} from './icons';
 import {useTranslation} from 'react-i18next';
+import './menu.css';
 
 type ArchivedCard = {
   id: string;
@@ -123,7 +124,7 @@ export function ArchivedCards({
                       <button
                         type="button"
                         role="menuitem"
-                        className="danger"
+                        className="menu-danger"
                         disabled={busy}
                         onClick={(event) => {
                           closeMenu(event);
