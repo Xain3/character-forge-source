@@ -42,6 +42,8 @@ import {CardModelInfo} from './CardModelInfo';
 import {CardAvailabilityNotice} from './CardAvailabilityNotice';
 import {cardContent, type SavedCopy, type SavedLink} from './savedCards';
 import {LanguageSettings} from './LanguageSettings';
+import {ThemeSettings} from './ThemeSettings';
+import {initializeTheme} from './theme';
 import diagnosticsI18n from './diagnosticsI18n';
 import {
   cardMainImage,
@@ -74,6 +76,8 @@ import './button-interactions.css';
 import './studio-settings.css';
 import './generation-cards.css';
 import './workspace-toolbar.css';
+
+initializeTheme();
 
 type Card = SavedLink & {
   id: string;
@@ -3266,6 +3270,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 <div className="studio-settings-grid">
                   <div className="studio-settings-column">
                     <LanguageSettings onError={setError} />
+                    <ThemeSettings />
                     <section className="settings-info">
                       <label>
                         {t('workspace.onStartup')}

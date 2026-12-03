@@ -48,6 +48,23 @@
     "unsupportedConfiguredInterface": "Unsupported configured interface language: {{language}}",
     "changeFailed": "Could not change the language setting."
   },
+  "themeSettings": {
+    "heading": "Appearance",
+    "help": "Changes apply when you select Apply and are stored in this browser. Leave fields blank to use the default. Appearance is saved separately from studio settings.",
+    "bodyFont": "Body font stack",
+    "headingFont": "Heading font stack",
+    "accent": "Accent color",
+    "buttonRadius": "Button corner radius",
+    "advanced": "Advanced styles",
+    "cssHelp": "Use CSS to customize theme tokens and individual components. Fonts must be available locally or loaded by your CSS.",
+    "css": "Theme CSS",
+    "apply": "Apply appearance",
+    "reset": "Reset appearance",
+    "invalid": "Enter valid font stacks, a CSS color and a CSS border radius.",
+    "failed": "Could not save appearance in this browser.",
+    "saved": "Appearance applied.",
+    "resetDone": "Default appearance restored."
+  },
   "errors": {
     "requestFailed": "Request failed",
     "invalidParameters": "Additional parameters must be valid JSON.",
