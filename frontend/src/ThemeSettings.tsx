@@ -36,13 +36,10 @@ export function ThemeSettings() {
       <p>{t('themeSettings.help')}</p>
       <label>
         {t('themeSettings.mode')}
-        <select
-          value={draft.mode}
-          onChange={(event) => update('mode', event.target.value)}
-        >
-          <option value="system">System</option>
-          <option value="dark">Dark</option>
-          <option value="light">Light</option>
+        <select value={draft.mode} onChange={(event) => update('mode', event.target.value)}>
+          <option value="system">{t('themeSettings.system')}</option>
+          <option value="dark">{t('themeSettings.dark')}</option>
+          <option value="light">{t('themeSettings.light')}</option>
         </select>
       </label>
       <label>

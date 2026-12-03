@@ -56,72 +56,94 @@ describe('appearance settings', () => {
     expect(JSON.parse(localStorage.getItem(themeStorageKey)!).css).toBe('');
   });
 
- it('persists light and dark modes while preserving customizations',()=>{
-  render(<ThemeSettings/>);
-  fireEvent.change(screen.getByLabelText('Body font stack'),{target:{value:'Georgia, serif'}});
-  fireEvent.change(screen.getByLabelText('Color mode'),{target:{value:'light'}});
-  fireEvent.click(screen.getByRole('button',{name:'Apply appearance'}));
-  expect(document.documentElement).toHaveAttribute('data-theme','light');
-  expect(JSON.parse(localStorage.getItem(themeStorageKey)!)).toMatchObject({mode:'light',bodyFont:'Georgia, serif'});
-  document.documentElement.removeAttribute('data-theme');
-  initializeTheme();
-  expect(document.documentElement).toHaveAttribute('data-theme','light');
-  fireEvent.change(screen.getByLabelText('Color mode'),{target:{value:'dark'}});
-  fireEvent.click(screen.getByRole('button',{name:'Apply appearance'}));
-  expect(document.documentElement).toHaveAttribute('data-theme','dark');
-  expect(JSON.parse(localStorage.getItem(themeStorageKey)!)).toMatchObject({mode:'dark',bodyFont:'Georgia, serif'});
-  fireEvent.click(screen.getByRole('button',{name:'Reset appearance'}));
-  expect(screen.getByLabelText('Color mode')).toHaveValue('system');
-  expect(screen.getByLabelText('Body font stack')).toHaveValue('');
- });
+  it('persists light and dark modes while preserving customizations', () => {
+    render(<ThemeSettings />);
+    fireEvent.change(screen.getByLabelText('Body font stack'), {target: {value: 'Georgia, serif'}});
+    fireEvent.change(screen.getByLabelText('Color mode'), {target: {value: 'light'}});
+    fireEvent.click(screen.getByRole('button', {name: 'Apply appearance'}));
+    expect(document.documentElement).toHaveAttribute('data-theme', 'light');
+    expect(JSON.parse(localStorage.getItem(themeStorageKey)!)).toMatchObject({
+      mode: 'light',
+      bodyFont: 'Georgia, serif',
+    });
+    document.documentElement.removeAttribute('data-theme');
+    initializeTheme();
+    expect(document.documentElement).toHaveAttribute('data-theme', 'light');
+    fireEvent.change(screen.getByLabelText('Color mode'), {target: {value: 'dark'}});
+    fireEvent.click(screen.getByRole('button', {name: 'Apply appearance'}));
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+    expect(JSON.parse(localStorage.getItem(themeStorageKey)!)).toMatchObject({
+      mode: 'dark',
+      bodyFont: 'Georgia, serif',
+    });
+    fireEvent.click(screen.getByRole('button', {name: 'Reset appearance'}));
+    expect(screen.getByLabelText('Color mode')).toHaveValue('system');
+    expect(screen.getByLabelText('Body font stack')).toHaveValue('');
+  });
 
- it('keeps existing saved themes and defaults missing or invalid modes to system',()=>{
-  localStorage.setItem(themeStorageKey,JSON.stringify({bodyFont:'Georgia, serif',css:':root { --radius-card: 5px; }'}));
-  initializeTheme();
-  render(<ThemeSettings/>);
-  expect(screen.getByLabelText('Color mode')).toHaveValue('system');
-  expect(screen.getByLabelText('Body font stack')).toHaveValue('Georgia, serif');
-  expect(document.getElementById('character-forge-custom-theme')).toHaveTextContent('--radius-card: 5px');
-  localStorage.setItem(themeStorageKey,JSON.stringify({mode:'unknown'}));
-  initializeTheme();
-  expect(document.documentElement).toHaveAttribute('data-theme','dark');
- });
+  it('keeps existing saved themes and defaults missing or invalid modes to system', () => {
+    localStorage.setItem(
+      themeStorageKey,
+      JSON.stringify({bodyFont: 'Georgia, serif', css: ':root { --radius-card: 5px; }'}),
+    );
+    initializeTheme();
+    render(<ThemeSettings />);
+    expect(screen.getByLabelText('Color mode')).toHaveValue('system');
+    expect(screen.getByLabelText('Body font stack')).toHaveValue('Georgia, serif');
+    expect(document.getElementById('character-forge-custom-theme')).toHaveTextContent(
+      '--radius-card: 5px',
+    );
+    localStorage.setItem(themeStorageKey, JSON.stringify({mode: 'unknown'}));
+    initializeTheme();
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+  });
 
- it('follows system changes until an explicit mode is applied',()=>{
-  let dark=false;
-  const listeners=new Set<()=>void>();
-  vi.stubGlobal('matchMedia',vi.fn(()=>({
-   get matches(){return dark;},
-   addEventListener:(_type:string,listener:()=>void)=>listeners.add(listener),
-   removeEventListener:(_type:string,listener:()=>void)=>listeners.delete(listener)
-  })));
-  const setSystemMode=(value:boolean)=>{dark=value;listeners.forEach(listener=>listener());};
+  it('follows system changes until an explicit mode is applied', () => {
+    let dark = false;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({
+        get matches() {
+          return dark;
+        },
+        addEventListener: (_type: string, listener: () => void) => listeners.add(listener),
+        removeEventListener: (_type: string, listener: () => void) => listeners.delete(listener),
+      })),
+    );
+    const setSystemMode = (value: boolean) => {
+      dark = value;
+      listeners.forEach((listener) => listener());
+    };
 
-  initializeTheme();
-  render(<ThemeSettings/>);
-  expect(screen.getByLabelText('Color mode')).toHaveValue('system');
-  expect(document.documentElement).toHaveAttribute('data-theme','light');
-  fireEvent.change(screen.getByLabelText('Body font stack'),{target:{value:'Georgia, serif'}});
-  fireEvent.click(screen.getByRole('button',{name:'Apply appearance'}));
-  expect(JSON.parse(localStorage.getItem(themeStorageKey)!)).toMatchObject({mode:'system',bodyFont:'Georgia, serif'});
-  expect(listeners.size).toBe(1);
-  setSystemMode(true);
-  expect(document.documentElement).toHaveAttribute('data-theme','dark');
-  expect(document.getElementById('character-forge-theme')).toHaveTextContent('Georgia, serif');
+    initializeTheme();
+    render(<ThemeSettings />);
+    expect(screen.getByLabelText('Color mode')).toHaveValue('system');
+    expect(document.documentElement).toHaveAttribute('data-theme', 'light');
+    fireEvent.change(screen.getByLabelText('Body font stack'), {target: {value: 'Georgia, serif'}});
+    fireEvent.click(screen.getByRole('button', {name: 'Apply appearance'}));
+    expect(JSON.parse(localStorage.getItem(themeStorageKey)!)).toMatchObject({
+      mode: 'system',
+      bodyFont: 'Georgia, serif',
+    });
+    expect(listeners.size).toBe(1);
+    setSystemMode(true);
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+    expect(document.getElementById('character-forge-theme')).toHaveTextContent('Georgia, serif');
 
-  fireEvent.change(screen.getByLabelText('Color mode'),{target:{value:'light'}});
-  fireEvent.click(screen.getByRole('button',{name:'Apply appearance'}));
-  expect(listeners.size).toBe(0);
-  setSystemMode(false);
-  setSystemMode(true);
-  expect(document.documentElement).toHaveAttribute('data-theme','light');
+    fireEvent.change(screen.getByLabelText('Color mode'), {target: {value: 'light'}});
+    fireEvent.click(screen.getByRole('button', {name: 'Apply appearance'}));
+    expect(listeners.size).toBe(0);
+    setSystemMode(false);
+    setSystemMode(true);
+    expect(document.documentElement).toHaveAttribute('data-theme', 'light');
 
-  fireEvent.click(screen.getByRole('button',{name:'Reset appearance'}));
-  expect(screen.getByLabelText('Color mode')).toHaveValue('system');
-  expect(document.documentElement).toHaveAttribute('data-theme','dark');
-  setSystemMode(false);
-  expect(document.documentElement).toHaveAttribute('data-theme','light');
- });
+    fireEvent.click(screen.getByRole('button', {name: 'Reset appearance'}));
+    expect(screen.getByLabelText('Color mode')).toHaveValue('system');
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+    setSystemMode(false);
+    expect(document.documentElement).toHaveAttribute('data-theme', 'light');
+  });
 
   it('prevents Enter in appearance inputs from submitting the surrounding form', () => {
     const submit = vi.fn((event: React.FormEvent) => event.preventDefault());
