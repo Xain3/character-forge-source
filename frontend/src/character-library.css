@@ -1,7 +1,5 @@
 .project-row{display:flex;align-items:center;min-width:0;position:relative}
 .project-row .project{flex:1;min-width:0}
-.project-list .project-row.active{background:transparent;border:0;border-radius:0}
-.project-list .project-row.active>.project.active{background:#24282c;border:1px solid #494033;border-radius:8px;color:#edc381}
 .project-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .character-menu{position:relative;flex-shrink:0}
 .character-menu-trigger{min-width:36px;min-height:36px}

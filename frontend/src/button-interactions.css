@@ -15,4 +15,5 @@ button.selected:disabled:hover { border-color: var(--color-border-selected); }
 .tabs button.active:not(:disabled):hover { border-bottom-color: var(--color-accent-hover); }
 .tabs button:disabled:hover { border-color: transparent; }
 .project.active:not(:disabled):hover { border-color: #494033; }
+.project-list .project.active:not(:disabled):hover { border-color: transparent; }
 .selected:not(:disabled):hover { border-color: var(--color-border-selected); }
