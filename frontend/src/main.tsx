@@ -71,6 +71,7 @@ import {DeveloperSamples} from './DeveloperSamples';
 import {DeveloperToolsDialog} from './DeveloperToolsDialog';
 import {retainCards, selectAllCards, selectCard, selectionState} from './cardSelection';
 import './style.css';
+import './light-theme.css';
 import './home-sidebar.css';
 import './button-interactions.css';
 import './studio-settings.css';

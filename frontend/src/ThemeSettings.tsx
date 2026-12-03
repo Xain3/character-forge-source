@@ -35,6 +35,17 @@ export function ThemeSettings() {
       <h3>{t('themeSettings.heading')}</h3>
       <p>{t('themeSettings.help')}</p>
       <label>
+        {t('themeSettings.mode')}
+        <select
+          value={draft.mode}
+          onChange={(event) => update('mode', event.target.value)}
+        >
+          <option value="system">System</option>
+          <option value="dark">Dark</option>
+          <option value="light">Light</option>
+        </select>
+      </label>
+      <label>
         {t('themeSettings.bodyFont')}
         <input
           value={draft.bodyFont}

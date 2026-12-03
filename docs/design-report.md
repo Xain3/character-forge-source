@@ -16,7 +16,7 @@ The palette and semantic colors are defined in [palette.css](../frontend/src/pal
 
 ## Theming
 
-Studio settings includes Appearance controls for body and heading font stacks, accent color and button radius, plus an advanced CSS editor. Select **Apply appearance** to save and apply the theme immediately in this browser; **Reset appearance** restores the default. Appearance is independent of the studio settings save button. The current appearance remains the default when fields are blank.
+Studio settings includes System, Dark and Light color modes, controls for body and heading font stacks, accent color and button radius, plus an advanced CSS editor. System is the default and follows the device's color scheme as it changes. Select **Apply appearance** to save and apply the theme immediately in this browser; **Reset appearance** restores System and clears customizations. Appearance is independent of the studio settings save button. Blank customization fields use the active mode's defaults; switching modes preserves customizations, including advanced CSS.
 
 ```text
 Theme
@@ -29,13 +29,13 @@ Theme
 
 | Theme group | Parameters | Current implementation |
 | --- | --- | --- |
-| Colors | Semantic `--color-*` roles, including surfaces, text, borders and statuses. | The accent control also sets accent hover, muted accent, focus and selected borders. Advanced CSS can override any role independently, including `--color-on-accent` for contrast. |
+| Colors | Semantic `--color-*` roles, including surfaces, text, borders and statuses. | System selects the device's dark or light preference; [light-theme.css](../frontend/src/light-theme.css) supplies light values. The accent control also sets accent hover, muted accent, focus and selected borders. Advanced CSS can override any role independently, including `--color-on-accent` for contrast. |
 | Typography | Body, heading, display and code font stacks; base and control sizes and body line height. | Shared tokens are in [theme.css](../frontend/src/theme.css); other text styles can be overridden by selectors. |
 | Geometry | Button, input, card and dialog radii and button padding. | Shared tokens cover common components; other dimensions and spacing can be overridden by selectors. |
 | Effects and states | Dialog and menu shadows, focus, hover, disabled states and motion. | Dialog and menu appearance have shared tokens; other effects and states can be overridden by selectors. |
 | Component overrides | Styles for buttons, inputs, cards, tabs, menus and dialogs. | Advanced CSS is appended after the application styles; normal CSS specificity still applies. |
 
-Examples of the shared CSS tokens and their defaults:
+Examples of the shared CSS tokens and their dark-mode defaults:
 
 ```css
 :root {

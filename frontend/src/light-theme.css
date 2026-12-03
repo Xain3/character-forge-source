@@ -1,0 +1,51 @@
+/* Equal specificity to :root lets the user's advanced CSS override this palette. */
+:root:where([data-theme="light"]) {
+  color-scheme: light;
+  --color-canvas: #f5f6f8;
+  --color-sidebar: #fff;
+  --color-card: #fff;
+  --color-surface-raised: #fff;
+  --color-surface-control: #f0f2f5;
+  --color-surface-input: #fff;
+  --color-selection-surface: #fff3dc;
+  --color-border: #d3d9e1;
+  --color-border-subtle: #e2e6eb;
+  --color-border-control: #c5ced8;
+  --color-border-surface: #c5ced8;
+  --color-border-table: #dce1e7;
+  --color-border-emphasis: #8d99a7;
+  --color-border-selected: #9c691d;
+  --color-text-primary: #1d2733;
+  --color-text-secondary: #485564;
+  --color-text-button: #273443;
+  --color-text-muted: #566575;
+  --color-text-subtle: #657382;
+  --color-text-quiet: #5a6878;
+  --color-accent: #925f16;
+  --color-on-accent: #fff;
+  --color-accent-hover: #75490c;
+  --color-accent-muted: #805316;
+  --color-focus: #88550f;
+  --color-danger: #ad3631;
+  --color-danger-status: #a5322e;
+  --color-warning: #855408;
+  --color-warning-muted: #80510b;
+  --color-success: #247248;
+  --color-info: #245c9d;
+  --color-error-surface: #fff0ef;
+  --color-error-border: #e5ada8;
+  --color-error-text: #812721;
+  --color-success-surface: #eaf7ed;
+  --color-success-border: #a7d4b0;
+  --color-success-text: #255a31;
+  --color-overlay: #14202c80;
+  --color-shadow: #28374a33;
+  --color-shadow-strong: #28374a4d;
+}
+
+/* These controls sit on dark overlays placed over artwork. */
+:root:where([data-theme="light"]) .provider-badge,
+:root:where([data-theme="light"]) .generation-version,
+:root:where([data-theme="light"]) .ref-image button {
+  color: #fff;
+}
