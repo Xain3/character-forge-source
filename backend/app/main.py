@@ -57,6 +57,7 @@ from .domain import (
     SavedCardIn,
     SavedDraftIn,
     SavedRestoreIn,
+    SavedRevisionIn,
     SettingsIn,
     TemplateApplyIn,
     TemplateDraftIn,
