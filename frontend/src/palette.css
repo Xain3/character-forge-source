@@ -56,11 +56,14 @@
   --color-border-selected: var(--palette-gold-700);
   --color-border-on-image: var(--palette-white-alpha-10);
   --color-text-primary: var(--palette-charcoal-100);
+  --color-text-secondary: #afb8c1;
   --color-text-button: var(--palette-charcoal-50);
   --color-text-muted: var(--palette-charcoal-300);
   --color-text-subtle: var(--palette-charcoal-400);
   --color-text-quiet: var(--palette-charcoal-350);
   --color-accent: var(--palette-gold-500);
+  --color-on-accent: #151718;
+  --color-selection-surface: #24282c;
   --color-accent-hover: var(--palette-gold-400);
   --color-accent-muted: var(--palette-sand-500);
   --color-focus: var(--palette-gold-450);
@@ -69,6 +72,7 @@
   --color-warning: var(--palette-sand-400);
   --color-warning-muted: var(--palette-sand-300);
   --color-success: var(--palette-sage-400);
+  --color-info: #a8c8f8;
   --color-error-surface: var(--palette-coral-950);
   --color-error-border: var(--palette-coral-700);
   --color-error-text: var(--palette-coral-200);

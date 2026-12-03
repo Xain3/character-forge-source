@@ -31,7 +31,10 @@ export function applyTheme(theme:Theme){
  const declarations=document.createElement('span').style;
  if(theme.bodyFont.trim())declarations.setProperty('--font-body',theme.bodyFont);
  if(theme.headingFont.trim())declarations.setProperty('--font-heading',theme.headingFont);
- if(theme.accent.trim())declarations.setProperty('--color-accent',theme.accent);
+ if(theme.accent.trim()){
+  declarations.setProperty('--color-accent',theme.accent);
+  for(const property of ['--color-accent-hover','--color-accent-muted','--color-focus','--color-border-selected'])declarations.setProperty(property,'var(--color-accent)');
+ }
  if(theme.buttonRadius.trim())declarations.setProperty('--radius-button',theme.buttonRadius);
  // Custom CSS is intentionally supplied by the user, and inserted as text, never HTML.
  element.textContent=`:root { ${declarations.cssText} }\n${theme.css}`;

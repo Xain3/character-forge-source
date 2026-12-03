@@ -25,6 +25,9 @@ describe('appearance settings',()=>{
   const style=document.getElementById('character-forge-theme')!;
   expect(style.textContent).toContain('--font-body: Georgia, serif');
   expect(style.textContent).toContain('--color-accent: #123456');
+  for(const property of ['--color-accent-hover','--color-accent-muted','--color-focus','--color-border-selected']){
+   expect(style.textContent).toContain(`${property}: var(--color-accent)`);
+  }
   expect(style.textContent).toContain('--radius-button: 12px');
   expect(style.textContent).toContain('.modal { border-radius: 20px; }');
   style.remove();
@@ -32,6 +35,7 @@ describe('appearance settings',()=>{
   expect(document.getElementById('character-forge-theme')?.textContent).toContain('Georgia, serif');
   fireEvent.click(screen.getByRole('button',{name:'Reset appearance'}));
   expect(document.getElementById('character-forge-theme')?.textContent).not.toContain('Georgia');
+  expect(document.getElementById('character-forge-theme')?.textContent).not.toContain('--color-focus');
   expect(JSON.parse(localStorage.getItem(themeStorageKey)!).css).toBe('');
  });
 

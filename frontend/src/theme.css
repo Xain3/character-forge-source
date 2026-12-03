@@ -14,4 +14,8 @@
   --button-background: var(--color-surface-control);
   --button-text: var(--color-text-button);
   --dialog-shadow: 0 20px 100px var(--color-shadow);
+  --menu-background: var(--color-surface-raised);
+  --menu-border: var(--color-border-control);
+  --menu-radius: var(--radius-button);
+  --menu-shadow: 0 8px 24px var(--color-shadow);
 }

@@ -1,17 +1,17 @@
 .image-export-overlay{z-index:300}
 .image-download{position:relative;display:inline-flex;align-items:center;gap:0;white-space:nowrap}
 .image-download > .button,.image-download > button{height:36px}
-.image-download-primary.button{border-radius:7px 0 0 7px}
-.image-download-options{border-radius:0 7px 7px 0;border-left:0;padding:9px}
+.image-download-primary.button{border-radius:var(--radius-button) 0 0 var(--radius-button)}
+.image-download-options{border-radius:0 var(--radius-button) var(--radius-button) 0;border-left:0;padding:9px}
 .gallery-info>.actions>button,.gallery-info>.actions>.image-download{flex:1 1 auto}
 .gallery-info>.actions>.image-download{max-width:100%}
 .gallery-info>.actions>.image-download>.image-download-primary{flex:1;min-width:0}
 .gallery-info>.actions>.image-download>.image-download-primary svg{flex-shrink:0}
 .gallery-info>.actions>.image-download>.image-download-primary span{overflow:hidden;text-overflow:ellipsis}
-.image-download-menu{position:absolute;z-index:200;top:calc(100% + 6px);right:0;min-width:max-content;display:grid;gap:4px;padding:5px;background:var(--color-surface-raised);border:1px solid var(--color-border-surface);border-radius:7px;box-shadow:0 8px 24px var(--color-shadow)}
+.image-download-menu{position:absolute;z-index:200;top:calc(100% + 6px);right:0;min-width:max-content;display:grid;gap:4px;padding:5px;background:var(--menu-background);border:1px solid var(--menu-border);border-radius:var(--menu-radius);box-shadow:var(--menu-shadow)}
 .gallery .actions .image-download-menu button,.gallery .actions .image-download-menu .button{font-size:.875rem}
 main .gallery > article{overflow:visible}
-main .gallery > article > img{border-radius:9px 9px 0 0}
+main .gallery > article > img{border-radius:var(--radius-card) var(--radius-card) 0 0}
 .image-download-menu button,.image-download-menu a{justify-content:flex-start;width:100%;border-color:transparent;background:transparent;text-align:left}
 .image-export fieldset{border:0;padding:0;margin:0;min-width:0}
 .image-export .modal-heading{margin-bottom:12px}
@@ -19,7 +19,7 @@ main .gallery > article > img{border-radius:9px 9px 0 0}
 .image-export input[type=range]{display:block;width:100%;margin-top:10px}
 .image-export input[type=color]{height:42px;padding:4px}
 .image-export fieldset.image-export-background{margin-top:16px}
-.image-export-background legend{padding:0;margin-bottom:8px;color:#afb8c1;font-size:.85rem}
+.image-export-background legend{padding:0;margin-bottom:8px;color:var(--color-text-secondary);font-size:.85rem}
 .image-export-background-options{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .image-export-background-custom{display:flex;align-items:center;gap:14px}
 .image-export-background-options label{display:inline-flex;align-items:center;gap:6px;margin:0}

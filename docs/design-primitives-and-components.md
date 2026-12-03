@@ -29,10 +29,10 @@ Theme
 
 | Theme group | Parameters | Current implementation |
 | --- | --- | --- |
-| Colors | Semantic `--color-*` roles, including surfaces, text, borders and statuses. | Palette tokens can be overridden in advanced CSS. Some feature colors remain literals and can be overridden by selectors. |
+| Colors | Semantic `--color-*` roles, including surfaces, text, borders and statuses. | The accent control also sets accent hover, muted accent, focus and selected borders. Advanced CSS can override any role independently, including `--color-on-accent` for contrast. |
 | Typography | Body, heading, display and code font stacks; base and control sizes and body line height. | Shared tokens are in [theme.css](../frontend/src/theme.css); other text styles can be overridden by selectors. |
 | Geometry | Button, input, card and dialog radii and button padding. | Shared tokens cover common components; other dimensions and spacing can be overridden by selectors. |
-| Effects and states | Dialog shadow, focus, hover, disabled states and motion. | Dialog shadow has a token; other effects and states can be overridden by selectors. |
+| Effects and states | Dialog and menu shadows, focus, hover, disabled states and motion. | Dialog and menu appearance have shared tokens; other effects and states can be overridden by selectors. |
 | Component overrides | Styles for buttons, inputs, cards, tabs, menus and dialogs. | Advanced CSS is appended after the application styles; normal CSS specificity still applies. |
 
 Examples of the shared CSS tokens and their defaults:
@@ -42,7 +42,7 @@ Examples of the shared CSS tokens and their defaults:
   --font-body: 'DM Sans', sans-serif;
   --font-heading: Manrope, sans-serif;
   --font-code: monospace;
-  --font-size-body: 1rem;
+  --font-size-base: 16px;
   --font-size-control: .875rem;
   --line-height-body: 1.6;
   --button-padding: 9px 13px;
@@ -51,12 +51,16 @@ Examples of the shared CSS tokens and their defaults:
   --radius-card: 11px;
   --radius-dialog: 14px;
   --dialog-shadow: 0 20px 100px var(--color-shadow);
+  --menu-background: var(--color-surface-raised);
+  --menu-border: var(--color-border-control);
+  --menu-radius: var(--radius-button);
+  --menu-shadow: 0 8px 24px var(--color-shadow);
   --button-background: var(--color-surface-control);
   --button-text: var(--color-text-button);
 }
 ```
 
-The global button rules consume `--button-background`, `--button-text`, padding and radius. Advanced CSS can override tokens or target selectors and states directly. For example, `:root { --radius-card: 4px; }` changes generation card corners, while `.primary:hover { filter: brightness(1.05); }` customizes a state. Rules apply document-wide, including portal-rendered dialogs.
+The global button rules consume `--button-background`, `--button-text`, padding and radius. Split buttons retain square inner corners and use the shared radius on their outside edges. Cards and their image corners share `--radius-card`; floating menus share the menu tokens. Advanced CSS can override tokens or target selectors and states directly. For example, `:root { --radius-card: 4px; }` changes card corners, while `.primary:hover { filter: brightness(1.05); }` customizes a state. Rules apply document-wide, including portal-rendered dialogs.
 
 Font-family tokens select fonts but do not load them: use installed fonts or define a font with `@font-face` in advanced CSS, and include fallbacks. The bundled Google Fonts import loads only the default fonts. Custom CSS is applied as written, so theme authors should check alternate fonts for overflow, contrast, keyboard focus, reduced motion and responsive states. CSS custom properties cannot be substituted into media-query conditions; use media queries directly in advanced CSS when needed. Theme persistence and application are implemented in [theme.ts](../frontend/src/theme.ts), and the editor in [ThemeSettings.tsx](../frontend/src/ThemeSettings.tsx).
 
@@ -76,7 +80,7 @@ Font-family tokens select fonts but do not load them: use installed fonts or def
 | Status | `--color-success` → `#8dc5a1`; `--color-warning` → `#e4b86f`; `--color-danger-status` → `#e29c86` | Completion, waiting/running and failures |
 | Feedback / overlay | Error and success surface, border and text tokens; `--color-overlay` → `#080b10c9` | Notices, alerts and modal backdrops |
 
-The palette also exposes charcoal, gold, sand, coral, sage and alpha primitives. Some feature and global rules still use literal colors, so the semantic token list is not an exhaustive map of every rendered color.
+The palette also exposes charcoal, gold, sand, coral, sage and alpha primitives. Deliberate image-related colors and a few decorative treatments remain literal; the semantic token list is not an exhaustive map of every rendered color.
 
 ### Type, geometry and iconography
 
@@ -84,7 +88,7 @@ The palette also exposes charcoal, gold, sand, coral, sage and alpha primitives.
 | --- | --- |
 | Typography | DM Sans for body and controls; Manrope for headings and branding, loaded from Google Fonts, with sans-serif fallbacks. Root size is 16px; standard button text is `.875rem`, headings are `2rem`, `1.1rem` and `1rem` for h1–h3. Welcome heading and mobile rules override these sizes. |
 | Spacing | No central spacing scale. Common gaps and padding include 6, 8, 12, 16, 20 and 24px, with component-specific values. |
-| Corners | No central radius scale. Inputs use 6px, default buttons 7px, cards about 10–11px and dialogs 14px. |
+| Corners | Shared radius tokens default to 6px for inputs, 7px for buttons and menus, 11px for cards and 14px for dialogs. Small badges and image-specific controls retain their own geometry. |
 | Borders and depth | Mostly 1px borders with subtle charcoal contrast. Dialogs and floating menus use shadows; the modal backdrop also applies a 5px blur. |
 | Icons | [`lucide-react`](../frontend/package.json) supplies line icons, generally sized per usage. Icon-only controls commonly use the `.icon` class and accessible labels. |
 | Motion | Hover brightness and border/color changes are common; there is no shared motion token or animation system in the inspected CSS. |
@@ -107,6 +111,16 @@ These are CSS/HTML patterns, not necessarily independently exported React compon
 | Disclosure and selection | Native `details`/`summary`, dropdown menus, checkboxes and split actions appear across feature controls. | Archived cards, card options, selection actions. |
 
 The code contains accessibility practices such as labels for icon buttons, `:focus-visible` styles and dialog roles. Focus management, Escape handling and keyboard behavior are implemented per feature—for example in [ImageViewer.tsx](../frontend/src/ImageViewer.tsx) and [GenerationDetails.tsx](../frontend/src/GenerationDetails.tsx)—so the common visual dialog shell alone does not guarantee identical behavior everywhere.
+
+### Intentional overrides
+
+| Override | Reason |
+| --- | --- |
+| Image checkerboards, placeholder gradients and their text colors | These identify transparency or keep placeholder content legible over artwork; they are independent of interface surfaces. |
+| Status colors and the older-revision info color | Status conveys meaning independently of the selected accent; `--color-info` and the status roles can be themed separately. |
+| Split-button inner corners, image focus ring width and offset | Joined controls need square inner edges; the wider inset image focus ring remains visible against image content. Both use shared theme colors and outer radii. |
+| Menu positioning, width and stacking; dialog stacking and scrolling | Anchors, portals, nested dialogs and viewport sizes differ by workflow. Their shared visual shell does not change these functional rules. |
+| Responsive breakpoints and compact badges, tooltips and controls | Layout and small elements need dimensions suited to their content and available space. |
 
 ## Main component map
 

@@ -45,7 +45,7 @@
 .card-settings-group {
   margin-top: 22px;
   padding-top: 18px;
-  border-top: 1px solid #343d46;
+  border-top: 1px solid var(--color-border);
 }
 
 .card-settings-group > h3 {
@@ -61,9 +61,9 @@
 .card-export-options-entry {
   align-items: flex-start;
   padding: 14px 16px;
-  border: 1px solid #343d46;
+  border: 1px solid var(--color-border);
   border-radius: 8px;
-  background: #171d23;
+  background: var(--color-surface-input);
 }
 
 .card-export-options-content {
@@ -162,7 +162,7 @@
 }
 
 .archived-card-split .archived-card-restore {
-  border-radius: 7px 0 0 7px;
+  border-radius: var(--radius-button) 0 0 var(--radius-button);
 }
 
 .archived-card-menu {
@@ -177,7 +177,7 @@
   padding: 0;
   border: 1px solid var(--color-border);
   border-left: 0;
-  border-radius: 0 7px 7px 0;
+  border-radius: 0 var(--radius-button) var(--radius-button) 0;
   background: var(--color-surface-control);
   color: var(--color-text-muted);
   cursor: pointer;
@@ -204,10 +204,10 @@
   display: grid;
   min-width: 180px;
   padding: 5px;
-  border: 1px solid var(--color-border-control);
-  border-radius: 7px;
-  background: var(--color-surface-raised);
-  box-shadow: 0 8px 24px var(--color-shadow);
+  border:1px solid var(--menu-border);
+  border-radius:var(--menu-radius);
+  background:var(--menu-background);
+  box-shadow:var(--menu-shadow);
 }
 
 .archived-card-menu-items button {
@@ -225,7 +225,7 @@
   margin-top: 10px;
   border: 1px solid var(--color-border-subtle);
   border-radius: 7px;
-  background: var(--color-surface);
+  background: var(--color-surface-input);
 }
 
 .archived-card-details > summary {
