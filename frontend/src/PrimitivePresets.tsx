@@ -203,7 +203,7 @@ export function PrimitivePresets({
       setError(new InterfaceError('components.primitivePresets.invalidCardOptions'));
       return;
     }
-    let reset_proposals: Record<string, unknown>[] = [];
+    let reset_proposals: Record<string, unknown>[];
     try {
       reset_proposals = draft.resets.map((reset) => {
         const setting =

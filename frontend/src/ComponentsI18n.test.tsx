@@ -138,7 +138,7 @@ describe('component interface localization', () => {
       .mockResolvedValue([
         {id: 'saved', card: {title: 'Hero', provider: 'openai'}, connection_metadata: null},
       ]);
-    let view = render(<SavedCards {...libraryProps} notify={notify} api={api} />);
+    const view = render(<SavedCards {...libraryProps} notify={notify} api={api} />);
     await screen.findByRole('button', {name: 'Add card'});
     fireEvent.click(screen.getByRole('button', {name: 'Add card'}));
     await waitFor(() => expect(notify).toHaveBeenCalled());
@@ -157,7 +157,7 @@ describe('component interface localization', () => {
     await changeLanguage('fr');
     expect(interfaceError(notice)).toBe('Carte ajoutée.');
     view.unmount();
-    view = render(
+    render(
       <RunAllButton
         projectId="p"
         cardIds={['c']}
