@@ -1,0 +1,17 @@
+:root {
+  --font-body: 'DM Sans', sans-serif;
+  --font-heading: Manrope, sans-serif;
+  --font-code: monospace;
+  --font-display: Georgia, serif;
+  --font-size-base: 16px;
+  --font-size-control: .875rem;
+  --line-height-body: 1.6;
+  --radius-button: 7px;
+  --radius-input: 6px;
+  --radius-card: 11px;
+  --radius-dialog: 14px;
+  --button-padding: 9px 13px;
+  --button-background: var(--color-surface-control);
+  --button-text: var(--color-text-button);
+  --dialog-shadow: 0 20px 100px var(--color-shadow);
+}
