@@ -89,7 +89,7 @@ describe('component interface localization', () => {
       }),
     );
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-    fireEvent.click(screen.getByRole('button', {name: 'Delete template'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Delete card set'}));
     expect(confirm).toHaveBeenCalledWith('Supprimer le modèle ?');
   });
 
@@ -441,7 +441,7 @@ describe('component interface localization', () => {
       />,
     );
     fireEvent.click(screen.getByRole('button', {name: 'Selected card actions'}));
-    fireEvent.click(screen.getByRole('menuitem', {name: 'Save cards as new template'}));
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Save cards as new card set'}));
     expect(screen.getByText('Unselected parents of: Alpha et Beta.')).toBeInTheDocument();
     view.unmount();
     render(

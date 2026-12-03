@@ -203,7 +203,7 @@ class TemplateIn(Strict):
     @classmethod
     def normalize_name(cls, value):
         value = value.strip()
-        if not value: raise ValueError('Template name cannot be blank.')
+        if not value: raise ValueError('Card set name cannot be blank.')
         return value
 class SavedSource(Strict):
     saved_card_id: str = Field(min_length=1)
@@ -230,7 +230,7 @@ class TemplateDraftIn(Strict):
     @classmethod
     def normalize_name(cls, value):
         value = value.strip()
-        if not value: raise ValueError('Template name cannot be blank.')
+        if not value: raise ValueError('Card set name cannot be blank.')
         return value
 class TemplateUpdateIn(TemplateDraftIn):
     base_revision: int | None = Field(default=None, ge=1, strict=True)
@@ -285,7 +285,7 @@ class BatchTemplateIn(BatchCardsIn):
     @classmethod
     def normalize_name(cls, value):
         value = value.strip()
-        if not value: raise ValueError('Template name cannot be blank.')
+        if not value: raise ValueError('Card set name cannot be blank.')
         return value
 class ClearPreviewIn(Strict):
     output_ids: list[str] = Field(min_length=1)

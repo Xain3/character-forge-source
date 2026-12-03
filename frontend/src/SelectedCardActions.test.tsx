@@ -349,9 +349,9 @@ describe('selected card actions', () => {
     const view = render(<SelectedCardActions {...props} />);
     const trigger = screen.getByRole('button', {name: 'Selected card actions'});
     fireEvent.click(trigger);
-    fireEvent.click(screen.getByRole('menuitem', {name: 'Save cards as new template'}));
-    fireEvent.change(screen.getByLabelText('Template name'), {target: {value: '  Adventurers  '}});
-    const saveTemplate = screen.getByRole('button', {name: 'Save template'}) as HTMLButtonElement;
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Save cards as new card set'}));
+    fireEvent.change(screen.getByLabelText('Card set name'), {target: {value: '  Adventurers  '}});
+    const saveTemplate = screen.getByRole('button', {name: 'Save card set'}) as HTMLButtonElement;
     expect(saveTemplate.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText(/Unselected parent cards/), {
       target: {value: 'include'},
@@ -360,12 +360,12 @@ describe('selected card actions', () => {
     await waitFor(() => expect(onSaveTemplate).toHaveBeenCalledWith('Adventurers', 'include'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(trigger);
-    fireEvent.click(screen.getByRole('menuitem', {name: 'Save cards as new template'}));
-    fireEvent.change(screen.getByLabelText('Template name'), {target: {value: 'Detached'}});
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Save cards as new card set'}));
+    fireEvent.change(screen.getByLabelText('Card set name'), {target: {value: 'Detached'}});
     fireEvent.change(screen.getByLabelText(/Unselected parent cards/), {
       target: {value: 'disconnect'},
     });
-    fireEvent.click(screen.getByRole('button', {name: 'Save template'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Save card set'}));
     await waitFor(() => expect(onSaveTemplate).toHaveBeenCalledWith('Detached', 'disconnect'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(trigger);
@@ -384,10 +384,10 @@ describe('selected card actions', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     view.rerender(<SelectedCardActions {...props} selected={['a', 'b']} />);
     fireEvent.click(trigger);
-    fireEvent.click(screen.getByRole('menuitem', {name: 'Save cards as new template'}));
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Save cards as new card set'}));
     expect(screen.queryByLabelText(/Unselected parent cards/)).toBeNull();
-    fireEvent.change(screen.getByLabelText('Template name'), {target: {value: 'Both'}});
-    fireEvent.click(screen.getByRole('button', {name: 'Save template'}));
+    fireEvent.change(screen.getByLabelText('Card set name'), {target: {value: 'Both'}});
+    fireEvent.click(screen.getByRole('button', {name: 'Save card set'}));
     await waitFor(() => expect(onSaveTemplate).toHaveBeenCalledWith('Both', 'require_selected'));
   });
   it('shows save errors without dismissing the dialog', async () => {
@@ -467,12 +467,12 @@ describe('selected card actions', () => {
     fireEvent.click(screen.getByRole('button', {name: 'Save cards'}));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(screen.getByRole('button', {name: 'Selected card actions'}));
-    fireEvent.click(screen.getByRole('menuitem', {name: 'Save cards as new template'}));
-    fireEvent.change(screen.getByLabelText('Template name'), {target: {value: 'Layout'}});
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Save cards as new card set'}));
+    fireEvent.change(screen.getByLabelText('Card set name'), {target: {value: 'Layout'}});
     fireEvent.change(screen.getByLabelText(/Unselected parent cards/), {
       target: {value: 'disconnect'},
     });
-    fireEvent.click(screen.getByRole('button', {name: 'Save template'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Save card set'}));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(screen.getByRole('button', {name: 'Selected card actions'}));
     fireEvent.click(screen.getByRole('menuitem', {name: 'Set export options'}));

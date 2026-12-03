@@ -389,7 +389,7 @@ describe('saved card editing', () => {
   });
   it('explains immediate writes from template drafts and guards unsaved closing', async () => {
     const props = setup({card: {...original, parent_id: null}, templateDraft: true});
-    await screen.findByText(/even if you later discard this layout draft/);
+    await screen.findByText(/even if you later discard this card set draft/);
     fireEvent.change(screen.getByLabelText('Message prompt'), {target: {value: 'Unsaved'}});
     vi.mocked(window.confirm).mockReturnValueOnce(false);
     fireEvent.click(screen.getByRole('button', {name: 'Close dialog'}));
