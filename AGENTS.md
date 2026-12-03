@@ -48,6 +48,27 @@ cd frontend
 npm test
 ```
 
+Frontend linting and formatting checks:
+
+```bash
+cd frontend
+npm run lint
+npm run format:check
+```
+
+To apply the configured frontend formatting:
+
+```bash
+cd frontend
+npm run format
+```
+
+Python linting (Ruff):
+
+```bash
+uvx ruff check .
+```
+
 One frontend test file:
 
 ```bash
@@ -91,7 +112,7 @@ make test ARGS="backend/tests/test_studio.py frontend/src/SizeControl.test.tsx"
 make test ARGS='--backend --pytest-args "-k name_fragment -x"'
 ```
 
-CI runs backend pytest, then `npm ci`, `npm test`, and `npm run build`. There is no separate repository lint command.
+CI runs Ruff, backend pytest, then `npm ci`, the frontend formatting and lint checks, and `npm test && npm run build`.
 
 Docker:
 
