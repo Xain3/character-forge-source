@@ -1,6 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {X, GitBranch, History, Pencil} from 'lucide-react';
+import {X, GitBranch, History, Pencil} from './icons';
 import {useTranslation} from 'react-i18next';
 import i18n, {formatNumber, interfaceError, InterfaceError} from './i18n';
 import {

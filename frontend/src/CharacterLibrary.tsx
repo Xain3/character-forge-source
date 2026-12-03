@@ -1,5 +1,5 @@
 import React, {useEffect, useId, useImperativeHandle, useRef, useState} from 'react';
-import {MoreHorizontal, X} from 'lucide-react';
+import {MoreHorizontal, X} from './icons';
 import {useTranslation} from 'react-i18next';
 import {formatNumber, interfaceError} from './i18n';
 import {SavedIndicators} from './SavedCardEditor';

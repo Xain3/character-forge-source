@@ -1,5 +1,5 @@
 import React, {useState} from 'react';
-import {Download, WandSparkles, X} from 'lucide-react';
+import {Download, WandSparkles, X} from './icons';
 import {useTranslation} from 'react-i18next';
 import i18n, {formatNumber, InterfaceError, interfaceError} from './i18n';
 import {attachmentFilename} from './imageExport';

@@ -1,6 +1,6 @@
 import React, {useId, useLayoutEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {History, Pencil, Play, X} from 'lucide-react';
+import {History, Pencil, Play, X} from './icons';
 import {useTranslation} from 'react-i18next';
 import i18n, {formatDate, formatNumber, interfaceError} from './i18n';
 import {generationSeries, generationVersions} from './versions';

@@ -1,5 +1,5 @@
 import React, {useState} from 'react';
-import {Info} from 'lucide-react';
+import {Info} from './icons';
 import {useTranslation} from 'react-i18next';
 import i18n from './i18n';
 import {SizeControl, supportsSize} from './SizeControl';

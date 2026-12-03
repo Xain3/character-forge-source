@@ -26,7 +26,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Wrench,
-} from 'lucide-react';
+} from './icons';
 import {ModelManager} from './ModelManager';
 import {SizeControl, supportsSize} from './SizeControl';
 import {LayoutTemplates, SavedCards} from './CardLibraries';
@@ -71,6 +71,7 @@ import {PresetUpdate} from './PresetUpdate';
 import {DeveloperSamples} from './DeveloperSamples';
 import {DeveloperToolsDialog} from './DeveloperToolsDialog';
 import {retainCards, selectAllCards, selectCard, selectionState} from './cardSelection';
+import './icons.css';
 import './style.css';
 import './light-theme.css';
 import './home-sidebar.css';

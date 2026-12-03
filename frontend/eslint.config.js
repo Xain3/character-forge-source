@@ -17,6 +17,7 @@ export default tseslint.config(
         ignoreRestSiblings: true,
       }],
       'no-empty': ['error', {allowEmptyCatch: true}],
+      'no-restricted-imports': ['error', {paths: [{name: 'lucide-react', message: 'Import application icons from ./icons instead.'}]}],
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'warn',
     },
@@ -27,6 +28,10 @@ export default tseslint.config(
       '@typescript-eslint/no-explicit-any': 'off',
       'no-empty': 'off',
     },
+  },
+  {
+    files: ['src/icons.tsx'],
+    rules: {'no-restricted-imports': 'off'},
   },
   {
     files: ['src/imageExport.ts'],

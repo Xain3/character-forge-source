@@ -1,3 +1,4 @@
+import {MoveUpGlyph, MoveDownGlyph} from './icons';
 import React, {useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import i18n from './i18n';
@@ -120,7 +121,7 @@ export function ModelManager({
                     disabled={busy || index === 0}
                     onClick={() => move(model.id, -1)}
                   >
-                    ↑
+                    <MoveUpGlyph />
                   </button>
                   <button
                     type="button"
@@ -128,7 +129,7 @@ export function ModelManager({
                     disabled={busy || index === filtered.length - 1}
                     onClick={() => move(model.id, 1)}
                   >
-                    ↓
+                    <MoveDownGlyph />
                   </button>
                 </div>
               </div>
