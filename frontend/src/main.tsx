@@ -2,7 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {applyFrontendDefault, formatNumber, formatList, interfaceError, InterfaceError} from './i18n';
 import {Trans, useTranslation} from 'react-i18next';
 import {createRoot} from 'react-dom/client';
-import {Flame, Plus, Play, Settings, Layers, Image as ImageIcon, Download, X, Upload, WandSparkles, Check, Trash2, RefreshCw, CircleHelp, Info, PanelLeftClose, PanelLeftOpen, Wrench} from 'lucide-react';
+import {Flame, Plus, Play, Settings, Layers, Image as ImageIcon, X, Upload, WandSparkles, Check, Trash2, RefreshCw, CircleHelp, Info, PanelLeftClose, PanelLeftOpen, Wrench} from 'lucide-react';
 import {ModelManager} from './ModelManager';
 import {SizeControl, supportsSize} from './SizeControl';
 import {LayoutTemplates, SavedCards} from './CardLibraries';

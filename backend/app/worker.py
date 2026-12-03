@@ -5,7 +5,6 @@ import time
 from copy import deepcopy
 from uuid import uuid4
 from PIL import Image
-from sqlalchemy import update
 from .db import Session, Record, DATA, records
 from .service import refresh_dependencies
 from . import providers

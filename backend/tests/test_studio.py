@@ -1024,7 +1024,6 @@ def test_comfy_adapter_upload_mapping_and_outputs(client,monkeypatch):
 
 def test_comfy_websocket_progress_and_preview(monkeypatch):
     import httpx,json
-    from app.domain import DEFAULT_INSTRUCTIONS
     history_calls=0
     real_client=httpx.Client
     def handler(request):
