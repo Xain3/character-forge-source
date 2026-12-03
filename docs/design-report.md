@@ -1,0 +1,150 @@
+# Design primitives and main components
+
+Inventory of the current React interface, based on the source and a read-only inspection of the running workspace. Values are implementation details, not a separate design-system specification. “Primitive presets” in the product are reusable generation-card content; they are distinct from the visual primitives described here.
+
+## Schema
+
+```text
+Palette (raw colors)
+  → semantic color roles
+    → global HTML elements and CSS patterns
+      → feature controls and dialogs
+        → workspace screens and workflows
+```
+
+The palette and semantic colors are defined in [palette.css](../frontend/src/palette.css). Global rules and common patterns live in [style.css](../frontend/src/style.css); feature styles are imported by [main.tsx](../frontend/src/main.tsx) or their associated components. Later stylesheets can override earlier rules. The application uses native HTML elements and CSS classes extensively; it does not have a general-purpose React component library for every primitive.
+
+## Theming
+
+Studio settings includes Appearance controls for body and heading font stacks, accent color and button radius, plus an advanced CSS editor. Select **Apply appearance** to save and apply the theme immediately in this browser; **Reset appearance** restores the default. Appearance is independent of the studio settings save button. The current appearance remains the default when fields are blank.
+
+```text
+Theme
+  ├─ colors: palette and semantic roles
+  ├─ typography: families, sizes, weights, line heights, letter spacing
+  ├─ geometry: spacing, radii, border widths, component dimensions
+  ├─ effects: shadows, overlays, focus, motion
+  └─ component overrides: button, input, card, tabs, dialog, …
+```
+
+| Theme group | Parameters | Current implementation |
+| --- | --- | --- |
+| Colors | Semantic `--color-*` roles, including surfaces, text, borders and statuses. | The accent control also sets accent hover, muted accent, focus and selected borders. Advanced CSS can override any role independently, including `--color-on-accent` for contrast. |
+| Typography | Body, heading, display and code font stacks; base and control sizes and body line height. | Shared tokens are in [theme.css](../frontend/src/theme.css); other text styles can be overridden by selectors. |
+| Geometry | Button, input, card and dialog radii and button padding. | Shared tokens cover common components; other dimensions and spacing can be overridden by selectors. |
+| Effects and states | Dialog and menu shadows, focus, hover, disabled states and motion. | Dialog and menu appearance have shared tokens; other effects and states can be overridden by selectors. |
+| Component overrides | Styles for buttons, inputs, cards, tabs, menus and dialogs. | Advanced CSS is appended after the application styles; normal CSS specificity still applies. |
+
+Examples of the shared CSS tokens and their defaults:
+
+```css
+:root {
+  --font-body: 'DM Sans', sans-serif;
+  --font-heading: Manrope, sans-serif;
+  --font-code: monospace;
+  --font-size-base: 16px;
+  --font-size-control: .875rem;
+  --line-height-body: 1.6;
+  --button-padding: 9px 13px;
+  --radius-button: 7px;
+  --radius-input: 6px;
+  --radius-card: 11px;
+  --radius-dialog: 14px;
+  --dialog-shadow: 0 20px 100px var(--color-shadow);
+  --menu-background: var(--color-surface-raised);
+  --menu-border: var(--color-border-control);
+  --menu-radius: var(--radius-button);
+  --menu-shadow: 0 8px 24px var(--color-shadow);
+  --button-background: var(--color-surface-control);
+  --button-text: var(--color-text-button);
+}
+```
+
+The global button rules consume `--button-background`, `--button-text`, padding and radius. Split buttons retain square inner corners and use the shared radius on their outside edges. Cards and their image corners share `--radius-card`; floating menus share the menu tokens. Advanced CSS can override tokens or target selectors and states directly. For example, `:root { --radius-card: 4px; }` changes card corners, while `.primary:hover { filter: brightness(1.05); }` customizes a state. Rules apply document-wide, including portal-rendered dialogs.
+
+Font-family tokens select fonts but do not load them: use installed fonts or define a font with `@font-face` in advanced CSS, and include fallbacks. The bundled Google Fonts import loads only the default fonts. Custom CSS is applied as written, so theme authors should check alternate fonts for overflow, contrast, keyboard focus, reduced motion and responsive states. CSS custom properties cannot be substituted into media-query conditions; use media queries directly in advanced CSS when needed. Theme persistence and application are implemented in [theme.ts](../frontend/src/theme.ts), and the editor in [ThemeSettings.tsx](../frontend/src/ThemeSettings.tsx).
+
+## Visual foundations
+
+### Color
+
+| Role | Token and current value | Typical use |
+| --- | --- | --- |
+| Canvas | `--color-canvas` → `#101419` | Main background |
+| Sidebar | `--color-sidebar` → `#14191f` | Header and sidebar |
+| Card / raised surface | `--color-card` → `#191f26`; `--color-surface-raised` → `#1b222a` | Cards, dialogs, gallery items |
+| Control / input | `--color-surface-control` → `#222932`; `--color-surface-input` → `#111820` | Buttons and form fields |
+| Borders | `--color-border` → `#333b44`; `--color-border-control` → `#3b4652`; `--color-border-selected` → `#947446` | Separation, controls, selected states |
+| Text | `--color-text-primary` → `#e5e8ea`; `--color-text-muted` → `#8b96a3`; `--color-text-subtle` → `#6f7a87` | Primary, secondary and quiet text |
+| Accent / focus | `--color-accent` → `#dca957`; `--color-accent-hover` → `#e6b86c`; `--color-focus` → `#e3af5c` | Primary actions, active tabs and focus |
+| Status | `--color-success` → `#8dc5a1`; `--color-warning` → `#e4b86f`; `--color-danger-status` → `#e29c86` | Completion, waiting/running and failures |
+| Feedback / overlay | Error and success surface, border and text tokens; `--color-overlay` → `#080b10c9` | Notices, alerts and modal backdrops |
+
+The palette also exposes charcoal, gold, sand, coral, sage and alpha primitives. Deliberate image-related colors and a few decorative treatments remain literal; the semantic token list is not an exhaustive map of every rendered color.
+
+### Type, geometry and iconography
+
+| Primitive | Current implementation |
+| --- | --- |
+| Typography | DM Sans for body and controls; Manrope for headings and branding, loaded from Google Fonts, with sans-serif fallbacks. Root size is 16px; standard button text is `.875rem`, headings are `2rem`, `1.1rem` and `1rem` for h1–h3. Welcome heading and mobile rules override these sizes. |
+| Spacing | No central spacing scale. Common gaps and padding include 6, 8, 12, 16, 20 and 24px, with component-specific values. |
+| Corners | Shared radius tokens default to 6px for inputs, 7px for buttons and menus, 11px for cards and 14px for dialogs. Small badges and image-specific controls retain their own geometry. |
+| Borders and depth | Mostly 1px borders with subtle charcoal contrast. Dialogs and floating menus use shadows; the modal backdrop also applies a 5px blur. |
+| Icons | [`lucide-react`](../frontend/package.json) supplies line icons, generally sized per usage. Icon-only controls commonly use the `.icon` class and accessible labels. |
+| Motion | Hover brightness and border/color changes are common; there is no shared motion token or animation system in the inspected CSS. |
+
+See [style.css](../frontend/src/style.css), [button-interactions.css](../frontend/src/button-interactions.css) and [generation-cards.css](../frontend/src/generation-cards.css) for definitions and overrides.
+
+## Common interface patterns
+
+These are CSS/HTML patterns, not necessarily independently exported React components. See [style.css](../frontend/src/style.css) and the linked feature files.
+
+| Pattern | Structure and states | Examples |
+| --- | --- | --- |
+| Buttons and links | Default, `.primary`, `.secondary`, `.icon`, `.danger` and `.selected`; disabled opacity and visible focus outlines. Hover behavior has global overrides. | Primary generation action, icon settings button, export link. |
+| Form controls | Native inputs, textarea, select, checkbox, range and file input with labels. Text inputs have dark surfaces, borders and focus treatment. | Character instructions, model selection, reference upload. |
+| Select and size controls | [FitSelect](../frontend/src/FitSelect.tsx) fits the selected label while retaining a native menu; [SizeControl](../frontend/src/SizeControl.tsx) combines ratio filtering, presets, custom dimensions and validation. | Model and generation settings. |
+| Tabs and toolbar | Horizontally scrollable tab row with active underline and count badges; action groups wrap as needed. | Generation cards, templates, saved cards, gallery and history. |
+| Cards and image surfaces | Bordered dark containers, image areas, titles, metadata and actions. The generation card art is square in the later feature stylesheet; gallery images use a transparency checkerboard. | Generation cards, asset gallery, history rows. |
+| Dialogs and menus | `.overlay` + `.modal` establish the shared visual shell; feature-specific dialogs and menus manage their own interaction. Some use portals and nested z-index layers. | Image viewer, generation details, export, settings. |
+| Feedback and states | `.alert`, `.notice`, status text, badges, empty states, inline validation and confirmations. Run status combines text with color. | Completed/failed runs, error messages, empty gallery. |
+| Disclosure and selection | Native `details`/`summary`, dropdown menus, checkboxes and split actions appear across feature controls. | Archived cards, card options, selection actions. |
+
+The code contains accessibility practices such as labels for icon buttons, `:focus-visible` styles and dialog roles. Focus management, Escape handling and keyboard behavior are implemented per feature—for example in [ImageViewer.tsx](../frontend/src/ImageViewer.tsx) and [GenerationDetails.tsx](../frontend/src/GenerationDetails.tsx)—so the common visual dialog shell alone does not guarantee identical behavior everywhere.
+
+### Intentional overrides
+
+| Override | Reason |
+| --- | --- |
+| Image checkerboards, placeholder gradients and their text colors | These identify transparency or keep placeholder content legible over artwork; they are independent of interface surfaces. |
+| Status colors and the older-revision info color | Status conveys meaning independently of the selected accent; `--color-info` and the status roles can be themed separately. |
+| Split-button inner corners, image focus ring width and offset | Joined controls need square inner edges; the wider inset image focus ring remains visible against image content. Both use shared theme colors and outer radii. |
+| Menu positioning, width and stacking; dialog stacking and scrolling | Anchors, portals, nested dialogs and viewport sizes differ by workflow. Their shared visual shell does not change these functional rules. |
+| Responsive breakpoints and compact badges, tooltips and controls | Layout and small elements need dimensions suited to their content and available space. |
+
+## Main component map
+
+[App](../frontend/src/main.tsx) owns workspace state, API calls and the overall shell. Several substantial screens, including the gallery and run history, are rendered directly there.
+
+| Area | Components | Responsibility |
+| --- | --- | --- |
+| Shell and character navigation | [App](../frontend/src/main.tsx), [CharacterLibrary](../frontend/src/CharacterLibrary.tsx), [FolderBrowser](../frontend/src/FolderBrowser.tsx) | Header, sidebar, character navigation, references, workspace tabs and folder filtering/membership. |
+| Generation board | [GenerationControls, VersionHistory and PromptPreview](../frontend/src/GenerationControls.tsx), [RunAllButton](../frontend/src/RunAllButton.tsx), [CardOptions](../frontend/src/CardOptions.tsx), [SelectedCardActions](../frontend/src/SelectedCardActions.tsx), [ArchivedCards](../frontend/src/ArchivedCards.tsx) | Run and edit cards, inspect versions and prompts, perform card and bulk actions, restore archived cards. |
+| Card settings | [SizeControl](../frontend/src/SizeControl.tsx), [CardModelInfo](../frontend/src/CardModelInfo.tsx), [CardAvailabilityNotice](../frontend/src/CardAvailabilityNotice.tsx), [SavedCardSettings](../frontend/src/SavedCardSettings.tsx) | Model information, availability, parameters and reusable settings editing. |
+| Card libraries | [SavedCards](../frontend/src/CardLibraries.tsx), [SavedCardEditor and SavedIndicators](../frontend/src/SavedCardEditor.tsx), [LayoutTemplates](../frontend/src/LayoutTemplates.tsx), [PrimitivePresets](../frontend/src/PrimitivePresets.tsx), [PresetUpdate](../frontend/src/PresetUpdate.tsx) | Save, reuse and edit card definitions, templates and generation presets. |
+| Assets and provenance | [ImageViewer](../frontend/src/ImageViewer.tsx), [GenerationDetails](../frontend/src/GenerationDetails.tsx), [AssetUsage](../frontend/src/AssetUsage.tsx) | View and manage images, inspect prompts/metadata and show use as input or result. |
+| Export | [ImageExport and CardExportOptionsDialog](../frontend/src/ImageExport.tsx), [ProjectExport and ProjectExportDialog](../frontend/src/ProjectExport.tsx) | Download individual images or project assets and configure export options. |
+| Studio settings | [ModelManager](../frontend/src/ModelManager.tsx), [LanguageSettings](../frontend/src/LanguageSettings.tsx), [DeveloperToolsDialog](../frontend/src/DeveloperToolsDialog.tsx), [DeveloperSamples](../frontend/src/DeveloperSamples.tsx) | Model preferences, language and developer tools. Workflow and token editors also live in [main.tsx](../frontend/src/main.tsx). |
+
+## Layout and responsive behavior
+
+- Desktop uses an 88px header, a 272px sidebar and a flexible main region. At 1050px the sidebar narrows to 230px and the toolbar stacks.
+- At 720px the shell becomes vertical, the header is 76px high, the generation grid becomes one column, tabs scroll horizontally, and several workspace sidebar sections are hidden. The home sidebar has additional feature-specific behavior in [home-sidebar.css](../frontend/src/home-sidebar.css).
+- The current generation grid uses `repeat(auto-fit, minmax(min(100%, 300px), 1fr))` with a `clamp(20px, 2vw, 36px)` gap outside the mobile override. Gallery cards use an auto-fill grid with a 270px minimum. Feature-specific breakpoints also exist at 600px and 560px.
+- Main layout rules are in [style.css](../frontend/src/style.css), with later card overrides in [generation-cards.css](../frontend/src/generation-cards.css). These are observed breakpoints, not a centralized breakpoint scale.
+
+## Localization and maintenance notes
+
+Interface strings use i18next via [i18n.ts](../frontend/src/i18n.ts) and the [English catalogs](../frontend/src/locales/en/); diagnostics have a separate catalog. Formatting helpers handle localized numbers, dates and lists, while user-authored text and provider output remain verbatim.
+
+The semantic palette and shared theme tokens cover common styles; many values and dialog interactions remain distributed across global and feature styles/components. Any future extraction into shared primitives should preserve existing behavior and verify each feature's keyboard, focus and responsive states rather than assuming the same CSS class implies the same interaction.

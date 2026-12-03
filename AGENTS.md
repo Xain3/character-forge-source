@@ -133,6 +133,7 @@ docker compose up --build
 
 ## Frontend and localization conventions
 
+- Consult [the design report](docs/design-report.md) for visual primitives, theming, shared components and intentional overrides when changing the interface. Keep it current when those patterns change.
 - Use `frontend/src/i18n.ts` for interface text and `frontend/src/diagnosticsI18n.ts` for console/frontend diagnostics. Interface catalogs are in `frontend/src/locales/en/{interface,workspace,components}.json`; diagnostic text is in `diagnostics.json`.
 - Use complete i18next messages with named interpolation and plural forms. Render frontend-generated failures with `InterfaceError(key, values)` and `interfaceError(error)`. Arbitrary backend/provider details remain verbatim; do not interpret them as translation keys.
 - Do not translate user-authored prompts/names, model IDs, saved snapshots, or provider output. Format dates/numbers/lists through the helpers in `i18n.ts`.
