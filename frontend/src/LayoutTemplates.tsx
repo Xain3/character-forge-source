@@ -8,6 +8,7 @@ import {
   ChevronDown,
   CloseGlyph,
   DragGlyph,
+  AddGlyph,
 } from './icons';
 import {useTranslation} from 'react-i18next';
 import i18n, {formatNumber, InterfaceError} from './i18n';
@@ -680,7 +681,7 @@ export function LayoutTemplates({
                   }
                 }}
               >
-                <span aria-hidden="true">+</span>
+                <AddGlyph />
                 <strong>
                   {t(
                     kind === 'blank'

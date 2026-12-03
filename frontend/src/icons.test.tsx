@@ -3,7 +3,7 @@ import React from 'react';
 import '@testing-library/jest-dom/vitest';
 import {cleanup, render, screen} from '@testing-library/react';
 import {afterEach, describe, expect, it} from 'vitest';
-import {CloseGlyph, DragGlyph, Folder, MoveDownGlyph, MoveUpGlyph} from './icons';
+import {AddGlyph, CloseGlyph, DragGlyph, Folder, MoveDownGlyph, MoveUpGlyph} from './icons';
 
 afterEach(cleanup);
 
@@ -35,9 +35,12 @@ describe('application icons', () => {
         <button aria-label="Move down">
           <MoveDownGlyph />
         </button>
+        <button aria-label="Add card">
+          <AddGlyph />
+        </button>
       </>,
     );
-    for (const name of ['Close', 'Drag', 'Move up', 'Move down']) {
+    for (const name of ['Close', 'Drag', 'Move up', 'Move down', 'Add card']) {
       expect(screen.getByRole('button', {name}).firstElementChild).toHaveAttribute(
         'aria-hidden',
         'true',

@@ -7,7 +7,7 @@ replace their implementations or map them to equivalents in this file. Keep
 the existing React component props working, including `size`, `className`, SVG
 attributes, and accessibility attributes. Adapt another library here if needed,
 so screens do not need to change. The glyph slots in the same file cover the
-close, drag and reorder controls and preserve their existing appearance.
+close, add-card, drag and reorder controls and preserve their existing appearance.
 
 The native select arrow is the CSS-only icon: its theme value lives in
 `icons.css` as `--icon-select-arrow`. Replace that value along with the component

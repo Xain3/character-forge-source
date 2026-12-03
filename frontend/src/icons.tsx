@@ -45,3 +45,4 @@ export const CloseGlyph = () => <span aria-hidden="true">×</span>;
 export const DragGlyph = () => <span aria-hidden="true">⠿</span>;
 export const MoveUpGlyph = () => <span aria-hidden="true">↑</span>;
 export const MoveDownGlyph = () => <span aria-hidden="true">↓</span>;
+export const AddGlyph = () => <span aria-hidden="true">+</span>;
