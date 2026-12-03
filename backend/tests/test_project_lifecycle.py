@@ -544,6 +544,28 @@ def widen_race(monkeypatch, name):
     monkeypatch.setattr(main, name, slow)
 
 
+def test_concurrent_gallery_image_deletions_only_apply_once(studio, monkeypatch):
+    client, session, assets = studio
+    project = new_project(client)
+    folder = client.post(f'/api/folders/{project}', json={'name': 'Images'}).json()['id']
+    (assets / 'image.png').write_bytes(b'image')
+    with session.begin() as s:
+        s.add(Record(id='image', kind='asset', project_id=project, body={'role': 'output', 'path': 'image.png', 'name': 'image'}))
+        s.add(Record(id='run', kind='run', project_id=project, body={'status': 'completed', 'outputs': ['image'], 'selected': 'image'}))
+    assert client.put(f'/api/folders/{project}/items/image', json={'folder_ids': [folder]}).status_code == 200
+    widen_race(monkeypatch, 'delete_gallery_assets')
+    codes = sorted(response.status_code for response in run_together(4, lambda _: client.delete('/api/assets/image')))
+    assert codes == [200, 400, 400, 400]
+    assert client.delete('/api/assets/image').status_code == 400
+    assert client.get('/api/assets/image/file').status_code == 404
+    assert not (assets / 'image.png').exists()
+    assert client.get(f'/api/folders/{project}').json()[0]['item_ids'] == []
+    with session() as s:
+        assert s.get(Record, 'image').body['role'] == 'deleted'
+        assert s.get(Record, 'run').body['outputs'] == []
+        assert s.get(Record, 'run').body['selected'] is None
+
+
 def test_concurrent_folder_creation_with_same_name_creates_one_folder(studio, monkeypatch):
     client, _, _ = studio
     widen_race(monkeypatch, 'folder_name_available')

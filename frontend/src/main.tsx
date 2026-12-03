@@ -2382,11 +2382,34 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                                         )
                                       )
                                         void act(async () => {
-                                          await api(
-                                            '/assets/' + encodeURIComponent(a.id),
-                                            'DELETE',
-                                          );
-                                          await reloadFolders();
+                                          try {
+                                            await api(
+                                              '/assets/' + encodeURIComponent(a.id),
+                                              'DELETE',
+                                            );
+                                          } catch (error) {
+                                            if (activeProject.current === project.id)
+                                              await reloadFolders();
+                                            throw error;
+                                          }
+                                          if (activeProject.current === project.id) {
+                                            // Discard older refreshes and hide the deleted asset even
+                                            // if refreshing the project or folders fails.
+                                            projectListRequest.current++;
+                                            setProject((current) =>
+                                              current?.id === project.id
+                                                ? {
+                                                    ...current,
+                                                    assets: current.assets.map((asset) =>
+                                                      asset.id === a.id
+                                                        ? {...asset, role: 'deleted'}
+                                                        : asset,
+                                                    ),
+                                                  }
+                                                : current,
+                                            );
+                                            await reloadFolders();
+                                          }
                                         });
                                     }}
                                   />

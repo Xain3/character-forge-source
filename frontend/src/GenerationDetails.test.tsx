@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
+import {act, cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {assetGenerationRun, GenerationDetails} from './GenerationDetails';
 import {VersionHistory} from './GenerationControls';
 import {App} from './main';
@@ -217,5 +217,180 @@ describe('saved generation details', () => {
     openMenu();
     fireEvent.click(screen.getByRole('menuitem', {name: 'Delete image'}));
     await waitFor(() => expect(screen.queryByRole('heading', {name: 'Imported'})).toBeNull());
+  });
+
+  it.each(['folders', 'project'])(
+    'keeps a deleted image hidden when the %s refresh fails',
+    async (failure) => {
+      vi.stubGlobal(
+        'EventSource',
+        class {
+          close() {}
+        },
+      );
+      vi.stubGlobal(
+        'confirm',
+        vi.fn(() => true),
+      );
+      let deleted = false;
+      let failRefresh = true;
+      const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
+        if (url === '/api/assets/imported' && options?.method === 'DELETE') {
+          deleted = true;
+          return {ok: true, json: async () => ({ok: true})};
+        }
+        if (
+          deleted &&
+          failRefresh &&
+          ((failure === 'folders' && url === '/api/folders/p') ||
+            (failure === 'project' && url === '/api/projects/p'))
+        ) {
+          failRefresh = false;
+          return {ok: false, json: async () => ({detail: 'Refresh failed'})};
+        }
+        let data: unknown = [];
+        if (url === '/api/settings') data = {instructions: '', comfyui_url: '', openai_model: null};
+        else if (url === '/api/projects') data = [{id: 'p', name: 'Hero'}];
+        else if (url === '/api/projects/p')
+          data = {
+            id: 'p',
+            name: 'Hero',
+            instructions: '',
+            cards: [],
+            runs: [],
+            assets: deleted
+              ? []
+              : [{id: 'imported', name: 'Imported', role: 'source', path: 'image.png'}],
+          };
+        return {ok: true, json: async () => data};
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      render(<App />);
+      fireEvent.click(await screen.findByRole('button', {name: /Asset gallery/}));
+      fireEvent.click(screen.getByRole('button', {name: 'Generation details for Imported'}));
+      fireEvent.click(screen.getByRole('menuitem', {name: 'Delete image'}));
+      expect(await screen.findByText('Refresh failed')).toBeTruthy();
+      expect(screen.queryByRole('heading', {name: 'Imported'})).toBeNull();
+      fireEvent.click(screen.getByRole('button', {name: 'Retry'}));
+      await waitFor(() => expect(screen.queryByText('Refresh failed')).toBeNull());
+      expect(screen.queryByRole('heading', {name: 'Imported'})).toBeNull();
+      expect(
+        fetchMock.mock.calls.filter(
+          ([url, options]) => url === '/api/assets/imported' && options?.method === 'DELETE',
+        ),
+      ).toHaveLength(1);
+    },
+  );
+
+  it('refreshes a stale gallery after the image was deleted elsewhere', async () => {
+    vi.stubGlobal(
+      'EventSource',
+      class {
+        close() {}
+      },
+    );
+    vi.stubGlobal(
+      'confirm',
+      vi.fn(() => true),
+    );
+    let remoteDeleted = false;
+    const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
+      if (url === '/api/assets/imported' && options?.method === 'DELETE') {
+        remoteDeleted = true;
+        return {
+          ok: false,
+          json: async () => ({detail: 'Only gallery images can be deleted here.'}),
+        };
+      }
+      let data: unknown = [];
+      if (url === '/api/settings') data = {instructions: '', comfyui_url: '', openai_model: null};
+      else if (url === '/api/projects') data = [{id: 'p', name: 'Hero'}];
+      else if (url === '/api/projects/p')
+        data = {
+          id: 'p',
+          name: 'Hero',
+          instructions: '',
+          cards: [],
+          runs: [],
+          assets: remoteDeleted
+            ? []
+            : [{id: 'imported', name: 'Imported', role: 'source', path: 'image.png'}],
+        };
+      return {ok: true, json: async () => data};
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', {name: /Asset gallery/}));
+    fireEvent.click(screen.getByRole('button', {name: 'Generation details for Imported'}));
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Delete image'}));
+    expect(await screen.findByText('Only gallery images can be deleted here.')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('heading', {name: 'Imported'})).toBeNull());
+  });
+
+  it('does not restore a deleted image when an older project refresh finishes late', async () => {
+    vi.stubGlobal(
+      'EventSource',
+      class {
+        close() {}
+      },
+    );
+    vi.stubGlobal(
+      'confirm',
+      vi.fn(() => true),
+    );
+    const image = {id: 'imported', name: 'Imported', role: 'source', path: 'image.png'};
+    let deleted = false;
+    let holdRefresh = false;
+    let releaseRefresh!: (value: {ok: boolean; json: () => Promise<unknown>}) => void;
+    const oldRefresh = new Promise<{ok: boolean; json: () => Promise<unknown>}>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
+      if (url === '/api/assets/imported' && options?.method === 'DELETE') {
+        deleted = true;
+        return {ok: true, json: async () => ({ok: true})};
+      }
+      if (deleted && url === '/api/folders/p')
+        return {ok: false, json: async () => ({detail: 'Refresh failed'})};
+      if (holdRefresh && url === '/api/projects/p') return oldRefresh;
+      let data: unknown = [];
+      if (url === '/api/settings') data = {instructions: '', comfyui_url: '', openai_model: null};
+      else if (url === '/api/projects') data = [{id: 'p', name: 'Hero'}];
+      else if (url === '/api/projects/p')
+        data = {id: 'p', name: 'Hero', instructions: '', cards: [], runs: [], assets: [image]};
+      return {ok: true, json: async () => data};
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', {name: /Asset gallery/}));
+    expect(screen.getByRole('heading', {name: 'Imported'})).toBeTruthy();
+    const projectRequests = fetchMock.mock.calls.filter(
+      ([url]) => url === '/api/projects/p',
+    ).length;
+    holdRefresh = true;
+    fireEvent(window, new Event('storage'));
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.filter(([url]) => url === '/api/projects/p')).toHaveLength(
+        projectRequests + 1,
+      ),
+    );
+    fireEvent.click(screen.getByRole('button', {name: 'Generation details for Imported'}));
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Delete image'}));
+    expect(await screen.findByText('Refresh failed')).toBeTruthy();
+    await act(async () => {
+      releaseRefresh({
+        ok: true,
+        json: async () => ({
+          id: 'p',
+          name: 'Hero',
+          instructions: '',
+          cards: [],
+          runs: [],
+          assets: [image],
+        }),
+      });
+      await oldRefresh;
+    });
+    expect(screen.queryByRole('heading', {name: 'Imported'})).toBeNull();
   });
 });
