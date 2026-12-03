@@ -1,52 +1,86 @@
-export type Theme = {bodyFont:string; headingFont:string; accent:string; buttonRadius:string; css:string};
+export type Theme = {
+  bodyFont: string;
+  headingFont: string;
+  accent: string;
+  buttonRadius: string;
+  css: string;
+};
 
-export const themeStorageKey='character-forge:theme';
-export const emptyTheme:Theme={bodyFont:'',headingFont:'',accent:'',buttonRadius:'',css:''};
-const styleId='character-forge-theme';
+export const themeStorageKey = 'character-forge:theme';
+export const emptyTheme: Theme = {
+  bodyFont: '',
+  headingFont: '',
+  accent: '',
+  buttonRadius: '',
+  css: '',
+};
+const styleId = 'character-forge-theme';
 
-export function readTheme():Theme{
- try{
-  const parsed:unknown=JSON.parse(window.localStorage.getItem(themeStorageKey)||'null');
-  if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))return {...emptyTheme};
-  const values=parsed as Record<string,unknown>;
-  return Object.fromEntries(Object.keys(emptyTheme).map(key=>[key,typeof values[key]==='string'?values[key]:''])) as Theme;
- }catch{return {...emptyTheme};}
+export function readTheme(): Theme {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(themeStorageKey) || 'null');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {...emptyTheme};
+    const values = parsed as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.keys(emptyTheme).map((key) => [
+        key,
+        typeof values[key] === 'string' ? values[key] : '',
+      ]),
+    ) as Theme;
+  } catch {
+    return {...emptyTheme};
+  }
 }
 
 // Set values through CSSOM rather than interpolating user input into a rule.
-export function validTheme(theme:Theme):boolean{
- const style=document.createElement('span').style;
- for(const [property,value] of [['font-family',theme.bodyFont],['font-family',theme.headingFont],['color',theme.accent],['border-radius',theme.buttonRadius]]){
-  if(!value.trim())continue;
-  style.removeProperty(property);
-  style.setProperty(property,value);
-  if(!style.getPropertyValue(property))return false;
- }
- return true;
+export function validTheme(theme: Theme): boolean {
+  const style = document.createElement('span').style;
+  for (const [property, value] of [
+    ['font-family', theme.bodyFont],
+    ['font-family', theme.headingFont],
+    ['color', theme.accent],
+    ['border-radius', theme.buttonRadius],
+  ]) {
+    if (!value.trim()) continue;
+    style.removeProperty(property);
+    style.setProperty(property, value);
+    if (!style.getPropertyValue(property)) return false;
+  }
+  return true;
 }
 
-export function applyTheme(theme:Theme){
- let element=document.getElementById(styleId) as HTMLStyleElement|null;
- if(!element){element=document.createElement('style');element.id=styleId;document.head.appendChild(element);}
- const declarations=document.createElement('span').style;
- if(theme.bodyFont.trim())declarations.setProperty('--font-body',theme.bodyFont);
- if(theme.headingFont.trim())declarations.setProperty('--font-heading',theme.headingFont);
- if(theme.accent.trim()){
-  declarations.setProperty('--color-accent',theme.accent);
-  for(const property of ['--color-accent-hover','--color-accent-muted','--color-focus','--color-border-selected'])declarations.setProperty(property,'var(--color-accent)');
- }
- if(theme.buttonRadius.trim())declarations.setProperty('--radius-button',theme.buttonRadius);
- // Custom CSS is intentionally supplied by the user, and inserted as text, never HTML.
- element.textContent=`:root { ${declarations.cssText} }\n${theme.css}`;
+export function applyTheme(theme: Theme) {
+  let element = document.getElementById(styleId) as HTMLStyleElement | null;
+  if (!element) {
+    element = document.createElement('style');
+    element.id = styleId;
+    document.head.appendChild(element);
+  }
+  const declarations = document.createElement('span').style;
+  if (theme.bodyFont.trim()) declarations.setProperty('--font-body', theme.bodyFont);
+  if (theme.headingFont.trim()) declarations.setProperty('--font-heading', theme.headingFont);
+  if (theme.accent.trim()) {
+    declarations.setProperty('--color-accent', theme.accent);
+    for (const property of [
+      '--color-accent-hover',
+      '--color-accent-muted',
+      '--color-focus',
+      '--color-border-selected',
+    ])
+      declarations.setProperty(property, 'var(--color-accent)');
+  }
+  if (theme.buttonRadius.trim()) declarations.setProperty('--radius-button', theme.buttonRadius);
+  // Custom CSS is intentionally supplied by the user, and inserted as text, never HTML.
+  element.textContent = `:root { ${declarations.cssText} }\n${theme.css}`;
 }
 
-export function saveTheme(theme:Theme){
- if(!validTheme(theme))throw new Error('Invalid theme');
- window.localStorage.setItem(themeStorageKey,JSON.stringify(theme));
- applyTheme(theme);
+export function saveTheme(theme: Theme) {
+  if (!validTheme(theme)) throw new Error('Invalid theme');
+  window.localStorage.setItem(themeStorageKey, JSON.stringify(theme));
+  applyTheme(theme);
 }
 
-export function initializeTheme(){
- const theme=readTheme();
- applyTheme(validTheme(theme)?theme:emptyTheme);
+export function initializeTheme() {
+  const theme = readTheme();
+  applyTheme(validTheme(theme) ? theme : emptyTheme);
 }
