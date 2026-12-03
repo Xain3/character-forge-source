@@ -1,7 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 
-from test_project_lifecycle import new_project, new_card, image
+from test_project_lifecycle import studio, new_project, new_card, image
 from app import providers, worker
 from app.db import Record
 from app.domain import CardIn
