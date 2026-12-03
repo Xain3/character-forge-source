@@ -25,7 +25,13 @@ export function ThemeSettings() {
     }
   }
   return (
-    <section className="settings-info theme-settings">
+    <section
+      className="settings-info theme-settings"
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && event.target instanceof HTMLInputElement)
+          event.preventDefault();
+      }}
+    >
       <h3>{t('themeSettings.heading')}</h3>
       <p>{t('themeSettings.help')}</p>
       <label>

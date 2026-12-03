@@ -1,7 +1,7 @@
 .project-export-control{position:relative;display:inline-flex;align-items:center;white-space:nowrap}
 .project-export-control > .button,.project-export-control > button{height:38px}
-.project-export-primary.button{border-radius:var(--radius-button) 0 0 var(--radius-button)}
-.project-export-options{border-radius:0 var(--radius-button) var(--radius-button) 0;border-left:0;padding:9px}
+.project-export-primary.button{border-radius:var(--radius-button);border-top-right-radius:0;border-bottom-right-radius:0}
+.project-export-options{border-radius:var(--radius-button);border-top-left-radius:0;border-bottom-left-radius:0;border-left:0;padding:9px}
 .project-export-menu{position:absolute;z-index:200;top:calc(100% + 6px);right:0;min-width:max-content;display:grid;gap:4px;padding:5px;background:var(--menu-background);border:1px solid var(--menu-border);border-radius:var(--menu-radius);box-shadow:var(--menu-shadow)}
 .project-export-menu button{justify-content:flex-start;width:100%;border-color:transparent;background:transparent;text-align:left}
 .project-export-overlay{z-index:300}

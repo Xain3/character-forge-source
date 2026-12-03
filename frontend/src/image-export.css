@@ -1,8 +1,8 @@
 .image-export-overlay{z-index:300}
 .image-download{position:relative;display:inline-flex;align-items:center;gap:0;white-space:nowrap}
 .image-download > .button,.image-download > button{height:36px}
-.image-download-primary.button{border-radius:var(--radius-button) 0 0 var(--radius-button)}
-.image-download-options{border-radius:0 var(--radius-button) var(--radius-button) 0;border-left:0;padding:9px}
+.image-download-primary.button{border-radius:var(--radius-button);border-top-right-radius:0;border-bottom-right-radius:0}
+.image-download-options{border-radius:var(--radius-button);border-top-left-radius:0;border-bottom-left-radius:0;border-left:0;padding:9px}
 .gallery-info>.actions>button,.gallery-info>.actions>.image-download{flex:1 1 auto}
 .gallery-info>.actions>.image-download{max-width:100%}
 .gallery-info>.actions>.image-download>.image-download-primary{flex:1;min-width:0}

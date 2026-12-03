@@ -15,6 +15,7 @@ export const emptyTheme: Theme = {
   css: '',
 };
 const styleId = 'character-forge-theme';
+const customStyleId = 'character-forge-custom-theme';
 
 export function readTheme(): Theme {
   try {
@@ -56,6 +57,12 @@ export function applyTheme(theme: Theme) {
     element.id = styleId;
     document.head.appendChild(element);
   }
+  let customElement = document.getElementById(customStyleId) as HTMLStyleElement | null;
+  if (!customElement) {
+    customElement = document.createElement('style');
+    customElement.id = customStyleId;
+  }
+  element.after(customElement);
   const declarations = document.createElement('span').style;
   if (theme.bodyFont.trim()) declarations.setProperty('--font-body', theme.bodyFont);
   if (theme.headingFont.trim()) declarations.setProperty('--font-heading', theme.headingFont);
@@ -71,7 +78,8 @@ export function applyTheme(theme: Theme) {
   }
   if (theme.buttonRadius.trim()) declarations.setProperty('--radius-button', theme.buttonRadius);
   // Custom CSS is intentionally supplied by the user, and inserted as text, never HTML.
-  element.textContent = `:root { ${declarations.cssText} }\n${theme.css}`;
+  element.textContent = `:root { ${declarations.cssText} }`;
+  customElement.textContent = theme.css;
 }
 
 export function saveTheme(theme: Theme) {
