@@ -43,11 +43,11 @@ describe('layout template manager', () => {
     ];
     const api = vi.fn(async (path: string) => (path === '/card-templates' ? templates : {}));
     render(<LayoutTemplates {...props} api={api} />);
-    const list = await screen.findByRole('navigation', {name: 'Available templates'});
+    const list = await screen.findByRole('navigation', {name: 'Available card sets'});
     await within(list).findByRole('button', {name: 'Custom Layout (2 cards)'});
     expect(within(list).getAllByRole('button')[0]).toHaveAccessibleName('Basic (8 cards)');
     fireEvent.click(within(list).getByRole('button', {name: 'Custom Layout (2 cards)'}));
-    fireEvent.change(within(list).getByRole('searchbox', {name: 'Filter templates'}), {
+    fireEvent.change(within(list).getByRole('searchbox', {name: 'Filter card sets'}), {
       target: {value: '  OTHER  '},
     });
     expect(within(list).getByRole('button', {name: 'Basic (8 cards)'})).toBeInTheDocument();
@@ -55,11 +55,11 @@ describe('layout template manager', () => {
     expect(
       within(list).queryByRole('button', {name: 'Custom Layout (2 cards)'}),
     ).not.toBeInTheDocument();
-    fireEvent.change(within(list).getByRole('searchbox', {name: 'Filter templates'}), {
+    fireEvent.change(within(list).getByRole('searchbox', {name: 'Filter card sets'}), {
       target: {value: 'nothing'},
     });
     expect(within(list).getAllByRole('button')).toHaveLength(1);
-    fireEvent.change(within(list).getByRole('searchbox', {name: 'Filter templates'}), {
+    fireEvent.change(within(list).getByRole('searchbox', {name: 'Filter card sets'}), {
       target: {value: ''},
     });
     expect(within(list).getByRole('button', {name: 'Custom Layout (2 cards)'})).toHaveAttribute(
@@ -104,8 +104,8 @@ describe('layout template manager', () => {
     fireEvent.change(screen.getByLabelText('Inspect revision'), {target: {value: '1'}});
     expect(screen.queryByText('Uses output from First')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Inspect revision'), {target: {value: '2'}});
-    fireEvent.click(screen.getByRole('button', {name: 'Edit layout'}));
-    const editor = screen.getByRole('region', {name: 'Layout draft editor'});
+    fireEvent.click(screen.getByRole('button', {name: 'Edit card set'}));
+    const editor = screen.getByRole('region', {name: 'Card set draft editor'});
     fireEvent.change(within(editor).getByLabelText('Draft name'), {target: {value: 'Revised'}});
     fireEvent.click(within(editor).getByRole('button', {name: 'Add from saved'}));
     fireEvent.click(within(editor).getByLabelText('Saved'));
@@ -159,7 +159,7 @@ describe('layout template manager', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     fireEvent.click(screen.getByRole('button', {name: 'Add to draft'}));
     expect(api.mock.calls.filter((call) => call[1] === 'POST')).toHaveLength(0);
-    fireEvent.click(screen.getByRole('button', {name: 'Save as new template'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Save as new card set'}));
     await waitFor(() =>
       expect(api).toHaveBeenCalledWith(
         '/card-templates/drafts',
@@ -200,7 +200,7 @@ describe('layout template manager', () => {
     fireEvent.click(await screen.findByRole('button', {name: 'Custom (1 card)'}));
     await screen.findByLabelText('Inspect revision');
     fireEvent.change(screen.getByLabelText('Inspect revision'), {target: {value: '1'}});
-    fireEvent.click(screen.getByRole('button', {name: 'Select template cards for character'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Select cards from set for character'}));
     const picker = screen.getByRole('dialog', {name: 'Select cards to add to character'});
     fireEvent.click(within(picker).getByLabelText('Earlier parent'));
     expect(within(picker).getByRole('alert')).toHaveTextContent('parent is not selected');
@@ -231,9 +231,9 @@ describe('layout template manager', () => {
     render(<LayoutTemplates {...props} act={act} api={api} />);
     fireEvent.click(await screen.findByRole('button', {name: 'New blank draft'}));
     fireEvent.change(screen.getByLabelText('Draft name'), {target: {value: 'My layout'}});
-    fireEvent.click(screen.getByRole('button', {name: 'Save as new template'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Save as new card set'}));
     await waitFor(() =>
-      expect(screen.queryByRole('region', {name: 'Layout draft editor'})).toBeNull(),
+      expect(screen.queryByRole('region', {name: 'Card set draft editor'})).toBeNull(),
     );
     expect(api.mock.calls.filter((call) => call[1] === 'POST')).toHaveLength(1);
   });
@@ -272,14 +272,14 @@ describe('layout template manager', () => {
     );
     render(<LayoutTemplates {...props} project={{id: 'p', cards: [source]}} api={api} />);
     fireEvent.click(await screen.findByRole('button', {name: 'New blank draft'}));
-    let editor = screen.getByRole('region', {name: 'Layout draft editor'});
+    let editor = screen.getByRole('region', {name: 'Card set draft editor'});
     fireEvent.click(within(editor).getByRole('button', {name: 'Add from character'}));
     fireEvent.click(within(editor).getByLabelText('Source'));
     expect(within(editor).getByText('1 card selected')).toBeInTheDocument();
     fireEvent.click(within(editor).getByRole('button', {name: 'Close draft'}));
 
     fireEvent.click(screen.getByRole('button', {name: 'New blank draft'}));
-    editor = screen.getByRole('region', {name: 'Layout draft editor'});
+    editor = screen.getByRole('region', {name: 'Card set draft editor'});
     expect(
       within(editor).queryByRole('region', {name: 'Select character cards for draft'}),
     ).not.toBeInTheDocument();
@@ -302,7 +302,7 @@ describe('layout template manager', () => {
     );
     render(<LayoutTemplates {...props} api={api} />);
     fireEvent.click(await screen.findByRole('button', {name: 'Empty (0 cards)'}));
-    const apply = await screen.findByRole('button', {name: 'Select template cards for character'});
+    const apply = await screen.findByRole('button', {name: 'Select cards from set for character'});
     await waitFor(() => expect(apply).toBeDisabled());
   });
   it('opens template additions from the destination menu and closes the character dialog with Escape', async () => {
@@ -319,7 +319,7 @@ describe('layout template manager', () => {
       path === '/card-templates' ? [basic] : path === '/card-templates/basic' ? basic : [],
     );
     render(<LayoutTemplates {...props} api={api} />);
-    const apply = await screen.findByRole('button', {name: 'Select template cards for character'});
+    const apply = await screen.findByRole('button', {name: 'Select cards from set for character'});
     await waitFor(() => expect(apply).toBeEnabled());
     apply.focus();
     fireEvent.click(apply);
@@ -358,16 +358,16 @@ describe('layout template manager', () => {
     fireEvent.click(await screen.findByRole('button', {name: 'Copy Basic to draft'}));
     fireEvent.change(screen.getByLabelText('Draft name'), {target: {value: 'My copy'}});
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-    fireEvent.click(screen.getByRole('button', {name: 'Select template cards for character'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Select cards from set for character'}));
     expect(confirm).toHaveBeenCalledWith('Discard unsaved draft changes?');
     expect(showBoard).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('Parameters (JSON object)'), {target: {value: '[]'}});
-    fireEvent.click(screen.getByRole('button', {name: 'Save as new template'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Save as new card set'}));
     expect(screen.getByRole('alert')).toHaveTextContent('Parameters must be a JSON object');
     fireEvent.change(screen.getByLabelText('Parameters (JSON object)'), {
       target: {value: '{"n":2}'},
     });
-    fireEvent.click(screen.getByRole('button', {name: 'Save as new template'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Save as new card set'}));
     await waitFor(() =>
       expect(api).toHaveBeenCalledWith(
         '/card-templates/drafts',
@@ -444,7 +444,7 @@ describe('layout template manager', () => {
     fireEvent.click(await screen.findByRole('button', {name: 'Custom (1 card)'}));
     await screen.findByLabelText('Inspect revision');
     fireEvent.change(screen.getByLabelText('Inspect revision'), {target: {value: '1'}});
-    fireEvent.click(screen.getByRole('button', {name: 'Edit layout'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Edit card set'}));
     fireEvent.change(screen.getByLabelText('Draft name'), {target: {value: 'Unsaved'}});
     fireEvent.click(screen.getByRole('button', {name: 'Save new revision'}));
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('older revision'));
@@ -487,7 +487,7 @@ describe('layout template manager', () => {
     render(<LayoutTemplates {...props} api={api} />);
     fireEvent.click(await screen.findByRole('button', {name: 'Custom (1 card)'}));
     await screen.findByLabelText('Inspect revision');
-    fireEvent.click(screen.getByRole('button', {name: 'Edit layout'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Edit card set'}));
     fireEvent.change(screen.getByLabelText('Draft name'), {target: {value: 'Pending save'}});
     fireEvent.click(screen.getByRole('button', {name: 'Save new revision'}));
     await waitFor(() =>
@@ -497,7 +497,7 @@ describe('layout template manager', () => {
     expect(screen.getByRole('button', {name: 'Add blank card'})).toBeDisabled();
     release();
     await waitFor(() =>
-      expect(screen.queryByRole('region', {name: 'Layout draft editor'})).toBeNull(),
+      expect(screen.queryByRole('region', {name: 'Card set draft editor'})).toBeNull(),
     );
   });
   it('does not inject extra spaces while editing tags', async () => {
@@ -523,7 +523,7 @@ describe('layout template manager', () => {
     render(<LayoutTemplates {...props} api={api} />);
     fireEvent.click(await screen.findByRole('button', {name: 'Custom (1 card)'}));
     await screen.findByLabelText('Inspect revision');
-    fireEvent.click(screen.getByRole('button', {name: 'Edit layout'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Edit card set'}));
     const tags = screen.getByLabelText('Tags (comma separated)') as HTMLInputElement;
     expect(tags.value).toBe('First,Second');
     fireEvent.change(tags, {target: {value: 'First, Secon'}});
@@ -590,7 +590,7 @@ describe('layout template tag serialization', () => {
     });
     render(<LayoutTemplates {...props} api={api} />);
     fireEvent.click(await screen.findByRole('button', {name: 'Portrait layout (1 card)'}));
-    fireEvent.click(await screen.findByRole('button', {name: 'Edit layout'}));
+    fireEvent.click(await screen.findByRole('button', {name: 'Edit card set'}));
     fireEvent.click(screen.getByText('Advanced preferences (JSON)'));
     const tagsInput = screen.getByLabelText('Tags (comma separated)') as HTMLInputElement;
     expect(tagsInput.value).toBe(
@@ -633,7 +633,7 @@ describe('layout template tag serialization', () => {
     });
     render(<LayoutTemplates {...props} api={api} />);
     fireEvent.click(await screen.findByRole('button', {name: 'Portrait layout (1 card)'}));
-    fireEvent.click(await screen.findByRole('button', {name: 'Edit layout'}));
+    fireEvent.click(await screen.findByRole('button', {name: 'Edit card set'}));
     fireEvent.click(screen.getByText('Advanced preferences (JSON)'));
     fireEvent.change(screen.getByLabelText('Tags (comma separated)'), {
       target: {value: 'single\\, tag, literal \\\\ slash, plain tag'},
@@ -691,10 +691,10 @@ describe('layout template late mutation responses', () => {
       vi.spyOn(window, 'confirm').mockReturnValue(true);
       render(<LayoutTemplates {...props} api={api} />);
       fireEvent.click(await screen.findByRole('button', {name: 'A (1 card)'}));
-      await screen.findByRole('button', {name: 'Edit layout'});
+      await screen.findByRole('button', {name: 'Edit card set'});
 
       if (operation === 'save') {
-        fireEvent.click(screen.getByRole('button', {name: 'Edit layout'}));
+        fireEvent.click(screen.getByRole('button', {name: 'Edit card set'}));
         fireEvent.change(screen.getByLabelText('Draft name'), {target: {value: 'A changed'}});
         fireEvent.click(screen.getByRole('button', {name: 'Save new revision'}));
         await waitFor(() =>
@@ -716,7 +716,7 @@ describe('layout template late mutation responses', () => {
           ).toBe(true),
         );
       } else {
-        fireEvent.click(screen.getByRole('button', {name: 'Delete template'}));
+        fireEvent.click(screen.getByRole('button', {name: 'Delete card set'}));
         await waitFor(() =>
           expect(
             api.mock.calls.some(
@@ -727,7 +727,7 @@ describe('layout template late mutation responses', () => {
       }
 
       fireEvent.click(screen.getByRole('button', {name: 'B (1 card)'}));
-      fireEvent.click(await screen.findByRole('button', {name: 'Edit layout'}));
+      fireEvent.click(await screen.findByRole('button', {name: 'Edit card set'}));
       fireEvent.change(screen.getByLabelText('Draft name'), {target: {value: 'B draft'}});
       resolveMutation(operation === 'delete' ? {ok: true} : tagTemplate('a', 'A', []));
 
@@ -778,7 +778,7 @@ it('writes saved revisions immediately from a template draft and keeps them afte
   const refresh = vi.fn(async () => {});
   render(<LayoutTemplates {...props} refresh={refresh} api={api} />);
   fireEvent.click(await screen.findByRole('button', {name: 'Custom (1 card)'}));
-  fireEvent.click(await screen.findByRole('button', {name: 'Edit layout'}));
+  fireEvent.click(await screen.findByRole('button', {name: 'Edit card set'}));
   fireEvent.click(screen.getByRole('button', {name: 'Options for Linked'}));
   fireEvent.click(screen.getByRole('menuitem', {name: 'Edit card and saved history'}));
   const dialog = await screen.findByRole('dialog', {name: 'Edit card and saved history'});
@@ -797,7 +797,7 @@ it('writes saved revisions immediately from a template draft and keeps them afte
     expect.objectContaining({base_revision: 1, source_revision: 1}),
   );
   fireEvent.click(screen.getByRole('button', {name: 'Close draft'}));
-  expect(screen.queryByRole('region', {name: 'Layout draft editor'})).not.toBeInTheDocument();
+  expect(screen.queryByRole('region', {name: 'Card set draft editor'})).not.toBeInTheDocument();
   expect(saved.revision).toBe(2);
   expect(detail.cards[0].prompt).toBe('Linked prompt');
   expect(
@@ -836,7 +836,7 @@ it('uses the confirmation name for the saved copy of a layout draft card', async
   });
   render(<LayoutTemplates {...props} api={api} />);
   fireEvent.click(await screen.findByRole('button', {name: 'Custom (1 card)'}));
-  fireEvent.click(await screen.findByRole('button', {name: 'Edit layout'}));
+  fireEvent.click(await screen.findByRole('button', {name: 'Edit card set'}));
   fireEvent.click(screen.getByRole('button', {name: 'Options for Portrait'}));
   fireEvent.click(screen.getByRole('menuitem', {name: 'Save as new card'}));
   fireEvent.change(screen.getByLabelText('Saved card name'), {
@@ -852,7 +852,7 @@ it('uses the confirmation name for the saved copy of a layout draft card', async
       include_connection: false,
     }),
   );
-  const editor = screen.getByRole('region', {name: 'Layout draft editor'});
+  const editor = screen.getByRole('region', {name: 'Card set draft editor'});
   expect((within(editor).getByLabelText('Card title') as HTMLInputElement).value).toBe('Portrait');
 });
 
@@ -887,7 +887,7 @@ it('closes the saved-card editor before refreshing the library', async () => {
     'POST',
     expect.objectContaining({card: expect.objectContaining({title: 'Inserted'})}),
   );
-  const editor = screen.getByRole('region', {name: 'Layout draft editor'});
+  const editor = screen.getByRole('region', {name: 'Card set draft editor'});
   expect(within(editor).getAllByLabelText('Card title')).toHaveLength(1);
   expect(within(editor).getByLabelText('Card title')).toHaveValue('Inserted');
 });
@@ -932,7 +932,7 @@ it('copies selected character cards into a draft without writing until save', as
   fireEvent.click(screen.getByRole('checkbox', {name: 'Child'}));
   fireEvent.click(screen.getByRole('button', {name: 'Add to draft'}));
   expect(api.mock.calls.some(([, method]) => method === 'POST')).toBe(false);
-  fireEvent.click(screen.getByRole('button', {name: 'Save as new template'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Save as new card set'}));
   await waitFor(() =>
     expect(api).toHaveBeenCalledWith(
       '/card-templates/drafts',
@@ -966,7 +966,7 @@ it('applies the selected displayed revision and warns about omitted parents', as
   );
   render(<LayoutTemplates {...props} api={api} />);
   fireEvent.change(await screen.findByLabelText('Inspect revision'), {target: {value: '1'}});
-  fireEvent.click(screen.getByRole('button', {name: 'Select template cards for character'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Select cards from set for character'}));
   const picker = screen.getByRole('dialog', {name: 'Select cards to add to character'});
   expect(within(picker).getByText('2 cards selected')).toBeInTheDocument();
   fireEvent.click(within(picker).getByRole('checkbox', {name: 'Earlier parent'}));
