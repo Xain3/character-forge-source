@@ -52,6 +52,8 @@
     "heading": "Appearance",
     "help": "Changes apply when you select Apply and are stored in this browser. Leave fields blank to use the default. Appearance is saved separately from studio settings.",
     "mode": "Color mode",
+    "quickMode": "Theme mode",
+    "cycleMode": "Theme: {{current}}. Switch to {{next}}.",
     "system": "System",
     "dark": "Dark",
     "light": "Light",

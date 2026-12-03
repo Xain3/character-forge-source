@@ -9,6 +9,7 @@ export type Theme = {
 };
 
 export const themeStorageKey = 'character-forge:theme';
+export const themeChangeEvent = 'character-forge:theme-change';
 export const emptyTheme: Theme = {
   mode: 'system',
   bodyFont: '',
@@ -109,6 +110,7 @@ export function saveTheme(theme: Theme) {
   if (!validTheme(theme)) throw new Error('Invalid theme');
   window.localStorage.setItem(themeStorageKey, JSON.stringify(theme));
   applyTheme(theme);
+  window.dispatchEvent(new Event(themeChangeEvent));
 }
 
 export function initializeTheme() {
