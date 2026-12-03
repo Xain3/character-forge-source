@@ -1,3 +1,4 @@
+import {CloseGlyph} from './icons';
 import React, {useEffect, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {formatNumber, interfaceError} from './i18n';
@@ -193,7 +194,7 @@ export function PresetUpdate({
                 aria-label={t('workspace.closeDialog')}
                 onClick={() => setOpen(false)}
               >
-                ×
+                <CloseGlyph />
               </button>
             </div>
             {review && (

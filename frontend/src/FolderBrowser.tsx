@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Folder as FolderIcon} from 'lucide-react';
+import {Folder as FolderIcon} from './icons';
 import {useTranslation} from 'react-i18next';
 import {InterfaceError, interfaceError} from './i18n';
 import './folder-browser.css';

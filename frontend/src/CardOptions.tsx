@@ -1,6 +1,6 @@
 import React, {useEffect, useId, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {Bookmark, Copy, MoreHorizontal, Trash2, X} from 'lucide-react';
+import {Bookmark, Copy, MoreHorizontal, Trash2, X} from './icons';
 import {useTranslation} from 'react-i18next';
 import i18n, {interfaceError} from './i18n';
 import './card-options.css';

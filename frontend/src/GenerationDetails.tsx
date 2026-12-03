@@ -1,6 +1,6 @@
 import React, {useEffect, useId, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {FileText, Info, MoreHorizontal, X} from 'lucide-react';
+import {FileText, Info, MoreHorizontal, X} from './icons';
 import {useTranslation} from 'react-i18next';
 import i18n from './i18n';
 import './generation-details.css';

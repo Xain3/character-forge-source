@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Eraser, Grid2X2, Trash2, X} from 'lucide-react';
+import {Eraser, Grid2X2, Trash2, X} from './icons';
 import {useTranslation} from 'react-i18next';
 import i18n, {interfaceError} from './i18n';
 import './image-viewer.css';

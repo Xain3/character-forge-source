@@ -1,6 +1,6 @@
 import React, {useCallback, useEffect, useId, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {ChevronDown, Download, X} from 'lucide-react';
+import {ChevronDown, Download, X} from './icons';
 import {useTranslation} from 'react-i18next';
 import {formatNumber, interfaceError} from './i18n';
 import {defaultExportOptions, downloadProjectExport, type ImageExportOptions} from './imageExport';

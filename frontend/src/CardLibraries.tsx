@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import {ChevronRight, Plus} from 'lucide-react';
+import {ChevronRight, Plus} from './icons';
 import {useTranslation} from 'react-i18next';
 import i18n, {formatNumber, InterfaceError} from './i18n';
 import {SavedCardEditor} from './SavedCardEditor';

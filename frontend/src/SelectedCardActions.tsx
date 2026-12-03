@@ -9,7 +9,7 @@ import {
   Tag,
   Trash2,
   X,
-} from 'lucide-react';
+} from './icons';
 import {useTranslation} from 'react-i18next';
 import i18n, {formatList, formatNumber, interfaceError} from './i18n';
 import type {SavedLink} from './savedCards';

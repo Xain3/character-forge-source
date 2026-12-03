@@ -1,5 +1,15 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Layers, Pencil, X, UserRound, LayoutTemplate, ChevronDown} from 'lucide-react';
+import {
+  Layers,
+  Pencil,
+  X,
+  UserRound,
+  LayoutTemplate,
+  ChevronDown,
+  CloseGlyph,
+  DragGlyph,
+  AddGlyph,
+} from './icons';
 import {useTranslation} from 'react-i18next';
 import i18n, {formatNumber, InterfaceError} from './i18n';
 import './layout-templates.css';
@@ -479,7 +489,7 @@ export function LayoutTemplates({
                       event.dataTransfer.setData('text/plain', card.id);
                     }}
                   >
-                    ⠿
+                    <DragGlyph />
                   </button>
                   <label>
                     {t('components.layouts.position')}
@@ -523,7 +533,7 @@ export function LayoutTemplates({
                     }))
                   }
                 >
-                  ×
+                  <CloseGlyph />
                 </button>
               </div>
               <label>
@@ -671,7 +681,7 @@ export function LayoutTemplates({
                   }
                 }}
               >
-                <span aria-hidden="true">+</span>
+                <AddGlyph />
                 <strong>
                   {t(
                     kind === 'blank'

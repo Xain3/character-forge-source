@@ -1,6 +1,6 @@
 import React, {useEffect, useId, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {History, Layers, X} from 'lucide-react';
+import {History, Layers, X} from './icons';
 import {useTranslation} from 'react-i18next';
 import {formatDate, formatNumber} from './i18n';
 import './asset-usage.css';

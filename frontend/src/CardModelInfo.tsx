@@ -1,5 +1,5 @@
 import React from 'react';
-import {Info} from 'lucide-react';
+import {Info} from './icons';
 import {Trans, useTranslation} from 'react-i18next';
 import {formatList, formatNumber} from './i18n';
 

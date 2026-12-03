@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react';
-import {Monitor, Moon, Sun} from 'lucide-react';
+import {Monitor, Moon, Sun} from './icons';
 import {readTheme, saveTheme, themeChangeEvent, type ThemeMode} from './theme';
 
 export const modeIcons = {system: Monitor, light: Sun, dark: Moon};

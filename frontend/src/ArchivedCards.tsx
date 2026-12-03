@@ -1,5 +1,5 @@
 import React, {useEffect, useRef} from 'react';
-import {ChevronDown, RefreshCw} from 'lucide-react';
+import {ChevronDown, RefreshCw} from './icons';
 import {useTranslation} from 'react-i18next';
 
 type ArchivedCard = {
