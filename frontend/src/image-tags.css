@@ -1,0 +1,7 @@
+.image-tag-workspace { margin: 18px 0; display: grid; gap: 14px; }
+.image-tag-workspace > fieldset, .image-tag-workspace > details { border: 1px solid var(--color-border-control); border-radius: 8px; padding: 14px; min-width: 0; }
+.image-tag-workspace fieldset fieldset { margin: 10px 0 10px 16px; border: 1px solid var(--color-border-control); padding: 10px; min-width: 0; }
+.image-tag-workspace legend, .image-tag-workspace summary { font-weight: 600; }
+.image-tag-workspace button { margin: 3px 6px 3px 0; }
+.image-tag-workspace .gallery { margin-top: 6px; }
+.image-tag-workspace input[type=checkbox] { margin-right: 7px; }

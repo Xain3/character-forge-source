@@ -1878,7 +1878,103 @@ def finish(id: str, body: FinishIn):
             im=Image.alpha_composite(im,Image.open(DATA/'assets'/frame.body['path']).convert('RGBA').resize(im.size))
         aid=uuid4().hex; path=aid+'.'+body.format; im.save(DATA/'assets'/path)
         mark_project_edited(s, a.project_id)
-        r=Record(id=aid,kind='asset',project_id=a.project_id,body={'role':'finished','path':path,'name':a.body['name']+' token','source_id':id,'finish':body.model_dump()}); s.add(r);s.flush();return serialize(r)
+        r=Record(id=aid,kind='asset',project_id=a.project_id,body={'role':'finished','path':path,'name':a.body['name']+' token','source_id':id,'finish':body.model_dump(),'image_tag_ids':list(a.body.get('image_tag_ids', []))}); s.add(r);s.flush();return serialize(r)
+
+# Image tags have stable IDs, so renames do not rewrite each asset.
+class ImageTagNameIn(Strict):
+    name: str = Field(min_length=1, max_length=40)
+
+    @field_validator('name')
+    @classmethod
+    def normalize(cls, value):
+        value = value.strip().lower()
+        if not value or len(value) > 40: raise ValueError('Tag must contain 1 to 40 characters.')
+        return value
+
+class ImageTagRenameIn(ImageTagNameIn):
+    merge: bool = False
+
+class ImageTagBatchIn(Strict):
+    asset_ids: list[str] = Field(min_length=1)
+    tag_id: str
+    action: Literal['add', 'remove']
+
+IMAGE_TAG_ROLES = ('source', 'output', 'finished')
+
+def image_tag_assets(s):
+    return [asset for asset in records(s, 'asset') if asset.body.get('role') in IMAGE_TAG_ROLES]
+
+@app.get('/api/image-tags')
+def list_image_tags():
+    with Session() as s:
+        assets = image_tag_assets(s)
+        return [{**serialize(tag), 'count': sum(tag.id in asset.body.get('image_tag_ids', []) for asset in assets)} for tag in records(s, 'image_tag')]
+
+@app.post('/api/image-tags', status_code=201)
+def create_image_tag(body: ImageTagNameIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        if any(tag.body['name'] == body.name for tag in records(s, 'image_tag')): raise HTTPException(409, 'Tag already exists.')
+        tag = Record(kind='image_tag', body={'name': body.name}); s.add(tag); s.flush()
+        return {**serialize(tag), 'count': 0}
+
+@app.patch('/api/image-tags/{id}')
+def rename_image_tag(id: str, body: ImageTagRenameIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        tag = get(s, id, 'image_tag')
+        target = next((other for other in records(s, 'image_tag') if other.id != id and other.body['name'] == body.name), None)
+        if target and not body.merge: raise HTTPException(409, 'Tag already exists; confirm merge.')
+        if target:
+            for asset in image_tag_assets(s):
+                ids = asset.body.get('image_tag_ids', [])
+                if id in ids: asset.body = {**asset.body, 'image_tag_ids': list(dict.fromkeys(target.id if item == id else item for item in ids))}
+            s.delete(tag)
+            return serialize(target)
+        tag.body = {**tag.body, 'name': body.name}
+        return serialize(tag)
+
+@app.delete('/api/image-tags/{id}')
+def delete_image_tag(id: str):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        tag = get(s, id, 'image_tag')
+        for asset in image_tag_assets(s):
+            ids = asset.body.get('image_tag_ids', [])
+            if id in ids: asset.body = {**asset.body, 'image_tag_ids': [item for item in ids if item != id]}
+        s.delete(tag)
+    return {'ok': True}
+
+@app.post('/api/image-tags/batch')
+def batch_image_tags(body: ImageTagBatchIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        get(s, body.tag_id, 'image_tag')
+        assets = [s.get(Record, asset_id) for asset_id in dict.fromkeys(body.asset_ids)]
+        if any(not asset or asset.kind != 'asset' for asset in assets): raise HTTPException(404, 'asset not found')
+        if any(asset.body.get('role') not in IMAGE_TAG_ROLES for asset in assets): raise ValueError('Choose images from a gallery.')
+        for asset in assets:
+            ids = asset.body.get('image_tag_ids', [])
+            updated = list(dict.fromkeys([*ids, body.tag_id])) if body.action == 'add' else [item for item in ids if item != body.tag_id]
+            if updated != ids: asset.body = {**asset.body, 'image_tag_ids': updated}
+    return {'ok': True}
+
+@app.get('/api/image-tags/assets/{id}/file')
+def image_tag_asset_file(id: str):
+    with Session() as s:
+        asset = s.get(Record, id)
+        if not asset or asset.kind != 'asset' or asset.body.get('role') not in IMAGE_TAG_ROLES:
+            raise HTTPException(404, 'asset not found')
+        project = s.get(Record, asset.project_id)
+        if not project or project.kind != 'project': raise HTTPException(404, 'asset not found')
+        return FileResponse(DATA / 'assets' / asset.body['path'])
+
+@app.get('/api/image-tags/assets')
+def all_tagged_assets(include_trashed: bool = False):
+    with Session() as s:
+        projects = {p.id: p for p in records(s, 'project')}
+        return [{**serialize(a), 'project_id': a.project_id, 'project_name': projects[a.project_id].body['name'], 'trashed': bool(projects[a.project_id].body.get('trashed_at'))}
+                for a in image_tag_assets(s) if a.project_id in projects and (include_trashed or not projects[a.project_id].body.get('trashed_at'))]
 
 DIST=ROOT/'frontend'/'dist'
 if DIST.is_dir():

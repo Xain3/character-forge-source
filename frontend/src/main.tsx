@@ -69,6 +69,7 @@ import {
 } from './PrimitivePresets';
 import {PresetUpdate} from './PresetUpdate';
 import {DeveloperSamples} from './DeveloperSamples';
+import {ImageTags} from './ImageTags';
 import {DeveloperToolsDialog} from './DeveloperToolsDialog';
 import {retainCards, selectAllCards, selectCard, selectionState} from './cardSelection';
 import {
@@ -160,6 +161,7 @@ type Asset = {
   path: string;
   run_id?: string;
   source_id?: string;
+  image_tag_ids?: string[];
 };
 type Run = {
   id: string;
@@ -333,6 +335,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   const [libraryStatus, setLibraryStatus] = useState<'loading' | 'ready' | 'error'>('loading'),
     [libraryError, setLibraryError] = useState<unknown>(null);
   const [developerToolsOpen, setDeveloperToolsOpen] = useState(false);
+  const [showImageTags, setShowImageTags] = useState(false);
   const [developerToolsPending, setDeveloperToolsPending] = useState(false);
   const [projects, setProjects] = useState<ProjectSummary[]>([]),
     [project, setProject] = useState<Project | null>(null),
@@ -1680,6 +1683,9 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
             </>
           )}
           <div className="side-bottom">
+            <button type="button" onClick={() => setModal('image-tags')}>
+              {t('imageTags.open')}
+            </button>
             {!showCharacterLibrary && (
               <button
                 type="button"
@@ -1698,6 +1704,24 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           </div>
         </aside>
         <main>
+          {modal === 'image-tags' && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={t('imageTags.open')}
+              className="overlay"
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setModal(null);
+              }}
+            >
+              <div className="modal wide">
+                <button type="button" autoFocus onClick={() => setModal(null)}>
+                  {t('imageTags.close')}
+                </button>
+                <ImageTags request={api} />
+              </div>
+            </div>
+          )}
           {!!error &&
             modal !== 'models' &&
             !(showCharacterLibrary && libraryStatus === 'error') && (
@@ -2510,6 +2534,26 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 />
               )}
               {!searchAll && tab === 'gallery' && (
+                <>
+                  <button type="button" onClick={() => setModal('image-tags')}>
+                    {t('imageTags.open')}
+                  </button>
+                  <button
+                    type="button"
+                    aria-expanded={showImageTags}
+                    onClick={() => setShowImageTags(!showImageTags)}
+                  >
+                    {t('imageTags.title')}
+                  </button>
+                  {showImageTags && (
+                    <ImageTags
+                      request={api}
+                      projectId={project.id}
+                      revision={project.assets
+                        .map((a) => a.id + ':' + (a.image_tag_ids || []).join(','))
+                        .join('|')}
+                    />
+                  )}
                 <FolderBrowser
                   key={project.id}
                   scope={project.id}
@@ -2735,6 +2779,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     </>
                   )}
                 </FolderBrowser>
+                </>
               )}
               {!searchAll && tab === 'history' && (
                 <div className="history">
@@ -2933,7 +2978,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           </footer>
         </main>
       </div>
-      {modal && (
+      {modal && modal !== 'image-tags' && (
         <div className="overlay">
           <section
             className={
