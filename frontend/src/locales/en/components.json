@@ -325,5 +325,49 @@
       "confirmResets_one": "Apply {{number}} selected compatibility reset? This will replace or clear the current setting.",
       "confirmResets_other": "Apply {{number}} selected compatibility resets? These will replace or clear the current settings."
     }
+  },
+  "imageTags": {
+    "title": "Image tags and search",
+    "manage": "Manage image tags",
+    "newTag": "New tag",
+    "create": "Create tag",
+    "rename": "Rename",
+    "renamePrompt": "Rename tag",
+    "mergeConfirm": "Merge this tag into {{name}}?",
+    "delete": "Delete",
+    "deleteConfirm": "Remove {{name}} from {{count}} images and delete the tag?",
+    "filter": "Filter images",
+    "includeTrash": "Include trashed characters",
+    "untagged": "Untagged images only",
+    "match": "Match selected tags",
+    "all": "All tags",
+    "any": "Any tag",
+    "advanced": "Advanced Boolean search",
+    "rule": "Search rule",
+    "operation": "Operation",
+    "tag": "Tag",
+    "choose": "Choose a tag",
+    "addRule": "Add rule",
+    "removeRule": "Remove rule",
+    "op": {
+      "tag": "Tag",
+      "untagged": "Untagged",
+      "and": "All (AND)",
+      "or": "Any (OR)",
+      "not": "NOT"
+    },
+    "batch": "Tag selected images",
+    "confirm": "{{action}} tag on {{count}} selected images?",
+    "add": "Add",
+    "remove": "Remove",
+    "role": {
+      "source": "Imported",
+      "output": "Generated",
+      "finished": "Finished"
+    },
+    "trashed": "Trashed",
+    "noTags": "No image tags",
+    "open": "Search all images",
+    "close": "Close image search"
   }
 }
