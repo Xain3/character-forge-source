@@ -6,6 +6,9 @@
 .character-menu-popup{position:absolute;z-index:20;top:100%;right:0;width:190px;padding:5px;background:var(--menu-background);border:1px solid var(--menu-border);border-radius:var(--menu-radius);box-shadow:var(--menu-shadow)}
 .character-menu-popup button{display:flex;width:100%;justify-content:flex-start;background:transparent;border:0;text-align:left}
 .trash-link{width:100%;justify-content:flex-start;background:transparent;border:0;border-top:1px solid var(--color-border-subtle);border-radius:0;color:var(--color-text-secondary);padding:12px 0 7px}
+.library-view-controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.library-trash-control{border-left:1px solid var(--color-border-subtle);padding-left:12px}
+.library-trash-control .trash-link{width:auto;border-top:0;padding:9px 0}
 .sidebar-footer-note{display:flex;align-items:center;gap:8px}
 .character-dialog-error{padding:12px;border:1px solid var(--color-error-border);background:var(--color-error-surface);color:var(--color-error-text);border-radius:8px;margin-bottom:16px}
 .trash-list{list-style:none;padding:0;margin:0}

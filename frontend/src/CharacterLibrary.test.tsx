@@ -313,6 +313,9 @@ describe('character library actions', () => {
     render(<App />);
     await screen.findByRole('heading', {name: 'Alpha'});
     fireEvent.click(screen.getByRole('button', {name: 'Actions for Beta'}));
+    const items = within(screen.getByRole('menu')).getAllByRole('menuitem');
+    expect(items.at(-1)?.textContent).toBe('Move to trash');
+    expect(items.at(-1)?.classList.contains('menu-danger')).toBe(true);
     expect(
       (screen.getByRole('menuitem', {name: 'Create variant'}) as HTMLButtonElement).disabled,
     ).toBe(true);
@@ -583,7 +586,10 @@ it('retries failed trash and cover loads and keeps keyboard focus in the dialog'
   fireEvent.keyDown(trigger, {key: 'ArrowDown'});
   const menu = screen.getByRole('menu');
   fireEvent.keyDown(menu, {key: 'End'});
-  expect(document.activeElement).toBe(screen.getByRole('menuitem', {name: 'Choose cover'}));
+  expect(document.activeElement).toBe(screen.getByRole('menuitem', {name: 'Move to trash'}));
+  const items = within(menu).getAllByRole('menuitem');
+  expect(items.at(-1)?.classList.contains('menu-danger')).toBe(true);
+  expect(items.at(-2)?.textContent).toBe('Create variant');
   fireEvent.click(screen.getByRole('menuitem', {name: 'Choose cover'}));
   dialog = await screen.findByRole('dialog', {name: 'Choose a cover for Alpha'});
   expect((await within(dialog).findByRole('alert')).textContent).toContain('Images unavailable');
@@ -718,6 +724,8 @@ it('labels the home gallery and keeps a single accessible trash entry across nav
   fireEvent.click(within(gallery).getByRole('button', {name: 'View all'}));
   const main = screen.getByRole('main');
   const trash = within(main).getByRole('button', {name: 'Trash'});
+  expect(trash.querySelector('svg')).toBeTruthy();
+  expect(trash.closest('.library-view-controls')?.textContent).toBe('GridListTrash');
   expect(screen.getAllByRole('button', {name: 'Trash'})).toHaveLength(1);
   expect(
     within(screen.getByRole('complementary')).queryByRole('button', {name: 'Trash'}),

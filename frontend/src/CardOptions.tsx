@@ -4,6 +4,7 @@ import {Bookmark, Copy, MoreHorizontal, Trash2, X} from './icons';
 import {useTranslation} from 'react-i18next';
 import i18n, {interfaceError} from './i18n';
 import './card-options.css';
+import './menu.css';
 
 type Props = {
   title: string;
@@ -140,7 +141,12 @@ export function CardOptions({
               <Bookmark size={15} />
               {saveLabel}
             </button>
-            <button type="button" role="menuitem" onClick={() => show('delete')}>
+            <button
+              type="button"
+              role="menuitem"
+              className="menu-danger"
+              onClick={() => show('delete')}
+            >
               <Trash2 size={15} />
               {t('cardOptions.delete')}
             </button>

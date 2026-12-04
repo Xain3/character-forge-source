@@ -14,6 +14,7 @@ import {useTranslation} from 'react-i18next';
 import i18n, {formatList, formatNumber, interfaceError} from './i18n';
 import type {SavedLink} from './savedCards';
 import './selected-card-actions.css';
+import './menu.css';
 
 type Props = {
   selected: string[];
@@ -279,7 +280,7 @@ export function SelectedCardActions({
             )}
             <button
               type="button"
-              className="selected-actions-delete"
+              className="menu-danger"
               role="menuitem"
               onClick={() => showDialog('delete')}
             >
