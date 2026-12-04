@@ -14,7 +14,12 @@ type Props<T extends Item> = {
   items: T[];
   request: Request;
   onContentsChanged: () => Promise<void>;
-  children: (items: T[], membership: (item: T) => React.ReactNode, view: string) => React.ReactNode;
+  children: (
+    items: T[],
+    membership: (item: T) => React.ReactNode,
+    view: string,
+    reload: () => Promise<void>,
+  ) => React.ReactNode;
 };
 
 export function FolderBrowser<T extends Item>({
@@ -406,6 +411,7 @@ export function FolderBrowser<T extends Item>({
           </button>
         ),
         view,
+        reload,
       )}
       {dialog && (
         <div className="overlay">

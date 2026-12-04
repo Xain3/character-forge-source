@@ -211,6 +211,7 @@
     "connectedWorkflowHelp": "Set a card’s input to another card, then run all. Multiple results pause for your selection in the gallery.",
     "characterReimagined": "Your character, reimagined",
     "galleryHelp": "Select a result, refine it, or make a token.",
+    "deleteGalleryImageConfirmation": "Permanently delete {{name}}? This cannot be undone.",
     "importArtwork": "Import artwork",
     "galleryWaiting": "Your gallery is waiting",
     "galleryEmptyHelp": "Generate a card to see its results here. You can also finish a source image below.",

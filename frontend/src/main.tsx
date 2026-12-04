@@ -2309,7 +2309,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   request={api}
                   onContentsChanged={() => refresh(project.id)}
                 >
-                  {(galleryItems, membership) => (
+                  {(galleryItems, membership, _view, reloadFolders) => (
                     <>
                       <div className="toolbar">
                         <div>
@@ -2373,6 +2373,45 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                                     title={a.name}
                                     asset={a}
                                     run={r || assetGenerationRun(a, project.assets, project.runs)}
+                                    onDelete={() => {
+                                      if (
+                                        window.confirm(
+                                          t('workspace.deleteGalleryImageConfirmation', {
+                                            name: a.name,
+                                          }),
+                                        )
+                                      )
+                                        void act(async () => {
+                                          try {
+                                            await api(
+                                              '/assets/' + encodeURIComponent(a.id),
+                                              'DELETE',
+                                            );
+                                          } catch (error) {
+                                            if (activeProject.current === project.id)
+                                              await reloadFolders();
+                                            throw error;
+                                          }
+                                          if (activeProject.current === project.id) {
+                                            // Discard older refreshes and hide the deleted asset even
+                                            // if refreshing the project or folders fails.
+                                            projectListRequest.current++;
+                                            setProject((current) =>
+                                              current?.id === project.id
+                                                ? {
+                                                    ...current,
+                                                    assets: current.assets.map((asset) =>
+                                                      asset.id === a.id
+                                                        ? {...asset, role: 'deleted'}
+                                                        : asset,
+                                                    ),
+                                                  }
+                                                : current,
+                                            );
+                                            await reloadFolders();
+                                          }
+                                        });
+                                    }}
                                   />
                                 </div>
                                 <div className="asset-usage-panel">

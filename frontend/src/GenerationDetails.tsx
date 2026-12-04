@@ -1,6 +1,6 @@
 import React, {useEffect, useId, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {FileText, Info, MoreHorizontal, X} from './icons';
+import {FileText, Info, MoreHorizontal, Trash2, X} from './icons';
 import {useTranslation} from 'react-i18next';
 import i18n from './i18n';
 import './generation-details.css';
@@ -29,7 +29,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-export function GenerationDetails({title, run, asset}: {title: string; run?: Run; asset?: Asset}) {
+export function GenerationDetails({
+  title,
+  run,
+  asset,
+  onDelete,
+}: {
+  title: string;
+  run?: Run;
+  asset?: Asset;
+  onDelete?: () => void;
+}) {
   const {t} = useTranslation(undefined, {i18n});
   const [menu, setMenu] = useState(false),
     [dialog, setDialog] = useState<'prompt' | 'metadata' | null>(null);
@@ -95,7 +105,10 @@ export function GenerationDetails({title, run, asset}: {title: string; run?: Run
           if (bounds)
             setPosition({
               left: Math.max(8, Math.min(bounds.right - 180, window.innerWidth - 188)),
-              top: Math.max(8, Math.min(bounds.bottom + 4, window.innerHeight - 100)),
+              top: Math.max(
+                8,
+                Math.min(bounds.bottom + 4, window.innerHeight - (onDelete ? 140 : 100)),
+              ),
             });
           setMenu(!menu);
         }}
@@ -134,6 +147,21 @@ export function GenerationDetails({title, run, asset}: {title: string; run?: Run
               <Info size={15} />
               {t('generationDetails.viewMetadata')}
             </button>
+            {onDelete && (
+              <button
+                type="button"
+                role="menuitem"
+                className="danger"
+                onClick={() => {
+                  setMenu(false);
+                  trigger.current?.focus();
+                  onDelete();
+                }}
+              >
+                <Trash2 size={15} />
+                {t('imageViewer.deleteImage')}
+              </button>
+            )}
           </div>,
           document.body,
         )}
