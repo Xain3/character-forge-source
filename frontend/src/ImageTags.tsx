@@ -1,9 +1,10 @@
-import {useEffect, useState, type ReactNode} from 'react';
+import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {useTranslation} from 'react-i18next';
 import {InterfaceError, interfaceError} from './i18n';
 import {Layers, X} from './icons';
+import {matchesSearch, type WorkspaceSearchFields} from './WorkspaceSearch';
 import './image-tags.css';
-type Tag = {id: string; name: string; count: number};
+export type Tag = {id: string; name: string; count: number};
 type Asset = {
   id: string;
   name: string;
@@ -14,21 +15,107 @@ type Asset = {
   image_tag_ids?: string[];
 };
 type Request = (path: string, method?: string, body?: unknown) => Promise<any>;
-type Rule = {op: 'tag' | 'untagged' | 'and' | 'or' | 'not'; tag: string; children: Rule[]};
-const rule = (op: Rule['op'] = 'tag'): Rule => ({
+export type Rule = {op: 'tag' | 'untagged' | 'and' | 'or' | 'not'; tag: string; children: Rule[]};
+export function TagDialog({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const {t} = useTranslation();
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    ref.current?.querySelector<HTMLElement>('button')?.focus();
+    return () => {
+      if (previous?.isConnected) previous.focus();
+    };
+  }, []);
+  return (
+    <div
+      className="overlay image-tag-dialog-overlay"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <section
+        ref={ref}
+        className="modal image-tag-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        tabIndex={-1}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.stopPropagation();
+            onClose();
+          }
+          if (event.key !== 'Tab') return;
+          const items = Array.from(
+            event.currentTarget.querySelectorAll<HTMLElement>(
+              'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [href], [tabindex]:not([tabindex="-1"])',
+            ),
+          );
+          const first = items[0],
+            last = items[items.length - 1];
+          if (!items.length) {
+            event.preventDefault();
+            event.currentTarget.focus();
+          } else if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last.focus();
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first.focus();
+          }
+        }}
+      >
+        <div className="modal-heading">
+          <h2>{title}</h2>
+          <button
+            type="button"
+            className="icon"
+            aria-label={t('common.closeDialog')}
+            onClick={onClose}
+          >
+            <X size={18} />
+          </button>
+        </div>
+        {children}
+      </section>
+    </div>
+  );
+}
+export const rule = (op: Rule['op'] = 'tag'): Rule => ({
   op,
   tag: '',
   children: ['and', 'or', 'not'].includes(op) ? [rule()] : [],
 });
-function matches(r: Rule, ids: string[]): boolean {
-  if (r.op === 'tag') return !r.tag || ids.includes(r.tag);
-  if (r.op === 'untagged') return !ids.length;
-  if (r.op === 'not') return !matches(r.children[0], ids);
-  return r.op === 'and'
-    ? r.children.every((c) => matches(c, ids))
-    : r.children.some((c) => matches(c, ids));
+export function hasRule(r: Rule): boolean {
+  if (r.op === 'tag') return !!r.tag;
+  if (r.op === 'untagged') return true;
+  return r.children.some(hasRule);
 }
-function Editor({
+function evaluateRule(r: Rule, ids: string[]): boolean | undefined {
+  if (r.op === 'tag') return r.tag ? ids.includes(r.tag) : undefined;
+  if (r.op === 'untagged') return !ids.length;
+  if (r.op === 'not') {
+    const child = r.children[0] && evaluateRule(r.children[0], ids);
+    return child === undefined ? undefined : !child;
+  }
+  const children = r.children
+    .map((child) => evaluateRule(child, ids))
+    .filter((value) => value !== undefined);
+  if (!children.length) return undefined;
+  return r.op === 'and' ? children.every(Boolean) : children.some(Boolean);
+}
+export function matches(r: Rule, ids: string[]): boolean {
+  return evaluateRule(r, ids) ?? true;
+}
+export function Editor({
   value,
   set,
   tags,
@@ -58,6 +145,9 @@ function Editor({
           {t('imageTags.tag')}
           <select value={value.tag} onChange={(e) => set({...value, tag: e.target.value})}>
             <option value="">{t('imageTags.choose')}</option>
+            {value.tag && !tags.some((tag) => tag.id === value.tag) && (
+              <option value={value.tag}>{value.tag}</option>
+            )}
             {tags.map((x) => (
               <option key={x.id} value={x.id}>
                 {x.name}
@@ -100,6 +190,8 @@ export function ImageTags({
   projectId,
   revision,
   searchQuery,
+  searchFields = 'name',
+  workspaceFilter,
   projectAssets,
   onAssetsChanged,
   children,
@@ -108,6 +200,8 @@ export function ImageTags({
   projectId?: string;
   revision?: string;
   searchQuery?: string;
+  searchFields?: WorkspaceSearchFields;
+  workspaceFilter?: (tags: string[], tagsKnown: boolean) => boolean;
   projectAssets?: Asset[];
   onAssetsChanged?: () => Promise<void>;
   children?: (
@@ -127,21 +221,42 @@ export function ImageTags({
     [mode, setMode] = useState('all'),
     [untagged, setUntagged] = useState(false),
     [advanced, setAdvanced] = useState(false),
+    [dialog, setDialog] = useState<'manage' | 'advanced' | null>(null),
     [expr, setExpr] = useState<Rule>(() => rule('and')),
     [name, setName] = useState(''),
     [tag, setTag] = useState(''),
     [query, setQuery] = useState('');
+  const loadVersion = useRef(0);
   async function load() {
-    const [a, b] = await Promise.all([
-      request('/image-tags'),
-      projectAssets ? Promise.resolve([]) : request('/image-tags/assets?include_trashed=' + trash),
-    ]);
-    if (!Array.isArray(a) || !Array.isArray(b)) throw new InterfaceError('imageTags.loadError');
+    const version = ++loadVersion.current;
+    let a: unknown, b: unknown;
+    try {
+      [a, b] = await Promise.all([
+        request('/image-tags'),
+        projectAssets
+          ? Promise.resolve([])
+          : request('/image-tags/assets?include_trashed=' + trash),
+      ]);
+    } catch (error) {
+      if (version === loadVersion.current) throw error;
+      return;
+    }
+    if (version !== loadVersion.current) return;
+    if (
+      !Array.isArray(a) ||
+      !Array.isArray(b) ||
+      !a.every((item) => item && typeof item.id === 'string' && typeof item.name === 'string')
+    )
+      throw new InterfaceError('imageTags.loadError');
     setTags(a);
     setAssets(projectId ? b.filter((x: Asset) => x.project_id === projectId) : b);
   }
   useEffect(() => {
+    const versionRef = loadVersion;
     void load().catch(setError);
+    return () => {
+      versionRef.current++;
+    };
   }, [request, projectId, trash, revision]);
   async function act(f: () => Promise<unknown>) {
     setBusy(true);
@@ -159,7 +274,17 @@ export function ImageTags({
   const visible = (projectAssets ?? assets).filter((a) => {
     const ids = a.image_tag_ids || [];
     return (
-      a.name.toLocaleLowerCase().includes((searchQuery ?? query).trim().toLocaleLowerCase()) &&
+      matchesSearch(
+        a.name,
+        tags.filter((tag) => ids.includes(tag.id)).map((tag) => tag.name),
+        searchQuery ?? query,
+        searchFields,
+      ) &&
+      (!workspaceFilter ||
+        workspaceFilter(
+          tags.filter((tag) => ids.includes(tag.id)).map((tag) => tag.name),
+          ids.every((id) => tags.some((tag) => tag.id === id)),
+        )) &&
       (!untagged || !ids.length) &&
       (!filter.length ||
         (mode === 'all'
@@ -180,122 +305,135 @@ export function ImageTags({
             </label>
           </div>
         )}
-        <details>
-          <summary>{t('imageTags.manage')}</summary>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void act(async () => {
-                await request('/image-tags', 'POST', {name});
-                setName('');
-              });
-            }}
-          >
-            <label>
-              {t('imageTags.newTag')}
-              <input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                maxLength={40}
-                required
-              />
-            </label>
-            <button disabled={busy}>{t('imageTags.create')}</button>
-          </form>
-          <ul>
-            {tags.map((x) => (
-              <li key={x.id}>
-                {x.name} ({x.count}){' '}
-                <button
-                  type="button"
-                  onClick={() => {
-                    const n = window.prompt(t('imageTags.renamePrompt'), x.name);
-                    if (!n?.trim()) return;
-                    const other = tags.find(
-                      (y) => y.id !== x.id && y.name === n.trim().toLowerCase(),
-                    );
-                    if (other && !window.confirm(t('imageTags.mergeConfirm', {name: other.name})))
-                      return;
-                    void act(() =>
-                      request('/image-tags/' + x.id, 'PATCH', {name: n, merge: !!other}),
-                    );
-                  }}
-                >
-                  {t('imageTags.rename')}
-                </button>{' '}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (
-                      window.confirm(t('imageTags.deleteConfirm', {name: x.name, count: x.count}))
-                    )
-                      void act(() => request('/image-tags/' + x.id, 'DELETE'));
-                  }}
-                >
-                  {t('imageTags.delete')}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </details>
-        <details className="image-tag-filter">
-          <summary>{t('imageTags.filter')}</summary>
-          <fieldset>
-            <legend>{t('imageTags.filter')}</legend>
-            {!projectId && (
+        <button type="button" onClick={() => setDialog('manage')}>
+          {t('imageTags.manage')}
+        </button>
+        {dialog === 'manage' && (
+          <TagDialog title={t('imageTags.manage')} onClose={() => setDialog(null)}>
+            {error != null && <p role="alert">{interfaceError(error)}</p>}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void act(async () => {
+                  await request('/image-tags', 'POST', {name});
+                  setName('');
+                });
+              }}
+            >
+              <label>
+                {t('imageTags.newTag')}
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  maxLength={40}
+                  required
+                />
+              </label>
+              <button disabled={busy}>{t('imageTags.create')}</button>
+            </form>
+            <ul>
+              {tags.map((x) => (
+                <li key={x.id}>
+                  {x.name} ({x.count}){' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const n = window.prompt(t('imageTags.renamePrompt'), x.name);
+                      if (!n?.trim()) return;
+                      const other = tags.find(
+                        (y) => y.id !== x.id && y.name === n.trim().toLowerCase(),
+                      );
+                      if (other && !window.confirm(t('imageTags.mergeConfirm', {name: other.name})))
+                        return;
+                      void act(() =>
+                        request('/image-tags/' + x.id, 'PATCH', {name: n, merge: !!other}),
+                      );
+                    }}
+                  >
+                    {t('imageTags.rename')}
+                  </button>{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (
+                        window.confirm(t('imageTags.deleteConfirm', {name: x.name, count: x.count}))
+                      )
+                        void act(() => request('/image-tags/' + x.id, 'DELETE'));
+                    }}
+                  >
+                    {t('imageTags.delete')}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </TagDialog>
+        )}
+        {!workspaceFilter && (
+          <details className="image-tag-filter">
+            <summary>{t('imageTags.filter')}</summary>
+            <fieldset aria-label={t('imageTags.filter')}>
+              {!projectId && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={trash}
+                    onChange={(e) => setTrash(e.target.checked)}
+                  />
+                  {t('imageTags.includeTrash')}
+                </label>
+              )}
               <label>
                 <input
                   type="checkbox"
-                  checked={trash}
-                  onChange={(e) => setTrash(e.target.checked)}
+                  checked={untagged}
+                  onChange={(e) => setUntagged(e.target.checked)}
                 />
-                {t('imageTags.includeTrash')}
+                {t('imageTags.untagged')}
               </label>
-            )}
-            <label>
-              <input
-                type="checkbox"
-                checked={untagged}
-                onChange={(e) => setUntagged(e.target.checked)}
-              />
-              {t('imageTags.untagged')}
-            </label>
-            <label>
-              {t('imageTags.match')}
-              <select value={mode} onChange={(e) => setMode(e.target.value)}>
-                <option value="all">{t('imageTags.all')}</option>
-                <option value="any">{t('imageTags.any')}</option>
-              </select>
-            </label>
-            <div>
-              {tags.map((x) => (
-                <label key={x.id}>
-                  <input
-                    type="checkbox"
-                    checked={filter.includes(x.id)}
-                    onChange={(e) =>
-                      setFilter(
-                        e.target.checked ? [...filter, x.id] : filter.filter((y) => y !== x.id),
-                      )
-                    }
-                  />
-                  {x.name}{' '}
-                </label>
-              ))}
-            </div>
+              <label>
+                {t('imageTags.match')}
+                <select value={mode} onChange={(e) => setMode(e.target.value)}>
+                  <option value="all">{t('imageTags.all')}</option>
+                  <option value="any">{t('imageTags.any')}</option>
+                </select>
+              </label>
+              <div>
+                {tags.map((x) => (
+                  <label key={x.id}>
+                    <input
+                      type="checkbox"
+                      checked={filter.includes(x.id)}
+                      onChange={(e) =>
+                        setFilter(
+                          e.target.checked ? [...filter, x.id] : filter.filter((y) => y !== x.id),
+                        )
+                      }
+                    />
+                    {x.name}{' '}
+                  </label>
+                ))}
+              </div>
+              <button type="button" onClick={() => setDialog('advanced')}>
+                {t('imageTags.advanced')}
+              </button>
+            </fieldset>
+          </details>
+        )}
+        {dialog === 'advanced' && (
+          <TagDialog title={t('imageTags.advanced')} onClose={() => setDialog(null)}>
             <label>
               <input
                 type="checkbox"
                 checked={advanced}
                 onChange={(e) => setAdvanced(e.target.checked)}
               />
-              {t('imageTags.advanced')}
+              {t('imageTags.enableAdvanced')}
             </label>
-            {advanced && <Editor value={expr} set={setExpr} tags={tags} />}
-          </fieldset>
-        </details>
+            <Editor value={expr} set={setExpr} tags={tags} />
+          </TagDialog>
+        )}
       </div>
-      {error != null && <p role="alert">{interfaceError(error)}</p>}
+      {error != null && dialog !== 'manage' && <p role="alert">{interfaceError(error)}</p>}
       {(filter.length > 0 || untagged || advanced || trash) && (
         <p className="image-tag-active">
           {t('imageTags.activeFilters')}:{' '}
