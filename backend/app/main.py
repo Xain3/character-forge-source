@@ -12,13 +12,13 @@ from contextlib import asynccontextmanager, nullcontext
 from datetime import datetime, timezone
 from uuid import uuid4
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request, Body
 from fastapi.responses import FileResponse, StreamingResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageDraw, ImageOps, ImageColor
-from pydantic import ValidationError
+from pydantic import Field, ValidationError, field_validator
 from .image_export import ExportSettings, ImageExportError, ImageExportBusy, export_image
 from .db import Session, Record, records, serialize, DATA, ROOT
 from .domain import (
@@ -59,6 +59,7 @@ from .domain import (
     SavedRestoreIn,
     SavedRevisionIn,
     SettingsIn,
+    Strict,
     TemplateApplyIn,
     TemplateDraftIn,
     TemplateIn,
