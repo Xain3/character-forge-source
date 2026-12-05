@@ -70,7 +70,7 @@ import {
 } from './PrimitivePresets';
 import {PresetUpdate} from './PresetUpdate';
 import {DeveloperSamples} from './DeveloperSamples';
-import {ImageTags} from './ImageTags';
+import {ImageTags, ManageTagsDialog, type TagType} from './ImageTags';
 import {DeveloperToolsDialog} from './DeveloperToolsDialog';
 import {retainCards, selectAllCards, selectCard, selectionState} from './cardSelection';
 import {
@@ -363,6 +363,8 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   const [searchFields, setSearchFields] = useState<WorkspaceSearchFields>('name');
   const [tagFilter, setTagFilter] = useState(initialTagFilter);
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
+  const [manageTags, setManageTags] = useState<{projectId: string; tab: TagType} | null>(null);
+  const [imageTagRevision, setImageTagRevision] = useState(0);
   const [imageSearchTags, setImageSearchTags] = useState<{id: string; name: string}[]>([]);
   const [imageSearchTagsStatus, setImageSearchTagsStatus] = useState<'loading' | 'ready' | 'error'>(
     'ready',
@@ -407,7 +409,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     return () => {
       active = false;
     };
-  }, [searchProjectId, project?.assets, needsImageSearchTags]);
+  }, [searchProjectId, project?.assets, needsImageSearchTags, imageTagRevision]);
   const [savedEditing, setSavedEditing] = useState<Card | null>(null);
   const [librarySelection, setLibrarySelection] = useState<'character' | 'template' | null>(null);
   const [templateSelection, setTemplateSelection] = useState<{
@@ -599,6 +601,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     setSearchAll(false);
     setTagFilter(initialTagFilter());
     setFilterPanelOpen(false);
+    setManageTags(null);
     setTabState('board');
     setNotice('');
   }
@@ -690,6 +693,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     setSearchAll(false);
     setTagFilter(initialTagFilter());
     setFilterPanelOpen(false);
+    setManageTags(null);
     while (version === navigation.current && activeProject.current === id) {
       if (await refreshOnce(id)) break;
     }
@@ -2204,6 +2208,16 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     <div className="actions">
                       <button
                         type="button"
+                        className="secondary"
+                        aria-label={t('manageTags.title')}
+                        title={t('manageTags.title')}
+                        onClick={() => setManageTags({projectId: project.id, tab: 'cards'})}
+                      >
+                        <Tag size={16} aria-hidden="true" />
+                        {t('manageTags.short')}
+                      </button>
+                      <button
+                        type="button"
                         className="select-all-cards"
                         disabled={!cardIds.length}
                         onClick={() =>
@@ -2692,11 +2706,15 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                       ...project.assets.filter((a) => a.role === 'source'),
                     ]}
                     onAssetsChanged={() => refresh(project.id)}
-                    revision={project.assets
-                      .map((a) => a.id + ':' + (a.image_tag_ids || []).join(','))
-                      .join('|')}
+                    revision={
+                      imageTagRevision +
+                      ':' +
+                      project.assets
+                        .map((a) => a.id + ':' + (a.image_tag_ids || []).join(','))
+                        .join('|')
+                    }
                   >
-                    {(visibleIds, selection, clearSelection, openTagManagement) => (
+                    {(visibleIds, selection, clearSelection) => (
                       <FolderBrowser
                         key={project.id}
                         scope={project.id}
@@ -2716,12 +2734,14 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                                 <button
                                   type="button"
                                   className="secondary"
-                                  aria-label={t('imageTags.manage')}
-                                  title={t('imageTags.manage')}
-                                  onClick={openTagManagement}
+                                  aria-label={t('manageTags.title')}
+                                  title={t('manageTags.title')}
+                                  onClick={() =>
+                                    setManageTags({projectId: project.id, tab: 'images'})
+                                  }
                                 >
                                   <Tag size={16} aria-hidden="true" />
-                                  {t('imageTags.manageShort')}
+                                  {t('manageTags.short')}
                                 </button>
                                 <label className="button secondary">
                                   <Upload size={16} />
@@ -2950,6 +2970,22 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     )}
                   </ImageTags>
                 </>
+              )}
+              {manageTags?.projectId === project.id && (
+                <ManageTagsDialog
+                  request={api}
+                  initialTab={manageTags.tab}
+                  onClose={() => setManageTags(null)}
+                  onImagesChanged={async () => {
+                    setImageTagRevision((revision) => revision + 1);
+                    await refresh(project.id);
+                  }}
+                  cardScope={{
+                    id: project.id,
+                    cards: project.cards,
+                    onChanged: () => refresh(project.id),
+                  }}
+                />
               )}
               {!searchAll && tab === 'history' && (
                 <div className="history">
