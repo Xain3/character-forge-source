@@ -107,7 +107,7 @@ it('filters and selects the existing gallery cards without rendering a second gr
   fireEvent.change(screen.getByLabelText('Search images by name'), {target: {value: 'portrait'}});
   expect(screen.queryByText('Gallery two')).toBeNull();
   fireEvent.click(screen.getByLabelText('Select one'));
-  expect(screen.getByText('1 image selected')).toBeTruthy();
+  expect(screen.getByLabelText('1 image selected')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', {name: 'Clear selection'}));
-  expect(screen.queryByText('1 image selected')).toBeNull();
+  expect(screen.queryByLabelText('1 image selected')).toBeNull();
 });

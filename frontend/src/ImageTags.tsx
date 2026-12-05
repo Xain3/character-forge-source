@@ -1,6 +1,7 @@
 import {useEffect, useState, type ReactNode} from 'react';
 import {useTranslation} from 'react-i18next';
 import {interfaceError} from './i18n';
+import {Layers, X} from './icons';
 import './image-tags.css';
 type Tag = {id: string; name: string; count: number};
 type Asset = {
@@ -297,23 +298,36 @@ export function ImageTags({
         </p>
       )}
       {chosen.length > 0 ? (
-        <fieldset className="image-tag-batch">
-          <legend>{t('imageTags.batch')}</legend>
-          <span>{t('imageTags.selected', {count: chosen.length})}</span>
-          <button type="button" onClick={() => setSelected([])}>
-            {t('imageTags.clearSelection')}
+        <div className="image-tag-batch" role="group" aria-label={t('imageTags.batch')}>
+          <span
+            className="image-tag-count"
+            aria-label={t('imageTags.selected', {count: chosen.length})}
+            title={t('imageTags.selected', {count: chosen.length})}
+          >
+            <Layers size={16} aria-hidden="true" />
+            <span aria-hidden="true">{chosen.length}</span>
+          </span>
+          <button
+            type="button"
+            className="image-tag-clear"
+            aria-label={t('imageTags.clearSelection')}
+            title={t('imageTags.clearSelection')}
+            onClick={() => setSelected([])}
+          >
+            <X size={16} aria-hidden="true" />
           </button>
-          <label>
-            {t('imageTags.tag')}
-            <select value={tag} onChange={(e) => setTag(e.target.value)}>
-              <option value="">{t('imageTags.choose')}</option>
-              {tags.map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <select
+            aria-label={t('imageTags.tag')}
+            value={tag}
+            onChange={(e) => setTag(e.target.value)}
+          >
+            <option value="">{t('imageTags.choose')}</option>
+            {tags.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+              </option>
+            ))}
+          </select>
           {(['add', 'remove'] as const).map((action) => (
             <button
               type="button"
@@ -341,7 +355,7 @@ export function ImageTags({
               {t('imageTags.' + action)}
             </button>
           ))}
-        </fieldset>
+        </div>
       ) : (
         <p className="image-tag-hint">{t('imageTags.selectHint')}</p>
       )}
