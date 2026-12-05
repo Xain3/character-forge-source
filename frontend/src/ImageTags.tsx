@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useState, type ReactNode} from 'react';
 import {useTranslation} from 'react-i18next';
 import {interfaceError} from './i18n';
 import './image-tags.css';
@@ -98,10 +98,16 @@ export function ImageTags({
   request,
   projectId,
   revision,
+  children,
 }: {
   request: Request;
   projectId?: string;
   revision?: string;
+  children?: (
+    visibleIds: Set<string>,
+    selection: (id: string, name: string) => ReactNode,
+    clearSelection: () => void,
+  ) => ReactNode;
 }) {
   const {t} = useTranslation();
   const [tags, setTags] = useState<Tag[]>([]),
@@ -116,7 +122,8 @@ export function ImageTags({
     [advanced, setAdvanced] = useState(false),
     [expr, setExpr] = useState<Rule>(() => rule('and')),
     [name, setName] = useState(''),
-    [tag, setTag] = useState('');
+    [tag, setTag] = useState(''),
+    [query, setQuery] = useState('');
   async function load() {
     const [a, b] = await Promise.all([
       request('/image-tags'),
@@ -143,6 +150,7 @@ export function ImageTags({
   const visible = assets.filter((a) => {
     const ids = a.image_tag_ids || [];
     return (
+      a.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()) &&
       (!untagged || !ids.length) &&
       (!filter.length ||
         (mode === 'all'
@@ -154,177 +162,243 @@ export function ImageTags({
   const chosen = visible.filter((a) => selected.includes(a.id));
   return (
     <section className="image-tag-workspace">
-      <h2>{t('imageTags.title')}</h2>
-      {error != null && <p role="alert">{interfaceError(error)}</p>}
-      <details>
-        <summary>{t('imageTags.manage')}</summary>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void act(async () => {
-              await request('/image-tags', 'POST', {name});
-              setName('');
-            });
-          }}
-        >
+      <div className="image-tag-controls">
+        <div className="image-tag-toolbar">
           <label>
-            {t('imageTags.newTag')}
-            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} required />
+            {t('imageTags.search')}
+            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
           </label>
-          <button disabled={busy}>{t('imageTags.create')}</button>
-        </form>
-        <ul>
-          {tags.map((x) => (
-            <li key={x.id}>
-              {x.name} ({x.count}){' '}
-              <button
-                type="button"
-                onClick={() => {
-                  const n = window.prompt(t('imageTags.renamePrompt'), x.name);
-                  if (!n?.trim()) return;
-                  const other = tags.find(
-                    (y) => y.id !== x.id && y.name === n.trim().toLowerCase(),
-                  );
-                  if (other && !window.confirm(t('imageTags.mergeConfirm', {name: other.name})))
-                    return;
-                  void act(() =>
-                    request('/image-tags/' + x.id, 'PATCH', {name: n, merge: !!other}),
-                  );
-                }}
-              >
-                {t('imageTags.rename')}
-              </button>{' '}
-              <button
-                type="button"
-                onClick={() => {
-                  if (window.confirm(t('imageTags.deleteConfirm', {name: x.name, count: x.count})))
-                    void act(() => request('/image-tags/' + x.id, 'DELETE'));
-                }}
-              >
-                {t('imageTags.delete')}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </details>
-      <fieldset>
-        <legend>{t('imageTags.filter')}</legend>
-        {!projectId && (
-          <label>
-            <input type="checkbox" checked={trash} onChange={(e) => setTrash(e.target.checked)} />
-            {t('imageTags.includeTrash')}
-          </label>
-        )}
-        <label>
-          <input
-            type="checkbox"
-            checked={untagged}
-            onChange={(e) => setUntagged(e.target.checked)}
-          />
-          {t('imageTags.untagged')}
-        </label>
-        <label>
-          {t('imageTags.match')}
-          <select value={mode} onChange={(e) => setMode(e.target.value)}>
-            <option value="all">{t('imageTags.all')}</option>
-            <option value="any">{t('imageTags.any')}</option>
-          </select>
-        </label>
-        <div>
-          {tags.map((x) => (
-            <label key={x.id}>
-              <input
-                type="checkbox"
-                checked={filter.includes(x.id)}
-                onChange={(e) =>
-                  setFilter(e.target.checked ? [...filter, x.id] : filter.filter((y) => y !== x.id))
-                }
-              />
-              {x.name}{' '}
-            </label>
-          ))}
         </div>
-        <label>
-          <input
-            type="checkbox"
-            checked={advanced}
-            onChange={(e) => setAdvanced(e.target.checked)}
-          />
-          {t('imageTags.advanced')}
-        </label>
-        {advanced && <Editor value={expr} set={setExpr} tags={tags} />}
-      </fieldset>
-      <fieldset>
-        <legend>{t('imageTags.batch')}</legend>
-        <label>
-          {t('imageTags.tag')}
-          <select value={tag} onChange={(e) => setTag(e.target.value)}>
-            <option value="">{t('imageTags.choose')}</option>
-            {tags.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        {(['add', 'remove'] as const).map((action) => (
-          <button
-            type="button"
-            key={action}
-            disabled={busy || !tag || !chosen.length}
-            onClick={() => {
-              if (
-                window.confirm(
-                  t('imageTags.confirm', {action: t('imageTags.' + action), count: chosen.length}),
-                )
-              )
-                void act(async () => {
-                  await request('/image-tags/batch', 'POST', {
-                    asset_ids: chosen.map((a) => a.id),
-                    tag_id: tag,
-                    action,
-                  });
-                  setSelected([]);
-                });
+        <details>
+          <summary>{t('imageTags.manage')}</summary>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void act(async () => {
+                await request('/image-tags', 'POST', {name});
+                setName('');
+              });
             }}
           >
-            {t('imageTags.' + action)}
-          </button>
-        ))}
-      </fieldset>
-      <div className="gallery">
-        {visible.map((a) => (
-          <article key={a.id}>
-            <img src={'/api/image-tags/assets/' + a.id + '/file'} alt={a.name} />
-            <div className="gallery-info">
+            <label>
+              {t('imageTags.newTag')}
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                maxLength={40}
+                required
+              />
+            </label>
+            <button disabled={busy}>{t('imageTags.create')}</button>
+          </form>
+          <ul>
+            {tags.map((x) => (
+              <li key={x.id}>
+                {x.name} ({x.count}){' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const n = window.prompt(t('imageTags.renamePrompt'), x.name);
+                    if (!n?.trim()) return;
+                    const other = tags.find(
+                      (y) => y.id !== x.id && y.name === n.trim().toLowerCase(),
+                    );
+                    if (other && !window.confirm(t('imageTags.mergeConfirm', {name: other.name})))
+                      return;
+                    void act(() =>
+                      request('/image-tags/' + x.id, 'PATCH', {name: n, merge: !!other}),
+                    );
+                  }}
+                >
+                  {t('imageTags.rename')}
+                </button>{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (
+                      window.confirm(t('imageTags.deleteConfirm', {name: x.name, count: x.count}))
+                    )
+                      void act(() => request('/image-tags/' + x.id, 'DELETE'));
+                  }}
+                >
+                  {t('imageTags.delete')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
+        <details className="image-tag-filter">
+          <summary>{t('imageTags.filter')}</summary>
+          <fieldset>
+            <legend>{t('imageTags.filter')}</legend>
+            {!projectId && (
               <label>
                 <input
                   type="checkbox"
-                  checked={selected.includes(a.id)}
-                  onChange={(e) =>
-                    setSelected(
-                      e.target.checked ? [...selected, a.id] : selected.filter((x) => x !== a.id),
-                    )
-                  }
+                  checked={trash}
+                  onChange={(e) => setTrash(e.target.checked)}
                 />
-                {a.name}
+                {t('imageTags.includeTrash')}
               </label>
-              {!projectId && (
-                <p>
-                  {a.project_name} — {t('imageTags.role.' + a.role)}
-                  {a.trashed ? ' (' + t('imageTags.trashed') + ')' : ''}
-                </p>
-              )}
-              <p>
-                {tags
-                  .filter((x) => a.image_tag_ids?.includes(x.id))
-                  .map((x) => x.name)
-                  .join(', ') || t('imageTags.noTags')}
-              </p>
+            )}
+            <label>
+              <input
+                type="checkbox"
+                checked={untagged}
+                onChange={(e) => setUntagged(e.target.checked)}
+              />
+              {t('imageTags.untagged')}
+            </label>
+            <label>
+              {t('imageTags.match')}
+              <select value={mode} onChange={(e) => setMode(e.target.value)}>
+                <option value="all">{t('imageTags.all')}</option>
+                <option value="any">{t('imageTags.any')}</option>
+              </select>
+            </label>
+            <div>
+              {tags.map((x) => (
+                <label key={x.id}>
+                  <input
+                    type="checkbox"
+                    checked={filter.includes(x.id)}
+                    onChange={(e) =>
+                      setFilter(
+                        e.target.checked ? [...filter, x.id] : filter.filter((y) => y !== x.id),
+                      )
+                    }
+                  />
+                  {x.name}{' '}
+                </label>
+              ))}
             </div>
-          </article>
-        ))}
+            <label>
+              <input
+                type="checkbox"
+                checked={advanced}
+                onChange={(e) => setAdvanced(e.target.checked)}
+              />
+              {t('imageTags.advanced')}
+            </label>
+            {advanced && <Editor value={expr} set={setExpr} tags={tags} />}
+          </fieldset>
+        </details>
       </div>
+      {error != null && <p role="alert">{interfaceError(error)}</p>}
+      {(filter.length > 0 || untagged || advanced || trash) && (
+        <p className="image-tag-active">
+          {t('imageTags.activeFilters')}:{' '}
+          {filter
+            .map((id) => tags.find((item) => item.id === id)?.name)
+            .filter(Boolean)
+            .join(', ')}{' '}
+          {untagged && t('imageTags.untagged')} {advanced && t('imageTags.advanced')}{' '}
+          {trash && t('imageTags.includeTrash')}
+        </p>
+      )}
+      {chosen.length > 0 ? (
+        <fieldset className="image-tag-batch">
+          <legend>{t('imageTags.batch')}</legend>
+          <span>{t('imageTags.selected', {count: chosen.length})}</span>
+          <button type="button" onClick={() => setSelected([])}>
+            {t('imageTags.clearSelection')}
+          </button>
+          <label>
+            {t('imageTags.tag')}
+            <select value={tag} onChange={(e) => setTag(e.target.value)}>
+              <option value="">{t('imageTags.choose')}</option>
+              {tags.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {(['add', 'remove'] as const).map((action) => (
+            <button
+              type="button"
+              key={action}
+              disabled={busy || !tag || !chosen.length}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    t('imageTags.confirm', {
+                      action: t('imageTags.' + action),
+                      count: chosen.length,
+                    }),
+                  )
+                )
+                  void act(async () => {
+                    await request('/image-tags/batch', 'POST', {
+                      asset_ids: chosen.map((a) => a.id),
+                      tag_id: tag,
+                      action,
+                    });
+                    setSelected([]);
+                  });
+              }}
+            >
+              {t('imageTags.' + action)}
+            </button>
+          ))}
+        </fieldset>
+      ) : (
+        <p className="image-tag-hint">{t('imageTags.selectHint')}</p>
+      )}
+      {children ? (
+        children(
+          new Set(visible.map((asset) => asset.id)),
+          (id, assetName) => (
+            <label className="image-tag-select">
+              <input
+                type="checkbox"
+                checked={selected.includes(id)}
+                onChange={(e) =>
+                  setSelected(
+                    e.target.checked ? [...selected, id] : selected.filter((item) => item !== id),
+                  )
+                }
+              />
+              {t('imageTags.selectImage', {name: assetName})}
+            </label>
+          ),
+          () => setSelected([]),
+        )
+      ) : (
+        <div className="gallery">
+          {visible.map((a) => (
+            <article key={a.id}>
+              <img src={'/api/image-tags/assets/' + a.id + '/file'} alt={a.name} />
+              <div className="gallery-info">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(a.id)}
+                    onChange={(e) =>
+                      setSelected(
+                        e.target.checked ? [...selected, a.id] : selected.filter((x) => x !== a.id),
+                      )
+                    }
+                  />
+                  {a.name}
+                </label>
+                {!projectId && (
+                  <p>
+                    {a.project_name} — {t('imageTags.role.' + a.role)}
+                    {a.trashed ? ' (' + t('imageTags.trashed') + ')' : ''}
+                  </p>
+                )}
+                <p>
+                  {tags
+                    .filter((x) => a.image_tag_ids?.includes(x.id))
+                    .map((x) => x.name)
+                    .join(', ') || t('imageTags.noTags')}
+                </p>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
