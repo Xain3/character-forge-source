@@ -47,7 +47,7 @@ def test_independent_variant_copies_selected_assets_without_history(studio):
     client, session, assets = studio
     source = new_project(client)
     parent = client.post(f'/api/projects/{source}/cards', json={'title': 'Portrait', 'prompt': 'Red hair'}).json()
-    child = client.post(f'/api/projects/{source}/cards', json={'title': 'Pose', 'parent_id': parent['id']}).json()
+    client.post(f'/api/projects/{source}/cards', json={'title': 'Pose', 'parent_id': parent['id']}).json()
     for name in ('reference.png', 'generated.png', 'finished.png'):
         (assets / name).write_bytes(name.encode())
     with session.begin() as s:
