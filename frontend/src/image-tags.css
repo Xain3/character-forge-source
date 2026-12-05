@@ -43,6 +43,8 @@
   border: 0;
   padding: 10px 0 0;
 }
+.image-tag-dialog-overlay { z-index: 110; }
+.image-tag-dialog { max-width: 100%; }
 .image-tag-active,
 .image-tag-hint {
   margin: 0;
