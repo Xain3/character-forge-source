@@ -1,5 +1,18 @@
 {
   "workspace": {
+    "search": {
+      "open": "Open workspace search",
+      "close": "Close workspace search",
+      "label": "Search workspace by name",
+      "placeholder": "Search by name",
+      "clear": "Clear search",
+      "scope": "Search section",
+      "all": "All sections",
+      "enterName": "Enter a name to search all sections.",
+      "loading": "Searching sections…",
+      "loadError": "Could not search card sets and saved cards.",
+      "noResults": "No names match your search."
+    },
     "folders": {
       "browser": "Folder browser",
       "view": "Folder view",

@@ -27,6 +27,7 @@ export {
   Plus,
   RefreshCw,
   RotateCcw,
+  Search,
   Settings,
   SlidersHorizontal,
   Sun,

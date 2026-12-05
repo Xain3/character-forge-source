@@ -11,6 +11,68 @@ afterEach(() => {
 });
 
 describe('select all cards', () => {
+  it('filters names, preserves hidden selections and searches across sections', async () => {
+    const cards = ['Pose', 'Portrait'].map((title, index) => ({
+      id: String(index),
+      title,
+      prompt: '',
+      provider: 'openai',
+      parameters: {},
+      workflow_id: null,
+      parent_id: null,
+    }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const data =
+          url === '/api/settings'
+            ? {open_character_on_startup: true}
+            : url === '/api/projects'
+              ? [{id: 'p', name: 'Thalia'}]
+              : url === '/api/projects/p'
+                ? {
+                    id: 'p',
+                    name: 'Thalia',
+                    instructions: '',
+                    cards,
+                    assets: [{id: 'a', name: 'Pose artwork', role: 'output', path: ''}],
+                    runs: [],
+                  }
+                : url === '/api/card-templates'
+                  ? [{id: 'set', name: 'Pose set', builtin: false, card_count: 0}]
+                  : url === '/api/saved-cards'
+                    ? [{id: 's', card: {id: 's', title: 'Pose saved'}}]
+                    : url === '/api/presets'
+                      ? {}
+                      : [];
+        return {ok: true, json: async () => data};
+      }),
+    );
+    vi.stubGlobal(
+      'EventSource',
+      class {
+        close() {}
+        onmessage: unknown;
+      },
+    );
+    render(<App />);
+    await screen.findByRole('heading', {name: 'Thalia'});
+    fireEvent.click(screen.getByRole('checkbox', {name: 'Select Portrait'}));
+    fireEvent.change(screen.getByRole('searchbox', {name: 'Search workspace by name'}), {
+      target: {value: 'pose'},
+    });
+    expect(screen.queryByRole('heading', {name: 'Portrait'})).toBeNull();
+    fireEvent.click(screen.getByRole('button', {name: 'Select all'}));
+    expect(screen.getByRole('button', {name: 'Run selected (2)'})).toBeTruthy();
+    fireEvent.change(screen.getByRole('combobox', {name: 'Search section'}), {
+      target: {value: 'all'},
+    });
+    expect(await screen.findByRole('button', {name: 'Pose set'})).toBeTruthy();
+    expect(screen.getByRole('button', {name: 'Pose saved'})).toBeTruthy();
+    expect(screen.getByRole('button', {name: 'Pose artwork'})).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', {name: 'Pose artwork'}));
+    expect(await screen.findByRole('heading', {name: 'Pose artwork'})).toBeTruthy();
+  });
   it('selects and clears cards without starting a run', async () => {
     const cards = ['Pose', 'Portrait'].map((title, index) => ({
       id: String(index),
