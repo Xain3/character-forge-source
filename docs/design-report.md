@@ -152,4 +152,4 @@ The semantic palette and shared theme tokens cover common styles; many values an
 
 ## Image gallery organisation
 
-The character gallery uses one responsive asset grid for image actions and tag selection. A compact, character-scoped name search sits beside on-demand tag management and filters, with active filter labels and contextual bulk tagging. Cross-character image search remains available separately from the sidebar. Folder filtering and existing asset actions remain part of the gallery.
+The character gallery uses one responsive asset grid for image actions and tag selection. The workspace name search filters the current gallery alongside on-demand tag filters. Tag management, active filter labels and contextual bulk tagging remain available in the gallery. Cross-character image search remains available separately from the sidebar. Folder filtering and existing asset actions remain part of the gallery.

@@ -2539,6 +2539,12 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     key={project.id}
                     request={api}
                     projectId={project.id}
+                    searchQuery={searchQuery}
+                    projectAssets={[
+                      ...outputs,
+                      ...project.assets.filter((a) => a.role === 'source'),
+                    ]}
+                    onAssetsChanged={() => refresh(project.id)}
                     revision={project.assets
                       .map((a) => a.id + ':' + (a.image_tag_ids || []).join(','))
                       .join('|')}

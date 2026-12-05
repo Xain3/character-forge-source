@@ -79,3 +79,59 @@ it('filters and selects the existing gallery cards without rendering a second gr
   fireEvent.click(screen.getByRole('button', {name: 'Clear selection'}));
   expect(screen.queryByLabelText('1 image selected')).toBeNull();
 });
+it('combines workspace name search and tag filters without a duplicate search field', async () => {
+  const request = vi.fn(async (path: string) =>
+    path === '/image-tags'
+      ? [{id: 'p', name: 'portrait', count: 2}]
+      : [
+          {id: 'one', name: 'Portrait one', project_id: 'x', role: 'output', image_tag_ids: ['p']},
+          {id: 'two', name: 'Portrait two', project_id: 'x', role: 'output', image_tag_ids: []},
+          {id: 'three', name: 'Landscape', project_id: 'x', role: 'output', image_tag_ids: ['p']},
+        ],
+  );
+  const gallery = (ids: Set<string>) => (
+    <div>
+      {Array.from(ids).map((id) => (
+        <span key={id}>{id}</span>
+      ))}
+    </div>
+  );
+  const {rerender} = render(
+    <ImageTags request={request} projectId="x" searchQuery="portrait">
+      {gallery}
+    </ImageTags>,
+  );
+  await screen.findByText('one');
+  expect(screen.getByText('two')).toBeTruthy();
+  expect(screen.queryByText('three')).toBeNull();
+  expect(screen.queryByLabelText('Search images by name')).toBeNull();
+  fireEvent.click(screen.getByText('Filter images', {selector: 'summary'}));
+  fireEvent.click(screen.getByLabelText('portrait'));
+  expect(screen.getByText('one')).toBeTruthy();
+  expect(screen.queryByText('two')).toBeNull();
+  rerender(
+    <ImageTags request={request} projectId="x" searchQuery="landscape">
+      {gallery}
+    </ImageTags>,
+  );
+  expect(screen.queryByText('one')).toBeNull();
+  expect(screen.getByText('three')).toBeTruthy();
+});
+it('keeps project gallery assets visible if the tag catalog cannot be loaded', async () => {
+  const request = vi.fn(async () => {
+    throw new Error('unavailable');
+  });
+  render(
+    <ImageTags
+      request={request}
+      projectId="x"
+      projectAssets={[{id: 'one', name: 'Portrait', role: 'source'}]}
+      searchQuery="portrait"
+    >
+      {(ids) => ids.has('one') && <span>Gallery portrait</span>}
+    </ImageTags>,
+  );
+  expect(screen.getByText('Gallery portrait')).toBeTruthy();
+  await screen.findByRole('alert');
+  expect(screen.getByText('Gallery portrait')).toBeTruthy();
+});

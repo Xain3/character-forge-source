@@ -1,6 +1,6 @@
 import {useEffect, useState, type ReactNode} from 'react';
 import {useTranslation} from 'react-i18next';
-import {interfaceError} from './i18n';
+import {InterfaceError, interfaceError} from './i18n';
 import {Layers, X} from './icons';
 import './image-tags.css';
 type Tag = {id: string; name: string; count: number};
@@ -8,9 +8,9 @@ type Asset = {
   id: string;
   name: string;
   role: string;
-  project_id: string;
-  project_name: string;
-  trashed: boolean;
+  project_id?: string;
+  project_name?: string;
+  trashed?: boolean;
   image_tag_ids?: string[];
 };
 type Request = (path: string, method?: string, body?: unknown) => Promise<any>;
@@ -99,11 +99,17 @@ export function ImageTags({
   request,
   projectId,
   revision,
+  searchQuery,
+  projectAssets,
+  onAssetsChanged,
   children,
 }: {
   request: Request;
   projectId?: string;
   revision?: string;
+  searchQuery?: string;
+  projectAssets?: Asset[];
+  onAssetsChanged?: () => Promise<void>;
   children?: (
     visibleIds: Set<string>,
     selection: (id: string, name: string) => ReactNode,
@@ -128,8 +134,9 @@ export function ImageTags({
   async function load() {
     const [a, b] = await Promise.all([
       request('/image-tags'),
-      request('/image-tags/assets?include_trashed=' + trash),
+      projectAssets ? Promise.resolve([]) : request('/image-tags/assets?include_trashed=' + trash),
     ]);
+    if (!Array.isArray(a) || !Array.isArray(b)) throw new InterfaceError('imageTags.loadError');
     setTags(a);
     setAssets(projectId ? b.filter((x: Asset) => x.project_id === projectId) : b);
   }
@@ -141,6 +148,7 @@ export function ImageTags({
     setError(null);
     try {
       await f();
+      if (onAssetsChanged) await onAssetsChanged();
       await load();
     } catch (e) {
       setError(e);
@@ -148,10 +156,10 @@ export function ImageTags({
       setBusy(false);
     }
   }
-  const visible = assets.filter((a) => {
+  const visible = (projectAssets ?? assets).filter((a) => {
     const ids = a.image_tag_ids || [];
     return (
-      a.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()) &&
+      a.name.toLocaleLowerCase().includes((searchQuery ?? query).trim().toLocaleLowerCase()) &&
       (!untagged || !ids.length) &&
       (!filter.length ||
         (mode === 'all'
@@ -164,12 +172,14 @@ export function ImageTags({
   return (
     <section className="image-tag-workspace">
       <div className="image-tag-controls">
-        <div className="image-tag-toolbar">
-          <label>
-            {t('imageTags.search')}
-            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
-          </label>
-        </div>
+        {searchQuery === undefined && (
+          <div className="image-tag-toolbar">
+            <label>
+              {t('imageTags.search')}
+              <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
+            </label>
+          </div>
+        )}
         <details>
           <summary>{t('imageTags.manage')}</summary>
           <form
