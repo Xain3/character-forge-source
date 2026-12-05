@@ -66,6 +66,18 @@
   align-items: flex-start;
   gap: 12px;
 }
+.image-tag-controls:empty {
+  display: none;
+}
+.image-tag-workspace .gallery-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.image-tag-workspace .gallery-toolbar-actions button {
+  margin: 0;
+}
 .image-tag-controls > details {
   max-width: min(100%, 480px);
 }

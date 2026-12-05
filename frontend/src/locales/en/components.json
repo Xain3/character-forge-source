@@ -339,6 +339,7 @@
     "selectHint": "Select images to tag them.",
     "selectImage": "Select {{name}}",
     "manage": "Manage image tags",
+    "manageShort": "Tags",
     "newTag": "New tag",
     "create": "Create tag",
     "rename": "Rename",

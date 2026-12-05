@@ -26,6 +26,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Wrench,
+  Tag,
 } from './icons';
 import {ModelManager} from './ModelManager';
 import {SizeControl, supportsSize} from './SizeControl';
@@ -2695,7 +2696,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                       .map((a) => a.id + ':' + (a.image_tag_ids || []).join(','))
                       .join('|')}
                   >
-                    {(visibleIds, selection, clearSelection) => (
+                    {(visibleIds, selection, clearSelection, openTagManagement) => (
                       <FolderBrowser
                         key={project.id}
                         scope={project.id}
@@ -2711,24 +2712,36 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                                 <h2>{t('workspace.characterReimagined')}</h2>
                                 <p className="muted">{t('workspace.galleryHelp')}</p>
                               </div>
-                              <label className="button secondary">
-                                <Upload size={16} />
-                                {t('workspace.importArtwork')}
-                                <input
-                                  aria-label={t('workspace.importArtwork')}
-                                  type="file"
-                                  accept="image/*"
-                                  hidden
-                                  onChange={(e) => {
-                                    const f = e.target.files?.[0];
-                                    if (f)
-                                      void act(async () => {
-                                        await upload('source', f);
-                                        setNotice(new InterfaceError('workspace.artworkAdded'));
-                                      });
-                                  }}
-                                />
-                              </label>
+                              <div className="gallery-toolbar-actions">
+                                <button
+                                  type="button"
+                                  className="secondary"
+                                  aria-label={t('imageTags.manage')}
+                                  title={t('imageTags.manage')}
+                                  onClick={openTagManagement}
+                                >
+                                  <Tag size={16} aria-hidden="true" />
+                                  {t('imageTags.manageShort')}
+                                </button>
+                                <label className="button secondary">
+                                  <Upload size={16} />
+                                  {t('workspace.importArtwork')}
+                                  <input
+                                    aria-label={t('workspace.importArtwork')}
+                                    type="file"
+                                    accept="image/*"
+                                    hidden
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      if (f)
+                                        void act(async () => {
+                                          await upload('source', f);
+                                          setNotice(new InterfaceError('workspace.artworkAdded'));
+                                        });
+                                    }}
+                                  />
+                                </label>
+                              </div>
                             </div>
                             {!outputs.length && !project.assets.some((a) => a.role === 'source') ? (
                               <div className="empty">

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import {afterEach, expect, it, vi} from 'vitest';
-import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {act, cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {App} from './main';
 import {matches, rule} from './ImageTags';
 import {
@@ -16,6 +16,54 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   window.localStorage.clear();
+});
+
+it('keeps gallery tag management in the toolbar before and during image selection', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      const data =
+        url === '/api/settings'
+          ? {open_character_on_startup: true}
+          : url === '/api/projects'
+            ? [{id: 'p', name: 'Hero'}]
+            : url === '/api/projects/p'
+              ? {
+                  id: 'p',
+                  name: 'Hero',
+                  instructions: '',
+                  cards: [],
+                  runs: [],
+                  assets: [{id: 'a', name: 'Image', role: 'output', image_tag_ids: []}],
+                }
+              : url === '/api/presets'
+                ? {}
+                : [];
+      return {ok: true, json: async () => data};
+    }),
+  );
+  vi.stubGlobal(
+    'EventSource',
+    class {
+      close() {}
+    },
+  );
+  render(<App />);
+  await screen.findByRole('heading', {name: 'Hero'});
+  fireEvent.click(screen.getByRole('button', {name: /Asset gallery/}));
+  const trigger = screen.getByRole('button', {name: 'Manage image tags'});
+  expect(trigger.textContent).toBe('Tags');
+  trigger.focus();
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole('dialog', {name: 'Manage image tags'});
+  fireEvent.keyDown(dialog, {key: 'Escape'});
+  expect(document.activeElement).toBe(trigger);
+  fireEvent.click(await screen.findByLabelText('Select Image'));
+  expect(screen.getByRole('group', {name: 'Tag selected images'})).toBeTruthy();
+  fireEvent.click(trigger);
+  expect(
+    within(screen.getByRole('dialog', {name: 'Manage image tags'})).getByLabelText('New tag'),
+  ).toBeTruthy();
 });
 
 it('ignores incomplete Boolean rules without changing completed OR or NOT conditions', () => {

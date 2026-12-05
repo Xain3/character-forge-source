@@ -208,6 +208,7 @@ export function ImageTags({
     visibleIds: Set<string>,
     selection: (id: string, name: string) => ReactNode,
     clearSelection: () => void,
+    openTagManagement: () => void,
   ) => ReactNode;
 }) {
   const {t} = useTranslation();
@@ -305,9 +306,11 @@ export function ImageTags({
             </label>
           </div>
         )}
-        <button type="button" onClick={() => setDialog('manage')}>
-          {t('imageTags.manage')}
-        </button>
+        {!workspaceFilter && (
+          <button type="button" onClick={() => setDialog('manage')}>
+            {t('imageTags.manage')}
+          </button>
+        )}
         {dialog === 'manage' && (
           <TagDialog title={t('imageTags.manage')} onClose={() => setDialog(null)}>
             {error != null && <p role="alert">{interfaceError(error)}</p>}
@@ -525,6 +528,7 @@ export function ImageTags({
             </label>
           ),
           () => setSelected([]),
+          () => setDialog('manage'),
         )
       ) : (
         <div className="gallery">
