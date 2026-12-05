@@ -77,16 +77,43 @@
 .image-tag-batch {
   display: flex;
   flex-wrap: wrap;
-  align-items: end;
-  gap: 8px;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+  max-width: 100%;
+  padding: 6px;
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-button);
 }
-.image-tag-batch label {
-  width: min(100%, 220px);
+.image-tag-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 6px;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}
+.image-tag-workspace .image-tag-batch button {
   margin: 0;
 }
-.image-tag-batch button {
+.image-tag-batch .image-tag-clear {
+  padding: 8px;
+  background: transparent;
+  border-color: transparent;
+}
+.image-tag-batch select {
+  width: 165px;
+  max-width: 100%;
   margin: 0;
 }
 .image-tag-workspace .toolbar input[type='file'][hidden] {
   display: none;
+}
+@media (max-width: 480px) {
+  .image-tag-batch select {
+    width: 145px;
+  }
+  .image-tag-workspace .image-tag-batch button {
+    padding: 9px 6px;
+  }
 }
