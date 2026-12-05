@@ -66,7 +66,7 @@ function workspace(modelAlias?: string, customPresets: unknown[] = []) {
         url === '/api/primitive-presets?include_archived=true'
       )
         data = customPresets;
-      else if (url === '/api/workflows' || url === '/api/image-tags') data = [];
+      else if (url === '/api/workflows') data = [];
       else if (url === '/api/settings')
         data = {
           instructions: '',
