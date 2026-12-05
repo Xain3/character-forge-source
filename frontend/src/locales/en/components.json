@@ -326,6 +326,15 @@
       "confirmResets_other": "Apply {{number}} selected compatibility resets? These will replace or clear the current settings."
     }
   },
+  "manageTags": {
+    "title": "Manage tags",
+    "types": "Tag types",
+    "images": "Images",
+    "cards": "Cards",
+    "noCardTags": "No tags on this character’s generation cards.",
+    "removeCardsConfirm_one": "Remove {{name}} from {{count}} card?",
+    "removeCardsConfirm_other": "Remove {{name}} from {{count}} cards?"
+  },
   "imageTags": {
     "title": "Image tags and search",
     "loadError": "Could not load image tags.",
@@ -338,7 +347,6 @@
     "clearSelection": "Clear selection",
     "selectHint": "Select images to tag them.",
     "selectImage": "Select {{name}}",
-    "manage": "Manage image tags",
     "newTag": "New tag",
     "create": "Create tag",
     "rename": "Rename",

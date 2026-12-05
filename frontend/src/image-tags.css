@@ -122,3 +122,12 @@
     padding: 9px 6px;
   }
 }
+
+.manage-tag-tabs {
+  margin-bottom: 16px;
+  padding-inline: 4px;
+}
+
+.manage-tag-tabs button:focus-visible {
+  outline-offset: -2px;
+}

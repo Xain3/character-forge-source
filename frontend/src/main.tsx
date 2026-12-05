@@ -69,7 +69,7 @@ import {
 } from './PrimitivePresets';
 import {PresetUpdate} from './PresetUpdate';
 import {DeveloperSamples} from './DeveloperSamples';
-import {ImageTags} from './ImageTags';
+import {ImageTags, ManageTagsDialog, type TagType} from './ImageTags';
 import {DeveloperToolsDialog} from './DeveloperToolsDialog';
 import {retainCards, selectAllCards, selectCard, selectionState} from './cardSelection';
 import {
@@ -362,7 +362,8 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   const [searchFields, setSearchFields] = useState<WorkspaceSearchFields>('name');
   const [tagFilter, setTagFilter] = useState(initialTagFilter);
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
-  const [manageGalleryTags, setManageGalleryTags] = useState(false);
+  const [manageTags, setManageTags] = useState<{projectId: string; tab: TagType} | null>(null);
+  const [imageTagRevision, setImageTagRevision] = useState(0);
   const [imageSearchTags, setImageSearchTags] = useState<{id: string; name: string}[]>([]);
   const [imageSearchTagsStatus, setImageSearchTagsStatus] = useState<'loading' | 'ready' | 'error'>(
     'ready',
@@ -407,7 +408,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     return () => {
       active = false;
     };
-  }, [searchProjectId, project?.assets, needsImageSearchTags]);
+  }, [searchProjectId, project?.assets, needsImageSearchTags, imageTagRevision]);
   const [savedEditing, setSavedEditing] = useState<Card | null>(null);
   const [librarySelection, setLibrarySelection] = useState<'character' | 'template' | null>(null);
   const [templateSelection, setTemplateSelection] = useState<{
@@ -599,6 +600,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     setSearchAll(false);
     setTagFilter(initialTagFilter());
     setFilterPanelOpen(false);
+    setManageTags(null);
     setTabState('board');
     setNotice('');
   }
@@ -690,6 +692,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     setSearchAll(false);
     setTagFilter(initialTagFilter());
     setFilterPanelOpen(false);
+    setManageTags(null);
     while (version === navigation.current && activeProject.current === id) {
       if (await refreshOnce(id)) break;
     }
@@ -2046,13 +2049,18 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                           return true;
                         }}
                       />
-                      {!searchAll && tab === 'gallery' && (
+                      {!searchAll && (tab === 'gallery' || tab === 'board') && (
                         <button
                           type="button"
                           className="workspace-filter-manage-tags"
-                          onClick={() => setManageGalleryTags(true)}
+                          onClick={() =>
+                            setManageTags({
+                              projectId: project.id,
+                              tab: tab === 'gallery' ? 'images' : 'cards',
+                            })
+                          }
                         >
-                          {t('imageTags.manage')}
+                          {t('manageTags.title')}
                         </button>
                       )}
                     </>
@@ -2696,16 +2704,19 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     searchQuery={searchQuery}
                     searchFields={searchFields}
                     workspaceFilter={filterTags}
-                    manageOpen={manageGalleryTags}
-                    onManageClose={() => setManageGalleryTags(false)}
+                    onManageTags={() => setManageTags({projectId: project.id, tab: 'images'})}
                     projectAssets={[
                       ...outputs,
                       ...project.assets.filter((a) => a.role === 'source'),
                     ]}
                     onAssetsChanged={() => refresh(project.id)}
-                    revision={project.assets
-                      .map((a) => a.id + ':' + (a.image_tag_ids || []).join(','))
-                      .join('|')}
+                    revision={
+                      imageTagRevision +
+                      ':' +
+                      project.assets
+                        .map((a) => a.id + ':' + (a.image_tag_ids || []).join(','))
+                        .join('|')
+                    }
                   >
                     {(visibleIds, selection, clearSelection) => (
                       <FolderBrowser
@@ -2949,6 +2960,22 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     )}
                   </ImageTags>
                 </>
+              )}
+              {manageTags?.projectId === project.id && (
+                <ManageTagsDialog
+                  request={api}
+                  initialTab={manageTags.tab}
+                  onClose={() => setManageTags(null)}
+                  onImagesChanged={async () => {
+                    setImageTagRevision((revision) => revision + 1);
+                    await refresh(project.id);
+                  }}
+                  cardScope={{
+                    id: project.id,
+                    cards: project.cards,
+                    onChanged: () => refresh(project.id),
+                  }}
+                />
               )}
               {!searchAll && tab === 'history' && (
                 <div className="history">

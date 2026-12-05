@@ -18,7 +18,7 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-it('opens gallery tag management from the filter and the selection toolbar', async () => {
+it('opens the matching tag tab from the board, gallery filter, and selection toolbar', async () => {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
@@ -50,22 +50,41 @@ it('opens gallery tag management from the filter and the selection toolbar', asy
   );
   render(<App />);
   await screen.findByRole('heading', {name: 'Hero'});
+  const filterButton = screen.getByRole('button', {name: 'Filter search results'});
+  fireEvent.click(filterButton);
+  fireEvent.click(screen.getByRole('button', {name: 'Manage tags'}));
+  const cardDialog = screen.getByRole('dialog', {name: 'Manage tags'});
+  const cardsTab = within(cardDialog).getByRole('tab', {name: 'Cards', selected: true});
+  expect(within(cardDialog).getByRole('tabpanel', {name: 'Cards'})).toBeTruthy();
+  cardsTab.focus();
+  fireEvent.keyDown(cardsTab, {key: 'ArrowLeft'});
+  const imagesTab = within(cardDialog).getByRole('tab', {name: 'Images', selected: true});
+  expect(document.activeElement).toBe(imagesTab);
+  fireEvent.keyDown(imagesTab, {key: 'Escape'});
+  fireEvent.click(filterButton);
+
   fireEvent.click(screen.getByRole('button', {name: /Asset gallery/}));
-  expect(screen.queryByRole('button', {name: 'Manage image tags'})).toBeNull();
+  expect(screen.queryByRole('button', {name: 'Manage tags'})).toBeNull();
   fireEvent.click(screen.getByRole('button', {name: 'Filter search results'}));
   const filter = screen.getByRole('region', {name: /filter/i});
-  const trigger = within(filter).getByRole('button', {name: 'Manage image tags'});
+  const trigger = within(filter).getByRole('button', {name: 'Manage tags'});
   trigger.focus();
   fireEvent.click(trigger);
-  const dialog = screen.getByRole('dialog', {name: 'Manage image tags'});
+  const dialog = screen.getByRole('dialog', {name: 'Manage tags'});
+  expect(within(dialog).getByRole('tab', {name: 'Images', selected: true})).toBeTruthy();
   fireEvent.pointerDown(dialog);
   fireEvent.keyDown(dialog, {key: 'Escape'});
   expect(document.activeElement).toBe(trigger);
   fireEvent.click(screen.getByRole('button', {name: 'Filter search results'}));
   fireEvent.click(await screen.findByLabelText('Select Image'));
   const batch = screen.getByRole('group', {name: 'Tag selected images'});
-  fireEvent.click(within(batch).getByRole('button', {name: 'Manage image tags'}));
-  expect(screen.getByRole('dialog', {name: 'Manage image tags'})).toBeTruthy();
+  fireEvent.click(within(batch).getByRole('button', {name: 'Manage tags'}));
+  expect(
+    within(screen.getByRole('dialog', {name: 'Manage tags'})).getByRole('tab', {
+      name: 'Images',
+      selected: true,
+    }),
+  ).toBeTruthy();
 });
 
 it('ignores incomplete Boolean rules without changing completed OR or NOT conditions', () => {
@@ -408,7 +427,7 @@ it('refreshes cross-section tag search after renaming a tag in global image mana
   fireEvent.change(screen.getByRole('searchbox'), {target: {value: 'new'}});
   fireEvent.click(screen.getByRole('button', {name: 'Search all sections'}));
   fireEvent.click(screen.getByRole('button', {name: 'Search all images'}));
-  fireEvent.click(screen.getByRole('button', {name: 'Manage image tags'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Manage tags'}));
   fireEvent.click(await screen.findByRole('button', {name: 'Rename'}));
   await waitFor(() => expect(tagName).toBe('new'));
   fireEvent.click(screen.getByRole('button', {name: 'Close dialog'}));
