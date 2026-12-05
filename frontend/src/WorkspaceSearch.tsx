@@ -1,10 +1,21 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useId, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {Search, X} from './icons';
 import './workspace-search.css';
 
 export type WorkspaceSection = 'board' | 'templates' | 'saved-cards' | 'gallery' | 'history';
 export type WorkspaceSearchMode = 'current' | 'all';
+export type WorkspaceSearchPreview = {
+  description?: string;
+  imageUrl?: string;
+  metadata?: string;
+};
+export type WorkspaceSearchItem = {
+  id: string;
+  name: string;
+  preview?: WorkspaceSearchPreview;
+  loadPreview?: () => Promise<WorkspaceSearchPreview>;
+};
 export const workspaceSections: WorkspaceSection[] = [
   'board',
   'templates',
@@ -21,6 +32,112 @@ export const sectionKeys: Record<WorkspaceSection, string> = {
 };
 export const matchesName = (name: string, query: string) =>
   name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
+
+export function WorkspaceSearchResult({
+  item,
+  onClick,
+}: {
+  item: WorkspaceSearchItem;
+  onClick: () => void;
+}) {
+  const {t} = useTranslation();
+  const previewId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const timeout = useRef<number | null>(null);
+  const request = useRef(0);
+  const [visible, setVisible] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [preview, setPreview] = useState(item.preview);
+  const [position, setPosition] = useState<{top: number; left: number; width: number}>({
+    top: 0,
+    left: 16,
+    width: 320,
+  });
+
+  function dismiss() {
+    if (timeout.current !== null) window.clearTimeout(timeout.current);
+    timeout.current = null;
+    request.current++;
+    setVisible(false);
+    setLoading(false);
+  }
+
+  function schedulePreview() {
+    if (visible || timeout.current !== null) return;
+    timeout.current = window.setTimeout(() => {
+      timeout.current = null;
+      const currentRequest = ++request.current;
+      const rect = trigger.current?.getBoundingClientRect();
+      const width = Math.max(200, Math.min(340, window.innerWidth - 32));
+      const left = Math.max(16, Math.min(rect?.left || 16, window.innerWidth - width - 16));
+      const below = (rect?.bottom || 0) + 8;
+      const top = below + 250 < window.innerHeight ? below : Math.max(12, (rect?.top || 12) - 258);
+      setPosition({top, left, width});
+      setPreview(item.preview);
+      setVisible(true);
+      setLoading(!!item.loadPreview);
+      if (item.loadPreview) {
+        void item
+          .loadPreview()
+          .then((loadedPreview) => {
+            if (request.current === currentRequest) setPreview(loadedPreview);
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            if (request.current === currentRequest) setLoading(false);
+          });
+      }
+    }, 500);
+  }
+
+  useEffect(
+    () => () => {
+      if (timeout.current !== null) window.clearTimeout(timeout.current);
+      request.current++;
+    },
+    [],
+  );
+
+  return (
+    <div
+      className="workspace-search-result"
+      onPointerEnter={schedulePreview}
+      onPointerLeave={dismiss}
+      onFocusCapture={schedulePreview}
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) dismiss();
+      }}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        aria-describedby={visible ? previewId : undefined}
+        onClick={onClick}
+      >
+        {item.name}
+      </button>
+      {visible && (
+        <div
+          className="workspace-search-preview"
+          id={previewId}
+          role="tooltip"
+          style={{top: position.top, left: position.left, width: position.width}}
+        >
+          {preview?.imageUrl && <img src={preview.imageUrl} alt="" />}
+          <strong>{item.name}</strong>
+          {preview?.metadata && (
+            <span className="workspace-search-preview-meta">{preview.metadata}</span>
+          )}
+          {loading ? (
+            <p className="muted">{t('workspace.search.previewLoading')}</p>
+          ) : (
+            preview?.description && <p>{preview.description}</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function WorkspaceSearch({
   value,

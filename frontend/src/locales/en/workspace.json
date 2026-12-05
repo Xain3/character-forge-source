@@ -11,6 +11,10 @@
       "all": "All sections",
       "enterName": "Enter a name to search all sections.",
       "loading": "Searching sections…",
+      "previewLoading": "Loading preview…",
+      "templateCardCount_one": "{{number}} card",
+      "templateCardCount_other": "{{number}} cards",
+      "emptyTemplate": "This card set is empty.",
       "loadError": "Could not search card sets and saved cards.",
       "noResults": "No names match your search."
     },

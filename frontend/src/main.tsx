@@ -73,9 +73,11 @@ import {DeveloperToolsDialog} from './DeveloperToolsDialog';
 import {retainCards, selectAllCards, selectCard, selectionState} from './cardSelection';
 import {
   WorkspaceSearch,
+  WorkspaceSearchResult,
   matchesName,
   sectionKeys,
   workspaceSections,
+  type WorkspaceSearchItem,
   type WorkspaceSection,
 } from './WorkspaceSearch';
 import './icons.css';
@@ -350,7 +352,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   const [searchQuery, setSearchQuery] = useState('');
   const [searchAll, setSearchAll] = useState(false);
   const [searchLibraries, setSearchLibraries] = useState<{
-    templates: {id: string; name: string; builtin: boolean}[];
+    templates: {id: string; name: string; builtin: boolean; card_count: number}[];
     saved: SavedCopy[];
   }>({templates: [], saved: []});
   const [searchLibraryStatus, setSearchLibraryStatus] = useState<'loading' | 'ready' | 'error'>(
@@ -1352,17 +1354,72 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     matchesName(item.title, searchQuery),
   );
   const allCardsSelected = selectionState(cardIds, selected).all;
-  const searchResults: Record<WorkspaceSection, {id: string; name: string}[]> = {
-    board: (project?.cards || []).map((item) => ({id: item.id, name: item.title})),
+  const searchResults: Record<WorkspaceSection, WorkspaceSearchItem[]> = {
+    board: (project?.cards || []).map((item) => {
+      const imageId = cardMainImage(item, project?.runs || [], project?.assets || []);
+      return {
+        id: item.id,
+        name: item.title,
+        preview: {
+          description: item.prompt,
+          metadata: item.provider,
+          imageUrl: imageId ? file(imageId) : undefined,
+        },
+      };
+    }),
     templates: searchLibraries.templates.map((item) => ({
       id: item.id,
       name: item.builtin && item.id === 'basic' ? t('components.layouts.basic') : item.name,
+      preview: {
+        metadata: t('workspace.search.templateCardCount', {
+          count: item.card_count,
+          number: formatNumber(item.card_count),
+        }),
+      },
+      loadPreview: async () => {
+        const detail: {cards?: {title?: string; prompt?: string}[]} = await api(
+          '/card-templates/' + encodeURIComponent(item.id),
+        );
+        const cards = Array.isArray(detail?.cards) ? detail.cards : [];
+        const firstCard = cards[0];
+        return {
+          metadata: t('workspace.search.templateCardCount', {
+            count: cards.length,
+            number: formatNumber(cards.length),
+          }),
+          description: firstCard
+            ? [firstCard.title, firstCard.prompt].filter(Boolean).join(': ')
+            : t('workspace.search.emptyTemplate'),
+        };
+      },
     })),
-    'saved-cards': searchLibraries.saved.map((item) => ({id: item.id, name: item.title})),
+    'saved-cards': searchLibraries.saved.map((item) => ({
+      id: item.id,
+      name: item.title,
+      preview: {description: item.prompt, metadata: item.provider},
+    })),
     gallery: (project?.assets || [])
       .filter((item) => ['output', 'finished', 'source'].includes(item.role))
-      .map((item) => ({id: item.id, name: item.name})),
-    history: (project?.runs || []).map((item) => ({id: item.id, name: item.title})),
+      .map((item) => ({
+        id: item.id,
+        name: item.name,
+        preview: {imageUrl: file(item.id), metadata: item.role},
+      })),
+    history: (project?.runs || []).map((item) => {
+      const imageId = item.selected || item.outputs[0];
+      return {
+        id: item.id,
+        name: item.title,
+        preview: {
+          description: item.message,
+          metadata: statusLabel(item.status),
+          imageUrl:
+            imageId && project?.assets.some((asset) => asset.id === imageId)
+              ? file(imageId)
+              : undefined,
+        },
+      };
+    }),
   };
   return (
     <div className="app">
@@ -1844,13 +1901,11 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                               <h2>{t(sectionKeys[section])}</h2>
                               <div className="workspace-search-results-list">
                                 {matches.map((item) => (
-                                  <button
-                                    type="button"
-                                    key={item.id}
+                                  <WorkspaceSearchResult
+                                    key={section + ':' + item.id}
+                                    item={item}
                                     onClick={() => setTab(section)}
-                                  >
-                                    {item.name}
-                                  </button>
+                                  />
                                 ))}
                               </div>
                             </section>
