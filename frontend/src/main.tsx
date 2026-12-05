@@ -362,6 +362,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   const [searchFields, setSearchFields] = useState<WorkspaceSearchFields>('name');
   const [tagFilter, setTagFilter] = useState(initialTagFilter);
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
+  const [manageGalleryTags, setManageGalleryTags] = useState(false);
   const [imageSearchTags, setImageSearchTags] = useState<{id: string; name: string}[]>([]);
   const [imageSearchTagsStatus, setImageSearchTagsStatus] = useState<'loading' | 'ready' | 'error'>(
     'ready',
@@ -2045,6 +2046,15 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                           return true;
                         }}
                       />
+                      {!searchAll && tab === 'gallery' && (
+                        <button
+                          type="button"
+                          className="workspace-filter-manage-tags"
+                          onClick={() => setManageGalleryTags(true)}
+                        >
+                          {t('imageTags.manage')}
+                        </button>
+                      )}
                     </>
                   }
                   onScopeChange={(mode) => {
@@ -2686,6 +2696,8 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     searchQuery={searchQuery}
                     searchFields={searchFields}
                     workspaceFilter={filterTags}
+                    manageOpen={manageGalleryTags}
+                    onManageClose={() => setManageGalleryTags(false)}
                     projectAssets={[
                       ...outputs,
                       ...project.assets.filter((a) => a.role === 'source'),

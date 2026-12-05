@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import {afterEach, expect, it, vi} from 'vitest';
-import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {act, cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {App} from './main';
 import {matches, rule} from './ImageTags';
 import {
@@ -16,6 +16,56 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   window.localStorage.clear();
+});
+
+it('opens gallery tag management from the filter and the selection toolbar', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      const data =
+        url === '/api/settings'
+          ? {open_character_on_startup: true}
+          : url === '/api/projects'
+            ? [{id: 'p', name: 'Hero'}]
+            : url === '/api/projects/p'
+              ? {
+                  id: 'p',
+                  name: 'Hero',
+                  instructions: '',
+                  cards: [],
+                  runs: [],
+                  assets: [{id: 'a', name: 'Image', role: 'output', image_tag_ids: []}],
+                }
+              : url === '/api/presets'
+                ? {}
+                : [];
+      return {ok: true, json: async () => data};
+    }),
+  );
+  vi.stubGlobal(
+    'EventSource',
+    class {
+      close() {}
+    },
+  );
+  render(<App />);
+  await screen.findByRole('heading', {name: 'Hero'});
+  fireEvent.click(screen.getByRole('button', {name: /Asset gallery/}));
+  expect(screen.queryByRole('button', {name: 'Manage image tags'})).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name: 'Filter search results'}));
+  const filter = screen.getByRole('region', {name: /filter/i});
+  const trigger = within(filter).getByRole('button', {name: 'Manage image tags'});
+  trigger.focus();
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole('dialog', {name: 'Manage image tags'});
+  fireEvent.pointerDown(dialog);
+  fireEvent.keyDown(dialog, {key: 'Escape'});
+  expect(document.activeElement).toBe(trigger);
+  fireEvent.click(screen.getByRole('button', {name: 'Filter search results'}));
+  fireEvent.click(await screen.findByLabelText('Select Image'));
+  const batch = screen.getByRole('group', {name: 'Tag selected images'});
+  fireEvent.click(within(batch).getByRole('button', {name: 'Manage image tags'}));
+  expect(screen.getByRole('dialog', {name: 'Manage image tags'})).toBeTruthy();
 });
 
 it('ignores incomplete Boolean rules without changing completed OR or NOT conditions', () => {

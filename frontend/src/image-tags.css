@@ -66,6 +66,9 @@
   align-items: flex-start;
   gap: 12px;
 }
+.image-tag-controls:empty {
+  display: none;
+}
 .image-tag-controls > details {
   max-width: min(100%, 480px);
 }

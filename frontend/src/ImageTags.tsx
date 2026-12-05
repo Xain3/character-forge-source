@@ -194,6 +194,8 @@ export function ImageTags({
   workspaceFilter,
   projectAssets,
   onAssetsChanged,
+  manageOpen = false,
+  onManageClose,
   children,
 }: {
   request: Request;
@@ -204,6 +206,8 @@ export function ImageTags({
   workspaceFilter?: (tags: string[], tagsKnown: boolean) => boolean;
   projectAssets?: Asset[];
   onAssetsChanged?: () => Promise<void>;
+  manageOpen?: boolean;
+  onManageClose?: () => void;
   children?: (
     visibleIds: Set<string>,
     selection: (id: string, name: string) => ReactNode,
@@ -305,11 +309,19 @@ export function ImageTags({
             </label>
           </div>
         )}
-        <button type="button" onClick={() => setDialog('manage')}>
-          {t('imageTags.manage')}
-        </button>
-        {dialog === 'manage' && (
-          <TagDialog title={t('imageTags.manage')} onClose={() => setDialog(null)}>
+        {!workspaceFilter && (
+          <button type="button" onClick={() => setDialog('manage')}>
+            {t('imageTags.manage')}
+          </button>
+        )}
+        {(dialog === 'manage' || manageOpen) && (
+          <TagDialog
+            title={t('imageTags.manage')}
+            onClose={() => {
+              setDialog(null);
+              onManageClose?.();
+            }}
+          >
             {error != null && <p role="alert">{interfaceError(error)}</p>}
             <form
               onSubmit={(e) => {
@@ -433,7 +445,9 @@ export function ImageTags({
           </TagDialog>
         )}
       </div>
-      {error != null && dialog !== 'manage' && <p role="alert">{interfaceError(error)}</p>}
+      {error != null && dialog !== 'manage' && !manageOpen && (
+        <p role="alert">{interfaceError(error)}</p>
+      )}
       {(filter.length > 0 || untagged || advanced || trash) && (
         <p className="image-tag-active">
           {t('imageTags.activeFilters')}:{' '}
@@ -476,6 +490,11 @@ export function ImageTags({
               </option>
             ))}
           </select>
+          {workspaceFilter && (
+            <button type="button" onClick={() => setDialog('manage')}>
+              {t('imageTags.manage')}
+            </button>
+          )}
           {(['add', 'remove'] as const).map((action) => (
             <button
               type="button"

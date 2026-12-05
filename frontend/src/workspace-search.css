@@ -6,6 +6,16 @@
 .workspace-search-filter[data-active] { color: var(--color-accent); background: var(--color-selection-surface); }
 .workspace-filter-panel { position: absolute; z-index: 20; top: calc(100% + 8px); right: 0; width: min(320px, calc(100vw - 32px)); max-height: min(70vh, 550px); overflow: auto; padding: 16px; border: 1px solid var(--color-border-control); border-radius: var(--radius-card); background: var(--color-surface-raised); box-shadow: var(--dialog-shadow); }
 .workspace-filter-panel h2 { margin-bottom: 14px; }
+.workspace-filter-panel .workspace-filter-manage-tags {
+  display: block;
+  margin-top: 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .workspace-filter-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
 .workspace-filter-fields:disabled { opacity: .5; }
 .workspace-filter-fields input[type='checkbox'] { margin-right: 7px; }
