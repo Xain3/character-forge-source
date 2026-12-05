@@ -45,6 +45,7 @@ export function WorkspaceSearchResult({
   const trigger = useRef<HTMLButtonElement>(null);
   const timeout = useRef<number | null>(null);
   const request = useRef(0);
+  const dismissTimeout = useRef<number | null>(null);
   const [visible, setVisible] = useState(false);
   const [loading, setLoading] = useState(false);
   const [preview, setPreview] = useState(item.preview);
@@ -56,6 +57,8 @@ export function WorkspaceSearchResult({
 
   function dismiss() {
     if (timeout.current !== null) window.clearTimeout(timeout.current);
+    if (dismissTimeout.current !== null) window.clearTimeout(dismissTimeout.current);
+    dismissTimeout.current = null;
     timeout.current = null;
     request.current++;
     setVisible(false);
@@ -63,6 +66,8 @@ export function WorkspaceSearchResult({
   }
 
   function schedulePreview() {
+    if (dismissTimeout.current !== null) window.clearTimeout(dismissTimeout.current);
+    dismissTimeout.current = null;
     if (visible || timeout.current !== null) return;
     timeout.current = window.setTimeout(() => {
       timeout.current = null;
@@ -93,6 +98,7 @@ export function WorkspaceSearchResult({
   useEffect(
     () => () => {
       if (timeout.current !== null) window.clearTimeout(timeout.current);
+      if (dismissTimeout.current !== null) window.clearTimeout(dismissTimeout.current);
       request.current++;
     },
     [],
@@ -102,7 +108,12 @@ export function WorkspaceSearchResult({
     <div
       className="workspace-search-result"
       onPointerEnter={schedulePreview}
-      onPointerLeave={dismiss}
+      onPointerLeave={() => {
+        dismissTimeout.current = window.setTimeout(dismiss, 200);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') dismiss();
+      }}
       onFocusCapture={schedulePreview}
       onBlurCapture={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) dismiss();

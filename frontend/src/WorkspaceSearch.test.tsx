@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import React from 'react';
 import {afterEach, expect, it, vi} from 'vitest';
-import {cleanup, fireEvent, render, screen} from '@testing-library/react';
+import {act, cleanup, fireEvent, render, screen} from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
-import {WorkspaceSearch} from './WorkspaceSearch';
+import {WorkspaceSearch, WorkspaceSearchResult} from './WorkspaceSearch';
 import './i18n';
 
 afterEach(cleanup);
@@ -38,4 +38,30 @@ it('supports fixed and collapsible search controls', () => {
   fireEvent.click(screen.getByRole('button', {name: 'Open workspace search'}));
   fireEvent.change(screen.getByRole('searchbox'), {target: {value: 'Pose'}});
   expect(onChange).toHaveBeenCalledWith('Pose');
+});
+
+it('keeps a preview open over the popup and dismisses it with Escape', () => {
+  vi.useFakeTimers();
+  try {
+    render(
+      <WorkspaceSearchResult
+        item={{id: 'one', name: 'One', preview: {description: 'Details'}}}
+        onClick={() => {}}
+      />,
+    );
+    const button = screen.getByRole('button', {name: 'One'});
+    act(() => button.focus());
+    act(() => vi.advanceTimersByTime(500));
+    const preview = screen.getByRole('tooltip');
+    fireEvent.pointerLeave(button.parentElement!);
+    act(() => vi.advanceTimersByTime(100));
+    fireEvent.pointerEnter(preview);
+    act(() => vi.advanceTimersByTime(200));
+    expect(screen.getByRole('tooltip')).toBeVisible();
+    fireEvent.keyDown(button, {key: 'Escape'});
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    expect(button).toHaveFocus();
+  } finally {
+    vi.useRealTimers();
+  }
 });

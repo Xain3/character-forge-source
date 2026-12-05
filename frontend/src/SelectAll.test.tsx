@@ -41,7 +41,10 @@ describe('select all cards', () => {
                 : url === '/api/card-templates'
                   ? [{id: 'set', name: 'Pose set', builtin: false, card_count: 0}]
                   : url === '/api/saved-cards'
-                    ? [{id: 's', card: {id: 's', title: 'Pose saved'}}]
+                    ? [
+                        {id: 's', card: {title: 'Pose saved'}},
+                        {id: 's2', card: {title: 'Pose saved second'}},
+                      ]
                     : url === '/api/presets'
                       ? {}
                       : [];
@@ -68,7 +71,10 @@ describe('select all cards', () => {
     expect(await screen.findByRole('button', {name: 'Pose set'})).toBeTruthy();
     expect(screen.getByRole('button', {name: 'Pose saved'})).toBeTruthy();
     expect(screen.getByRole('button', {name: 'Pose artwork'})).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', {name: 'Search all sections'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Pose set'}));
+    const selectedSet = await screen.findByRole('button', {name: /Pose set/});
+    expect(selectedSet.getAttribute('aria-current')).toBe('true');
+    fireEvent.click(screen.getByRole('button', {name: /Generation cards/}));
     expect(screen.getByRole('heading', {name: 'Pose'})).toBeTruthy();
     expect(screen.queryByRole('button', {name: 'Pose artwork'})).toBeNull();
     fireEvent.click(screen.getByRole('button', {name: 'Search all sections'}));

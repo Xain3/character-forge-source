@@ -351,6 +351,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchAll, setSearchAll] = useState(false);
+  const [initialTemplateId, setInitialTemplateId] = useState<string | undefined>();
   const [searchLibraries, setSearchLibraries] = useState<{
     templates: {id: string; name: string; builtin: boolean; card_count: number}[];
     saved: SavedCopy[];
@@ -467,6 +468,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       setSelected([]);
     }
     setTabState(next);
+    setInitialTemplateId(undefined);
     setSearchAll(false);
     return true;
   }
@@ -478,7 +480,13 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     void Promise.all([api('/card-templates'), api('/saved-cards')])
       .then(([templates, saved]) => {
         if (active) {
-          setSearchLibraries({templates, saved: saved.map((item: {card: SavedCopy}) => item.card)});
+          setSearchLibraries({
+            templates,
+            saved: saved.map((item: {id: string; card: SavedCopy}) => ({
+              ...item.card,
+              id: item.id,
+            })),
+          });
           setSearchLibraryStatus('ready');
         }
       })
@@ -1354,73 +1362,76 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     matchesName(item.title, searchQuery),
   );
   const allCardsSelected = selectionState(cardIds, selected).all;
-  const searchResults: Record<WorkspaceSection, WorkspaceSearchItem[]> = {
-    board: (project?.cards || []).map((item) => {
-      const imageId = cardMainImage(item, project?.runs || [], project?.assets || []);
-      return {
-        id: item.id,
-        name: item.title,
-        preview: {
-          description: item.prompt,
-          metadata: item.provider,
-          imageUrl: imageId ? file(imageId) : undefined,
-        },
-      };
-    }),
-    templates: searchLibraries.templates.map((item) => ({
-      id: item.id,
-      name: item.builtin && item.id === 'basic' ? t('components.layouts.basic') : item.name,
-      preview: {
-        metadata: t('workspace.search.templateCardCount', {
-          count: item.card_count,
-          number: formatNumber(item.card_count),
-        }),
-      },
-      loadPreview: async () => {
-        const detail: {cards?: {title?: string; prompt?: string}[]} = await api(
-          '/card-templates/' + encodeURIComponent(item.id),
-        );
-        const cards = Array.isArray(detail?.cards) ? detail.cards : [];
-        const firstCard = cards[0];
-        return {
-          metadata: t('workspace.search.templateCardCount', {
-            count: cards.length,
-            number: formatNumber(cards.length),
+  const searchResults: Record<WorkspaceSection, WorkspaceSearchItem[]> =
+    searchAll && hasSearchQuery
+      ? {
+          board: (project?.cards || []).map((item) => {
+            const imageId = cardMainImage(item, project?.runs || [], project?.assets || []);
+            return {
+              id: item.id,
+              name: item.title,
+              preview: {
+                description: item.prompt,
+                metadata: item.provider,
+                imageUrl: imageId ? file(imageId) : undefined,
+              },
+            };
           }),
-          description: firstCard
-            ? [firstCard.title, firstCard.prompt].filter(Boolean).join(': ')
-            : t('workspace.search.emptyTemplate'),
-        };
-      },
-    })),
-    'saved-cards': searchLibraries.saved.map((item) => ({
-      id: item.id,
-      name: item.title,
-      preview: {description: item.prompt, metadata: item.provider},
-    })),
-    gallery: (project?.assets || [])
-      .filter((item) => ['output', 'finished', 'source'].includes(item.role))
-      .map((item) => ({
-        id: item.id,
-        name: item.name,
-        preview: {imageUrl: file(item.id), metadata: item.role},
-      })),
-    history: (project?.runs || []).map((item) => {
-      const imageId = item.selected || item.outputs[0];
-      return {
-        id: item.id,
-        name: item.title,
-        preview: {
-          description: item.message,
-          metadata: statusLabel(item.status),
-          imageUrl:
-            imageId && project?.assets.some((asset) => asset.id === imageId)
-              ? file(imageId)
-              : undefined,
-        },
-      };
-    }),
-  };
+          templates: searchLibraries.templates.map((item) => ({
+            id: item.id,
+            name: item.builtin && item.id === 'basic' ? t('components.layouts.basic') : item.name,
+            preview: {
+              metadata: t('workspace.search.templateCardCount', {
+                count: item.card_count,
+                number: formatNumber(item.card_count),
+              }),
+            },
+            loadPreview: async () => {
+              const detail: {cards?: {title?: string; prompt?: string}[]} = await api(
+                '/card-templates/' + encodeURIComponent(item.id),
+              );
+              const cards = Array.isArray(detail?.cards) ? detail.cards : [];
+              const firstCard = cards[0];
+              return {
+                metadata: t('workspace.search.templateCardCount', {
+                  count: cards.length,
+                  number: formatNumber(cards.length),
+                }),
+                description: firstCard
+                  ? [firstCard.title, firstCard.prompt].filter(Boolean).join(': ')
+                  : t('workspace.search.emptyTemplate'),
+              };
+            },
+          })),
+          'saved-cards': searchLibraries.saved.map((item) => ({
+            id: item.id,
+            name: item.title,
+            preview: {description: item.prompt, metadata: item.provider},
+          })),
+          gallery: (project?.assets || [])
+            .filter((item) => ['output', 'finished', 'source'].includes(item.role))
+            .map((item) => ({
+              id: item.id,
+              name: item.name,
+              preview: {imageUrl: file(item.id), metadata: item.role},
+            })),
+          history: (project?.runs || []).map((item) => {
+            const imageId = item.selected || item.outputs[0];
+            return {
+              id: item.id,
+              name: item.title,
+              preview: {
+                description: item.message,
+                metadata: statusLabel(item.status),
+                imageUrl:
+                  imageId && project?.assets.some((asset) => asset.id === imageId)
+                    ? file(imageId)
+                    : undefined,
+              },
+            };
+          }),
+        }
+      : {board: [], templates: [], 'saved-cards': [], gallery: [], history: []};
   return (
     <div className="app">
       <header className={developerMode ? 'developer-active' : undefined}>
@@ -1904,7 +1915,11 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                                   <WorkspaceSearchResult
                                     key={section + ':' + item.id}
                                     item={item}
-                                    onClick={() => setTab(section)}
+                                    onClick={() => {
+                                      if (setTab(section) && section === 'templates') {
+                                        setInitialTemplateId(item.id);
+                                      }
+                                    }}
                                   />
                                 ))}
                               </div>
@@ -2768,6 +2783,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           )}
           {project && !searchAll && tab === 'templates' && (
             <LayoutTemplates
+              initialTemplateId={initialTemplateId}
               searchQuery={searchQuery}
               project={project}
               busy={busy}

@@ -50,6 +50,7 @@ type Draft = {
 };
 type Props = {
   searchQuery?: string;
+  initialTemplateId?: string;
   project: {id: string; cards: {id: string; title: string; parent_id: string | null}[]};
   busy: boolean;
   api: (path: string, method?: string, body?: unknown) => Promise<any>;
@@ -128,6 +129,7 @@ function possibleParent(cards: DraftCard[], child: string, parent: string) {
 
 export function LayoutTemplates({
   searchQuery = '',
+  initialTemplateId = 'basic',
   project,
   busy,
   api,
@@ -147,7 +149,7 @@ export function LayoutTemplates({
 }: Props) {
   const {t} = useTranslation(undefined, {i18n});
   const [templates, setTemplates] = useState<Template[]>([]),
-    [chosen, setChosen] = useState('basic'),
+    [chosen, setChosen] = useState(initialTemplateId),
     [detail, setDetail] = useState<Detail | null>(null),
     [revision, setRevision] = useState<number | null>(null);
   const selectedTemplateRef = useRef(chosen);
