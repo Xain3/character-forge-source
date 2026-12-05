@@ -1,5 +1,10 @@
 # Character Forge repository guidance
 
+## Worktree orientation
+
+- At the start of each task, verify the shell's current directory and Git worktree root (`pwd` and `git rev-parse --show-toplevel`). Treat the worktree selected for the task as authoritative and derive paths from its root; do not reuse absolute paths from another checkout or chat.
+- If a command or file cannot be found, first check the working directory, worktree, and checkout-specific environment before assuming it is missing. For a fuller preflight, use the [worktree-orientation skill](.agents/skills/worktree-orientation/SKILL.md).
+
 ## Stack and layout
 
 - The application is a local FastAPI/SQLAlchemy backend and a React/TypeScript/Vite frontend.
