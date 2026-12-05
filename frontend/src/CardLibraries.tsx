@@ -7,12 +7,14 @@ import type {SavedCopy, SavedDetail} from './savedCards';
 import type {CardSettingsContext} from './SavedCardSettings';
 import {PresetUpdate} from './PresetUpdate';
 import type {PrimitivePreset} from './PrimitivePresets';
+import {matchesName} from './WorkspaceSearch';
 export {LayoutTemplates} from './LayoutTemplates';
 
 type Card = {id: string; title: string; parent_id: string | null};
 type Project = {id: string; cards: Card[]};
 type SavedCard = SavedDetail;
 type Props = {
+  searchQuery?: string;
   project: Project;
   busy: boolean;
   api: (path: string, method?: string, body?: unknown) => Promise<any>;
@@ -27,6 +29,7 @@ type Props = {
 };
 
 export function SavedCards({
+  searchQuery = '',
   project,
   busy,
   api,
@@ -47,6 +50,7 @@ export function SavedCards({
     [revisions, setRevisions] = useState<Record<string, number>>({});
   const providerLabel = (provider: string) =>
     provider === 'openai' ? 'OpenAI Images' : provider === 'comfyui' ? 'ComfyUI' : provider;
+  const visibleSaved = saved.filter((item) => matchesName(item.card.title, searchQuery));
   async function load() {
     const items: SavedCard[] = await api(
       includeArchived ? '/saved-cards?include_archived=true' : '/saved-cards',
@@ -86,12 +90,15 @@ export function SavedCards({
           {t('components.savedCards.createNew')}
         </button>
       </div>
+      {loaded && searchQuery.trim() && !visibleSaved.length && (
+        <p className="muted">{t('workspace.search.noResults')}</p>
+      )}
       {loaded &&
         (saved.length === 0 ? (
           <p className="muted">{t('components.savedCards.empty')}</p>
         ) : (
           <div className="saved-card-list">
-            {saved.map((item) => (
+            {visibleSaved.map((item) => (
               <article className="model-manager-row saved-library-card" key={item.id}>
                 <div className="saved-library-heading">
                   <h3>{item.card.title}</h3>

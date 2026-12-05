@@ -19,6 +19,7 @@ import {cardContent, copyStatus, type SavedCopy, type SavedDetail} from './saved
 import type {CardSettingsContext} from './SavedCardSettings';
 import {PresetUpdate} from './PresetUpdate';
 import type {PrimitivePreset} from './PrimitivePresets';
+import {matchesName} from './WorkspaceSearch';
 
 type Card = SavedCopy;
 type Template = {
@@ -48,6 +49,8 @@ type Draft = {
   dirty: boolean;
 };
 type Props = {
+  searchQuery?: string;
+  initialTemplateId?: string;
   project: {id: string; cards: {id: string; title: string; parent_id: string | null}[]};
   busy: boolean;
   api: (path: string, method?: string, body?: unknown) => Promise<any>;
@@ -125,6 +128,8 @@ function possibleParent(cards: DraftCard[], child: string, parent: string) {
 }
 
 export function LayoutTemplates({
+  searchQuery = '',
+  initialTemplateId = 'basic',
   project,
   busy,
   api,
@@ -144,7 +149,7 @@ export function LayoutTemplates({
 }: Props) {
   const {t} = useTranslation(undefined, {i18n});
   const [templates, setTemplates] = useState<Template[]>([]),
-    [chosen, setChosen] = useState('basic'),
+    [chosen, setChosen] = useState(initialTemplateId),
     [detail, setDetail] = useState<Detail | null>(null),
     [revision, setRevision] = useState<number | null>(null);
   const selectedTemplateRef = useRef(chosen);
@@ -240,7 +245,7 @@ export function LayoutTemplates({
         template.id !== 'basic' &&
         templateName(template).toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()),
     ),
-  ];
+  ].filter((template) => matchesName(templateName(template), searchQuery));
   const viewed =
     detail &&
     (revision === detail.revision
@@ -901,6 +906,9 @@ export function LayoutTemplates({
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           />
+          {searchQuery.trim() && !visibleTemplates.length && (
+            <p className="muted">{t('workspace.search.noResults')}</p>
+          )}
           {visibleTemplates.map((template) => (
             <button
               type="button"
@@ -937,7 +945,12 @@ export function LayoutTemplates({
             </button>
           ))}
         </nav>
-        <div className="layout-detail">
+        <div
+          className="layout-detail"
+          hidden={
+            !!searchQuery.trim() && !visibleTemplates.some((template) => template.id === chosen)
+          }
+        >
           {!selection && (
             <div className="layout-destinations">
               <section className="layout-destination">

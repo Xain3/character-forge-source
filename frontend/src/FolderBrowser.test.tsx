@@ -116,7 +116,9 @@ describe('folder browser', () => {
     fireEvent.click(screen.getByRole('button', {name: 'Manage folders for Alpha'}));
     await screen.findByRole('dialog');
     fireEvent.click(screen.getByText('Add to another folder or remove memberships'));
-    fireEvent.click(screen.getByLabelText('Second'));
+    const secondFolder = screen.getByLabelText('Second');
+    fireEvent.click(secondFolder);
+    await waitFor(() => expect(secondFolder).toBeChecked());
     fireEvent.click(screen.getByRole('button', {name: 'Save'}));
     await waitFor(() =>
       expect(state.calls).toContainEqual({
