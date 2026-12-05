@@ -43,6 +43,52 @@ def new_project(client):
     return client.post('/api/projects', json={'name': 'Original', 'instructions': 'Keep markings'}).json()['id']
 
 
+def test_independent_variant_copies_selected_assets_without_history(studio):
+    client, session, assets = studio
+    source = new_project(client)
+    parent = client.post(f'/api/projects/{source}/cards', json={'title': 'Portrait', 'prompt': 'Red hair'}).json()
+    child = client.post(f'/api/projects/{source}/cards', json={'title': 'Pose', 'parent_id': parent['id']}).json()
+    for name in ('reference.png', 'generated.png', 'finished.png'):
+        (assets / name).write_bytes(name.encode())
+    with session.begin() as s:
+        s.add_all([
+            Record(id='source-ref', kind='asset', project_id=source, body={'role': 'source', 'path': 'reference.png', 'name': 'Reference'}),
+            Record(id='source-output', kind='asset', project_id=source, body={'role': 'output', 'path': 'generated.png', 'name': 'Output', 'run_id': 'source-run', 'image_tag_ids': ['tag']}),
+            Record(id='source-finished', kind='asset', project_id=source, body={'role': 'finished', 'path': 'finished.png', 'name': 'Finished', 'source_id': 'source-output'}),
+        ])
+    response = client.post(f'/api/projects/{source}/independent-variants', json={'name': 'Winter', 'copy_generated': True, 'copy_finished': True})
+    assert response.status_code == 201, response.text
+    variant_id = response.json()['id']
+    assert response.json()['variant'] == {'parent_id': source, 'mode': 'independent'}
+    variant = client.get(f'/api/projects/{variant_id}').json()
+    assert len(variant['cards']) == 2 and variant['cards'][1]['parent_id'] == variant['cards'][0]['id']
+    assert variant['cards'][0]['id'] != parent['id']
+    assert variant['runs'] == []
+    copied = {asset['role']: asset for asset in variant['assets']}
+    assert copied['output']['image_tag_ids'] == ['tag'] and 'run_id' not in copied['output']
+    assert copied['finished']['source_id'] == copied['output']['id']
+    assert (assets / copied['source']['path']).read_bytes() == b'reference.png'
+    assert client.delete(f'/api/projects/{source}').status_code == 200
+    assert client.get(f'/api/projects/{variant_id}').status_code == 200
+    duplicate = client.post(f'/api/projects/{variant_id}/duplicate', json={'name': 'Copy', 'include_references': False}).json()
+    assert 'variant' not in duplicate
+
+
+def test_independent_variant_failure_removes_copied_files(studio):
+    client, session, assets = studio
+    source = new_project(client)
+    (assets / 'reference.png').write_bytes(b'reference')
+    with session.begin() as s:
+        s.add_all([
+            Record(id='good', kind='asset', project_id=source, body={'role': 'source', 'path': 'reference.png', 'name': 'Reference'}),
+            Record(id='missing', kind='asset', project_id=source, body={'role': 'style', 'path': 'missing.png', 'name': 'Style'}),
+        ])
+    response = client.post(f'/api/projects/{source}/independent-variants', json={'name': 'Winter'})
+    assert response.status_code == 400
+    assert [project['id'] for project in client.get('/api/projects').json()] == [source]
+    assert sorted(path.name for path in assets.iterdir()) == ['reference.png']
+
+
 def test_folder_scopes_names_memberships_and_safe_deletion(studio):
     client, session, _ = studio
     first = new_project(client)

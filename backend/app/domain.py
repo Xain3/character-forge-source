@@ -158,6 +158,9 @@ class ProjectNameIn(Strict):
         return value
 class DuplicateProjectIn(ProjectNameIn):
     include_references: StrictBool
+class IndependentVariantIn(ProjectNameIn):
+    copy_generated: StrictBool = False
+    copy_finished: StrictBool = False
 class ProjectInstructionsIn(Strict):
     instructions: str
 class PresetSource(Strict):

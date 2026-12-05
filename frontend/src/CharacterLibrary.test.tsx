@@ -78,7 +78,7 @@ function setup() {
       } else if (url.endsWith('/name')) {
         const item = characters.find((item) => url.includes('/' + item.id + '/'));
         if (item) item.name = body.name;
-      } else if (url.endsWith('/duplicate')) {
+      } else if (url.endsWith('/duplicate') || url.endsWith('/independent-variants')) {
         data = {id: 'copy', name: body.name};
         characters.push(data);
       } else if (url.endsWith('/restore')) {
@@ -318,7 +318,7 @@ describe('character library actions', () => {
     expect(items.at(-1)?.classList.contains('menu-danger')).toBe(true);
     expect(
       (screen.getByRole('menuitem', {name: 'Create variant'}) as HTMLButtonElement).disabled,
-    ).toBe(true);
+    ).toBe(false);
     fireEvent.click(screen.getByRole('menuitem', {name: action}));
     fireEvent.change(screen.getByLabelText('Character name'), {target: {value: 'New character'}});
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', {name: action}));
@@ -326,6 +326,26 @@ describe('character library actions', () => {
     expect(state.requests.find((r) => r.url === '/api/projects/b/duplicate')?.body).toEqual({
       name: 'New character',
       include_references,
+    });
+  });
+  it('creates an independent variant with selected image options', async () => {
+    const state = setup();
+    render(<App />);
+    await screen.findByRole('heading', {name: 'Alpha'});
+    fireEvent.click(screen.getByRole('button', {name: 'Actions for Beta'}));
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Create variant'}));
+    fireEvent.change(screen.getByLabelText('Character name'), {target: {value: 'Winter'}});
+    fireEvent.click(screen.getByLabelText('Copy generated images'));
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {name: 'Create variant'}),
+    );
+    await screen.findByRole('heading', {name: 'Winter'});
+    expect(
+      state.requests.find((r) => r.url === '/api/projects/b/independent-variants')?.body,
+    ).toEqual({
+      name: 'Winter',
+      copy_generated: true,
+      copy_finished: false,
     });
   });
   it('trashes the active character, clears its remembered id, and restores it without reopening', async () => {
@@ -505,6 +525,32 @@ it('orders never-opened characters after opened characters with deterministic ti
       (node) => node.textContent,
     ),
   ).toEqual(['Ada', 'Beth', 'Anna', 'Zoe']);
+});
+
+it('navigates independent variant families and identifies an unavailable source', () => {
+  const onOpen = vi.fn();
+  render(
+    <CharacterLibrary
+      full
+      characters={[
+        {id: 'p', name: 'Mara'},
+        {id: 'c', name: 'Winter', variant: {parent_id: 'p', mode: 'independent'}},
+        {id: 'g', name: 'Night', variant: {parent_id: 'c', mode: 'independent'}},
+        {id: 'o', name: 'Orphan', variant: {parent_id: 'missing', mode: 'independent'}},
+      ]}
+      busy={false}
+      onOpen={onOpen}
+      onAction={async () => {}}
+      loadTrash={async () => []}
+      onRestore={async () => {}}
+    />,
+  );
+  fireEvent.click(screen.getByText('Character families'));
+  expect(screen.getByText('Source unavailable in this view')).toBeTruthy();
+  const family = document.querySelector('.variant-families') as HTMLElement;
+  fireEvent.click(within(family).getByRole('button', {name: 'Night'}));
+  expect(onOpen).toHaveBeenCalledWith('g');
+  expect(family.querySelectorAll('.variant-branch.independent')).toHaveLength(3);
 });
 
 it('shows loading and a retryable error instead of an empty library', async () => {

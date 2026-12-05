@@ -29,3 +29,8 @@
 .home-library-heading{justify-content:space-between}
 .home-library-heading h2{color:var(--color-text-primary)}
 .home-library-heading .home-library-link{width:auto;justify-content:center}
+
+.variant-families { margin: 1rem 0; }
+.variant-families ul { list-style: none; padding-left: 1.25rem; }
+.variant-families li.variant-branch { border-left: 2px dashed currentColor; margin: .4rem 0; padding-left: .65rem; }
+.variant-families li.variant-branch.linked { border-left-style: solid; }
