@@ -1,7 +1,92 @@
-.image-tag-workspace { margin: 18px 0; display: grid; gap: 14px; }
-.image-tag-workspace > fieldset, .image-tag-workspace > details { border: 1px solid var(--color-border-control); border-radius: 8px; padding: 14px; min-width: 0; }
-.image-tag-workspace fieldset fieldset { margin: 10px 0 10px 16px; border: 1px solid var(--color-border-control); padding: 10px; min-width: 0; }
-.image-tag-workspace legend, .image-tag-workspace summary { font-weight: 600; }
-.image-tag-workspace button { margin: 3px 6px 3px 0; }
-.image-tag-workspace .gallery { margin-top: 6px; }
-.image-tag-workspace input[type=checkbox] { margin-right: 7px; }
+.image-tag-workspace {
+  margin: 18px 0;
+  display: grid;
+  gap: 14px;
+}
+.image-tag-workspace > fieldset,
+.image-tag-workspace .image-tag-controls > details {
+  border: 1px solid var(--color-border-control);
+  border-radius: 8px;
+  padding: 14px;
+  min-width: 0;
+}
+.image-tag-workspace fieldset fieldset {
+  margin: 10px 0 10px 16px;
+  border: 1px solid var(--color-border-control);
+  padding: 10px;
+  min-width: 0;
+}
+.image-tag-workspace legend,
+.image-tag-workspace summary {
+  font-weight: 600;
+}
+.image-tag-workspace button {
+  margin: 3px 6px 3px 0;
+}
+.image-tag-workspace .gallery {
+  margin-top: 6px;
+}
+.image-tag-workspace input[type='checkbox'] {
+  margin-right: 7px;
+}
+.image-tag-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+.image-tag-toolbar label {
+  width: min(100%, 360px);
+  margin: 0;
+}
+.image-tag-filter fieldset {
+  border: 0;
+  padding: 10px 0 0;
+}
+.image-tag-active,
+.image-tag-hint {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+}
+.image-tag-select {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.image-tag-workspace .gallery {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
+}
+
+.image-tag-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+}
+.image-tag-controls > details {
+  max-width: min(100%, 480px);
+}
+.image-tag-controls > details:not([open]) {
+  padding: 10px 14px;
+}
+.image-tag-toolbar {
+  flex: 1 1 220px;
+}
+
+.image-tag-batch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+.image-tag-batch label {
+  width: min(100%, 220px);
+  margin: 0;
+}
+.image-tag-batch button {
+  margin: 0;
+}
+.image-tag-workspace .toolbar input[type='file'][hidden] {
+  display: none;
+}

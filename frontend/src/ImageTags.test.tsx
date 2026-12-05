@@ -77,3 +77,37 @@ it('opens and closes the global search without a second modal covering it', asyn
   expect(screen.queryByRole('dialog')).toBeNull();
   vi.unstubAllGlobals();
 });
+it('filters and selects the existing gallery cards without rendering a second grid', async () => {
+  const request = vi.fn(async (path: string) =>
+    path === '/image-tags'
+      ? [{id: 'p', name: 'portrait', count: 1}]
+      : [
+          {id: 'one', name: 'Portrait', project_id: 'x', role: 'output', image_tag_ids: ['p']},
+          {id: 'two', name: 'Landscape', project_id: 'x', role: 'source', image_tag_ids: []},
+        ],
+  );
+  render(
+    <ImageTags request={request} projectId="x">
+      {(ids, select) => (
+        <div>
+          {['one', 'two']
+            .filter((id) => ids.has(id))
+            .map((id) => (
+              <article key={id}>
+                {select(id, id)}
+                <span>Gallery {id}</span>
+              </article>
+            ))}
+        </div>
+      )}
+    </ImageTags>,
+  );
+  await screen.findByText('Gallery one');
+  expect(screen.queryByRole('img')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Search images by name'), {target: {value: 'portrait'}});
+  expect(screen.queryByText('Gallery two')).toBeNull();
+  fireEvent.click(screen.getByLabelText('Select one'));
+  expect(screen.getByText('1 image selected')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', {name: 'Clear selection'}));
+  expect(screen.queryByText('1 image selected')).toBeNull();
+});

@@ -148,3 +148,7 @@ The code contains accessibility practices such as labels for icon buttons, `:foc
 Interface strings use i18next via [i18n.ts](../frontend/src/i18n.ts) and the [English catalogs](../frontend/src/locales/en/); diagnostics have a separate catalog. Formatting helpers handle localized numbers, dates and lists, while user-authored text and provider output remain verbatim.
 
 The semantic palette and shared theme tokens cover common styles; many values and dialog interactions remain distributed across global and feature styles/components. Any future extraction into shared primitives should preserve existing behavior and verify each feature's keyboard, focus and responsive states rather than assuming the same CSS class implies the same interaction.
+
+## Image gallery organisation
+
+The character gallery uses one responsive asset grid for image actions and tag selection. A compact, character-scoped name search sits beside on-demand tag management and filters, with active filter labels and contextual bulk tagging. Cross-character image search remains available separately from the sidebar. Folder filtering and existing asset actions remain part of the gallery.

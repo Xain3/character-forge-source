@@ -14,6 +14,7 @@ type Props<T extends Item> = {
   items: T[];
   request: Request;
   onContentsChanged: () => Promise<void>;
+  onViewChanged?: () => void;
   children: (
     items: T[],
     membership: (item: T) => React.ReactNode,
@@ -27,6 +28,7 @@ export function FolderBrowser<T extends Item>({
   items,
   request,
   onContentsChanged,
+  onViewChanged,
   children,
 }: Props<T>) {
   const {t} = useTranslation();
@@ -347,7 +349,10 @@ export function FolderBrowser<T extends Item>({
             ref={viewRef}
             value={view}
             disabled={!loaded || pending}
-            onChange={(event) => setView(event.target.value)}
+            onChange={(event) => {
+              setView(event.target.value);
+              onViewChanged?.();
+            }}
           >
             <option value="all">{t('workspace.folders.all')}</option>
             <option value="unfiled">{t('workspace.folders.unfiled')}</option>
