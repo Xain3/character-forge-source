@@ -8,6 +8,36 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
+it('keeps the newest catalog and assets when an older load finishes later', async () => {
+  let releaseOld!: (value: unknown) => void;
+  const old = new Promise((resolve) => {
+    releaseOld = resolve;
+  });
+  let calls = 0;
+  const request = vi.fn(async (path: string) => {
+    if (path === '/image-tags')
+      return ++calls === 1 ? old : [{id: 'new', name: 'new tag', count: 1}];
+    return [{id: 'one', name: 'One', project_id: 'x', role: 'output', image_tag_ids: ['new']}];
+  });
+  const {rerender} = render(<ImageTags request={request} projectId="x" revision="old" />);
+  rerender(<ImageTags request={request} projectId="x" revision="new" />);
+  fireEvent.click(screen.getByText('Filter images', {selector: 'summary'}));
+  await screen.findByLabelText('new tag');
+  await act(async () => {
+    releaseOld([{id: 'old', name: 'old tag', count: 1}]);
+  });
+  expect(screen.getByLabelText('new tag')).toBeTruthy();
+  expect(screen.queryByLabelText('old tag')).toBeNull();
+});
+it('reports malformed tag entries without crashing image-tag search', async () => {
+  const request = vi.fn(async (path: string) =>
+    path === '/image-tags'
+      ? [{id: 'bad', name: null, count: 1}]
+      : [{id: 'one', name: 'Image', project_id: 'x', role: 'output', image_tag_ids: ['bad']}],
+  );
+  render(<ImageTags request={request} projectId="x" searchQuery="tag" searchFields="tag" />);
+  expect(await screen.findByRole('alert')).toBeTruthy();
+});
 it('filters nested Boolean rules and confirms batch updates', async () => {
  const tags=[{id:'p',name:'portrait',count:1},{id:'f',name:'favorite',count:1}];
  const assets=[{id:'one',name:'One',project_id:'x',role:'output',image_tag_ids:['p','f']},{id:'two',name:'Two',project_id:'x',role:'output',image_tag_ids:['p']}];
