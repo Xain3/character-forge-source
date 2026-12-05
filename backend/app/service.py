@@ -1,7 +1,6 @@
 from copy import deepcopy
 from datetime import datetime, timezone
 from uuid import uuid4
-from sqlalchemy import update
 from fastapi import HTTPException
 from .db import Session, Record, records, serialize
 from .domain import assemble, DEFAULT_INSTRUCTIONS, validate_graph

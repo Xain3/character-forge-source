@@ -21,8 +21,54 @@ from PIL import Image, ImageDraw, ImageOps, ImageColor
 from pydantic import ValidationError
 from .image_export import ExportSettings, ImageExportError, ImageExportBusy, export_image
 from .db import Session, Record, records, serialize, DATA, ROOT
-from .domain import *
-from .service import ACTIVE, get, settings, snapshot, submit, refresh_dependencies, mark_project_edited, managed_models, effective_openai_default, is_hidden_model, model_preferences
+from .domain import (
+    BatchCardsIn,
+    BatchExportOptionsIn,
+    BatchSaveCardsIn,
+    BatchSaveReviewIn,
+    BatchTagIn,
+    BatchTemplateIn,
+    BuiltinPresetMutationIn,
+    CardEditIn,
+    CardExportOptionsIn,
+    CardIn,
+    CharacterCoverIn,
+    ClearPreviewIn,
+    DeveloperSamplesToggleIn,
+    DuplicateProjectIn,
+    FinishIn,
+    FolderDeleteIn,
+    FolderMembershipIn,
+    FolderNameIn,
+    MainImageIn,
+    ModelPreferencesIn,
+    PresetArchiveIn,
+    PresetCleanupIn,
+    PresetUpdateIn,
+    PrimitivePresetIn,
+    PrimitivePresetRevisionIn,
+    ProjectExportIn,
+    ProjectIn,
+    ProjectInstructionsIn,
+    ProjectNameIn,
+    RevisionIn,
+    RunIn,
+    SavedAddIn,
+    SavedCardIn,
+    SavedDraftIn,
+    SavedRestoreIn,
+    SavedRevisionIn,
+    SettingsIn,
+    TemplateApplyIn,
+    TemplateDraftIn,
+    TemplateIn,
+    TemplateSavedCardsIn,
+    TemplateUpdateIn,
+    WorkflowIn,
+    assemble,
+    validate_graph,
+)
+from .service import ACTIVE, get, settings, submit, mark_project_edited, managed_models, effective_openai_default, is_hidden_model, model_preferences
 from . import providers, saved_cards as library, preset_updates, builtin_presets
 from .model_catalog import get_catalog, parameter_definitions
 from .config import developer_mode_enabled, load_config
@@ -484,6 +530,34 @@ def delete_folder(scope: str, folder_id: str):
         s.delete(folder_by_id(s, kind, project_id, folder_id))
     return {'ok': True}
 
+def delete_gallery_assets(s, project_id, items):
+    deleting = {item.id for item in items}
+    runs = records(s, 'run', project_id)
+    all_assets = records(s, 'asset')
+    all_runs = records(s, 'run')
+    for item in items:
+        if item.project_id != project_id or item.body.get('role') not in ('source', 'output', 'finished'):
+            raise HTTPException(409, 'An image is no longer available in this gallery. Review your choices again.')
+        path = item.body['path']
+        if any(any(ref.get('id') == item.id or ref.get('path') == path for ref in run.body.get('snapshot', {}).get('references', [])) for run in all_runs):
+            raise ValueError('This image is used by a saved generation and cannot be deleted.')
+        if any(run.body.get('selected') == item.id and any(child.body.get('parent_run_id') == run.id and (child.body.get('status') in ACTIVE or child.body.get('worker_in_flight')) for child in runs) for run in runs):
+            raise ValueError('This image is needed by a pending dependent generation.')
+        if any(other.id not in deleting and other.body.get('role') != 'deleted' and other.body.get('path') == path for other in all_assets):
+            raise ValueError('This image file is used by another asset and cannot be deleted.')
+    for item in items:
+        for run in runs:
+            if item.id not in run.body.get('outputs', []): continue
+            remaining = [output for output in run.body['outputs'] if output != item.id]
+            run.body = {**run.body, 'outputs': remaining,
+                        'preview': run.body.get('preview') if remaining else None,
+                        'selected': None if run.body.get('selected') == item.id else run.body.get('selected')}
+        item.body = {**item.body, 'role': 'deleted', 'folder_cleanup_pending': True}
+        for preview in records(s, 'card_preview', project_id):
+            if preview.body.get('asset_id') == item.id: s.delete(preview)
+    if items:
+        mark_project_edited(s, project_id)
+
 @app.post('/api/folders/{scope}/{folder_id}/delete')
 def delete_folder_contents(scope: str, folder_id: str, body: FolderDeleteIn):
     cleanup_needed = False
@@ -506,32 +580,8 @@ def delete_folder_contents(scope: str, folder_id: str, body: FolderDeleteIn):
             for item in items:
                 item.body = {**item.body, 'trashed_at': datetime.now(timezone.utc).isoformat()}
         else:
-            runs = records(s, 'run', project_id)
-            all_assets = records(s, 'asset')
-            all_runs = records(s, 'run')
-            for item in items:
-                if item.project_id != project_id or item.body.get('role') not in ('source', 'output', 'finished'):
-                    raise HTTPException(409, 'An image is no longer available in this gallery. Review your choices again.')
-                path = item.body['path']
-                if any(any(ref.get('id') == item.id or ref.get('path') == path for ref in run.body.get('snapshot', {}).get('references', [])) for run in all_runs):
-                    raise ValueError('This image is used by a saved generation and cannot be deleted.')
-                if any(run.body.get('selected') == item.id and any(child.body.get('parent_run_id') == run.id and (child.body.get('status') in ACTIVE or child.body.get('worker_in_flight')) for child in runs) for run in runs):
-                    raise ValueError('This image is needed by a pending dependent generation.')
-                if any(other.id not in deleting and other.body.get('role') != 'deleted' and other.body.get('path') == path for other in all_assets):
-                    raise ValueError('This image file is used by another asset and cannot be deleted.')
-            for item in items:
-                for run in runs:
-                    if item.id not in run.body.get('outputs', []): continue
-                    remaining = [output for output in run.body['outputs'] if output != item.id]
-                    run.body = {**run.body, 'outputs': remaining,
-                                'preview': run.body.get('preview') if remaining else None,
-                                'selected': None if run.body.get('selected') == item.id else run.body.get('selected')}
-                item.body = {**item.body, 'role': 'deleted', 'folder_cleanup_pending': True}
-                for preview in records(s, 'card_preview', project_id):
-                    if preview.body.get('asset_id') == item.id: s.delete(preview)
-            if items:
-                mark_project_edited(s, project_id)
-                cleanup_needed = True
+            delete_gallery_assets(s, project_id, items)
+            cleanup_needed = bool(items)
         for other in folders:
             if other.id != folder.id and deleting:
                 other.body = {**other.body, 'item_ids': [item_id for item_id in other.body.get('item_ids', []) if item_id not in deleting]}
@@ -1286,7 +1336,7 @@ def preset_update_target(s, kind, id, card_id):
     if kind == 'template':
         row = editable_template(s, id)
         card = next((item for item in row.body['cards'] if item['id'] == card_id), None)
-        if card is None: raise HTTPException(404, 'Template card not found.')
+        if card is None: raise HTTPException(404, 'Card set card not found.')
         return row, card
     raise HTTPException(404, 'Preset update target not found.')
 
@@ -1337,10 +1387,10 @@ def save_template_cards(id: str, body: TemplateSavedCardsIn):
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         detail = template_detail(None if id == 'basic' else get(s, id, 'card_template'))
         revision = next((item for item in detail['revisions'] if item['revision'] == body.revision), None)
-        if revision is None: raise HTTPException(404, 'Template revision not found.')
+        if revision is None: raise HTTPException(404, 'Card set revision not found.')
         selected = set(body.card_ids)
         if len(selected) != len(body.card_ids) or not selected.issubset({card['id'] for card in revision['cards']}):
-            raise ValueError('Selected cards must be unique and belong to this template revision.')
+            raise ValueError('Selected cards must be unique and belong to this card set revision.')
         saved = [Record(kind='saved_card', body={'card': library.content(card), 'connection_metadata': None})
                  for card in revision['cards'] if card['id'] in selected]
         s.add_all(saved); s.flush()
@@ -1391,7 +1441,7 @@ def update_card_template(id: str, body: TemplateUpdateIn):
         template = editable_template(s, id)
         revisions = template_revisions(template)
         if body.base_revision is not None and body.base_revision != revisions[-1]['revision']:
-            raise HTTPException(409, 'Template has changed. Reload it before saving.')
+            raise HTTPException(409, 'Card set has changed. Reload it before saving.')
         cards = [card.model_dump(exclude_none=False) for card in body.cards]
         originals = {card['id']: card for card in template.body['cards']}
         for card in cards:
@@ -1402,7 +1452,7 @@ def update_card_template(id: str, body: TemplateUpdateIn):
                 if source and old_source and source['saved_card_id'] == old_source['saved_card_id']:
                     trusted = library.revision(get(s, source['saved_card_id'], 'saved_card'), source['revision'])['card']
                 if card.get('preset_source') is not None and card['preset_source'] != original.get('preset_source') and body.base_revision is None:
-                    raise HTTPException(409, 'Reload the template before changing its preset revision.')
+                    raise HTTPException(409, 'Reload the card set before changing its preset revision.')
                 retain_preset_source(card, original, trusted)
         validate_graph(cards)
         materialize_template_saved_cards(s, cards, body.create_saved_card_ids)
@@ -1419,7 +1469,7 @@ def restore_card_template_revision(id: str, revision: int):
         template = editable_template(s, id)
         revisions = template_revisions(template)
         restored = next((item for item in revisions if item['revision'] == revision), None)
-        if restored is None: raise HTTPException(404, 'Template revision not found.')
+        if restored is None: raise HTTPException(404, 'Card set revision not found.')
         cards = deepcopy(restored['cards'])
         validate_graph(cards)
         revisions.append({'revision': revisions[-1]['revision'] + 1, 'cards': deepcopy(cards)})
@@ -1432,7 +1482,7 @@ def create_card_template(body: TemplateIn):
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         get(s, body.project_id, 'project')
         cards = [serialize(c) for c in records(s, 'card', body.project_id)]
-        if not cards: raise ValueError('Add at least one card before saving a template.')
+        if not cards: raise ValueError('Add at least one card before saving a card set.')
         validate_graph(cards)
         template_cards = [{'id': c.id, **card_data(c), **({'saved_source': deepcopy(c.body['saved_source'])} if c.body.get('saved_source') else {})} for c in records(s, 'card', body.project_id)]
         r = Record(kind='card_template', body={'name': body.name, 'cards': template_cards})
@@ -1453,11 +1503,11 @@ def apply_card_template(id: str, template_id: str, body: TemplateApplyIn | None 
             detail = template_detail(get(s, template_id, 'card_template'))
         revision = detail['revision'] if body is None else body.revision
         selected_revision = next((item for item in detail['revisions'] if item['revision'] == revision), None)
-        if selected_revision is None: raise HTTPException(404, 'Template revision not found.')
+        if selected_revision is None: raise HTTPException(404, 'Card set revision not found.')
         all_cards = selected_revision['cards']
         selected = {card['id'] for card in all_cards} if body is None else set(body.card_ids)
         if body is not None and (len(selected) != len(body.card_ids) or not selected.issubset({card['id'] for card in all_cards})):
-            raise ValueError('Selected cards must be unique and belong to this template revision.')
+            raise ValueError('Selected cards must be unique and belong to this card set revision.')
         cards = [card for card in all_cards if card['id'] in selected]
         ids = {card['id']: uuid4().hex for card in cards}
         new_cards = []
@@ -1536,23 +1586,16 @@ def delete_output(id: str):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         asset = get(s, id, 'asset')
-        if asset.body['role'] != 'output': raise ValueError('Only generated images can be deleted here.')
-        runs = records(s, 'run', asset.project_id)
-        if any(any(ref.get('id') == id for ref in run.body.get('snapshot', {}).get('references', [])) for run in runs):
-            raise ValueError('This image is used by a saved generation and cannot be deleted.')
-        for run in runs:
-            if id not in run.body.get('outputs', []): continue
-            if run.body.get('selected') == id and any(child.body.get('parent_run_id') == run.id and child.body['status'] in ['waiting', 'blocked'] for child in runs):
-                raise ValueError('This image is needed by a pending dependent generation.')
-            remaining = [output for output in run.body['outputs'] if output != id]
-            run.body = {**run.body, 'outputs': remaining,
-                        'preview': run.body.get('preview') if remaining else None,
-                        'selected': None if run.body.get('selected') == id else run.body.get('selected')}
-        (DATA / 'assets' / asset.body['path']).unlink()
-        asset.body = {**asset.body, 'role': 'deleted'}
-        for main in records(s, 'card_preview', asset.project_id):
-            if main.body['asset_id'] == id: s.delete(main)
-        mark_project_edited(s, asset.project_id)
+        if asset.body.get('role') not in ('source', 'output', 'finished'):
+            raise ValueError('Only gallery images can be deleted here.')
+        delete_gallery_assets(s, asset.project_id, [asset])
+        for folder in scoped_folders(s, 'gallery_folder', asset.project_id):
+            if id in folder.body.get('item_ids', []):
+                folder.body = {**folder.body, 'item_ids': [item_id for item_id in folder.body['item_ids'] if item_id != id]}
+    try:
+        cleanup_deleted_folder_assets()
+    except Exception:
+        logging.getLogger(__name__).exception('Could not clean up deleted gallery image')
     return {'ok': True}
 @app.post('/api/projects/{id}/runs', status_code=201)
 def run(id: str, body: RunIn):

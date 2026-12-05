@@ -115,6 +115,39 @@ def test_folder_deletion_review_blocks_stale_and_active_character_batches(studio
     assert client.get(f'/api/projects/{first}').status_code == 200
 
 
+@pytest.mark.parametrize('role', ['source', 'output', 'finished'])
+def test_delete_gallery_image_removes_file_and_folder_memberships(studio, role):
+    client, session, assets = studio
+    project = new_project(client)
+    folders = [client.post(f'/api/folders/{project}', json={'name': name}).json()['id'] for name in ('One', 'Two')]
+    (assets / 'image.png').write_bytes(b'image')
+    with session.begin() as s:
+        s.add(Record(id='image', kind='asset', project_id=project, body={'role': role, 'path': 'image.png', 'name': 'image'}))
+    assert client.put(f'/api/folders/{project}/items/image', json={'folder_ids': folders}).status_code == 200
+    assert client.delete('/api/assets/image').status_code == 200
+    assert not (assets / 'image.png').exists()
+    assert all(not folder['item_ids'] for folder in client.get(f'/api/folders/{project}').json())
+    with session() as s:
+        assert s.get(Record, 'image').body['role'] == 'deleted'
+
+
+def test_delete_gallery_image_respects_saved_reference_and_shared_file(studio):
+    client, session, assets = studio
+    project = new_project(client)
+    (assets / 'image.png').write_bytes(b'image')
+    with session.begin() as s:
+        s.add(Record(id='image', kind='asset', project_id=project, body={'role': 'source', 'path': 'image.png', 'name': 'image'}))
+        s.add(Record(id='saved-run', kind='run', project_id=project, body={'status': 'completed', 'snapshot': {'references': [{'path': 'image.png'}]}}))
+    response = client.delete('/api/assets/image')
+    assert response.status_code == 400 and 'saved generation' in response.json()['detail']
+    with session.begin() as s:
+        s.delete(s.get(Record, 'saved-run'))
+        s.add(Record(id='other', kind='asset', project_id=project, body={'role': 'finished', 'path': 'image.png', 'name': 'other'}))
+    response = client.delete('/api/assets/image')
+    assert response.status_code == 400 and 'another asset' in response.json()['detail']
+    assert (assets / 'image.png').exists()
+
+
 def test_folder_deletion_preserves_protected_images_and_saved_history(studio):
     client, session, assets = studio
     project = new_project(client)
@@ -511,6 +544,28 @@ def widen_race(monkeypatch, name):
     monkeypatch.setattr(main, name, slow)
 
 
+def test_concurrent_gallery_image_deletions_only_apply_once(studio, monkeypatch):
+    client, session, assets = studio
+    project = new_project(client)
+    folder = client.post(f'/api/folders/{project}', json={'name': 'Images'}).json()['id']
+    (assets / 'image.png').write_bytes(b'image')
+    with session.begin() as s:
+        s.add(Record(id='image', kind='asset', project_id=project, body={'role': 'output', 'path': 'image.png', 'name': 'image'}))
+        s.add(Record(id='run', kind='run', project_id=project, body={'status': 'completed', 'outputs': ['image'], 'selected': 'image'}))
+    assert client.put(f'/api/folders/{project}/items/image', json={'folder_ids': [folder]}).status_code == 200
+    widen_race(monkeypatch, 'delete_gallery_assets')
+    codes = sorted(response.status_code for response in run_together(4, lambda _: client.delete('/api/assets/image')))
+    assert codes == [200, 400, 400, 400]
+    assert client.delete('/api/assets/image').status_code == 400
+    assert client.get('/api/assets/image/file').status_code == 404
+    assert not (assets / 'image.png').exists()
+    assert client.get(f'/api/folders/{project}').json()[0]['item_ids'] == []
+    with session() as s:
+        assert s.get(Record, 'image').body['role'] == 'deleted'
+        assert s.get(Record, 'run').body['outputs'] == []
+        assert s.get(Record, 'run').body['selected'] is None
+
+
 def test_concurrent_folder_creation_with_same_name_creates_one_folder(studio, monkeypatch):
     client, _, _ = studio
     widen_race(monkeypatch, 'folder_name_available')
@@ -590,10 +645,12 @@ def test_membership_change_during_delete_review_makes_review_stale(studio, monke
     trash = [row['id'] for row in client.get('/api/projects/trash').json()]
     if codes[0] == 200:
         assert trash == [first]
+        assert client.get(f'/api/projects/{second}').status_code == 200
         assert all(first not in f['item_ids'] for f in client.get('/api/folders/characters').json())
     else:
         assert codes == [409, 200] and trash == []
         assert client.get(f'/api/projects/{first}').status_code == 200
+        assert client.get(f'/api/projects/{second}').status_code == 200
 
 
 def test_character_folder_deletion_racing_with_run_submission_never_trashes_active_character(studio):

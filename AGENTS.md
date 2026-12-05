@@ -48,6 +48,27 @@ cd frontend
 npm test
 ```
 
+Frontend linting and formatting checks:
+
+```bash
+cd frontend
+npm run lint
+npm run format:check
+```
+
+To apply the configured frontend formatting:
+
+```bash
+cd frontend
+npm run format
+```
+
+Python linting (Ruff):
+
+```bash
+uvx ruff check .
+```
+
 One frontend test file:
 
 ```bash
@@ -91,7 +112,7 @@ make test ARGS="backend/tests/test_studio.py frontend/src/SizeControl.test.tsx"
 make test ARGS='--backend --pytest-args "-k name_fragment -x"'
 ```
 
-CI runs backend pytest, then `npm ci`, `npm test`, and `npm run build`. There is no separate repository lint command.
+CI runs Ruff, backend pytest, then `npm ci`, the frontend formatting and lint checks, and `npm test && npm run build`.
 
 Docker:
 
@@ -112,6 +133,7 @@ docker compose up --build
 
 ## Frontend and localization conventions
 
+- Consult [the design report](docs/design-report.md) for visual primitives, theming, shared components and intentional overrides when changing the interface. Keep it current when those patterns change.
 - Use `frontend/src/i18n.ts` for interface text and `frontend/src/diagnosticsI18n.ts` for console/frontend diagnostics. Interface catalogs are in `frontend/src/locales/en/{interface,workspace,components}.json`; diagnostic text is in `diagnostics.json`.
 - Use complete i18next messages with named interpolation and plural forms. Render frontend-generated failures with `InterfaceError(key, values)` and `interfaceError(error)`. Arbitrary backend/provider details remain verbatim; do not interpret them as translation keys.
 - Do not translate user-authored prompts/names, model IDs, saved snapshots, or provider output. Format dates/numbers/lists through the helpers in `i18n.ts`.
