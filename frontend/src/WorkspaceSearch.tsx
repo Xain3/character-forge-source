@@ -4,6 +4,7 @@ import {Search, X} from './icons';
 import './workspace-search.css';
 
 export type WorkspaceSection = 'board' | 'templates' | 'saved-cards' | 'gallery' | 'history';
+export type WorkspaceSearchMode = 'current' | 'all';
 export const workspaceSections: WorkspaceSection[] = [
   'board',
   'templates',
@@ -30,8 +31,8 @@ export function WorkspaceSearch({
 }: {
   value: string;
   onChange: (value: string) => void;
-  scope: WorkspaceSection | 'all';
-  onScopeChange: (scope: WorkspaceSection | 'all') => void;
+  scope: WorkspaceSearchMode;
+  onScopeChange: (scope: WorkspaceSearchMode) => void;
   collapsible?: boolean;
 }) {
   const {t} = useTranslation();
@@ -106,19 +107,12 @@ export function WorkspaceSearch({
           <X size={15} />
         </button>
       )}
-      {scope === 'all' && (
-        <span className="workspace-search-scope">{t('workspace.search.all')}</span>
-      )}
       <select
         aria-label={t('workspace.search.scope')}
         value={scope}
-        onChange={(event) => onScopeChange(event.target.value as WorkspaceSection | 'all')}
+        onChange={(event) => onScopeChange(event.target.value as WorkspaceSearchMode)}
       >
-        {workspaceSections.map((section) => (
-          <option key={section} value={section}>
-            {t(sectionKeys[section])}
-          </option>
-        ))}
+        <option value="current">{t('workspace.search.current')}</option>
         <option value="all">{t('workspace.search.all')}</option>
       </select>
     </div>

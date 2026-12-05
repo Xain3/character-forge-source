@@ -7,6 +7,7 @@
       "placeholder": "Search by name",
       "clear": "Clear search",
       "scope": "Search section",
+      "current": "Current screen",
       "all": "All sections",
       "enterName": "Enter a name to search all sections.",
       "loading": "Searching sections…",

@@ -1814,11 +1814,11 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 <WorkspaceSearch
                   value={searchQuery}
                   onChange={setSearchQuery}
-                  scope={searchAll ? 'all' : (tab as WorkspaceSection)}
-                  onScopeChange={(scope) => {
-                    if (scope === 'all') {
+                  scope={searchAll ? 'all' : 'current'}
+                  onScopeChange={(mode) => {
+                    if (mode === 'all') {
                       if (tab !== 'templates' || leaveLayout()) setSearchAll(true);
-                    } else setTab(scope);
+                    } else setSearchAll(false);
                   }}
                 />
               </div>
