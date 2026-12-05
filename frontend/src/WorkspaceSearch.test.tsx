@@ -14,13 +14,18 @@ it('supports fixed and collapsible search controls', () => {
   const props = {value: '', onChange, scope: 'current' as const, onScopeChange};
   const {rerender} = render(<WorkspaceSearch {...props} />);
   expect(screen.getByRole('searchbox', {name: 'Search workspace by name'})).toBeVisible();
-  fireEvent.change(screen.getByRole('combobox', {name: 'Search section'}), {
-    target: {value: 'all'},
-  });
+  expect(screen.getByRole('button', {name: 'Search all sections'})).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  fireEvent.click(screen.getByRole('button', {name: 'Search all sections'}));
   expect(onScopeChange).toHaveBeenCalledWith('all');
-  fireEvent.change(screen.getByRole('combobox', {name: 'Search section'}), {
-    target: {value: 'current'},
-  });
+  rerender(<WorkspaceSearch {...props} scope="all" />);
+  expect(screen.getByRole('button', {name: 'Search all sections'})).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  fireEvent.click(screen.getByRole('button', {name: 'Search all sections'}));
   expect(onScopeChange).toHaveBeenCalledWith('current');
   rerender(<WorkspaceSearch {...props} collapsible />);
   // The expanded control remains open when its presentation changes.

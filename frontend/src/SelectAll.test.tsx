@@ -64,12 +64,15 @@ describe('select all cards', () => {
     expect(screen.queryByRole('heading', {name: 'Portrait'})).toBeNull();
     fireEvent.click(screen.getByRole('button', {name: 'Select all'}));
     expect(screen.getByRole('button', {name: 'Run selected (2)'})).toBeTruthy();
-    fireEvent.change(screen.getByRole('combobox', {name: 'Search section'}), {
-      target: {value: 'all'},
-    });
+    fireEvent.click(screen.getByRole('button', {name: 'Search all sections'}));
     expect(await screen.findByRole('button', {name: 'Pose set'})).toBeTruthy();
     expect(screen.getByRole('button', {name: 'Pose saved'})).toBeTruthy();
     expect(screen.getByRole('button', {name: 'Pose artwork'})).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', {name: 'Search all sections'}));
+    expect(screen.getByRole('heading', {name: 'Pose'})).toBeTruthy();
+    expect(screen.queryByRole('button', {name: 'Pose artwork'})).toBeNull();
+    fireEvent.click(screen.getByRole('button', {name: 'Search all sections'}));
+    await screen.findByRole('button', {name: 'Pose artwork'});
     fireEvent.click(screen.getByRole('button', {name: 'Pose artwork'}));
     expect(await screen.findByRole('heading', {name: 'Pose artwork'})).toBeTruthy();
   });

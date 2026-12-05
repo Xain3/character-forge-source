@@ -1,6 +1,6 @@
 import React, {useEffect, useId, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
-import {Search, X} from './icons';
+import {Layers, Search, X} from './icons';
 import './workspace-search.css';
 
 export type WorkspaceSection = 'board' | 'templates' | 'saved-cards' | 'gallery' | 'history';
@@ -224,14 +224,18 @@ export function WorkspaceSearch({
           <X size={15} />
         </button>
       )}
-      <select
-        aria-label={t('workspace.search.scope')}
-        value={scope}
-        onChange={(event) => onScopeChange(event.target.value as WorkspaceSearchMode)}
+      <button
+        type="button"
+        className="workspace-search-scope-toggle"
+        aria-label={t('workspace.search.searchAll')}
+        aria-pressed={scope === 'all'}
+        title={t(
+          scope === 'all' ? 'workspace.search.switchToCurrent' : 'workspace.search.switchToAll',
+        )}
+        onClick={() => onScopeChange(scope === 'all' ? 'current' : 'all')}
       >
-        <option value="current">{t('workspace.search.current')}</option>
-        <option value="all">{t('workspace.search.all')}</option>
-      </select>
+        <Layers size={16} aria-hidden="true" />
+      </button>
     </div>
   );
 }
