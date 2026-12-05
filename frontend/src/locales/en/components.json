@@ -328,6 +328,7 @@
   },
   "imageTags": {
     "title": "Image tags and search",
+    "loadError": "Could not load image tags.",
     "search": "Search images by name",
     "activeFilters": "Active filters",
     "noResults": "No images match these filters.",
