@@ -1,4 +1,4 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {Suspense, useEffect, useRef, useState} from 'react';
 import {
   applyFrontendDefault,
   formatNumber,
@@ -28,11 +28,8 @@ import {
   Wrench,
   Tag,
 } from './icons';
-import {ModelManager} from './ModelManager';
 import {SizeControl, supportsSize} from './SizeControl';
-import {LayoutTemplates, SavedCards} from './CardLibraries';
 import {RunAllButton} from './RunAllButton';
-import {ImageViewer} from './ImageViewer';
 import {CardExportOptionsDialog, ImageExport} from './ImageExport';
 import {ProjectExport, ProjectExportDialog} from './ProjectExport';
 import {defaultExportOptions, downloadProjectExport, type ImageExportOptions} from './imageExport';
@@ -42,8 +39,6 @@ import {SavedCardEditor, SavedIndicators} from './SavedCardEditor';
 import {CardModelInfo} from './CardModelInfo';
 import {CardAvailabilityNotice} from './CardAvailabilityNotice';
 import {cardContent, type SavedCopy, type SavedLink} from './savedCards';
-import {LanguageSettings} from './LanguageSettings';
-import {ThemeSettings} from './ThemeSettings';
 import {ThemeModeButton} from './ThemeModeButton';
 import {initializeTheme} from './theme';
 import diagnosticsI18n from './diagnosticsI18n';
@@ -60,18 +55,10 @@ import {
   type CharacterLibraryHandle,
   type CharacterSummary,
 } from './CharacterLibrary';
-import {FolderBrowser} from './FolderBrowser';
 import {AssetUsage, assetUsages} from './AssetUsage';
-import {ArchivedCards} from './ArchivedCards';
-import {
-  PrimitivePresets,
-  type PrimitivePreset,
-  type PrimitivePresetContent,
-} from './PrimitivePresets';
+import type {PrimitivePreset, PrimitivePresetContent} from './PrimitivePresets';
 import {PresetUpdate} from './PresetUpdate';
-import {DeveloperSamples} from './DeveloperSamples';
-import {ImageTags, ManageTagsDialog, type TagType} from './ImageTags';
-import {DeveloperToolsDialog} from './DeveloperToolsDialog';
+import type {TagType} from './ImageTags';
 import {retainCards, selectAllCards, selectCard, selectionState} from './cardSelection';
 import {
   WorkspaceSearch,
@@ -97,6 +84,48 @@ import './button-interactions.css';
 import './studio-settings.css';
 import './generation-cards.css';
 import './workspace-toolbar.css';
+
+const LazyModelManager = React.lazy(() =>
+  import('./ModelManager').then(({ModelManager}) => ({default: ModelManager})),
+);
+const LazyLayoutTemplates = React.lazy(() =>
+  import('./CardLibraries').then(({LayoutTemplates}) => ({default: LayoutTemplates})),
+);
+const LazySavedCards = React.lazy(() =>
+  import('./CardLibraries').then(({SavedCards}) => ({default: SavedCards})),
+);
+const LazyImageViewer = React.lazy(() =>
+  import('./ImageViewer').then(({ImageViewer}) => ({default: ImageViewer})),
+);
+const LazyFolderBrowser = React.lazy(() =>
+  import('./FolderBrowser').then(({FolderBrowser}) => ({default: FolderBrowser})),
+) as typeof import('./FolderBrowser').FolderBrowser;
+const LazyArchivedCards = React.lazy(() =>
+  import('./ArchivedCards').then(({ArchivedCards}) => ({default: ArchivedCards})),
+);
+const LazyPrimitivePresets = React.lazy(() =>
+  import('./PrimitivePresets').then(({PrimitivePresets}) => ({default: PrimitivePresets})),
+);
+const LazyImageTags = React.lazy(() =>
+  import('./ImageTags').then(({ImageTags}) => ({default: ImageTags})),
+);
+const LazyManageTagsDialog = React.lazy(() =>
+  import('./ImageTags').then(({ManageTagsDialog}) => ({default: ManageTagsDialog})),
+);
+const LazyLanguageSettings = React.lazy(() =>
+  import('./LanguageSettings').then(({LanguageSettings}) => ({default: LanguageSettings})),
+);
+const LazyThemeSettings = React.lazy(() =>
+  import('./ThemeSettings').then(({ThemeSettings}) => ({default: ThemeSettings})),
+);
+const LazyDeveloperSamples = React.lazy(() =>
+  import('./DeveloperSamples').then(({DeveloperSamples}) => ({default: DeveloperSamples})),
+);
+const LazyDeveloperToolsDialog = React.lazy(() =>
+  import('./DeveloperToolsDialog').then(({DeveloperToolsDialog}) => ({
+    default: DeveloperToolsDialog,
+  })),
+);
 
 initializeTheme();
 
@@ -1836,7 +1865,9 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 <button type="button" autoFocus onClick={() => setModal(null)}>
                   {t('imageTags.close')}
                 </button>
-                <ImageTags request={api} onAssetsChanged={() => refresh()} />
+                <Suspense fallback={null}>
+                  <LazyImageTags request={api} onAssetsChanged={() => refresh()} />
+                </Suspense>
               </div>
             </div>
           )}
@@ -1861,41 +1892,43 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
             </div>
           )}
           {showCharacterLibrary ? (
-            <FolderBrowser
-              scope="characters"
-              items={projects}
-              request={api}
-              onContentsChanged={() => refresh()}
-            >
-              {(items, membership, view) => (
-                <CharacterLibrary
-                  full
-                  characters={items}
-                  folderAction={membership}
-                  folderFiltered={view !== 'all'}
-                  busy={busy}
-                  loading={libraryStatus === 'loading'}
-                  loadError={libraryStatus === 'error' ? libraryError : null}
-                  onRetry={() => void act(() => initializeLibrary(false))}
-                  onCreate={() => {
-                    setName('');
-                    setModal('project');
-                  }}
-                  onOpen={(id) => void act(() => openProject(id))}
-                  onAction={characterAction}
-                  loadTrash={() => api('/projects/trash')}
-                  onRestore={async (id) => {
-                    await api('/projects/' + id + '/restore', 'POST');
-                    await refresh();
-                  }}
-                  loadCovers={(id) => api('/projects/' + id + '/cover-options')}
-                  onCover={async (id, asset_id) => {
-                    await api('/projects/' + id + '/cover', 'PATCH', {asset_id});
-                    await refresh();
-                  }}
-                />
-              )}
-            </FolderBrowser>
+            <Suspense fallback={null}>
+              <LazyFolderBrowser
+                scope="characters"
+                items={projects}
+                request={api}
+                onContentsChanged={() => refresh()}
+              >
+                {(items, membership, view) => (
+                  <CharacterLibrary
+                    full
+                    characters={items}
+                    folderAction={membership}
+                    folderFiltered={view !== 'all'}
+                    busy={busy}
+                    loading={libraryStatus === 'loading'}
+                    loadError={libraryStatus === 'error' ? libraryError : null}
+                    onRetry={() => void act(() => initializeLibrary(false))}
+                    onCreate={() => {
+                      setName('');
+                      setModal('project');
+                    }}
+                    onOpen={(id) => void act(() => openProject(id))}
+                    onAction={characterAction}
+                    loadTrash={() => api('/projects/trash')}
+                    onRestore={async (id) => {
+                      await api('/projects/' + id + '/restore', 'POST');
+                      await refresh();
+                    }}
+                    loadCovers={(id) => api('/projects/' + id + '/cover-options')}
+                    onCover={async (id, asset_id) => {
+                      await api('/projects/' + id + '/cover', 'PATCH', {asset_id});
+                      await refresh();
+                    }}
+                  />
+                )}
+              </LazyFolderBrowser>
+            </Suspense>
           ) : !project ? (
             <div className="welcome">
               <WandSparkles size={44} />
@@ -2656,45 +2689,50 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 </>
               )}
               {!searchAll && tab === 'board' && archivedCards.length > 0 && (
-                <ArchivedCards
-                  cards={archivedCards}
-                  busy={busy}
-                  formatNumber={formatNumber}
-                  onRestore={(c) =>
-                    void act(async () => {
-                      await api(
-                        '/projects/' + project.id + '/archived-cards/' + c.id + '/restore',
-                        'POST',
-                      );
-                      await refresh(project.id);
-                      setNotice(new InterfaceError('workspace.cardRestored'));
-                    })
-                  }
-                  onSave={(c) =>
-                    void act(async () => {
-                      await api(
-                        '/projects/' + project.id + '/archived-cards/' + c.id + '/save',
-                        'POST',
-                      );
-                      await refresh(project.id);
-                      setNotice(new InterfaceError('workspace.cardSaved'));
-                    })
-                  }
-                  onDeletePermanently={(c) => {
-                    if (
-                      window.confirm(t('workspace.permanentDeleteConfirmation', {title: c.title}))
-                    )
+                <Suspense fallback={null}>
+                  <LazyArchivedCards
+                    cards={archivedCards}
+                    busy={busy}
+                    formatNumber={formatNumber}
+                    onRestore={(c) =>
                       void act(async () => {
-                        await api('/projects/' + project.id + '/archived-cards/' + c.id, 'DELETE');
+                        await api(
+                          '/projects/' + project.id + '/archived-cards/' + c.id + '/restore',
+                          'POST',
+                        );
                         await refresh(project.id);
-                        setNotice(new InterfaceError('workspace.cardPermanentlyDeleted'));
-                      });
-                  }}
-                />
+                        setNotice(new InterfaceError('workspace.cardRestored'));
+                      })
+                    }
+                    onSave={(c) =>
+                      void act(async () => {
+                        await api(
+                          '/projects/' + project.id + '/archived-cards/' + c.id + '/save',
+                          'POST',
+                        );
+                        await refresh(project.id);
+                        setNotice(new InterfaceError('workspace.cardSaved'));
+                      })
+                    }
+                    onDeletePermanently={(c) => {
+                      if (
+                        window.confirm(t('workspace.permanentDeleteConfirmation', {title: c.title}))
+                      )
+                        void act(async () => {
+                          await api(
+                            '/projects/' + project.id + '/archived-cards/' + c.id,
+                            'DELETE',
+                          );
+                          await refresh(project.id);
+                          setNotice(new InterfaceError('workspace.cardPermanentlyDeleted'));
+                        });
+                    }}
+                  />
+                </Suspense>
               )}
               {!searchAll && tab === 'gallery' && (
-                <>
-                  <ImageTags
+                <Suspense fallback={null}>
+                  <LazyImageTags
                     key={project.id}
                     request={api}
                     projectId={project.id}
@@ -2715,7 +2753,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     }
                   >
                     {(visibleIds, selection, clearSelection) => (
-                      <FolderBrowser
+                      <LazyFolderBrowser
                         key={project.id}
                         scope={project.id}
                         items={[...outputs, ...project.assets.filter((a) => a.role === 'source')]}
@@ -2968,26 +3006,28 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                             </div>
                           </>
                         )}
-                      </FolderBrowser>
+                      </LazyFolderBrowser>
                     )}
-                  </ImageTags>
-                </>
+                  </LazyImageTags>
+                </Suspense>
               )}
               {manageTags?.projectId === project.id && (
-                <ManageTagsDialog
-                  request={api}
-                  initialTab={manageTags.tab}
-                  onClose={() => setManageTags(null)}
-                  onImagesChanged={async () => {
-                    setImageTagRevision((revision) => revision + 1);
-                    await refresh(project.id);
-                  }}
-                  cardScope={{
-                    id: project.id,
-                    cards: project.cards,
-                    onChanged: () => refresh(project.id),
-                  }}
-                />
+                <Suspense fallback={null}>
+                  <LazyManageTagsDialog
+                    request={api}
+                    initialTab={manageTags.tab}
+                    onClose={() => setManageTags(null)}
+                    onImagesChanged={async () => {
+                      setImageTagRevision((revision) => revision + 1);
+                      await refresh(project.id);
+                    }}
+                    cardScope={{
+                      id: project.id,
+                      cards: project.cards,
+                      onChanged: () => refresh(project.id),
+                    }}
+                  />
+                </Suspense>
               )}
               {!searchAll && tab === 'history' && (
                 <div className="history">
@@ -3047,56 +3087,60 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
             </>
           )}
           {project && !searchAll && tab === 'templates' && (
-            <LayoutTemplates
-              initialTemplateId={initialTemplateId}
-              searchQuery={searchQuery}
-              searchFields={searchFields}
-              project={project}
-              busy={busy}
-              api={api}
-              act={act}
-              refresh={refresh}
-              notify={setNotice}
-              showBoard={() => {
-                setLibrarySelection(null);
-                setTabState('board');
-              }}
-              workflows={workflows}
-              models={activeModels}
-              settingsContext={savedCardSettings}
-              onDirtyChange={setLayoutDirty}
-              openaiDefaults={(model) =>
-                openaiParameterDefaults(model || settings.openai_model || defaultModel)
-              }
-              countPlacement={settings.template_count_placement}
-              selection={librarySelection === 'template' ? templateSelection : null}
-              onSelectionChange={setTemplateSelection}
-              presets={customPresets}
-            />
+            <Suspense fallback={null}>
+              <LazyLayoutTemplates
+                initialTemplateId={initialTemplateId}
+                searchQuery={searchQuery}
+                searchFields={searchFields}
+                project={project}
+                busy={busy}
+                api={api}
+                act={act}
+                refresh={refresh}
+                notify={setNotice}
+                showBoard={() => {
+                  setLibrarySelection(null);
+                  setTabState('board');
+                }}
+                workflows={workflows}
+                models={activeModels}
+                settingsContext={savedCardSettings}
+                onDirtyChange={setLayoutDirty}
+                openaiDefaults={(model) =>
+                  openaiParameterDefaults(model || settings.openai_model || defaultModel)
+                }
+                countPlacement={settings.template_count_placement}
+                selection={librarySelection === 'template' ? templateSelection : null}
+                onSelectionChange={setTemplateSelection}
+                presets={customPresets}
+              />
+            </Suspense>
           )}
           {project && !searchAll && tab === 'saved-cards' && (
-            <SavedCards
-              searchQuery={searchQuery}
-              searchFields={searchFields}
-              filterTags={filterTags}
-              project={project}
-              busy={busy}
-              api={api}
-              act={act}
-              refresh={refresh}
-              notify={setNotice}
-              showBoard={() => setTab('board')}
-              settingsContext={savedCardSettings}
-              defaults={openaiParameterDefaults(settings.openai_model || defaultModel)}
-              presets={customPresets}
-              startSelection={(source) => {
-                setSelected([]);
-                setTemplateSelection({templateId: '', revision: 1, ids: []});
-                setIncludeLibraryConnections(false);
-                setLibrarySelection(source);
-                setTabState(source === 'character' ? 'board' : 'templates');
-              }}
-            />
+            <Suspense fallback={null}>
+              <LazySavedCards
+                searchQuery={searchQuery}
+                searchFields={searchFields}
+                filterTags={filterTags}
+                project={project}
+                busy={busy}
+                api={api}
+                act={act}
+                refresh={refresh}
+                notify={setNotice}
+                showBoard={() => setTab('board')}
+                settingsContext={savedCardSettings}
+                defaults={openaiParameterDefaults(settings.openai_model || defaultModel)}
+                presets={customPresets}
+                startSelection={(source) => {
+                  setSelected([]);
+                  setTemplateSelection({templateId: '', revision: 1, ids: []});
+                  setIncludeLibraryConnections(false);
+                  setLibrarySelection(source);
+                  setTabState(source === 'character' ? 'board' : 'templates');
+                }}
+              />
+            </Suspense>
           )}
           {savedEditing && (
             <SavedCardEditor
@@ -3120,68 +3164,70 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
             />
           )}
           {viewing && (
-            <ImageViewer
-              key={viewing.id}
-              id={viewing.id}
-              title={viewing.title}
-              titleAccessory={
-                project && (
-                  <VersionHistory
-                    cardId={viewing.cardId}
-                    title={viewing.title}
-                    runs={project.runs}
-                    assets={project.assets}
-                    imageId={viewing.id}
-                    mainImageId={
-                      cardMainImage(
-                        viewingCard || {id: viewing.cardId},
-                        project.runs,
-                        project.assets,
-                      ) || null
-                    }
-                    busy={busy}
-                    onMainImage={(id) =>
-                      cardAction(
-                        '/cards/' + viewing.cardId + '/main-image',
-                        {asset_id: id},
-                        'workspace.mainImageChanged',
-                      )
-                    }
-                  />
-                )
-              }
-              toolbarActions={
-                project && (
-                  <GenerationControls
-                    title={viewing.title}
-                    runs={project.runs}
-                    imageId={viewing.id}
-                    busy={busy}
-                    availability={savedCardSettings}
-                    onEdit={(runId, assetId, feedback) =>
-                      cardAction(
-                        '/runs/' + runId + '/revise',
-                        {asset_id: assetId, feedback, request_only: true},
-                        'workspace.imageEditQueued',
-                      )
-                    }
-                  />
-                )
-              }
-              exportOptions={{...studioExportOptions, ...viewingCard?.export_options}}
-              onConfigureExport={() => editCardExportOptions(viewing.cardId)}
-              onClose={() => setViewing(null)}
-              onClear={async () => {
-                await api('/cards/' + viewing.cardId + '/preview/clear', 'POST', {
-                  output_ids: viewing.outputIds,
-                });
-                await refresh(viewing.projectId);
-              }}
-              onDelete={async () => {
-                await api('/assets/' + viewing.id, 'DELETE');
-                await refresh(viewing.projectId);
-              }}
-            />
+            <Suspense fallback={null}>
+              <LazyImageViewer
+                key={viewing.id}
+                id={viewing.id}
+                title={viewing.title}
+                titleAccessory={
+                  project && (
+                    <VersionHistory
+                      cardId={viewing.cardId}
+                      title={viewing.title}
+                      runs={project.runs}
+                      assets={project.assets}
+                      imageId={viewing.id}
+                      mainImageId={
+                        cardMainImage(
+                          viewingCard || {id: viewing.cardId},
+                          project.runs,
+                          project.assets,
+                        ) || null
+                      }
+                      busy={busy}
+                      onMainImage={(id) =>
+                        cardAction(
+                          '/cards/' + viewing.cardId + '/main-image',
+                          {asset_id: id},
+                          'workspace.mainImageChanged',
+                        )
+                      }
+                    />
+                  )
+                }
+                toolbarActions={
+                  project && (
+                    <GenerationControls
+                      title={viewing.title}
+                      runs={project.runs}
+                      imageId={viewing.id}
+                      busy={busy}
+                      availability={savedCardSettings}
+                      onEdit={(runId, assetId, feedback) =>
+                        cardAction(
+                          '/runs/' + runId + '/revise',
+                          {asset_id: assetId, feedback, request_only: true},
+                          'workspace.imageEditQueued',
+                        )
+                      }
+                    />
+                  )
+                }
+                exportOptions={{...studioExportOptions, ...viewingCard?.export_options}}
+                onConfigureExport={() => editCardExportOptions(viewing.cardId)}
+                onClose={() => setViewing(null)}
+                onClear={async () => {
+                  await api('/cards/' + viewing.cardId + '/preview/clear', 'POST', {
+                    output_ids: viewing.outputIds,
+                  });
+                  await refresh(viewing.projectId);
+                }}
+                onDelete={async () => {
+                  await api('/assets/' + viewing.id, 'DELETE');
+                  await refresh(viewing.projectId);
+                }}
+              />
+            </Suspense>
           )}
           <footer>
             <span>{t('workspace.footerBrand')}</span>
@@ -3253,16 +3299,18 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               </button>
             </div>
             {modal === 'presets' && (
-              <PrimitivePresets
-                api={api}
-                workflows={workflows}
-                developerMode={developerMode}
-                onDirtyChange={(dirty) => {
-                  presetDirty.current = dirty;
-                }}
-                onChanged={refreshPrimitivePresets}
-                onBack={() => setModal('settings')}
-              />
+              <Suspense fallback={null}>
+                <LazyPrimitivePresets
+                  api={api}
+                  workflows={workflows}
+                  developerMode={developerMode}
+                  onDirtyChange={(dirty) => {
+                    presetDirty.current = dirty;
+                  }}
+                  onChanged={refreshPrimitivePresets}
+                  onBack={() => setModal('settings')}
+                />
+              </Suspense>
             )}
             {modal === 'models' && !!error && (
               <div role="alert" className="alert">
@@ -3273,41 +3321,43 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               </div>
             )}
             {modal === 'models' && (
-              <ModelManager
-                models={catalogModels.filter((model) => model.catalogued)}
-                busy={busy}
-                onBack={() => setModal('settings')}
-                onSave={(models) =>
-                  void act(async () => {
-                    await api('/model-preferences', 'PUT', {models});
-                    const [updatedProviders, updatedSettings]: [ProviderInfo[], StudioSettings] =
-                      await Promise.all([api('/providers'), api('/settings')]);
-                    setProviders(updatedProviders);
-                    setSettings(updatedSettings);
-                    setSettingsDraft((draft) => ({
-                      ...draft,
-                      openai_model: models.some(
-                        (model) => model.model_id === draft.openai_model && !model.active,
-                      )
-                        ? null
-                        : draft.openai_model,
-                    }));
-                    setModal('settings');
-                    setNotice(
-                      new InterfaceError(
-                        models.some(
-                          (model) =>
-                            !model.active &&
-                            (model.model_id === settings.openai_model ||
-                              model.model_id === defaultModel),
+              <Suspense fallback={null}>
+                <LazyModelManager
+                  models={catalogModels.filter((model) => model.catalogued)}
+                  busy={busy}
+                  onBack={() => setModal('settings')}
+                  onSave={(models) =>
+                    void act(async () => {
+                      await api('/model-preferences', 'PUT', {models});
+                      const [updatedProviders, updatedSettings]: [ProviderInfo[], StudioSettings] =
+                        await Promise.all([api('/providers'), api('/settings')]);
+                      setProviders(updatedProviders);
+                      setSettings(updatedSettings);
+                      setSettingsDraft((draft) => ({
+                        ...draft,
+                        openai_model: models.some(
+                          (model) => model.model_id === draft.openai_model && !model.active,
                         )
-                          ? 'workspace.modelPreferencesFallback'
-                          : 'workspace.modelPreferencesSaved',
-                      ),
-                    );
-                  })
-                }
-              />
+                          ? null
+                          : draft.openai_model,
+                      }));
+                      setModal('settings');
+                      setNotice(
+                        new InterfaceError(
+                          models.some(
+                            (model) =>
+                              !model.active &&
+                              (model.model_id === settings.openai_model ||
+                                model.model_id === defaultModel),
+                          )
+                            ? 'workspace.modelPreferencesFallback'
+                            : 'workspace.modelPreferencesSaved',
+                        ),
+                      );
+                    })
+                  }
+                />
+              </Suspense>
             )}
             {modal === 'project' && (
               <form
@@ -3794,8 +3844,10 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               >
                 <div className="studio-settings-grid">
                   <div className="studio-settings-column">
-                    <LanguageSettings onError={setError} />
-                    <ThemeSettings />
+                    <Suspense fallback={null}>
+                      <LazyLanguageSettings onError={setError} />
+                      <LazyThemeSettings />
+                    </Suspense>
                     <section className="settings-info">
                       <label>
                         {t('workspace.onStartup')}
@@ -3980,28 +4032,33 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
         </div>
       )}
       {developerMode && developerToolsOpen && (
-        <DeveloperToolsDialog
-          pending={developerToolsPending}
-          onClose={() => setDeveloperToolsOpen(false)}
-        >
-          <DeveloperSamples
-            api={api}
-            onPendingChange={setDeveloperToolsPending}
-            onBeforeRemove={async (ids) => {
-              if (activeProject.current && ids.includes(activeProject.current)) {
-                if (!leaveLayout()) return false;
-                await saveBeforeNavigation();
-              }
-              return true;
-            }}
-            onChanged={async (removedIds) => {
-              characterRevision.current++;
-              for (const id of removedIds) delete openedTimestamps.current[id];
-              if (activeProject.current && removedIds.includes(activeProject.current)) goHome(true);
-              await refresh(activeProject.current || undefined);
-            }}
-          />
-        </DeveloperToolsDialog>
+        <Suspense fallback={null}>
+          <LazyDeveloperToolsDialog
+            pending={developerToolsPending}
+            onClose={() => setDeveloperToolsOpen(false)}
+          >
+            <Suspense fallback={null}>
+              <LazyDeveloperSamples
+                api={api}
+                onPendingChange={setDeveloperToolsPending}
+                onBeforeRemove={async (ids) => {
+                  if (activeProject.current && ids.includes(activeProject.current)) {
+                    if (!leaveLayout()) return false;
+                    await saveBeforeNavigation();
+                  }
+                  return true;
+                }}
+                onChanged={async (removedIds) => {
+                  characterRevision.current++;
+                  for (const id of removedIds) delete openedTimestamps.current[id];
+                  if (activeProject.current && removedIds.includes(activeProject.current))
+                    goHome(true);
+                  await refresh(activeProject.current || undefined);
+                }}
+              />
+            </Suspense>
+          </LazyDeveloperToolsDialog>
+        </Suspense>
       )}
       {selectedExportEditor && (
         <CardExportOptionsDialog
