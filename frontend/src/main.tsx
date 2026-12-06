@@ -2217,206 +2217,218 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 )}
               {!searchAll && tab === 'board' && (
                 <>
-                  <div className="toolbar">
-                    <div>
-                      <h2>{t('workspace.creativeToolkit')}</h2>
-                      <p className="muted">{t('workspace.variationDirection')}</p>
-                    </div>
-                    <div className="actions">
-                      <button
-                        type="button"
-                        className="secondary"
-                        aria-label={t('manageTags.title')}
-                        title={t('manageTags.title')}
-                        onClick={() => setManageTags({projectId: project.id, tab: 'cards'})}
-                      >
-                        <Tag size={16} aria-hidden="true" />
-                        {t('manageTags.short')}
-                      </button>
-                      <button
-                        type="button"
-                        className="select-all-cards"
-                        disabled={!cardIds.length}
-                        onClick={() =>
-                          setSelected((current) =>
-                            allCardsSelected
-                              ? current.filter((id) => !cardIds.includes(id))
-                              : [...new Set([...current, ...selectAllCards(cardIds)])],
-                          )
-                        }
-                      >
-                        {t(
-                          allCardsSelected
-                            ? 'workspace.deselectAllCards'
-                            : 'workspace.selectAllCards',
-                        )}
-                      </button>
-                      <RunAllButton
-                        key={project.id}
-                        projectId={project.id}
-                        cardIds={project.cards.map((c) => c.id)}
-                        runs={project.runs}
-                        busy={busy}
-                        onRun={async (missing) => {
-                          setError('');
-                          setBusy(true);
-                          try {
-                            await run(
-                              project.cards.map((c) => c.id),
-                              true,
-                              missing,
-                            );
-                          } finally {
-                            setBusy(false);
-                          }
-                        }}
-                        onError={setError}
-                      />
-                      <div className="selected-run-actions">
+                  <div className="board-toolbar-container">
+                    <div className="toolbar board-toolbar">
+                      <div>
+                        <h2>{t('workspace.creativeToolkit')}</h2>
+                        <p className="muted">{t('workspace.variationDirection')}</p>
+                      </div>
+                      <div className="actions board-toolbar-actions">
                         <button
-                          className="secondary"
-                          disabled={busy || !selected.length}
-                          onClick={() => void act(() => run(selected))}
+                          type="button"
+                          className="select-all-cards"
+                          disabled={!cardIds.length}
+                          onClick={() =>
+                            setSelected((current) =>
+                              allCardsSelected
+                                ? current.filter((id) => !cardIds.includes(id))
+                                : [...new Set([...current, ...selectAllCards(cardIds)])],
+                            )
+                          }
                         >
-                          <Play size={15} />
-                          {t('workspace.runSelected', {
-                            count: selected.length,
-                            number: formatNumber(selected.length),
-                          })}
+                          {t(
+                            allCardsSelected
+                              ? 'workspace.deselectAllCards'
+                              : 'workspace.selectAllCards',
+                          )}
                         </button>
+                        <button
+                          type="button"
+                          className="secondary"
+                          aria-label={t('manageTags.title')}
+                          title={t('manageTags.title')}
+                          onClick={() => setManageTags({projectId: project.id, tab: 'cards'})}
+                        >
+                          <Tag size={16} aria-hidden="true" />
+                          {t('manageTags.short')}
+                        </button>
+                        <RunAllButton
+                          key={project.id}
+                          projectId={project.id}
+                          cardIds={project.cards.map((c) => c.id)}
+                          runs={project.runs}
+                          busy={busy}
+                          onRun={async (missing) => {
+                            setError('');
+                            setBusy(true);
+                            try {
+                              await run(
+                                project.cards.map((c) => c.id),
+                                true,
+                                missing,
+                              );
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                          onError={setError}
+                        />
+                        <div className="selected-run-actions">
+                          <button
+                            className="secondary"
+                            aria-describedby={
+                              hiddenSelectedCount ? 'board-hidden-selection' : undefined
+                            }
+                            disabled={busy || !selected.length}
+                            onClick={() => void act(() => run(selected))}
+                          >
+                            <Play size={15} />
+                            {t('workspace.runSelected', {
+                              count: selected.length,
+                              number: formatNumber(selected.length),
+                            })}
+                          </button>
+                          <SelectedCardActions
+                            key={'selected-' + project.id}
+                            selected={selected}
+                            cards={project.cards}
+                            busy={busy}
+                            onDownload={(restoreFocus) =>
+                              void act(async () => {
+                                try {
+                                  await downloadSelectedCards();
+                                } finally {
+                                  restoreFocus();
+                                }
+                              })
+                            }
+                            onDownloadAs={(restoreFocus) =>
+                              setSelectedExport({
+                                projectId: project.id,
+                                ids: [...selected],
+                                restoreFocus,
+                              })
+                            }
+                            onEditExportOptions={(restoreFocus) => {
+                              const ids = [...selected];
+                              const baseVersions = Object.fromEntries(
+                                project.cards
+                                  .filter((item) => ids.includes(item.id))
+                                  .map((item) => [item.id, item.edit_version || '']),
+                              );
+                              setSelectedExportEditor({
+                                projectId: project.id,
+                                ids,
+                                baseVersions,
+                                restoreFocus,
+                                options: selectedBatchExportOptions(),
+                              });
+                            }}
+                            onResetExportOptions={(restoreFocus) =>
+                              void act(async () => {
+                                try {
+                                  await applySelectedExportOptions(null);
+                                } finally {
+                                  window.setTimeout(restoreFocus, 0);
+                                }
+                              })
+                            }
+                            onTag={async (tag) => {
+                              setBusy(true);
+                              try {
+                                await api('/projects/' + project.id + '/cards/batch-tags', 'POST', {
+                                  card_ids: selected,
+                                  tag,
+                                });
+                                await refresh(project.id);
+                                setNotice(new InterfaceError('workspace.tagAdded'));
+                              } finally {
+                                setBusy(false);
+                              }
+                            }}
+                            onDelete={async () => {
+                              setBusy(true);
+                              try {
+                                await api(
+                                  '/projects/' + project.id + '/cards/batch-delete',
+                                  'POST',
+                                  {
+                                    card_ids: selected,
+                                  },
+                                );
+                                if (activeProject.current === project.id) setSelected([]);
+                                await refresh(project.id);
+                                setNotice(new InterfaceError('workspace.selectedDeleted'));
+                              } finally {
+                                setBusy(false);
+                              }
+                            }}
+                            onSaveCards={async (include_connection, decisions) => {
+                              setBusy(true);
+                              try {
+                                let counts: {new: number; revision: number; skip: number};
+                                try {
+                                  counts = await api(
+                                    '/projects/' + project.id + '/cards/batch-save-review',
+                                    'POST',
+                                    {decisions, include_connection},
+                                  );
+                                } catch (error) {
+                                  await refresh(project.id);
+                                  throw error;
+                                }
+                                await refresh(project.id);
+                                setNotice(
+                                  new InterfaceError(
+                                    counts.new + counts.revision
+                                      ? 'workspace.selectedSaved'
+                                      : 'workspace.selectedSaveSkipped',
+                                  ),
+                                );
+                              } finally {
+                                setBusy(false);
+                              }
+                            }}
+                            onSaveTemplate={async (name, parent_policy) => {
+                              setBusy(true);
+                              try {
+                                await api(
+                                  '/projects/' + project.id + '/cards/batch-template',
+                                  'POST',
+                                  {card_ids: selected, name, parent_policy},
+                                );
+                                await refresh(project.id);
+                                setNotice(new InterfaceError('workspace.templateSaved'));
+                              } finally {
+                                setBusy(false);
+                              }
+                            }}
+                          />
+                        </div>
                         {hiddenSelectedCount > 0 && (
-                          <span className="muted">
+                          <span
+                            id="board-hidden-selection"
+                            className="muted board-hidden-selection"
+                          >
                             {t('workspace.hiddenSelected', {
                               count: hiddenSelectedCount,
                               number: formatNumber(hiddenSelectedCount),
                             })}
                           </span>
                         )}
-                        <SelectedCardActions
-                          key={'selected-' + project.id}
-                          selected={selected}
-                          cards={project.cards}
-                          busy={busy}
-                          onDownload={(restoreFocus) =>
-                            void act(async () => {
-                              try {
-                                await downloadSelectedCards();
-                              } finally {
-                                restoreFocus();
-                              }
-                            })
-                          }
-                          onDownloadAs={(restoreFocus) =>
-                            setSelectedExport({
-                              projectId: project.id,
-                              ids: [...selected],
-                              restoreFocus,
-                            })
-                          }
-                          onEditExportOptions={(restoreFocus) => {
-                            const ids = [...selected];
-                            const baseVersions = Object.fromEntries(
-                              project.cards
-                                .filter((item) => ids.includes(item.id))
-                                .map((item) => [item.id, item.edit_version || '']),
-                            );
-                            setSelectedExportEditor({
-                              projectId: project.id,
-                              ids,
-                              baseVersions,
-                              restoreFocus,
-                              options: selectedBatchExportOptions(),
-                            });
-                          }}
-                          onResetExportOptions={(restoreFocus) =>
-                            void act(async () => {
-                              try {
-                                await applySelectedExportOptions(null);
-                              } finally {
-                                window.setTimeout(restoreFocus, 0);
-                              }
-                            })
-                          }
-                          onTag={async (tag) => {
-                            setBusy(true);
-                            try {
-                              await api('/projects/' + project.id + '/cards/batch-tags', 'POST', {
-                                card_ids: selected,
-                                tag,
-                              });
-                              await refresh(project.id);
-                              setNotice(new InterfaceError('workspace.tagAdded'));
-                            } finally {
-                              setBusy(false);
-                            }
-                          }}
-                          onDelete={async () => {
-                            setBusy(true);
-                            try {
-                              await api('/projects/' + project.id + '/cards/batch-delete', 'POST', {
-                                card_ids: selected,
-                              });
-                              if (activeProject.current === project.id) setSelected([]);
-                              await refresh(project.id);
-                              setNotice(new InterfaceError('workspace.selectedDeleted'));
-                            } finally {
-                              setBusy(false);
-                            }
-                          }}
-                          onSaveCards={async (include_connection, decisions) => {
-                            setBusy(true);
-                            try {
-                              let counts: {new: number; revision: number; skip: number};
-                              try {
-                                counts = await api(
-                                  '/projects/' + project.id + '/cards/batch-save-review',
-                                  'POST',
-                                  {decisions, include_connection},
-                                );
-                              } catch (error) {
-                                await refresh(project.id);
-                                throw error;
-                              }
-                              await refresh(project.id);
-                              setNotice(
-                                new InterfaceError(
-                                  counts.new + counts.revision
-                                    ? 'workspace.selectedSaved'
-                                    : 'workspace.selectedSaveSkipped',
-                                ),
-                              );
-                            } finally {
-                              setBusy(false);
-                            }
-                          }}
-                          onSaveTemplate={async (name, parent_policy) => {
-                            setBusy(true);
-                            try {
-                              await api(
-                                '/projects/' + project.id + '/cards/batch-template',
-                                'POST',
-                                {card_ids: selected, name, parent_policy},
-                              );
-                              await refresh(project.id);
-                              setNotice(new InterfaceError('workspace.templateSaved'));
-                            } finally {
-                              setBusy(false);
-                            }
-                          }}
-                        />
+                        {selectedExport?.projectId === project.id && (
+                          <ProjectExportDialog
+                            projectId={project.id}
+                            cards={project.cards}
+                            assets={project.assets}
+                            runs={project.runs}
+                            defaultOptions={studioExportOptions}
+                            selectedIds={selectedExport.ids}
+                            onClose={() => setSelectedExport(null)}
+                            onRestoreFocus={selectedExport.restoreFocus}
+                          />
+                        )}
                       </div>
-                      {selectedExport?.projectId === project.id && (
-                        <ProjectExportDialog
-                          projectId={project.id}
-                          cards={project.cards}
-                          assets={project.assets}
-                          runs={project.runs}
-                          defaultOptions={studioExportOptions}
-                          selectedIds={selectedExport.ids}
-                          onClose={() => setSelectedExport(null)}
-                          onRestoreFocus={selectedExport.restoreFocus}
-                        />
-                      )}
                     </div>
                   </div>
                   {(searchQuery.trim() || activeTagFilter) &&
@@ -2753,7 +2765,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                       >
                         {(galleryItems, membership, _view, reloadFolders) => (
                           <>
-                            <div className="toolbar">
+                            <div className="toolbar gallery-toolbar">
                               <div>
                                 <h2>{t('workspace.characterReimagined')}</h2>
                                 <p className="muted">{t('workspace.galleryHelp')}</p>
