@@ -75,7 +75,7 @@ it('filters nested Boolean rules and confirms batch updates', async () => {
     }),
   );
   expect(screen.queryByText('One')).toBeNull();
-  fireEvent.click(screen.getByLabelText('Two'));
+  fireEvent.click(screen.getByLabelText('Select Two'));
   const batch = screen.getByRole('group', {name: 'Tag selected images'});
   fireEvent.change(within(batch).getByLabelText('Tag'), {target: {value: 'f'}});
   fireEvent.click(within(batch).getByRole('button', {name: 'Add'}));
