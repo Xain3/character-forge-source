@@ -190,6 +190,16 @@ export function CardExportOptionsDialog({
   );
 }
 
+export function BatchImageExportDialog({
+  onDownload,
+  onClose,
+}: {
+  onDownload: (options: ImageExportOptions) => Promise<void>;
+  onClose: () => void;
+}) {
+  return <ExportDialog mode="batch" onSave={onDownload} onClose={onClose} />;
+}
+
 function backgroundChoice(color: string): 'white' | 'black' | 'custom' {
   const normalized = color.toLowerCase();
   return normalized === '#ffffff' ? 'white' : normalized === '#000000' ? 'black' : 'custom';
@@ -207,7 +217,7 @@ function ExportDialog({
   onRestoreFocus,
 }: {
   id?: string;
-  mode?: 'download' | 'card';
+  mode?: 'download' | 'card' | 'batch';
   title?: string;
   titleIsComplete?: boolean;
   options?: ImageExportOptions;
@@ -254,7 +264,7 @@ function ExportDialog({
     };
   }, [onRestoreFocus]);
   function close() {
-    if (mode === 'card' && pending) return;
+    if (mode !== 'download' && pending) return;
     request.current?.abort();
     onClose();
   }
@@ -302,7 +312,7 @@ function ExportDialog({
         max_height,
         quality,
         lossless:
-          mode === 'download' ? (format === 'webp' || format === 'original') && lossless : lossless,
+          mode !== 'card' ? (format === 'webp' || format === 'original') && lossless : lossless,
         background,
       };
       if (mode === 'download') {
@@ -357,7 +367,7 @@ function ExportDialog({
       >
         <div className="modal-heading">
           <h2 id={labelId}>
-            {mode === 'download'
+            {mode !== 'card'
               ? t('imageExport.downloadAs')
               : titleIsComplete
                 ? title
@@ -367,16 +377,14 @@ function ExportDialog({
             type="button"
             className="icon"
             aria-label={t('common.closeDialog')}
-            disabled={pending && mode === 'card'}
+            disabled={pending && mode !== 'download'}
             onClick={close}
           >
             <X size={20} />
           </button>
         </div>
         <p id={helpId} className="muted">
-          {t(
-            mode === 'download' ? 'imageExport.dimensionsHelp' : 'workspace.cardExportOptionsHelp',
-          )}
+          {t(mode !== 'card' ? 'imageExport.dimensionsHelp' : 'workspace.cardExportOptionsHelp')}
         </p>
         {mode === 'card' && (
           <p id={`${helpId}-notice`} className="muted">
@@ -493,18 +501,18 @@ function ExportDialog({
               </fieldset>
             )}
           </fieldset>
-          {mode === 'download' && <p className="muted">{t('imageExport.processingHelp')}</p>}
+          {mode !== 'card' && <p className="muted">{t('imageExport.processingHelp')}</p>}
           {error !== null && (
             <div role="alert" className="alert">
               {interfaceError(
                 error,
-                mode === 'download' ? 'imageExport.failed' : 'workspace.exportOptionsSaveFailed',
+                mode !== 'card' ? 'imageExport.failed' : 'workspace.exportOptionsSaveFailed',
               )}
             </div>
           )}
           {pending && (
             <p role="status">
-              {t(mode === 'download' ? 'imageExport.pending' : 'workspace.savingExportOptions')}
+              {t(mode !== 'card' ? 'imageExport.pending' : 'workspace.savingExportOptions')}
             </p>
           )}
           <div className="form-actions">
@@ -518,11 +526,17 @@ function ExportDialog({
             >
               {t('imageExport.reset')}
             </button>
-            <button type="button" disabled={pending && mode === 'card'} onClick={close}>
+            <button type="button" disabled={pending && mode !== 'download'} onClick={close}>
               {t('common.cancel')}
             </button>
             <button type="submit" className="primary" disabled={pending}>
-              {t(mode === 'download' ? 'imageExport.download' : 'workspace.saveExportOptions')}
+              {t(
+                mode === 'batch'
+                  ? 'imageTags.exportSelected'
+                  : mode === 'download'
+                    ? 'imageExport.download'
+                    : 'workspace.saveExportOptions',
+              )}
             </button>
           </div>
         </form>

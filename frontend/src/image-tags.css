@@ -107,6 +107,8 @@
   border: 1px solid var(--color-border-control);
   border-radius: var(--radius-button);
 }
+.gallery-bulk-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.gallery-bulk-actions .selected-actions-menu { min-width: 210px; }
 .image-tag-count {
   display: inline-flex;
   align-items: center;
