@@ -165,6 +165,13 @@ describe('select all cards', () => {
     expect(
       screen.getByText('1 selected card is hidden by the current search or filters.'),
     ).toBeTruthy();
+    const runGroup = screen
+      .getByRole('button', {name: 'Run selected (2)'})
+      .closest('.selected-run-actions');
+    expect(runGroup?.children).toHaveLength(2);
+    expect(
+      screen.getByRole('button', {name: 'Run selected (2)'}).getAttribute('aria-describedby'),
+    ).toBe('board-hidden-selection');
     fireEvent.click(screen.getByRole('button', {name: 'Search all sections'}));
     expect(await screen.findByRole('button', {name: 'Pose set'})).toBeTruthy();
     expect(screen.getByRole('button', {name: 'Pose saved'})).toBeTruthy();
