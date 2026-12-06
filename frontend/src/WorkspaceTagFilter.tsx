@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {useTranslation} from 'react-i18next';
-import {Editor, hasRule, matches, rule, TagDialog, type Rule, type Tag} from './ImageTags';
+import {Editor, hasRule, matches, rule, TagDialog, type Rule, type Tag} from './ImageTagRules';
 import {matchesTag, type WorkspaceSearchFields} from './WorkspaceSearch';
 import {caseFold} from './caseFold';
 
