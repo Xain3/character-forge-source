@@ -2737,7 +2737,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                         .join('|')
                     }
                   >
-                    {(visibleIds, selection, clearSelection) => (
+                    {(visibleIds, selection, clearSelection, bulkActions) => (
                       <FolderBrowser
                         key={project.id}
                         scope={project.id}
@@ -2754,6 +2754,23 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                                 <p className="muted">{t('workspace.galleryHelp')}</p>
                               </div>
                               <div className="gallery-toolbar-actions">
+                                {bulkActions(async (ids) => {
+                                  if (activeProject.current !== project.id) return;
+                                  projectListRequest.current++;
+                                  setProject((current) =>
+                                    current?.id === project.id
+                                      ? {
+                                          ...current,
+                                          assets: current.assets.map((asset) =>
+                                            ids.includes(asset.id)
+                                              ? {...asset, role: 'deleted'}
+                                              : asset,
+                                          ),
+                                        }
+                                      : current,
+                                  );
+                                  await reloadFolders();
+                                })}
                                 <button
                                   type="button"
                                   className="secondary"
