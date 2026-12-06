@@ -787,7 +787,7 @@ export function ImageTags({
     </label>
   );
   return (
-    <section className="image-tag-workspace">
+    <section className={children ? 'image-tag-workspace gallery-workspace' : 'image-tag-workspace'}>
       <div className="image-tag-controls">
         {searchQuery === undefined && (
           <div className="image-tag-toolbar">
