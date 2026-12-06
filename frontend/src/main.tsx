@@ -416,7 +416,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     return () => {
       active = false;
     };
-  }, [searchProjectId, catalogRevision, needsImageSearchTags]);
+  }, [searchProjectId, project?.assets, catalogRevision, needsImageSearchTags, imageTagRevision]);
   const [savedEditing, setSavedEditing] = useState<Card | null>(null);
   const [librarySelection, setLibrarySelection] = useState<'character' | 'template' | null>(null);
   const [templateSelection, setTemplateSelection] = useState<{
