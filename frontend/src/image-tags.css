@@ -3,6 +3,23 @@
   display: grid;
   gap: 14px;
 }
+.gallery-workspace {
+  container: gallery / inline-size;
+  grid-template-columns: minmax(0, 1fr);
+}
+.gallery-toolbar {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.gallery-toolbar > :first-child {
+  flex: 1 1 240px;
+}
+.gallery-workspace .gallery-toolbar {
+  margin-bottom: 0;
+}
+.gallery-workspace .folder-browser {
+  margin: 0;
+}
 .image-tag-workspace > fieldset,
 .image-tag-workspace .image-tag-controls > details {
   border: 1px solid var(--color-border-control);

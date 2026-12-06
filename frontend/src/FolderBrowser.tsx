@@ -15,6 +15,7 @@ type Props<T extends Item> = {
   request: Request;
   onContentsChanged: () => Promise<void>;
   onViewChanged?: () => void;
+  renderHeader?: (reload: () => Promise<void>) => React.ReactNode;
   children: (
     items: T[],
     membership: (item: T) => React.ReactNode,
@@ -29,6 +30,7 @@ export function FolderBrowser<T extends Item>({
   request,
   onContentsChanged,
   onViewChanged,
+  renderHeader,
   children,
 }: Props<T>) {
   const {t} = useTranslation();
@@ -342,27 +344,26 @@ export function FolderBrowser<T extends Item>({
         });
   return (
     <>
-      <div className="folder-browser" aria-label={t('workspace.folders.browser')}>
-        <label>
-          {t('workspace.folders.view')}
-          <select
-            ref={viewRef}
-            value={view}
-            disabled={!loaded || pending}
-            onChange={(event) => {
-              setView(event.target.value);
-              onViewChanged?.();
-            }}
-          >
-            <option value="all">{t('workspace.folders.all')}</option>
-            <option value="unfiled">{t('workspace.folders.unfiled')}</option>
-            {folders.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.name}
-              </option>
-            ))}
-          </select>
-        </label>
+      {renderHeader?.(reload)}
+      <div className="folder-browser" role="group" aria-label={t('workspace.folders.browser')}>
+        <select
+          ref={viewRef}
+          aria-label={t('workspace.folders.view')}
+          value={view}
+          disabled={!loaded || pending}
+          onChange={(event) => {
+            setView(event.target.value);
+            onViewChanged?.();
+          }}
+        >
+          <option value="all">{t('workspace.folders.all')}</option>
+          <option value="unfiled">{t('workspace.folders.unfiled')}</option>
+          {folders.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.name}
+            </option>
+          ))}
+        </select>
         <button
           type="button"
           disabled={!loaded || pending}
