@@ -2798,9 +2798,11 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                                   const version = a.run_id ? versions.get(a.run_id) : undefined;
                                   return (
                                     <article key={a.id}>
-                                      <img src={file(a.id)} alt={a.name} />
-                                      <div className="gallery-info">
+                                      <div className="gallery-image">
+                                        <img src={file(a.id)} alt={a.name} />
                                         {selection(a.id, a.name)}
+                                      </div>
+                                      <div className="gallery-info">
                                         <div className="gallery-heading">
                                           <h3>
                                             {a.name}

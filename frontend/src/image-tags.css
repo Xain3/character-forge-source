@@ -51,10 +51,15 @@
   color: var(--color-text-muted);
   font-size: 0.875rem;
 }
-.image-tag-select {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.gallery-image {
+  position: relative;
+}
+.gallery-image img {
+  display: block;
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+}
+.image-tag-workspace .card-check input {
+  margin-right: 3px;
 }
 .image-tag-workspace .gallery {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
