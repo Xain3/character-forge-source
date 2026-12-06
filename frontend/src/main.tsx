@@ -2430,6 +2430,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                       const r = runs.find((r) => r.card_id === c.id);
                       const img = cardMainImage(c, project.runs, project.assets);
                       const preview = r && cardShowsLivePreview(c, r) ? r : undefined;
+                      const status = r ? statusLabel(r.status) : t('workspace.readyToCreate');
                       return (
                         <article className="generation-card" key={c.id}>
                           <div className={'card-art art-' + (i % 4)}>
@@ -2507,10 +2508,18 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                           </div>
                           <div className="card-content">
                             <div className="card-title">
-                              <h3>
-                                {c.title}
-                                <SavedIndicators status={c.saved_status} />
-                              </h3>
+                              <div className="card-title-name">
+                                <span
+                                  className={'card-status-dot status ' + (r?.status || 'ready')}
+                                  role="img"
+                                  aria-label={status}
+                                  title={status}
+                                />
+                                <h3>
+                                  {c.title}
+                                  <SavedIndicators status={c.saved_status} />
+                                </h3>
+                              </div>
                               <div className="card-title-actions">
                                 <button
                                   className="icon"
@@ -2607,9 +2616,6 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                             )}
 
                             <div className="card-footer">
-                              <span className={'status ' + (r?.status || 'ready')}>
-                                {r ? statusLabel(r.status) : t('workspace.readyToCreate')}
-                              </span>
                               <GenerationControls
                                 title={c.title}
                                 runs={project.runs}

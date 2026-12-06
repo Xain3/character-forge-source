@@ -474,6 +474,7 @@ describe('workspace interface localization', () => {
     );
     render(<App />);
     await screen.findByRole('heading', {name: 'User {{character}}'});
+    expect(screen.getByRole('img', {name: 'completed'})).toHaveAttribute('title', 'completed');
     fireEvent.click(screen.getByRole('checkbox', {name: 'Select User {{title}}'}));
     fireEvent.click(screen.getByRole('button', {name: 'Run selected (1)'}));
     await waitFor(() =>
@@ -483,7 +484,7 @@ describe('workspace interface localization', () => {
     );
     await french();
     expect(screen.getByText('Génération en attente.')).toBeInTheDocument();
-    expect(screen.getByText('terminée')).toBeInTheDocument();
+    expect(screen.getByRole('img', {name: 'terminée'})).toHaveAttribute('title', 'terminée');
     expect(screen.getByText('Complete')).toBeInTheDocument();
     expect(screen.getByRole('button', {name: '1 cartes de génération'})).toBeInTheDocument();
     expect(screen.getByRole('button', {name: '0 images'})).toBeInTheDocument();
