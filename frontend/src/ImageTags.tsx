@@ -528,6 +528,19 @@ export function ImageTags({
     );
   });
   const chosen = visible.filter((a) => selected.includes(a.id));
+  const selection = (id: string, assetName: string) => (
+    <label className="card-check">
+      <input
+        type="checkbox"
+        aria-label={t('imageTags.selectImage', {name: assetName})}
+        checked={selected.includes(id)}
+        onChange={(e) => {
+          const checked = e.target.checked;
+          setSelected((ids) => (checked ? [...ids, id] : ids.filter((item) => item !== id)));
+        }}
+      />
+    </label>
+  );
   return (
     <section className="image-tag-workspace">
       <div className="image-tag-controls">
@@ -695,42 +708,17 @@ export function ImageTags({
         <p className="image-tag-hint">{t('imageTags.selectHint')}</p>
       )}
       {children ? (
-        children(
-          new Set(visible.map((asset) => asset.id)),
-          (id, assetName) => (
-            <label className="image-tag-select">
-              <input
-                type="checkbox"
-                checked={selected.includes(id)}
-                onChange={(e) =>
-                  setSelected(
-                    e.target.checked ? [...selected, id] : selected.filter((item) => item !== id),
-                  )
-                }
-              />
-              {t('imageTags.selectImage', {name: assetName})}
-            </label>
-          ),
-          () => setSelected([]),
-        )
+        children(new Set(visible.map((asset) => asset.id)), selection, () => setSelected([]))
       ) : (
         <div className="gallery">
           {visible.map((a) => (
             <article key={a.id}>
-              <img src={'/api/image-tags/assets/' + a.id + '/file'} alt={a.name} />
+              <div className="gallery-image">
+                <img src={'/api/image-tags/assets/' + a.id + '/file'} alt={a.name} />
+                {selection(a.id, a.name)}
+              </div>
               <div className="gallery-info">
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={selected.includes(a.id)}
-                    onChange={(e) =>
-                      setSelected(
-                        e.target.checked ? [...selected, a.id] : selected.filter((x) => x !== a.id),
-                      )
-                    }
-                  />
-                  {a.name}
-                </label>
+                <h3>{a.name}</h3>
                 {!projectId && (
                   <p>
                     {a.project_name} — {t('imageTags.role.' + a.role)}
