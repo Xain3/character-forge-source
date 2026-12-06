@@ -140,6 +140,15 @@
   align-items: center;
   gap: 8px;
 }
+.gallery-bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.gallery-bulk-actions .selected-actions-menu {
+  min-width: 210px;
+}
 .image-tag-count {
   display: inline-flex;
   align-items: center;
