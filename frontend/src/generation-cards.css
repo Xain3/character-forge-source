@@ -21,6 +21,21 @@
   object-fit: contain;
 }
 
+.card-title-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.card-status-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
 .generation-version {
   display: inline-block;
   padding: 3px 7px;
