@@ -26,6 +26,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Wrench,
+  Tag,
 } from './icons';
 import {ModelManager} from './ModelManager';
 import {SizeControl, supportsSize} from './SizeControl';
@@ -69,7 +70,7 @@ import {
 } from './PrimitivePresets';
 import {PresetUpdate} from './PresetUpdate';
 import {DeveloperSamples} from './DeveloperSamples';
-import {ImageTags} from './ImageTags';
+import {ImageTags, ManageTagsDialog, type TagType} from './ImageTags';
 import {DeveloperToolsDialog} from './DeveloperToolsDialog';
 import {retainCards, selectAllCards, selectCard, selectionState} from './cardSelection';
 import {
@@ -366,6 +367,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   const [imageTagRevision, setImageTagRevision] = useState(0);
   const imageCatalogProject = useRef<string | undefined>(undefined);
   const libraryCatalogProject = useRef<string | undefined>(undefined);
+  const [manageTags, setManageTags] = useState<{projectId: string; tab: TagType} | null>(null);
   const [imageSearchTags, setImageSearchTags] = useState<{id: string; name: string}[]>([]);
   const [imageSearchTagsStatus, setImageSearchTagsStatus] = useState<'loading' | 'ready' | 'error'>(
     'ready',
@@ -608,6 +610,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     setSearchAll(false);
     setTagFilter(initialTagFilter());
     setFilterPanelOpen(false);
+    setManageTags(null);
     setTabState('board');
     setNotice('');
   }
@@ -700,6 +703,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     setSearchAll(false);
     setTagFilter(initialTagFilter());
     setFilterPanelOpen(false);
+    setManageTags(null);
     while (version === navigation.current && activeProject.current === id) {
       if (await refreshOnce(id)) break;
     }
@@ -2220,6 +2224,16 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     <div className="actions">
                       <button
                         type="button"
+                        className="secondary"
+                        aria-label={t('manageTags.title')}
+                        title={t('manageTags.title')}
+                        onClick={() => setManageTags({projectId: project.id, tab: 'cards'})}
+                      >
+                        <Tag size={16} aria-hidden="true" />
+                        {t('manageTags.short')}
+                      </button>
+                      <button
+                        type="button"
                         className="select-all-cards"
                         disabled={!cardIds.length}
                         onClick={() =>
@@ -2732,24 +2746,38 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                                 <h2>{t('workspace.characterReimagined')}</h2>
                                 <p className="muted">{t('workspace.galleryHelp')}</p>
                               </div>
-                              <label className="button secondary">
-                                <Upload size={16} />
-                                {t('workspace.importArtwork')}
-                                <input
-                                  aria-label={t('workspace.importArtwork')}
-                                  type="file"
-                                  accept="image/*"
-                                  hidden
-                                  onChange={(e) => {
-                                    const f = e.target.files?.[0];
-                                    if (f)
-                                      void act(async () => {
-                                        await upload('source', f);
-                                        setNotice(new InterfaceError('workspace.artworkAdded'));
-                                      });
-                                  }}
-                                />
-                              </label>
+                              <div className="gallery-toolbar-actions">
+                                <button
+                                  type="button"
+                                  className="secondary"
+                                  aria-label={t('manageTags.title')}
+                                  title={t('manageTags.title')}
+                                  onClick={() =>
+                                    setManageTags({projectId: project.id, tab: 'images'})
+                                  }
+                                >
+                                  <Tag size={16} aria-hidden="true" />
+                                  {t('manageTags.short')}
+                                </button>
+                                <label className="button secondary">
+                                  <Upload size={16} />
+                                  {t('workspace.importArtwork')}
+                                  <input
+                                    aria-label={t('workspace.importArtwork')}
+                                    type="file"
+                                    accept="image/*"
+                                    hidden
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      if (f)
+                                        void act(async () => {
+                                          await upload('source', f);
+                                          setNotice(new InterfaceError('workspace.artworkAdded'));
+                                        });
+                                    }}
+                                  />
+                                </label>
+                              </div>
                             </div>
                             {!outputs.length && !project.assets.some((a) => a.role === 'source') ? (
                               <div className="empty">
@@ -2958,6 +2986,22 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     )}
                   </ImageTags>
                 </>
+              )}
+              {manageTags?.projectId === project.id && (
+                <ManageTagsDialog
+                  request={api}
+                  initialTab={manageTags.tab}
+                  onClose={() => setManageTags(null)}
+                  onImagesChanged={async () => {
+                    setImageTagRevision((revision) => revision + 1);
+                    await refresh(project.id);
+                  }}
+                  cardScope={{
+                    id: project.id,
+                    cards: project.cards,
+                    onChanged: () => refresh(project.id),
+                  }}
+                />
               )}
               {!searchAll && tab === 'history' && (
                 <div className="history">
