@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 import time
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, Event
 
@@ -41,6 +42,42 @@ def studio(tmp_path, monkeypatch):
 
 def new_project(client):
     return client.post('/api/projects', json={'name': 'Original', 'instructions': 'Keep markings'}).json()['id']
+
+
+def test_gallery_batch_export_and_atomic_delete(studio):
+    client, session, assets = studio
+    project, foreign = new_project(client), new_project(client)
+    for asset_id, role, owner in [('one', 'source', project), ('two', 'finished', project), ('other', 'output', foreign)]:
+        Image.new('RGB', (12, 8), 'red').save(assets / f'{asset_id}.png')
+        with session.begin() as s:
+            s.add(Record(id=asset_id, kind='asset', project_id=owner, body={'role': role, 'path': f'{asset_id}.png', 'name': asset_id}))
+    export = f'/api/projects/{project}/assets/batch-export'
+    delete = f'/api/projects/{project}/assets/batch-delete'
+    for url in (export, delete):
+        assert client.post(url, json={'asset_ids': ['one', 'other']}).status_code == 409
+        assert client.post(url, json={'asset_ids': ['one', 'one']}).status_code == 422
+        assert client.post(url, json={'asset_ids': []}).status_code == 422
+    result = client.post(export, json={'asset_ids': ['one', 'two']})
+    assert result.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(result.content)) as archive:
+        assert archive.namelist() == ['1-one.png', '2-two.png']
+        assert archive.read('1-one.png') == (assets / 'one.png').read_bytes()
+    result = client.post(export, json={'asset_ids': ['one', 'two'], 'options': {'format': 'jpeg', 'max_width': 6}})
+    assert result.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(result.content)) as archive:
+        assert len(archive.namelist()) == 2
+        assert all(name.endswith('.jpg') for name in archive.namelist())
+        assert Image.open(io.BytesIO(archive.read(archive.namelist()[0]))).size == (6, 4)
+    with session.begin() as s:
+        s.add(Record(id='protected', kind='run', project_id=project, body={'status': 'completed', 'snapshot': {'references': [{'id': 'two'}]}}))
+    assert client.post(delete, json={'asset_ids': ['one', 'two']}).status_code == 400
+    with session.begin() as s:
+        assert s.get(Record, 'one').body['role'] == 'source'
+        s.delete(s.get(Record, 'protected'))
+    assert client.post(delete, json={'asset_ids': ['one', 'two']}).status_code == 200
+    with session() as s:
+        assert all(s.get(Record, asset_id).body['role'] == 'deleted' for asset_id in ('one', 'two'))
+    assert not (assets / 'one.png').exists()
 
 
 def test_folder_scopes_names_memberships_and_safe_deletion(studio):
