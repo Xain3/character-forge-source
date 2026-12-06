@@ -406,7 +406,7 @@ describe('folder browser', () => {
       return method === 'GET' ? [] : {ok: true};
     });
     render2(request);
-    await screen.findByRole('option', {name: 'All'});
+    await screen.findByRole('option', {name: 'All folders'});
     fireEvent.click(screen.getByRole('button', {name: 'New folder'}));
     const save = screen.getByRole('button', {name: 'Save'});
     expect(save).toBeDisabled();
@@ -469,7 +469,7 @@ describe('folder browser', () => {
     );
     cleanup();
     render2(vi.fn(async () => []));
-    await screen.findByRole('option', {name: 'All'});
+    await screen.findByRole('option', {name: 'All folders'});
     fireEvent.click(screen.getByRole('button', {name: 'Manage folders for Alpha'}));
     await screen.findByRole('dialog');
     expect(screen.getByText('Create a folder to organize this item.')).toBeInTheDocument();
@@ -573,7 +573,7 @@ describe('folder browser', () => {
       return [];
     });
     render2(request);
-    await screen.findByRole('option', {name: 'All'});
+    await screen.findByRole('option', {name: 'All folders'});
     fireEvent.click(screen.getByRole('button', {name: 'New folder'}));
     fireEvent.change(screen.getByLabelText('Folder name'), {target: {value: 'Once'}});
     fireEvent.click(screen.getByRole('button', {name: 'Save'}));
@@ -745,7 +745,7 @@ describe('folder browser', () => {
       return structuredClone(folders);
     });
     render2(request);
-    await screen.findByRole('option', {name: 'All'});
+    await screen.findByRole('option', {name: 'All folders'});
     fireEvent.click(screen.getByRole('button', {name: 'New folder'}));
     fireEvent.change(screen.getByLabelText('Folder name'), {target: {value: 'N'}});
     fireEvent.click(screen.getByRole('button', {name: 'Save'}));
