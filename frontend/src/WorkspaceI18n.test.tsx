@@ -485,13 +485,34 @@ describe('workspace interface localization', () => {
     await french();
     expect(screen.getByText('Génération en attente.')).toBeInTheDocument();
     expect(screen.getByRole('img', {name: 'terminée'})).toHaveAttribute('title', 'terminée');
-    expect(screen.getByText('Complete')).toBeInTheDocument();
+    expect(screen.queryByText('Complete')).not.toBeInTheDocument();
     expect(screen.getByRole('button', {name: '1 cartes de génération'})).toBeInTheDocument();
     expect(screen.getByRole('button', {name: '0 images'})).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', {name: '1 exécutions'}));
     expect(screen.getByText('Complete')).toBeInTheDocument();
     const saved = screen.getByText('Saved request snapshot').parentElement!.querySelector('pre');
     expect(saved?.textContent).toBe(JSON.stringify(project.runs[0].snapshot, null, 2));
+  });
+
+  it.each([
+    ['completed', 'Complete', undefined, false],
+    ['completed', 'Complete', 100, false],
+    ['queued', 'Queued', undefined, false],
+    ['cancelled', 'Cancelled', undefined, false],
+    ['completed', 'Choose a result to continue', undefined, true],
+    ['failed', 'Provider failed', undefined, true],
+    ['running', 'Rendering', 40, true],
+  ])('shows useful card run details for %s / %s', async (status, message, percent, visible) => {
+    const {project} = workspace();
+    Object.assign(project.runs[0], {status, message, percent});
+    render(<App />);
+    await screen.findByRole('heading', {name: 'User {{character}}'});
+    const card = screen.getByRole('heading', {name: 'User {{title}}'}).closest('article')!;
+    const detail = card.querySelector('.run-message');
+    if (visible) {
+      expect(detail).toHaveTextContent(message);
+      if (percent !== undefined) expect(detail).toHaveTextContent('40%');
+    } else expect(detail).toBeNull();
   });
 
   it('retranslates invalid parameter and workflow JSON errors without leaking parser diagnostics', async () => {
