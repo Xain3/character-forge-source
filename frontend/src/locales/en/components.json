@@ -347,6 +347,7 @@
     "selected_other": "{{count}} images selected",
     "clearSelection": "Clear selection",
     "tagSelected": "Tag selected",
+    "manageImage": "Manage tags for {{name}}",
     "bulkActions": "Selected image actions",
     "downloadSelected": "Download selected",
     "downloadSelectedAs": "Download selected as…",
