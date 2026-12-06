@@ -91,10 +91,10 @@ it('filters nested Boolean rules and confirms batch updates', async () => {
 it('opens and closes tag management and restores focus', async () => {
   const request = vi.fn(async () => []);
   render(<ImageTags request={request} projectId="x" />);
-  const trigger = screen.getByRole('button', {name: 'Manage image tags'});
+  const trigger = screen.getByRole('button', {name: 'Manage tags'});
   trigger.focus();
   fireEvent.click(trigger);
-  const dialog = screen.getByRole('dialog', {name: 'Manage image tags'});
+  const dialog = screen.getByRole('dialog', {name: 'Manage tags'});
   expect(within(dialog).getByLabelText('New tag')).toBeTruthy();
   fireEvent.keyDown(dialog, {key: 'Escape'});
   expect(screen.queryByRole('dialog')).toBeNull();
