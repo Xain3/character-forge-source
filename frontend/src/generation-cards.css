@@ -23,15 +23,20 @@
 
 .card-title-name {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 7px;
   min-width: 0;
+}
+
+.card-title-name h3 {
+  line-height: 1.25rem;
 }
 
 .card-status-dot {
   flex: none;
   width: 10px;
   height: 10px;
+  margin-top: calc((1.25rem - 10px) / 2 - 1px);
   border-radius: 50%;
   background: currentColor;
 }

@@ -2431,6 +2431,11 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                       const img = cardMainImage(c, project.runs, project.assets);
                       const preview = r && cardShowsLivePreview(c, r) ? r : undefined;
                       const status = r ? statusLabel(r.status) : t('workspace.readyToCreate');
+                      const statusOnlyMessage =
+                        r &&
+                        ((r.status === 'completed' && r.message === 'Complete') ||
+                          (r.status === 'queued' && r.message === 'Queued' && r.percent == null) ||
+                          (r.status === 'cancelled' && r.message === 'Cancelled'));
                       return (
                         <article className="generation-card" key={c.id}>
                           <div className={'card-art art-' + (i % 4)}>
@@ -2638,7 +2643,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                                 }
                               />
                             </div>
-                            {r && (
+                            {r && r.message && !statusOnlyMessage && (
                               <p className="run-message">
                                 {r.percent != null
                                   ? t('workspace.nodePercent', {
