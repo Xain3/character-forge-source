@@ -274,15 +274,6 @@ function GalleryBulkActions({
                 <button
                   type="button"
                   role="menuitem"
-                  className="menu-danger"
-                  onClick={() => void remove()}
-                >
-                  <Trash2 size={15} />
-                  {t('imageTags.deleteSelected')}
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
                   onClick={() => {
                     setOpen(false);
                     clearSelection();
@@ -290,6 +281,15 @@ function GalleryBulkActions({
                 >
                   <X size={15} />
                   {t('imageTags.clearSelection')}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="menu-danger"
+                  onClick={() => void remove()}
+                >
+                  <Trash2 size={15} />
+                  {t('imageTags.deleteSelected')}
                 </button>
               </div>
             )}
