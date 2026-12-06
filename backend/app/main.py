@@ -40,6 +40,8 @@ from .domain import (
     FolderDeleteIn,
     FolderMembershipIn,
     FolderNameIn,
+    GalleryBatchIn,
+    GalleryExportIn,
     MainImageIn,
     ModelPreferencesIn,
     PresetArchiveIn,
@@ -1598,6 +1600,60 @@ def delete_output(id: str):
     except Exception:
         logging.getLogger(__name__).exception('Could not clean up deleted gallery image')
     return {'ok': True}
+
+def selected_gallery_assets(s, project_id, ids):
+    get(s, project_id, 'project')
+    assets = {asset.id: asset for asset in records(s, 'asset', project_id)}
+    if any(asset_id not in assets or assets[asset_id].body.get('role') not in ('source', 'output', 'finished') for asset_id in ids):
+        raise HTTPException(409, 'An image is no longer available in this gallery. Review your choices again.')
+    return [assets[asset_id] for asset_id in ids]
+
+@app.post('/api/projects/{id}/assets/batch-delete')
+def delete_selected_gallery_assets(id: str, body: GalleryBatchIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        items = selected_gallery_assets(s, id, body.asset_ids)
+        delete_gallery_assets(s, id, items)
+        deleting = set(body.asset_ids)
+        for folder in scoped_folders(s, 'gallery_folder', id):
+            folder.body = {**folder.body, 'item_ids': [item_id for item_id in folder.body.get('item_ids', []) if item_id not in deleting]}
+    try:
+        cleanup_deleted_folder_assets()
+    except Exception:
+        logging.getLogger(__name__).exception('Could not clean up deleted gallery images')
+    return {'ok': True}
+
+@app.post('/api/projects/{id}/assets/batch-export')
+def export_selected_gallery_assets(id: str, body: GalleryExportIn):
+    buf = io.BytesIO()
+    with Session() as s:
+        project = get(s, id, 'project')
+        items = selected_gallery_assets(s, id, body.asset_ids)
+        with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as archive:
+            for index, asset in enumerate(items, 1):
+                name = safe(Path(asset.body.get('name', 'asset').replace('\\', '/')).stem).strip(' .') or 'asset'
+                path = DATA / 'assets' / asset.body['path']
+                try:
+                    if body.options is None:
+                        archive.write(path, f'{index}-{name}{path.suffix}')
+                    else:
+                        with path.open('rb') as source:
+                            result = export_image(source, body.options)
+                        archive.writestr(f'{index}-{name}-export-{result.width}x{result.height}.{result.extension}', result.data)
+                except FileNotFoundError:
+                    raise HTTPException(404, f'Could not export {name}: image file not found.')
+                except ImageExportBusy as exc:
+                    raise HTTPException(503, f'Could not export {name}: {exc}')
+                except ImageExportError as exc:
+                    raise HTTPException(400, f'Could not export {name}: {exc}')
+                except OSError:
+                    raise HTTPException(400, f'Could not read {name}.')
+        character = safe(project.body['name']).strip(' .') or 'character'
+        timestamp = datetime.now(timezone.utc).strftime('%Y-%m-%d_%H-%M-%SZ')
+        filename = f'{character}_{timestamp}_{len(items)}-images.zip'
+        disposition = f"attachment; filename*=UTF-8''{quote(filename, safe='')}"
+    buf.seek(0)
+    return StreamingResponse(buf, media_type='application/zip', headers={'Content-Disposition': disposition, 'Cache-Control': 'no-store'})
 @app.post('/api/projects/{id}/runs', status_code=201)
 def run(id: str, body: RunIn):
     with Session() as s: return submit(s,id,body.card_ids,body.pipeline,body.missing_only)
