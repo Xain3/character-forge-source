@@ -209,7 +209,7 @@ describe('asset usage', () => {
     vi.stubGlobal('fetch', request);
     render(<App />);
     fireEvent.click(await screen.findByRole('button', {name: /Asset gallery/}));
-    const first = screen.getByRole('heading', {name: /First/}).closest('article')!;
+    const first = (await screen.findByRole('heading', {name: /First/})).closest('article')!;
     const second = screen.getByRole('heading', {name: /Second/}).closest('article')!;
     expect(within(first).getByText('Used in')).toBeTruthy();
     expect(within(first).getByText('As reference')).toBeTruthy();

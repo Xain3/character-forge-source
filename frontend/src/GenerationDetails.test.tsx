@@ -155,7 +155,9 @@ describe('saved generation details', () => {
     );
     render(<App />);
     fireEvent.click(await screen.findByRole('button', {name: /Asset gallery/}));
-    fireEvent.click(screen.getByRole('button', {name: 'Generation details for Finished token'}));
+    fireEvent.click(
+      await screen.findByRole('button', {name: 'Generation details for Finished token'}),
+    );
     fireEvent.click(screen.getByRole('menuitem', {name: 'View prompt'}));
     expect(screen.getByRole('dialog', {name: 'Prompt: Finished token'})).toBeTruthy();
     expect(screen.getByText('Original portrait')).toBeTruthy();

@@ -1,4 +1,5 @@
 {
   "projectRefreshFailed": "Could not refresh the project after an update.",
+  "lazyViewFailed": "Could not load a workspace view.",
   "configFailed": "Could not load application configuration."
 }
