@@ -607,6 +607,8 @@ export function ImageTags({
     clearSelection: () => void,
     bulkActions: (afterDelete: (ids: string[]) => Promise<void>) => ReactNode,
     tagAction: (asset: Asset) => ReactNode,
+    toggleSelection: (ids: string[]) => void,
+    selectionState: (ids: string[]) => boolean,
   ) => ReactNode;
 }) {
   const {t} = useTranslation();
@@ -687,6 +689,16 @@ export function ImageTags({
     );
   });
   const chosen = visible.filter((a) => selected.includes(a.id));
+  const toggleSelection = (ids: string[]) => {
+    if (!ids.length) return;
+    setSelected((current) =>
+      ids.every((id) => current.includes(id))
+        ? current.filter((id) => !ids.includes(id))
+        : [...new Set([...current, ...ids])],
+    );
+  };
+  const selectionState = (ids: string[]) =>
+    ids.length > 0 && ids.every((id) => selected.includes(id));
   const selection = (id: string, assetName: string) => (
     <label className="card-check">
       <input
@@ -898,6 +910,8 @@ export function ImageTags({
               }}
             />
           ),
+          toggleSelection,
+          selectionState,
         )
       ) : (
         <div className="gallery">

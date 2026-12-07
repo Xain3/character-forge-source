@@ -15,7 +15,7 @@ type Props<T extends Item> = {
   request: Request;
   onContentsChanged: () => Promise<void>;
   onViewChanged?: () => void;
-  renderHeader?: (reload: () => Promise<void>) => React.ReactNode;
+  renderHeader?: (reload: () => Promise<void>, shownItems: T[]) => React.ReactNode;
   children: (
     items: T[],
     membership: (item: T) => React.ReactNode,
@@ -344,7 +344,7 @@ export function FolderBrowser<T extends Item>({
         });
   return (
     <>
-      {renderHeader?.(reload)}
+      {renderHeader?.(reload, shown)}
       <div className="folder-browser" role="group" aria-label={t('workspace.folders.browser')}>
         <select
           ref={viewRef}

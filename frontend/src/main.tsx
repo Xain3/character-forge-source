@@ -2792,7 +2792,15 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                         .join('|')
                     }
                   >
-                    {(visibleIds, selection, clearSelection, bulkActions, tagAction) => (
+                    {(
+                      visibleIds,
+                      selection,
+                      clearSelection,
+                      bulkActions,
+                      tagAction,
+                      toggleSelection,
+                      selectionState,
+                    ) => (
                       <LazyFolderBrowser
                         key={project.id}
                         scope={project.id}
@@ -2800,63 +2808,80 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                         request={api}
                         onContentsChanged={() => refresh(project.id)}
                         onViewChanged={clearSelection}
-                        renderHeader={(reloadFolders) => (
-                          <div className="toolbar gallery-toolbar">
-                            <div>
-                              <h2>{t('workspace.characterReimagined')}</h2>
-                              <p className="muted">{t('workspace.galleryHelp')}</p>
+                        renderHeader={(reloadFolders, folderItems) => {
+                          const selectableAssetIds = folderItems
+                            .filter((asset) => visibleIds.has(asset.id))
+                            .map((asset) => asset.id);
+                          return (
+                            <div className="toolbar gallery-toolbar">
+                              <div>
+                                <h2>{t('workspace.characterReimagined')}</h2>
+                                <p className="muted">{t('workspace.galleryHelp')}</p>
+                              </div>
+                              <div className="gallery-toolbar-actions">
+                                <button
+                                  type="button"
+                                  className="select-all-cards"
+                                  disabled={!selectableAssetIds.length}
+                                  onClick={() => toggleSelection(selectableAssetIds)}
+                                >
+                                  {t(
+                                    selectionState(selectableAssetIds)
+                                      ? 'imageTags.deselectAll'
+                                      : 'imageTags.selectAll',
+                                  )}
+                                </button>
+                                {bulkActions(async (ids) => {
+                                  if (activeProject.current !== project.id) return;
+                                  projectListRequest.current++;
+                                  setProject((current) =>
+                                    current?.id === project.id
+                                      ? {
+                                          ...current,
+                                          assets: current.assets.map((asset) =>
+                                            ids.includes(asset.id)
+                                              ? {...asset, role: 'deleted'}
+                                              : asset,
+                                          ),
+                                        }
+                                      : current,
+                                  );
+                                  await reloadFolders();
+                                })}
+                                <button
+                                  type="button"
+                                  className="secondary"
+                                  aria-label={t('manageTags.title')}
+                                  title={t('manageTags.title')}
+                                  onClick={() =>
+                                    setManageTags({projectId: project.id, tab: 'images'})
+                                  }
+                                >
+                                  <Tag size={16} aria-hidden="true" />
+                                  {t('manageTags.short')}
+                                </button>
+                                <label className="button secondary">
+                                  <Upload size={16} />
+                                  {t('workspace.importArtwork')}
+                                  <input
+                                    aria-label={t('workspace.importArtwork')}
+                                    type="file"
+                                    accept="image/*"
+                                    hidden
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      if (f)
+                                        void act(async () => {
+                                          await upload('source', f);
+                                          setNotice(new InterfaceError('workspace.artworkAdded'));
+                                        });
+                                    }}
+                                  />
+                                </label>
+                              </div>
                             </div>
-                            <div className="gallery-toolbar-actions">
-                              {bulkActions(async (ids) => {
-                                if (activeProject.current !== project.id) return;
-                                projectListRequest.current++;
-                                setProject((current) =>
-                                  current?.id === project.id
-                                    ? {
-                                        ...current,
-                                        assets: current.assets.map((asset) =>
-                                          ids.includes(asset.id)
-                                            ? {...asset, role: 'deleted'}
-                                            : asset,
-                                        ),
-                                      }
-                                    : current,
-                                );
-                                await reloadFolders();
-                              })}
-                              <button
-                                type="button"
-                                className="secondary"
-                                aria-label={t('manageTags.title')}
-                                title={t('manageTags.title')}
-                                onClick={() =>
-                                  setManageTags({projectId: project.id, tab: 'images'})
-                                }
-                              >
-                                <Tag size={16} aria-hidden="true" />
-                                {t('manageTags.short')}
-                              </button>
-                              <label className="button secondary">
-                                <Upload size={16} />
-                                {t('workspace.importArtwork')}
-                                <input
-                                  aria-label={t('workspace.importArtwork')}
-                                  type="file"
-                                  accept="image/*"
-                                  hidden
-                                  onChange={(e) => {
-                                    const f = e.target.files?.[0];
-                                    if (f)
-                                      void act(async () => {
-                                        await upload('source', f);
-                                        setNotice(new InterfaceError('workspace.artworkAdded'));
-                                      });
-                                  }}
-                                />
-                              </label>
-                            </div>
-                          </div>
-                        )}
+                          );
+                        }}
                       >
                         {(galleryItems, membership, _view, reloadFolders) => (
                           <>
