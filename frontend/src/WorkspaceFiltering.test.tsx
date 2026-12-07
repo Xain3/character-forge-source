@@ -53,7 +53,7 @@ it('keeps gallery tag management in the toolbar before and during image selectio
   const boardTrigger = screen.getByRole('button', {name: 'Manage tags'});
   boardTrigger.focus();
   fireEvent.click(boardTrigger);
-  const boardDialog = screen.getByRole('dialog', {name: 'Manage tags'});
+  const boardDialog = await screen.findByRole('dialog', {name: 'Manage tags'});
   const cardsTab = within(boardDialog).getByRole('tab', {name: 'Cards', selected: true});
   cardsTab.focus();
   fireEvent.keyDown(cardsTab, {key: 'ArrowLeft'});
@@ -66,7 +66,7 @@ it('keeps gallery tag management in the toolbar before and during image selectio
   expect(trigger.textContent).toBe('Tags');
   trigger.focus();
   fireEvent.click(trigger);
-  const dialog = screen.getByRole('dialog', {name: 'Manage tags'});
+  const dialog = await screen.findByRole('dialog', {name: 'Manage tags'});
   expect(within(dialog).getByRole('tab', {name: 'Images', selected: true})).toBeTruthy();
   fireEvent.keyDown(dialog, {key: 'Escape'});
   expect(document.activeElement).toBe(trigger);
@@ -74,7 +74,7 @@ it('keeps gallery tag management in the toolbar before and during image selectio
   expect(screen.getByRole('group', {name: 'Tag selected images'})).toBeTruthy();
   fireEvent.click(trigger);
   expect(
-    within(screen.getByRole('dialog', {name: 'Manage tags'})).getByLabelText('New tag'),
+    within(await screen.findByRole('dialog', {name: 'Manage tags'})).getByLabelText('New tag'),
   ).toBeTruthy();
 });
 
@@ -418,7 +418,7 @@ it('refreshes cross-section tag search after renaming a tag in global image mana
   fireEvent.change(screen.getByRole('searchbox'), {target: {value: 'new'}});
   fireEvent.click(screen.getByRole('button', {name: 'Search all sections'}));
   fireEvent.click(screen.getByRole('button', {name: 'Search all images'}));
-  fireEvent.click(screen.getByRole('button', {name: 'Manage tags'}));
+  fireEvent.click(await screen.findByRole('button', {name: 'Manage tags'}));
   fireEvent.click(await screen.findByRole('button', {name: 'Rename'}));
   await waitFor(() => expect(tagName).toBe('new'));
   fireEvent.click(screen.getByRole('button', {name: 'Close dialog'}));

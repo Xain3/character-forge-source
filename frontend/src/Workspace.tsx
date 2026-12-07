@@ -45,7 +45,8 @@ import './primitive-reset.css';
 import './preset-update.css';
 
 import {retainCards} from './cardSelection';
-import {ImageTags, ManageTagsDialog, type TagType} from './ImageTags';
+import type {TagType} from './ImageTags';
+import './image-tags.css';
 import {
   WorkspaceSearch,
   WorkspaceSearchResult,
@@ -57,12 +58,7 @@ import {
   workspaceSections,
 } from './WorkspaceSearch';
 import './icons.css';
-import {
-  hasTagFilter,
-  initialTagFilter,
-  matchesTagFilter,
-  WorkspaceTagFilter,
-} from './WorkspaceTagFilter';
+import {hasTagFilter, initialTagFilter, matchesTagFilter} from './workspaceTagFilterModel';
 import './style.css';
 import './light-theme.css';
 import './home-sidebar.css';
@@ -97,6 +93,14 @@ import type {
   Run,
   Workflow,
 } from './workspaceTypes';
+
+const ImageTags = lazy(() => import('./ImageTags').then((module) => ({default: module.ImageTags})));
+const ManageTagsDialog = lazy(() =>
+  import('./ImageTags').then((module) => ({default: module.ManageTagsDialog})),
+);
+const WorkspaceTagFilter = lazy(() =>
+  import('./WorkspaceTagFilter').then((module) => ({default: module.WorkspaceTagFilter})),
+);
 
 const ModelManager = lazy(() =>
   import('./ModelManager').then((module) => ({default: module.ModelManager})),
@@ -1050,13 +1054,15 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 <button type="button" autoFocus onClick={() => setModal(null)}>
                   {t('imageTags.close')}
                 </button>
-                <ImageTags
-                  request={api}
-                  onAssetsChanged={async () => {
-                    setImageTagRevision((revision) => revision + 1);
-                    await refresh();
-                  }}
-                />
+                <LazyViewBoundary onDismiss={() => setModal(null)}>
+                  <ImageTags
+                    request={api}
+                    onAssetsChanged={async () => {
+                      setImageTagRevision((revision) => revision + 1);
+                      await refresh();
+                    }}
+                  />
+                </LazyViewBoundary>
               </div>
             </div>
           )}
@@ -1502,20 +1508,22 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 </LazyViewBoundary>
               )}
               {manageTags?.projectId === project.id && (
-                <ManageTagsDialog
-                  request={api}
-                  initialTab={manageTags.tab}
-                  onClose={() => setManageTags(null)}
-                  onImagesChanged={async () => {
-                    setImageTagRevision((revision) => revision + 1);
-                    await refresh(project.id);
-                  }}
-                  cardScope={{
-                    id: project.id,
-                    cards: project.cards,
-                    onChanged: () => refresh(project.id),
-                  }}
-                />
+                <LazyViewBoundary onDismiss={() => setManageTags(null)}>
+                  <ManageTagsDialog
+                    request={api}
+                    initialTab={manageTags.tab}
+                    onClose={() => setManageTags(null)}
+                    onImagesChanged={async () => {
+                      setImageTagRevision((revision) => revision + 1);
+                      await refresh(project.id);
+                    }}
+                    cardScope={{
+                      id: project.id,
+                      cards: project.cards,
+                      onChanged: () => refresh(project.id),
+                    }}
+                  />
+                </LazyViewBoundary>
               )}
               {!searchAll && tab === 'history' && (
                 <GenerationHistory
