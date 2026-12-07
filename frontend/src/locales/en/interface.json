@@ -33,9 +33,9 @@
     "unknownDate": "Unknown date",
     "loading": "Loading…",
     "viewLoadFailed": "This view could not be loaded.",
-    "viewLoadRecovery": "Close this view and save any changes, then reload the page to try again.",
+    "viewLoadRecovery": "Return to the workspace and save any unsaved changes. Then reload this page to try again.",
     "reloadPage": "Reload page",
-    "closeView": "Close view",
+    "closeView": "Return to workspace",
     "cancel": "Cancel",
     "closeDialog": "Close dialog"
   },
