@@ -23,7 +23,7 @@ import {RunAllButton} from './RunAllButton';
 import {ImageViewer} from './ImageViewer';
 import {CardExportOptionsDialog} from './ImageExport';
 import {ProjectExport, ProjectExportDialog} from './ProjectExport';
-import {defaultExportOptions, downloadProjectExport, type ImageExportOptions} from './imageExport';
+import {defaultExportOptions, type ImageExportOptions} from './imageExport';
 import {SelectedCardActions} from './SelectedCardActions';
 import {CardOptions} from './CardOptions';
 import {SavedCardEditor, SavedIndicators} from './SavedCardEditor';
@@ -72,6 +72,7 @@ import {WorkspaceGallery} from './WorkspaceGallery';
 import {workspaceSearchResults} from './workspaceSearchResults';
 import {useProjectLifecycle} from './useProjectLifecycle';
 import {useCardDraft} from './useCardDraft';
+import {downloadSelectedCardImages} from './selectedCardExport';
 import {referenceKeys, statusKeys, catalogKey} from './workspaceCatalog';
 import type {
   Card,
@@ -468,53 +469,13 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   async function downloadSelectedCards() {
     if (!project) return;
     setNotice('');
-    const selectedSet = new Set(selected);
-    const selectedCards = project.cards.filter((item) => selectedSet.has(item.id));
-    if (!selectedCards.length) return;
-    const cardOptions = Object.fromEntries(
-      selectedCards.map((item) => [item.id, {...studioExportOptions, ...item.export_options}]),
-    );
-    const excludedCardIds = project.cards
-      .filter((item) => !selectedSet.has(item.id))
-      .map((item) => item.id);
-    const runById = new Map(project.runs.map((run) => [run.id, run]));
-    const assetById = new Map(project.assets.map((asset) => [asset.id, asset]));
-    const skippedCards: string[] = [];
-    const includedAssetIds = selectedCards.flatMap((item) => {
-      const recent = project.runs
-        .slice()
-        .reverse()
-        .find((run) => run.card_id === item.id);
-      const id = cardShowsLivePreview(item, recent)
-        ? undefined
-        : cardMainImage(item, project.runs, project.assets);
-      const asset = id ? assetById.get(id) : undefined;
-      const run = asset?.run_id ? runById.get(asset.run_id) : undefined;
-      if (
-        id &&
-        asset &&
-        run &&
-        run.card_id === item.id &&
-        ['output', 'finished'].includes(asset.role)
-      )
-        return [id];
-      skippedCards.push(item.title);
-      return [];
-    });
-    if (!includedAssetIds.length) throw new InterfaceError('workspace.selectedExportNoImages');
-    await downloadProjectExport(
-      project.id,
-      cardOptions,
-      new AbortController().signal,
-      excludedCardIds,
-      includedAssetIds,
-      false,
-    );
-    if (skippedCards.length)
+    const skippedCards = await downloadSelectedCardImages(project, selected, studioExportOptions);
+    if (skippedCards?.length)
       setNotice(
         new InterfaceError('workspace.selectedExportSkipped', {titles: formatList(skippedCards)}),
       );
   }
+
   async function upload(role: string, f: File) {
     if (!project) return;
     const body = new FormData();
