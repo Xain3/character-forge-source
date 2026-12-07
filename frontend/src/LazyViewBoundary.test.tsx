@@ -36,7 +36,7 @@ describe('lazy view recovery', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('This view could not be loaded.');
     expect(screen.getByRole('button', {name: 'Reload page'})).toBeInTheDocument();
     expect(screen.getByRole('textbox', {name: 'Draft'})).toHaveValue('unsaved draft');
-    fireEvent.click(screen.getByRole('button', {name: 'Return to workspace'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Return to previous screen'}));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByRole('textbox', {name: 'Draft'})).toHaveValue('unsaved draft');
   });
