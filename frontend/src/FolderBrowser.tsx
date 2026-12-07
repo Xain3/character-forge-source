@@ -483,7 +483,7 @@ export function FolderBrowser<T extends Item>({
                           type="checkbox"
                           checked={selected.includes(f.id)}
                           onChange={(event) => {
-                            const checked = event.target.checked;
+                            const checked = event.currentTarget.checked;
                             setSelected((ids) =>
                               checked ? [...ids, f.id] : ids.filter((id) => id !== f.id),
                             );
