@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
-import {afterEach,expect,it,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
+import {afterEach, expect, it, vi} from 'vitest';
+import {act, cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import './i18n';
 import {ImageTags} from './ImageTags';
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
@@ -28,22 +28,154 @@ it('filters nested Boolean rules and confirms batch updates',async()=>{
  await waitFor(()=>expect(request).toHaveBeenCalledWith('/image-tags/batch','POST',{asset_ids:['two'],tag_id:'f',action:'add'}));
  expect(window.confirm).toHaveBeenCalled();
 });
-it('opens and closes the global search without a second modal covering it',async()=>{
- const {App}=await import('./main');
- vi.stubGlobal('EventSource',class{close(){}});
- vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
-  let data:unknown=[];
-  if(url==='/api/settings')data={instructions:'',comfyui_url:'',openai_model:null};
-  else if(url==='/api/projects')data=[{id:'p',name:'Hero'}];
-  else if(url==='/api/projects/p')data={id:'p',name:'Hero',instructions:'',cards:[],assets:[],runs:[]};
-  return {ok:true,json:async()=>data};
- }));
- render(<App/>);
- fireEvent.click(await screen.findByRole('button',{name:'Search all images'}));
- expect(screen.getAllByRole('dialog')).toHaveLength(1);
- fireEvent.click(screen.getByRole('button',{name:'Close image search'}));
- expect(screen.queryByRole('dialog')).toBeNull();
- vi.unstubAllGlobals();
+it('keeps the newest catalog and assets when an older load finishes later', async () => {
+  let releaseOld!: (value: unknown) => void;
+  const old = new Promise((resolve) => {
+    releaseOld = resolve;
+  });
+  let calls = 0;
+  const request = vi.fn(async (path: string) => {
+    if (path === '/image-tags')
+      return ++calls === 1 ? old : [{id: 'new', name: 'new tag', count: 1}];
+    return [{id: 'one', name: 'One', project_id: 'x', role: 'output', image_tag_ids: ['new']}];
+  });
+  const {rerender} = render(<ImageTags request={request} projectId="x" revision="old" />);
+  rerender(<ImageTags request={request} projectId="x" revision="new" />);
+  fireEvent.click(screen.getByText('Filter images', {selector: 'summary'}));
+  await screen.findByLabelText('new tag');
+  await act(async () => {
+    releaseOld([{id: 'old', name: 'old tag', count: 1}]);
+  });
+  expect(screen.getByLabelText('new tag')).toBeTruthy();
+  expect(screen.queryByLabelText('old tag')).toBeNull();
+});
+it('reports malformed tag entries without crashing image-tag search', async () => {
+  const request = vi.fn(async (path: string) =>
+    path === '/image-tags'
+      ? [{id: 'bad', name: null, count: 1}]
+      : [{id: 'one', name: 'Image', project_id: 'x', role: 'output', image_tag_ids: ['bad']}],
+  );
+  render(<ImageTags request={request} projectId="x" searchQuery="tag" searchFields="tag" />);
+  expect(await screen.findByRole('alert')).toBeTruthy();
+});
+it('filters nested Boolean rules and confirms batch updates', async () => {
+  const tags = [
+    {id: 'p', name: 'portrait', count: 1},
+    {id: 'f', name: 'favorite', count: 1},
+  ];
+  const assets = [
+    {id: 'one', name: 'One', project_id: 'x', role: 'output', image_tag_ids: ['p', 'f']},
+    {id: 'two', name: 'Two', project_id: 'x', role: 'output', image_tag_ids: ['p']},
+  ];
+  const request = vi.fn(async (path: string, method?: string) =>
+    path === '/image-tags'
+      ? tags
+      : path.startsWith('/image-tags/assets')
+        ? assets
+        : method === 'POST'
+          ? {}
+          : null,
+  );
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  render(<ImageTags request={request} projectId="x" />);
+  await screen.findByText('One');
+  fireEvent.click(screen.getByText('Filter images', {selector: 'summary'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Advanced'}));
+  fireEvent.click(screen.getByLabelText('Enable advanced search'));
+  const group = screen.getAllByRole('group', {name: 'Search rule'})[0];
+  fireEvent.change(within(group).getAllByLabelText('Tag')[0], {target: {value: 'p'}});
+  fireEvent.click(within(group).getByRole('button', {name: 'Add rule'}));
+  const groups = screen.getAllByRole('group', {name: 'Search rule'});
+  fireEvent.change(within(groups[2]).getByLabelText('Operation'), {target: {value: 'not'}});
+  const nested = screen.getAllByRole('group', {name: 'Search rule'}).at(-1)!;
+  fireEvent.change(within(nested).getByLabelText('Tag'), {target: {value: 'f'}});
+  fireEvent.click(
+    within(screen.getByRole('dialog', {name: 'Advanced'})).getByRole('button', {
+      name: 'Close dialog',
+    }),
+  );
+  expect(screen.queryByText('One')).toBeNull();
+  fireEvent.click(screen.getByLabelText('Two'));
+  const batch = screen.getByRole('group', {name: 'Tag selected images'});
+  fireEvent.change(within(batch).getByLabelText('Tag'), {target: {value: 'f'}});
+  fireEvent.click(within(batch).getByRole('button', {name: 'Add'}));
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith('/image-tags/batch', 'POST', {
+      asset_ids: ['two'],
+      tag_id: 'f',
+      action: 'add',
+    }),
+  );
+  expect(window.confirm).toHaveBeenCalled();
+});
+it('opens and closes tag management and restores focus', async () => {
+  const request = vi.fn(async () => []);
+  render(<ImageTags request={request} projectId="x" />);
+  const trigger = screen.getByRole('button', {name: 'Manage image tags'});
+  trigger.focus();
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole('dialog', {name: 'Manage image tags'});
+  expect(within(dialog).getByLabelText('New tag')).toBeTruthy();
+  fireEvent.keyDown(dialog, {key: 'Escape'});
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+});
+it('searches image tag names in tag and combined modes', async () => {
+  const request = vi.fn(async (path: string) =>
+    path === '/image-tags'
+      ? [{id: 'p', name: 'portrait', count: 1}]
+      : [
+          {id: 'one', name: 'Landscape', project_id: 'x', role: 'output', image_tag_ids: ['p']},
+          {id: 'two', name: 'Portrait', project_id: 'x', role: 'output', image_tag_ids: []},
+        ],
+  );
+  const gallery = (ids: Set<string>) => (
+    <div>
+      {Array.from(ids).map((id) => (
+        <span key={id}>{id}</span>
+      ))}
+    </div>
+  );
+  const {rerender} = render(
+    <ImageTags request={request} projectId="x" searchQuery="portrait" searchFields="tag">
+      {gallery}
+    </ImageTags>,
+  );
+  await screen.findByText('one');
+  expect(screen.queryByText('two')).toBeNull();
+  rerender(
+    <ImageTags request={request} projectId="x" searchQuery="portrait" searchFields="both">
+      {gallery}
+    </ImageTags>,
+  );
+  expect(screen.getByText('one')).toBeTruthy();
+  expect(screen.getByText('two')).toBeTruthy();
+});
+it('opens and closes the global search without a second modal covering it', async () => {
+  const {App} = await import('./main');
+  vi.stubGlobal(
+    'EventSource',
+    class {
+      close() {}
+    },
+  );
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      let data: unknown = [];
+      if (url === '/api/settings') data = {instructions: '', comfyui_url: '', openai_model: null};
+      else if (url === '/api/projects') data = [{id: 'p', name: 'Hero'}];
+      else if (url === '/api/projects/p')
+        data = {id: 'p', name: 'Hero', instructions: '', cards: [], assets: [], runs: []};
+      return {ok: true, json: async () => data};
+    }),
+  );
+  render(<App />);
+  fireEvent.click(await screen.findByRole('button', {name: 'Search all images'}));
+  expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', {name: 'Close image search'}));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  vi.unstubAllGlobals();
 });
 it('filters and selects the existing gallery cards without rendering a second grid', async () => {
   const request = vi.fn(async (path: string) =>
