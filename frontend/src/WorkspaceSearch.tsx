@@ -1,3 +1,4 @@
+import {LazyViewBoundary} from './LazyViewBoundary';
 import React, {useEffect, useId, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {Filter, Layers, Plus, Search, Tag, X} from './icons';
@@ -339,7 +340,14 @@ export function WorkspaceSearch({
           aria-label={t('workspace.search.filterTitle')}
         >
           <h2>{t('workspace.search.filterTitle')}</h2>
-          {filterContent}
+          <LazyViewBoundary
+            onDismiss={() => {
+              setFilterOpen(false);
+              filterButton.current?.focus();
+            }}
+          >
+            {filterContent}
+          </LazyViewBoundary>
         </div>
       )}
     </div>

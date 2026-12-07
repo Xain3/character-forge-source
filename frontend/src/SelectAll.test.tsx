@@ -93,7 +93,7 @@ describe('select all cards', () => {
     fireEvent.click(screen.getByRole('button', {name: 'Search all sections'}));
     await screen.findByRole('button', {name: 'Image mixed'});
     fireEvent.click(screen.getByRole('button', {name: 'Filter search results'}));
-    fireEvent.click(screen.getByLabelText('No other tags'));
+    fireEvent.click(await screen.findByLabelText('No other tags'));
     expect(screen.getByRole('button', {name: 'Card red'})).toBeTruthy();
     expect(screen.getByRole('button', {name: 'Image red'})).toBeTruthy();
     expect(screen.queryByRole('button', {name: 'Card mixed'})).toBeNull();
