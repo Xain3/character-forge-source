@@ -1,0 +1,3579 @@
+import {useEffect, useRef, useState} from 'react';
+import {formatNumber, formatList, interfaceError, InterfaceError} from './i18n';
+import {Trans, useTranslation} from 'react-i18next';
+import {
+  Flame,
+  Plus,
+  Play,
+  Settings,
+  Layers,
+  Image as ImageIcon,
+  X,
+  Upload,
+  WandSparkles,
+  Check,
+  Trash2,
+  RefreshCw,
+  CircleHelp,
+  Info,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Wrench,
+} from './icons';
+import {ModelManager} from './ModelManager';
+import {SizeControl, supportsSize} from './SizeControl';
+import {LayoutTemplates, SavedCards} from './CardLibraries';
+import {RunAllButton} from './RunAllButton';
+import {ImageViewer} from './ImageViewer';
+import {CardExportOptionsDialog, ImageExport} from './ImageExport';
+import {ProjectExport, ProjectExportDialog} from './ProjectExport';
+import {defaultExportOptions, downloadProjectExport, type ImageExportOptions} from './imageExport';
+import {SelectedCardActions} from './SelectedCardActions';
+import {CardOptions} from './CardOptions';
+import {SavedCardEditor, SavedIndicators} from './SavedCardEditor';
+import {CardModelInfo} from './CardModelInfo';
+import {CardAvailabilityNotice} from './CardAvailabilityNotice';
+import {cardContent, type SavedCopy} from './savedCards';
+import {LanguageSettings} from './LanguageSettings';
+import {ThemeSettings} from './ThemeSettings';
+import {ThemeModeButton} from './ThemeModeButton';
+import {
+  cardMainImage,
+  cardShowsLivePreview,
+  generationSeries,
+  generationVersions,
+} from './versions';
+import {GenerationControls, PromptPreview, VersionHistory} from './GenerationControls';
+import {assetGenerationRun, GenerationDetails} from './GenerationDetails';
+import {CharacterLibrary, type CharacterLibraryHandle} from './CharacterLibrary';
+import {FolderBrowser} from './FolderBrowser';
+import {AssetUsage, assetUsages} from './AssetUsage';
+import {ArchivedCards} from './ArchivedCards';
+import {
+  PrimitivePresets,
+  type PrimitivePreset,
+  type PrimitivePresetContent,
+} from './PrimitivePresets';
+import {PresetUpdate} from './PresetUpdate';
+import {DeveloperSamples} from './DeveloperSamples';
+import {DeveloperToolsDialog} from './DeveloperToolsDialog';
+import {retainCards, selectAllCards, selectCard, selectionState} from './cardSelection';
+import {
+  WorkspaceSearch,
+  WorkspaceSearchResult,
+  matchesName,
+  sectionKeys,
+  workspaceSections,
+  type WorkspaceSearchItem,
+  type WorkspaceSection,
+} from './WorkspaceSearch';
+import './icons.css';
+import './style.css';
+import './light-theme.css';
+import './home-sidebar.css';
+import './button-interactions.css';
+import './studio-settings.css';
+import './generation-cards.css';
+import './workspace-toolbar.css';
+
+import {api, file, configuredDeveloperMode} from './api';
+import diagnosticsI18n from './diagnosticsI18n';
+import {WorkflowEditor} from './WorkflowEditor';
+import {TokenEditor} from './TokenEditor';
+import {
+  presetKeys,
+  referenceKeys,
+  parameterTypeKeys,
+  parameterDescriptionKeys,
+  parameterEnumKeys,
+  statusKeys,
+  workflowRoleKeys,
+  catalogKey,
+} from './workspaceCatalog';
+import type {
+  Card,
+  StartupPage,
+  StudioSettings,
+  ModelInfo,
+  ProviderInfo,
+  ProjectSummary,
+  Asset,
+  Project,
+  Run,
+  Workflow,
+} from './workspaceTypes';
+
+const lastCharacterKey = 'character-forge:last-character';
+const startupPage = (settings: StudioSettings): StartupPage =>
+  settings.startup_page || (settings.open_character_on_startup === false ? 'home' : 'last_opened');
+export function App({developerMode: initialDeveloperMode = false}: {developerMode?: boolean} = {}) {
+  const {t} = useTranslation();
+  const [developerMode, setDeveloperMode] = useState(initialDeveloperMode);
+  const [showCharacterLibrary, setShowCharacterLibrary] = useState(false);
+  const [homeSidebarExpanded, setHomeSidebarExpanded] = useState(false);
+  const [libraryStatus, setLibraryStatus] = useState<'loading' | 'ready' | 'error'>('loading'),
+    [libraryError, setLibraryError] = useState<unknown>(null);
+  const [developerToolsOpen, setDeveloperToolsOpen] = useState(false);
+  const [developerToolsPending, setDeveloperToolsPending] = useState(false);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]),
+    [project, setProject] = useState<Project | null>(null),
+    [presets, setPresets] = useState<Record<string, string>>({}),
+    [workflows, setWorkflows] = useState<Workflow[]>([]);
+  const [customPresets, setCustomPresets] = useState<PrimitivePreset[]>([]);
+  const [presetCatalogReady, setPresetCatalogReady] = useState(false);
+  const [tab, setTabState] = useState('board'),
+    [modal, setModal] = useState<string | null>(null),
+    [error, setError] = useState<unknown>(''),
+    [notice, setNotice] = useState<unknown>(''),
+    [card, setCard] = useState<Card | null>(null),
+    [preset, setPreset] = useState('Pose'),
+    [selected, setSelected] = useState<string[]>([]),
+    [finishing, setFinishing] = useState<Asset | null>(null),
+    [providers, setProviders] = useState<ProviderInfo[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchAll, setSearchAll] = useState(false);
+  const [initialTemplateId, setInitialTemplateId] = useState<string | undefined>();
+  const [searchLibraries, setSearchLibraries] = useState<{
+    templates: {id: string; name: string; builtin: boolean; card_count: number}[];
+    saved: SavedCopy[];
+  }>({templates: [], saved: []});
+  const [searchLibraryStatus, setSearchLibraryStatus] = useState<'loading' | 'ready' | 'error'>(
+    'loading',
+  );
+  const searchProjectId = project?.id;
+  const hasSearchQuery = !!searchQuery.trim();
+  const [savedEditing, setSavedEditing] = useState<Card | null>(null);
+  const [librarySelection, setLibrarySelection] = useState<'character' | 'template' | null>(null);
+  const [templateSelection, setTemplateSelection] = useState<{
+    templateId: string;
+    revision: number;
+    ids: string[];
+  }>({templateId: '', revision: 1, ids: []});
+  const [includeLibraryConnections, setIncludeLibraryConnections] = useState(false);
+  const [layoutDirty, setLayoutDirty] = useState(false);
+  const layoutDirtyRef = useRef(false);
+  const [busy, setBusy] = useState(false),
+    [settings, setSettings] = useState<StudioSettings>({
+      instructions: '',
+      comfyui_url: '',
+      openai_model: null,
+      open_character_on_startup: true,
+    }),
+    [settingsDraft, setSettingsDraft] = useState<StudioSettings>({
+      instructions: '',
+      comfyui_url: '',
+      openai_model: null,
+      open_character_on_startup: true,
+    }),
+    [name, setName] = useState(''),
+    [params, setParams] = useState('{}');
+  const [cardExportEditor, setCardExportEditor] = useState<{
+    cardId: string | null;
+    title: string;
+    options: ImageExportOptions;
+    baseVersion?: string;
+  } | null>(null);
+  const [selectedExportEditor, setSelectedExportEditor] = useState<{
+    projectId: string;
+    ids: string[];
+    baseVersions: Record<string, string>;
+    restoreFocus: () => void;
+    options: ImageExportOptions;
+  } | null>(null);
+  const [selectedExport, setSelectedExport] = useState<{
+    projectId: string;
+    ids: string[];
+    restoreFocus: () => void;
+  } | null>(null);
+  const [viewing, setViewing] = useState<{
+    id: string;
+    title: string;
+    cardId: string;
+    projectId: string;
+    outputIds: string[];
+  } | null>(null);
+  const studioExportOptions = {
+    ...defaultExportOptions,
+    format: settings.default_export_format || 'original',
+  };
+  const cardExportOptions = {...studioExportOptions, ...card?.export_options};
+  const cardExportDimensions =
+    cardExportOptions.max_width === null
+      ? cardExportOptions.max_height === null
+        ? t('workspace.cardExportOriginalDimensions')
+        : t('workspace.cardExportMaxHeight', {height: formatNumber(cardExportOptions.max_height)})
+      : cardExportOptions.max_height === null
+        ? t('workspace.cardExportMaxWidth', {width: formatNumber(cardExportOptions.max_width)})
+        : t('workspace.cardExportMaxDimensions', {
+            width: formatNumber(cardExportOptions.max_width),
+            height: formatNumber(cardExportOptions.max_height),
+          });
+  const navigation = useRef(0),
+    activeProject = useRef<string | null>(null),
+    modeRequest = useRef(0),
+    projectListRequest = useRef(0),
+    libraryInitRequest = useRef(0),
+    openedTimestamps = useRef<Record<string, string>>({});
+  const characterLibraryRef = useRef<CharacterLibraryHandle>(null);
+  const presetDirty = useRef(false),
+    presetDraftBaseline = useRef(''),
+    duplicatePresetDraft = useRef(false),
+    presetCatalogRequest = useRef(0);
+  const instructionDraft = useRef<{id: string; value: string} | null>(null),
+    instructionRevision = useRef(0),
+    instructionSave = useRef<Promise<void> | null>(null),
+    characterRevision = useRef(0);
+  async function act(fn: () => Promise<unknown>) {
+    setError('');
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function clearRemembered(id: string) {
+    if (window.localStorage.getItem(lastCharacterKey) === id)
+      window.localStorage.removeItem(lastCharacterKey);
+  }
+  layoutDirtyRef.current = layoutDirty;
+  function leaveLayout() {
+    return !layoutDirtyRef.current || window.confirm(t('components.layouts.discardDraft'));
+  }
+  function setTab(next: string) {
+    if (next !== tab && tab === 'templates' && !leaveLayout()) return false;
+    if (next !== tab) {
+      setLibrarySelection(null);
+      setSelected([]);
+    }
+    setTabState(next);
+    setInitialTemplateId(undefined);
+    setSearchAll(false);
+    return true;
+  }
+  useEffect(() => {
+    if (!searchProjectId || !searchAll || !hasSearchQuery) return;
+    let active = true;
+    setSearchLibraryStatus('loading');
+    setSearchLibraries({templates: [], saved: []});
+    void Promise.all([api('/card-templates'), api('/saved-cards')])
+      .then(([templates, saved]) => {
+        if (active) {
+          setSearchLibraries({
+            templates,
+            saved: saved.map((item: {id: string; card: SavedCopy}) => ({
+              ...item.card,
+              id: item.id,
+            })),
+          });
+          setSearchLibraryStatus('ready');
+        }
+      })
+      .catch(() => {
+        if (active) setSearchLibraryStatus('error');
+      });
+    return () => {
+      active = false;
+    };
+  }, [searchProjectId, searchAll, hasSearchQuery]);
+  useEffect(() => {
+    if (!layoutDirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [layoutDirty]);
+  function goHome(confirmed = false) {
+    if (!confirmed && !leaveLayout()) return;
+    setShowCharacterLibrary(false);
+    navigation.current++;
+    activeProject.current = null;
+    instructionDraft.current = null;
+    instructionRevision.current++;
+    setProject(null);
+    setViewing(null);
+    setSelected([]);
+    setSearchQuery('');
+    setSearchAll(false);
+    setTabState('board');
+    setNotice('');
+  }
+  function mergeOpened(list: ProjectSummary[]) {
+    return list.map((item) => {
+      const openedAt = openedTimestamps.current[item.id];
+      return openedAt && openedAt > (item.last_opened_at || '')
+        ? {...item, last_opened_at: openedAt}
+        : item;
+    });
+  }
+  async function refreshOnce(id = project?.id): Promise<boolean> {
+    const version = navigation.current,
+      revision = instructionRevision.current,
+      characterVersion = characterRevision.current,
+      listRequest = ++projectListRequest.current;
+    const list: ProjectSummary[] = await api('/projects');
+    if (
+      listRequest !== projectListRequest.current ||
+      characterVersion !== characterRevision.current
+    )
+      return false;
+    setProjects(mergeOpened(list));
+    setLibraryStatus('ready');
+    setLibraryError(null);
+    const remembered = window.localStorage.getItem(lastCharacterKey);
+    if (remembered && !list.some((item) => item.id === remembered)) clearRemembered(remembered);
+    if (id && version === navigation.current && activeProject.current === id) {
+      if (!list.some((item) => item.id === id)) {
+        clearRemembered(id);
+        goHome();
+        return true;
+      }
+      try {
+        const updated: Project = await api('/projects/' + id);
+        if (listRequest !== projectListRequest.current) return false;
+        if (version === navigation.current && activeProject.current === id)
+          setProject((current) => ({
+            ...updated,
+            name:
+              characterVersion !== characterRevision.current && current?.id === id
+                ? current.name
+                : updated.name,
+            instructions:
+              instructionDraft.current?.id === id
+                ? instructionDraft.current.value
+                : revision !== instructionRevision.current && current?.id === id
+                  ? current.instructions
+                  : updated.instructions,
+          }));
+      } catch (error) {
+        const latest: ProjectSummary[] = await api('/projects');
+        if (
+          listRequest !== projectListRequest.current ||
+          characterVersion !== characterRevision.current
+        )
+          return false;
+        setProjects(mergeOpened(latest));
+        setLibraryStatus('ready');
+        setLibraryError(null);
+        if (
+          version === navigation.current &&
+          activeProject.current === id &&
+          !latest.some((item) => item.id === id)
+        ) {
+          clearRemembered(id);
+          goHome();
+          return true;
+        }
+        throw error;
+      }
+    }
+    return true;
+  }
+  async function refresh(id = project?.id): Promise<void> {
+    await refreshOnce(id);
+  }
+  async function openProject(id: string, confirmed = false) {
+    if (!confirmed && !leaveLayout()) return;
+    setShowCharacterLibrary(false);
+    const version = ++navigation.current;
+    activeProject.current = id;
+    instructionDraft.current = null;
+    instructionRevision.current++;
+    setViewing(null);
+    setSelected([]);
+    setTabState('board');
+    setSearchQuery('');
+    setSearchAll(false);
+    while (version === navigation.current && activeProject.current === id) {
+      if (await refreshOnce(id)) break;
+    }
+    if (version === navigation.current && activeProject.current === id) {
+      window.localStorage.setItem(lastCharacterKey, id);
+      const opened: ProjectSummary = await api('/projects/' + id + '/open', 'POST');
+      if (opened?.last_opened_at && opened.last_opened_at > (openedTimestamps.current[id] || ''))
+        openedTimestamps.current[id] = opened.last_opened_at;
+      if (version === navigation.current) {
+        setProjects((items) =>
+          items.map((item) =>
+            item.id === id
+              ? {
+                  ...item,
+                  last_opened_at:
+                    (item.last_opened_at || '') > (opened.last_opened_at || '')
+                      ? item.last_opened_at
+                      : opened.last_opened_at,
+                }
+              : item,
+          ),
+        );
+      }
+    }
+  }
+  function saveInstructions(current: Project) {
+    const draft = instructionDraft.current;
+    if (!draft || draft.id !== current.id) return;
+    const value = draft.value,
+      revision = instructionRevision.current,
+      previous = instructionSave.current;
+    const save = (async () => {
+      if (previous) await previous.catch(() => {});
+      await api('/projects/' + current.id + '/instructions', 'PATCH', {instructions: value});
+      if (instructionDraft.current?.id === current.id && instructionRevision.current === revision) {
+        instructionDraft.current = null;
+        instructionRevision.current++;
+      }
+    })();
+    instructionSave.current = save;
+    void act(async () => {
+      try {
+        await save;
+      } finally {
+        if (instructionSave.current === save) instructionSave.current = null;
+      }
+    });
+    return save;
+  }
+  async function saveBeforeNavigation() {
+    while (instructionSave.current || (project && instructionDraft.current?.id === project.id)) {
+      if (instructionSave.current) await instructionSave.current;
+      else if (project) await saveInstructions(project);
+    }
+  }
+  async function refreshDeveloperMode() {
+    const request = ++modeRequest.current;
+    try {
+      const mode = configuredDeveloperMode(await api('/frontend-config'));
+      if (request === modeRequest.current) setDeveloperMode(mode);
+    } catch (error) {
+      if (request === modeRequest.current) console.error(diagnosticsI18n.t('configFailed'), error);
+    }
+  }
+  async function initializeLibrary(restoreStartup: boolean) {
+    const initRequest = ++libraryInitRequest.current,
+      version = navigation.current;
+    let loaded = false;
+    setLibraryStatus('loading');
+    setLibraryError(null);
+    try {
+      setPresets(await api('/presets'));
+      setWorkflows(await api('/workflows'));
+      const config: StudioSettings = await api('/settings');
+      setSettings(config);
+      setProviders(await api('/providers'));
+      const characterVersion = characterRevision.current,
+        listRequest = ++projectListRequest.current;
+      const p: ProjectSummary[] = await api('/projects');
+      if (initRequest !== libraryInitRequest.current) return;
+      if (
+        listRequest !== projectListRequest.current ||
+        characterVersion !== characterRevision.current
+      ) {
+        if (await refreshOnce(activeProject.current || undefined)) loaded = true;
+        return;
+      }
+      setProjects(mergeOpened(p));
+      setLibraryStatus('ready');
+      setLibraryError(null);
+      loaded = true;
+      const lastId = window.localStorage.getItem(lastCharacterKey);
+      if (lastId && !p.some((item) => item.id === lastId)) clearRemembered(lastId);
+      const page = startupPage(config);
+      if (restoreStartup && p.length && page !== 'home' && version === navigation.current) {
+        const target =
+          page === 'last_edited'
+            ? p.reduce((latest, item) =>
+                (item.last_edited_at || item.created || '') >
+                (latest.last_edited_at || latest.created || '')
+                  ? item
+                  : latest,
+              )
+            : p.find((p) => p.id === lastId) || p[0];
+        await openProject(target.id);
+      }
+    } catch (error) {
+      if (initRequest !== libraryInitRequest.current) return;
+      if (loaded) setError(error);
+      else {
+        setLibraryError(error);
+        setLibraryStatus('error');
+        setError(error);
+      }
+    }
+  }
+  useEffect(() => {
+    void act(() => initializeLibrary(true));
+  }, []);
+  async function refreshPrimitivePresets() {
+    const request = ++presetCatalogRequest.current;
+    try {
+      const items: unknown = await api('/primitive-presets?include_archived=true');
+      if (request !== presetCatalogRequest.current) return;
+      if (Array.isArray(items)) {
+        setCustomPresets(items);
+        const builtins: PrimitivePreset[] = items.filter((item: PrimitivePreset) => item.builtin);
+        if (builtins.length)
+          setPresets(
+            Object.fromEntries(
+              builtins
+                .filter((item) => !item.archived)
+                .map((item) => [item.id.slice(8), item.preset.prompt]),
+            ),
+          );
+      } else setCustomPresets([]);
+      setPresetCatalogReady(true);
+    } catch (error) {
+      if (request !== presetCatalogRequest.current) return;
+      setPresetCatalogReady(false);
+      throw error;
+    }
+  }
+  useEffect(() => {
+    void refreshPrimitivePresets().catch(setError);
+  }, []);
+  useEffect(() => {
+    const check = () => {
+      void refresh(activeProject.current || undefined).catch((error) =>
+        console.error(diagnosticsI18n.t('projectRefreshFailed'), error),
+      );
+    };
+    const focus = () => {
+      check();
+      void refreshDeveloperMode();
+      void refreshPrimitivePresets().catch(setError);
+    };
+    window.addEventListener('focus', focus);
+    window.addEventListener('storage', check);
+    return () => {
+      window.removeEventListener('focus', focus);
+      window.removeEventListener('storage', check);
+      modeRequest.current++;
+    };
+  }, []);
+  useEffect(() => {
+    if (!project) return;
+    const es = new EventSource('/api/events/' + project.id);
+    es.onopen = () => {
+      if (activeProject.current === project.id) void refreshDeveloperMode();
+    };
+    es.onmessage = () => {
+      if (activeProject.current === project.id)
+        void refresh(project.id).catch((error) =>
+          console.error(diagnosticsI18n.t('projectRefreshFailed'), error),
+        );
+    };
+    return () => es.close();
+  }, [project?.id]);
+  useEffect(() => {
+    if (project)
+      setSelected((ids) =>
+        retainCards(
+          ids,
+          project.cards.map((card) => card.id),
+        ),
+      );
+  }, [project]);
+  useEffect(() => {
+    setSelectedExport((current) => (current && current.projectId !== project?.id ? null : current));
+  }, [project?.id]);
+  useEffect(() => {
+    setSelectedExportEditor((current) =>
+      current && current.projectId !== project?.id ? null : current,
+    );
+  }, [project?.id]);
+  useEffect(() => {
+    setLibrarySelection(null);
+    setTemplateSelection({templateId: '', revision: 1, ids: []});
+  }, [project?.id]);
+  function presetValues(key: string) {
+    const matched = key.startsWith('custom:')
+      ? customPresets.find((item) => !item.builtin && item.id === key.slice(7))
+      : customPresets.find((item) => item.builtin && item.id === 'builtin:' + key);
+    const content: PrimitivePresetContent = matched?.preset || {
+      title: key,
+      prompt: presets[key] || '',
+    };
+    const provider = content.provider || (content.workflow_id ? 'comfyui' : 'openai'),
+      model_override = content.model_override || null,
+      workflow_id = content.workflow_id || null;
+    const defaults =
+      provider === 'openai'
+        ? openaiParameterDefaults(model_override || settings.openai_model || defaultModel)
+        : {};
+    return {
+      title: content.title,
+      prompt: content.prompt,
+      provider,
+      model_override,
+      workflow_id,
+      parameters: {...defaults, ...(content.parameters || {})},
+      tags: content.tags || [],
+      export_options: content.export_options
+        ? {...defaultExportOptions, ...content.export_options}
+        : null,
+      preset_source: matched
+        ? {preset_id: matched.id, revision: matched.revision}
+        : Object.hasOwn(presets, key)
+          ? {preset_id: 'builtin:' + key, revision: 1}
+          : null,
+    };
+  }
+  function presetSnapshot(value: Card, parameters: string) {
+    let parsed: unknown = parameters;
+    try {
+      parsed = JSON.parse(parameters);
+    } catch {}
+    return JSON.stringify({
+      title: value.title,
+      prompt: value.prompt,
+      provider: value.provider,
+      model_override: value.model_override || null,
+      workflow_id: value.workflow_id || null,
+      parameters: parsed,
+      tags: value.tags || [],
+      export_options: value.export_options || null,
+    });
+  }
+  function newCard() {
+    const available = preset.startsWith('custom:')
+      ? customPresets.some(
+          (item) => !item.builtin && !item.archived && 'custom:' + item.id === preset,
+        )
+      : Object.hasOwn(presets, preset);
+    const firstCustom = customPresets.find((item) => !item.builtin && !item.archived);
+    const key = available
+      ? preset
+      : Object.keys(presets)[0] || (firstCustom ? 'custom:' + firstCustom.id : '');
+    const values = presetValues(key);
+    const next: Card = {id: '', parent_id: null, ...values};
+    const parameters = JSON.stringify(values.parameters, null, 2);
+    setPreset(key);
+    setCard(next);
+    setParams(parameters);
+    duplicatePresetDraft.current = false;
+    presetDraftBaseline.current = presetSnapshot(next, parameters);
+    setModal('card');
+  }
+  function duplicateCard(source: Card) {
+    const {
+      id,
+      created,
+      cleared_output_ids,
+      main_image_id,
+      provenance,
+      saved_source,
+      saved_status,
+      edit_version,
+      ...content
+    } = source;
+    const next: Card = {...content, id: ''};
+    const parameters = JSON.stringify(next.parameters, null, 2);
+    setPreset('original:' + id);
+    setCard(next);
+    setParams(parameters);
+    duplicatePresetDraft.current = true;
+    presetDraftBaseline.current = presetSnapshot(next, parameters);
+    setModal('card');
+  }
+  function changeStartingPreset(key: string) {
+    if (!card) return;
+    const values = presetValues(key);
+    const next = {...card, ...values};
+    const parameters = JSON.stringify(values.parameters, null, 2);
+    const preview =
+      values.prompt +
+      '\n\n' +
+      JSON.stringify(
+        {
+          provider: values.provider,
+          model: values.model_override,
+          workflow: values.workflow_id,
+          parameters: values.parameters,
+          tags: values.tags,
+          export_options: values.export_options,
+        },
+        null,
+        2,
+      );
+    if (
+      (duplicatePresetDraft.current ||
+        presetSnapshot(card, params) !== presetDraftBaseline.current) &&
+      !window.confirm(t('workspace.replacePresetDraft', {title: values.title, prompt: preview}))
+    )
+      return;
+    setPreset(key);
+    setCard(next);
+    setParams(parameters);
+    duplicatePresetDraft.current = false;
+    presetDraftBaseline.current = presetSnapshot(next, parameters);
+  }
+  function editCard(c: Card) {
+    const {
+      cleared_output_ids,
+      main_image_id,
+      provenance,
+      saved_source,
+      saved_status,
+      edit_version,
+      ...editable
+    } = c;
+    setCard({...editable, edit_version});
+    setParams(JSON.stringify(c.parameters, null, 2));
+    setModal('card');
+  }
+  function openCardExportOptions(target: Card) {
+    setCardExportEditor({
+      cardId: target.id || null,
+      title: target.title,
+      baseVersion: target.edit_version,
+      options: {...studioExportOptions, ...target.export_options},
+    });
+  }
+  function editCardExportOptions(cardId: string) {
+    const target = project?.cards.find((item) => item.id === cardId);
+    if (target) openCardExportOptions(target);
+  }
+  async function saveCardExportOptions(options: ImageExportOptions) {
+    if (!cardExportEditor) return;
+    const {cardId, baseVersion} = cardExportEditor;
+    if (cardId) {
+      const saved: Card = await api('/cards/' + cardId + '/export-options', 'PUT', {
+        ...options,
+        ...(baseVersion ? {base_version: baseVersion} : {}),
+      });
+      const savedOptions = saved.export_options || options;
+      setProject((current) =>
+        current && current.id === project?.id
+          ? {
+              ...current,
+              cards: current.cards.map((item) =>
+                item.id === cardId
+                  ? {
+                      ...item,
+                      export_options: savedOptions,
+                      edit_version: saved.edit_version ?? item.edit_version,
+                      saved_status: saved.saved_status ?? item.saved_status,
+                    }
+                  : item,
+              ),
+            }
+          : current,
+      );
+      setCard((current) =>
+        current?.id === cardId && current.edit_version === baseVersion
+          ? {
+              ...current,
+              export_options: savedOptions,
+              edit_version: saved.edit_version ?? current.edit_version,
+            }
+          : current,
+      );
+      await refresh();
+    } else setCard((current) => (current ? {...current, export_options: options} : current));
+    setCardExportEditor(null);
+  }
+  function selectedBatchExportOptions() {
+    const selectedCards = project?.cards.filter((item) => selected.includes(item.id)) || [];
+    const options = selectedCards[0]?.export_options;
+    return {...studioExportOptions, ...options};
+  }
+  async function applySelectedExportOptions(
+    exportOptions: ImageExportOptions | null,
+    ids = selected,
+    baseVersions?: Record<string, string>,
+  ) {
+    if (!project) return;
+    setBusy(true);
+    try {
+      await api('/projects/' + project.id + '/cards/batch-export-options', 'POST', {
+        card_ids: ids,
+        export_options: exportOptions,
+        ...(baseVersions ? {base_versions: baseVersions} : {}),
+      });
+      await refresh(project.id);
+      setNotice(
+        new InterfaceError(
+          exportOptions
+            ? 'workspace.selectedExportOptionsSaved'
+            : 'workspace.selectedExportOptionsReset',
+        ),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function downloadSelectedCards() {
+    if (!project) return;
+    setNotice('');
+    const selectedSet = new Set(selected);
+    const selectedCards = project.cards.filter((item) => selectedSet.has(item.id));
+    if (!selectedCards.length) return;
+    const cardOptions = Object.fromEntries(
+      selectedCards.map((item) => [item.id, {...studioExportOptions, ...item.export_options}]),
+    );
+    const excludedCardIds = project.cards
+      .filter((item) => !selectedSet.has(item.id))
+      .map((item) => item.id);
+    const runById = new Map(project.runs.map((run) => [run.id, run]));
+    const assetById = new Map(project.assets.map((asset) => [asset.id, asset]));
+    const skippedCards: string[] = [];
+    const includedAssetIds = selectedCards.flatMap((item) => {
+      const recent = project.runs
+        .slice()
+        .reverse()
+        .find((run) => run.card_id === item.id);
+      const id = cardShowsLivePreview(item, recent)
+        ? undefined
+        : cardMainImage(item, project.runs, project.assets);
+      const asset = id ? assetById.get(id) : undefined;
+      const run = asset?.run_id ? runById.get(asset.run_id) : undefined;
+      if (
+        id &&
+        asset &&
+        run &&
+        run.card_id === item.id &&
+        ['output', 'finished'].includes(asset.role)
+      )
+        return [id];
+      skippedCards.push(item.title);
+      return [];
+    });
+    if (!includedAssetIds.length) throw new InterfaceError('workspace.selectedExportNoImages');
+    await downloadProjectExport(
+      project.id,
+      cardOptions,
+      new AbortController().signal,
+      excludedCardIds,
+      includedAssetIds,
+      false,
+    );
+    if (skippedCards.length)
+      setNotice(
+        new InterfaceError('workspace.selectedExportSkipped', {titles: formatList(skippedCards)}),
+      );
+  }
+  async function upload(role: string, f: File) {
+    if (!project) return;
+    const body = new FormData();
+    body.append('file', f);
+    body.append('role', role);
+    await api('/projects/' + project.id + '/assets', 'POST', body);
+    await refresh();
+  }
+  async function run(ids: string[], pipeline = false, missingOnly = false) {
+    if (!project) return;
+    const runs: Run[] = await api('/projects/' + project.id + '/runs', 'POST', {
+      card_ids: ids,
+      pipeline,
+      missing_only: missingOnly,
+    });
+    setNotice(
+      new InterfaceError(
+        runs.length ? 'workspace.generationQueued' : 'workspace.allCardsHaveImages',
+      ),
+    );
+    await refresh();
+  }
+  async function cardAction(path: string, body: unknown, message: string) {
+    if (!project) return;
+    setBusy(true);
+    try {
+      await api(path, 'POST', body);
+      await refresh(project.id);
+      if (activeProject.current === project.id) setNotice(new InterfaceError(message));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const outputs = project?.assets.filter((a) => ['output', 'finished'].includes(a.role)) || [];
+  const versions = generationVersions(project?.assets || [], project?.runs || []);
+  const series = generationSeries(project?.runs || []);
+  const inputUsages = assetUsages(project?.cards || [], project?.runs || [], 'input');
+  const resultUsages = assetUsages(project?.cards || [], project?.runs || [], 'result');
+  const openaiProvider = providers.find((p) => p.id === 'openai');
+  const defaultModel =
+    providers.find((p) => p.id === 'openai')?.default_model || 'gpt-image-2.6-sunburst';
+  const catalogModels = openaiProvider?.models || [];
+  const customModelIds = [settings.openai_model, card?.model_override?.trim()].filter(
+    (id): id is string =>
+      id !== null &&
+      id !== undefined &&
+      id !== '' &&
+      !catalogModels.some((model) => model.id === id),
+  );
+  const configuredModels: ModelInfo[] = customModelIds
+    .filter((id) => !openaiProvider?.models?.some((model) => model.id === id))
+    .map((id) => ({
+      id,
+      label: id,
+      catalogued: false,
+      capabilities: {},
+      parameters: openaiProvider?.custom_model_parameters || {},
+    }));
+  const models = Array.from(
+    new Map([...catalogModels, ...configuredModels].map((model) => [model.id, model])).values(),
+  );
+  const activeModels = models.filter((model) => model.active !== false);
+  const savedCardSettings = {
+    models,
+    defaultModel: settings.openai_model || defaultModel,
+    workflows,
+    customParameters: openaiProvider?.custom_model_parameters,
+    exportDefaults: studioExportOptions,
+    modelsLoaded: !!openaiProvider,
+    openaiConfigured: openaiProvider?.configured,
+  };
+  const defaultModelInfo = models.find((model) => model.id === defaultModel);
+  const selectedModel = models.find(
+    (model) => model.id === (card?.model_override?.trim() || settings.openai_model || defaultModel),
+  );
+  const modelDefaultBackend =
+    selectedModel && openaiProvider ? 'openai' : card?.provider || 'openai';
+  const modelDefaultBackendName =
+    providers.find((provider) => provider.id === modelDefaultBackend)?.name ||
+    t('workspace.openaiImages');
+  const selectedWorkflow = providers
+    .find((p) => p.id === 'comfyui')
+    ?.workflows?.find((workflow) => workflow.id === card?.workflow_id);
+  function presetLabel(value: string) {
+    const key = catalogKey(presetKeys, value);
+    return key ? t(key) : value;
+  }
+  function parameterEnumLabel(parameter: string, value: unknown) {
+    const label = String(value);
+    const values = Object.prototype.hasOwnProperty.call(parameterEnumKeys, parameter)
+      ? parameterEnumKeys[parameter]
+      : undefined;
+    const key = values ? catalogKey(values, label) : undefined;
+    return key ? t(key) : label;
+  }
+  function parameterDescription(value: string) {
+    const key = catalogKey(parameterDescriptionKeys, value);
+    return key ? t(key) : value;
+  }
+  function statusLabel(value: string) {
+    const key = catalogKey(statusKeys, value);
+    return key ? t(key) : value;
+  }
+  function workflowRoleLabel(value: string) {
+    const key = catalogKey(workflowRoleKeys, value);
+    return key ? t(key) : value;
+  }
+  function openaiParameterDefaults(modelId: string) {
+    const schema =
+      models.find((model) => model.id === modelId)?.parameters ||
+      openaiProvider?.custom_model_parameters ||
+      {};
+    return Object.fromEntries(
+      Object.entries(schema)
+        .filter(([, definition]) => definition.default !== undefined)
+        .map(([key, definition]) => [key, definition.default]),
+    );
+  }
+  function setCardProvider(provider: string) {
+    if (!card) return;
+    const modelId = card.model_override?.trim() || settings.openai_model || defaultModel;
+    const parameters = provider === 'comfyui' ? {} : openaiParameterDefaults(modelId);
+    setCard({...card, provider, parameters});
+    setParams(JSON.stringify(parameters, null, 2));
+  }
+  const cardParameterValues = (() => {
+    try {
+      const parsed: unknown = JSON.parse(params);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : card?.parameters || {};
+    } catch {
+      return card?.parameters || {};
+    }
+  })();
+  const sizeDefinition = card?.provider === 'openai' ? selectedModel?.parameters.size : undefined;
+  const friendlySize =
+    supportsSize(sizeDefinition) &&
+    (!sizeDefinition?.requires ||
+      sizeDefinition.requires.values.includes(
+        cardParameterValues[sizeDefinition.requires.parameter],
+      ));
+  const otherOverrides =
+    card?.provider === 'openai'
+      ? Object.entries(selectedModel?.parameters || {})
+          .filter(
+            ([name, definition]) =>
+              (name !== 'size' || !friendlySize) &&
+              Object.prototype.hasOwnProperty.call(cardParameterValues, name) &&
+              cardParameterValues[name] !== definition.default,
+          )
+          .map(([name]) => `${name}: ${parameterEnumLabel(name, cardParameterValues[name])}`)
+      : [];
+  const advancedOverrides: string[] = [];
+  if (card && card.provider !== modelDefaultBackend)
+    advancedOverrides.push(
+      t('workspace.overrideBackend', {
+        value: providers.find((provider) => provider.id === card.provider)?.name || card.provider,
+      }),
+    );
+  if (card?.provider === 'openai' && card.model_override?.trim())
+    advancedOverrides.push(
+      t('workspace.overrideModel', {
+        value: selectedModel?.alias || selectedModel?.label || card.model_override,
+      }),
+    );
+  if (card?.provider === 'comfyui' && card.workflow_id)
+    advancedOverrides.push(
+      t('workspace.overrideWorkflow', {
+        value:
+          selectedWorkflow?.label ||
+          workflows.find((workflow) => workflow.id === card.workflow_id)?.name ||
+          card.workflow_id,
+      }),
+    );
+  try {
+    const parsed: unknown = JSON.parse(params);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
+    for (const [name, value] of Object.entries(parsed))
+      if (
+        card &&
+        (card.provider !== 'openai' ||
+          !Object.prototype.hasOwnProperty.call(selectedModel?.parameters || {}, name))
+      )
+        advancedOverrides.push(
+          `${name}: ${typeof value === 'string' ? value : JSON.stringify(value)}`,
+        );
+  } catch {
+    if (modal === 'card') advancedOverrides.push(t('workspace.overrideInvalidJson'));
+  }
+  function overrideBadge(items: string[]) {
+    const description = items.join('\n');
+    return (
+      items.length > 0 && (
+        <span
+          role="img"
+          className="settings-override-badge"
+          tabIndex={0}
+          title={description}
+          aria-label={t('workspace.overrideDetails', {details: description})}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') e.preventDefault();
+            e.stopPropagation();
+          }}
+        >
+          {t('workspace.overrides', {count: items.length})}
+        </span>
+      )
+    );
+  }
+  function updateCardParameter(name: string, value: unknown) {
+    if (!card) return;
+    let parameters: Record<string, unknown>;
+    try {
+      const parsed: unknown = JSON.parse(params);
+      parameters =
+        parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+          ? {...(parsed as Record<string, unknown>)}
+          : {...card.parameters};
+    } catch {
+      parameters = {...card.parameters};
+    }
+    if (value === undefined) delete parameters[name];
+    else parameters[name] = value;
+    setCard({...card, parameters});
+    setParams(JSON.stringify(parameters, null, 2));
+  }
+  function openSettings() {
+    setSettingsDraft({...settings});
+    setModal('settings');
+  }
+  async function characterAction(
+    action: 'rename' | 'duplicate' | 'createFrom' | 'delete',
+    character: ProjectSummary,
+    newName: string,
+  ) {
+    const leaves =
+      action === 'duplicate' ||
+      action === 'createFrom' ||
+      (action === 'delete' && activeProject.current === character.id);
+    if (leaves && !leaveLayout()) return;
+    await saveBeforeNavigation();
+    if (action === 'rename') {
+      const renamed: ProjectSummary | undefined = await api(
+        '/projects/' + character.id + '/name',
+        'PATCH',
+        {name: newName},
+      );
+      characterRevision.current++;
+      setProjects((items) =>
+        items.map((item) =>
+          item.id === character.id
+            ? {
+                ...item,
+                name: newName,
+                ...(renamed?.last_edited_at ? {last_edited_at: renamed.last_edited_at} : {}),
+              }
+            : item,
+        ),
+      );
+      setProject((current) =>
+        current?.id === character.id ? {...current, name: newName} : current,
+      );
+    } else if (action === 'delete') {
+      await api('/projects/' + character.id, 'DELETE');
+      characterRevision.current++;
+      clearRemembered(character.id);
+      if (activeProject.current === character.id) goHome(true);
+      await refresh(activeProject.current || undefined);
+    } else {
+      const copy: ProjectSummary = await api('/projects/' + character.id + '/duplicate', 'POST', {
+        name: newName,
+        include_references: action === 'duplicate',
+      });
+      await openProject(copy.id, true);
+    }
+  }
+  const viewingCard = project?.cards.find((card) => card.id === viewing?.cardId);
+  const visibleCards = project?.cards.filter((item) => matchesName(item.title, searchQuery)) || [];
+  const cardIds = visibleCards.map((card) => card.id);
+  const archivedCards = (project?.archived_cards || []).filter((item) =>
+    matchesName(item.title, searchQuery),
+  );
+  const allCardsSelected = selectionState(cardIds, selected).all;
+  const searchResults: Record<WorkspaceSection, WorkspaceSearchItem[]> =
+    searchAll && hasSearchQuery
+      ? {
+          board: (project?.cards || []).map((item) => {
+            const imageId = cardMainImage(item, project?.runs || [], project?.assets || []);
+            return {
+              id: item.id,
+              name: item.title,
+              preview: {
+                description: item.prompt,
+                metadata: item.provider,
+                imageUrl: imageId ? file(imageId) : undefined,
+              },
+            };
+          }),
+          templates: searchLibraries.templates.map((item) => ({
+            id: item.id,
+            name: item.builtin && item.id === 'basic' ? t('components.layouts.basic') : item.name,
+            preview: {
+              metadata: t('workspace.search.templateCardCount', {
+                count: item.card_count,
+                number: formatNumber(item.card_count),
+              }),
+            },
+            loadPreview: async () => {
+              const detail: {cards?: {title?: string; prompt?: string}[]} = await api(
+                '/card-templates/' + encodeURIComponent(item.id),
+              );
+              const cards = Array.isArray(detail?.cards) ? detail.cards : [];
+              const firstCard = cards[0];
+              return {
+                metadata: t('workspace.search.templateCardCount', {
+                  count: cards.length,
+                  number: formatNumber(cards.length),
+                }),
+                description: firstCard
+                  ? [firstCard.title, firstCard.prompt].filter(Boolean).join(': ')
+                  : t('workspace.search.emptyTemplate'),
+              };
+            },
+          })),
+          'saved-cards': searchLibraries.saved.map((item) => ({
+            id: item.id,
+            name: item.title,
+            preview: {description: item.prompt, metadata: item.provider},
+          })),
+          gallery: (project?.assets || [])
+            .filter((item) => ['output', 'finished', 'source'].includes(item.role))
+            .map((item) => ({
+              id: item.id,
+              name: item.name,
+              preview: {imageUrl: file(item.id), metadata: item.role},
+            })),
+          history: (project?.runs || []).map((item) => {
+            const imageId = item.selected || item.outputs[0];
+            return {
+              id: item.id,
+              name: item.title,
+              preview: {
+                description: item.message,
+                metadata: statusLabel(item.status),
+                imageUrl:
+                  imageId && project?.assets.some((asset) => asset.id === imageId)
+                    ? file(imageId)
+                    : undefined,
+              },
+            };
+          }),
+        }
+      : {board: [], templates: [], 'saved-cards': [], gallery: [], history: []};
+  return (
+    <div className="app">
+      <header className={developerMode ? 'developer-active' : undefined}>
+        <a
+          className="brand"
+          href="/"
+          aria-label={t('workspace.homeAria')}
+          onClick={(e) => {
+            if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && e.button === 0) {
+              e.preventDefault();
+              if (!instructionDraft.current && !instructionSave.current) goHome();
+              else
+                void act(async () => {
+                  await saveBeforeNavigation();
+                  goHome();
+                });
+            }
+          }}
+        >
+          <span className="logo">
+            <Flame size={25} />
+          </span>
+          <span>
+            {t('workspace.brandCharacter')}
+            <span className="brand-light">{t('workspace.brandForge')}</span>
+            <small>{t('workspace.brandTagline')}</small>
+          </span>
+        </a>
+        <div className="header-right">
+          {developerMode && (
+            <div className="developer-menu">
+              <span className="mode-indicator">{t('workspace.developerMode')}</span>
+              <button
+                type="button"
+                className="icon developer-tools-trigger"
+                aria-label={t('workspace.developerTools.open')}
+                title={t('workspace.developerTools.open')}
+                onClick={() => setDeveloperToolsOpen(true)}
+              >
+                <Wrench size={17} />
+              </button>
+            </div>
+          )}
+          <select
+            className="model-shortcut"
+            aria-label={t('workspace.defaultOpenaiModel')}
+            value={settings.openai_model || ''}
+            disabled={busy}
+            onChange={(e) => {
+              const openai_model = e.target.value || null;
+              void act(async () => {
+                const saved: StudioSettings = await api('/settings', 'PUT', {
+                  ...settings,
+                  openai_model,
+                });
+                setSettings(saved);
+              });
+            }}
+          >
+            <option value="">
+              {t('workspace.openaiDefault', {
+                model: defaultModelInfo?.alias || defaultModelInfo?.label || defaultModel,
+              })}
+            </option>
+            {activeModels.map((model) => (
+              <option key={model.id} value={model.id}>
+                {t('workspace.openaiModel', {model: model.alias || model.label})}
+              </option>
+            ))}
+          </select>
+          <ThemeModeButton onError={() => setError(new InterfaceError('themeSettings.failed'))} />
+          <button
+            className="icon"
+            aria-label={t('workspace.settings')}
+            onClick={() => openSettings()}
+          >
+            <Settings size={20} />
+          </button>
+        </div>
+      </header>
+      <div className="shell">
+        <aside>
+          <div className="side-head">
+            <span className="side-head-title">{t('workspace.characterLibrary')}</span>
+            <div className="side-head-actions">
+              <button
+                type="button"
+                className="icon"
+                aria-label={t('workspace.newCharacter')}
+                onClick={() => {
+                  setName('');
+                  setModal('project');
+                }}
+              >
+                <Plus size={18} />
+              </button>
+              {!project && (
+                <button
+                  type="button"
+                  className="icon sidebar-toggle"
+                  aria-label={t(
+                    homeSidebarExpanded ? 'workspace.collapseSidebar' : 'workspace.expandSidebar',
+                  )}
+                  aria-expanded={homeSidebarExpanded}
+                  onClick={() => setHomeSidebarExpanded((expanded) => !expanded)}
+                >
+                  {homeSidebarExpanded ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
+                </button>
+              )}
+            </div>
+          </div>
+          <CharacterLibrary
+            ref={characterLibraryRef}
+            showTrash={false}
+            homeSidebarExpanded={homeSidebarExpanded}
+            onSidebarExpandedChange={setHomeSidebarExpanded}
+            onViewAll={() =>
+              void act(async () => {
+                if (!leaveLayout()) return;
+                await saveBeforeNavigation();
+                goHome(true);
+                setShowCharacterLibrary(true);
+              })
+            }
+            characters={[...projects]
+              .filter((item) => item.last_opened_at)
+              .sort(
+                (a, b) =>
+                  (b.last_opened_at || '').localeCompare(a.last_opened_at || '') ||
+                  a.name.localeCompare(b.name) ||
+                  a.id.localeCompare(b.id),
+              )
+              .slice(0, 5)}
+            activeId={project?.id}
+            busy={busy}
+            onOpen={(id) =>
+              void act(async () => {
+                await saveBeforeNavigation();
+                await openProject(id);
+              })
+            }
+            onAction={characterAction}
+            loadTrash={() => api('/projects/trash')}
+            onRestore={async (id) => {
+              await api('/projects/' + id + '/restore', 'POST');
+              clearRemembered(id);
+              await refresh(activeProject.current || undefined);
+            }}
+          />
+          {project && (
+            <>
+              <div className="side-head refs-heading">
+                {t('workspace.referenceImages')}{' '}
+                <span>
+                  {t('workspace.referenceLimit', {
+                    count: project.assets.filter((a) =>
+                      ['source', 'character', 'style'].includes(a.role),
+                    ).length,
+                    number: formatNumber(
+                      project.assets.filter((a) =>
+                        ['source', 'character', 'style'].includes(a.role),
+                      ).length,
+                    ),
+                    limit: formatNumber(5),
+                  })}
+                </span>
+              </div>
+              {(['source', 'character', 'style'] as const).map((role) => {
+                const images = project.assets.filter((a) => a.role === role);
+                const title = t(referenceKeys[role].title);
+                const help = t(referenceKeys[role].help);
+                const action = t(referenceKeys[role].action);
+                return (
+                  <section className="reference-group" key={role}>
+                    <div className="ref-label">
+                      <div className="ref-title">
+                        {title}
+                        <button
+                          type="button"
+                          className="ref-info"
+                          aria-label={t('workspace.referenceHelp', {title, help})}
+                          title={help}
+                        >
+                          <Info size={14} />
+                        </button>
+                      </div>
+                      <span>
+                        {role === 'character'
+                          ? t('workspace.upToReferences', {count: 3, number: formatNumber(3)})
+                          : t('workspace.optional')}
+                      </span>
+                    </div>
+                    <div className="reference-images">
+                      {images.map((a) => (
+                        <div className="ref-image" key={a.id}>
+                          <img src={file(a.id)} alt={a.name} />
+                          <button
+                            aria-label={t('workspace.removeAsset', {name: a.name})}
+                            onClick={() =>
+                              void act(async () => {
+                                await api('/assets/' + a.id + '/reference', 'DELETE');
+                                await refresh();
+                              })
+                            }
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+                      ))}
+                      {images.length < (role === 'character' ? 3 : 1) && (
+                        <label className="upload" title={action}>
+                          <Plus size={20} />
+                          <input
+                            aria-label={action}
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) void act(() => upload(role, f));
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                  </section>
+                );
+              })}
+              <div className="shared">
+                <label>
+                  {t('workspace.characterInstructions')}
+                  <textarea
+                    aria-label={t('workspace.characterInstructions')}
+                    value={project.instructions}
+                    onChange={(e) => {
+                      instructionDraft.current = {id: project.id, value: e.target.value};
+                      instructionRevision.current++;
+                      setProject({...project, instructions: e.target.value});
+                    }}
+                    onBlur={() => saveInstructions(project)}
+                    placeholder={t('workspace.appearancePlaceholder')}
+                  />
+                </label>
+                <p>{t('workspace.sharedInstructionsHelp')}</p>
+              </div>
+            </>
+          )}
+          <div className="side-bottom">
+            {!showCharacterLibrary && (
+              <button
+                type="button"
+                className="trash-link"
+                aria-label={t('workspace.trash')}
+                onClick={() => void characterLibraryRef.current?.openTrash()}
+              >
+                <Trash2 size={17} />
+                <span>{t('workspace.trash')}</span>
+              </button>
+            )}
+            <div className="sidebar-footer-note">
+              <CircleHelp size={17} />
+              <span>{t('workspace.adventureTagline')}</span>
+            </div>
+          </div>
+        </aside>
+        <main>
+          {!!error &&
+            modal !== 'models' &&
+            !(showCharacterLibrary && libraryStatus === 'error') && (
+              <div role="alert" className="alert">
+                {interfaceError(error, 'errors.requestFailed')}
+                <button aria-label={t('workspace.dismissError')} onClick={() => setError('')}>
+                  <X size={16} />
+                </button>
+              </div>
+            )}
+          {!!notice && (
+            <div role="status" className="notice">
+              {Array.isArray(notice)
+                ? formatList(notice.map(String), {style: 'narrow', type: 'unit'})
+                : interfaceError(notice, 'errors.requestFailed')}
+              <button aria-label={t('workspace.dismissNotification')} onClick={() => setNotice('')}>
+                <X size={16} />
+              </button>
+            </div>
+          )}
+          {showCharacterLibrary ? (
+            <FolderBrowser
+              scope="characters"
+              items={projects}
+              request={api}
+              onContentsChanged={() => refresh()}
+            >
+              {(items, membership, view) => (
+                <CharacterLibrary
+                  full
+                  characters={items}
+                  folderAction={membership}
+                  folderFiltered={view !== 'all'}
+                  busy={busy}
+                  loading={libraryStatus === 'loading'}
+                  loadError={libraryStatus === 'error' ? libraryError : null}
+                  onRetry={() => void act(() => initializeLibrary(false))}
+                  onCreate={() => {
+                    setName('');
+                    setModal('project');
+                  }}
+                  onOpen={(id) => void act(() => openProject(id))}
+                  onAction={characterAction}
+                  loadTrash={() => api('/projects/trash')}
+                  onRestore={async (id) => {
+                    await api('/projects/' + id + '/restore', 'POST');
+                    await refresh();
+                  }}
+                  loadCovers={(id) => api('/projects/' + id + '/cover-options')}
+                  onCover={async (id, asset_id) => {
+                    await api('/projects/' + id + '/cover', 'PATCH', {asset_id});
+                    await refresh();
+                  }}
+                />
+              )}
+            </FolderBrowser>
+          ) : !project ? (
+            <div className="welcome">
+              <WandSparkles size={44} />
+              <h1>
+                <Trans
+                  t={t}
+                  i18nKey="workspace.welcomeHeading"
+                  components={{break: <br />, emphasis: <em />}}
+                />
+              </h1>
+              <p>
+                <Trans t={t} i18nKey="workspace.welcomeDescription" components={{break: <br />}} />
+              </p>
+              <button
+                className="primary"
+                onClick={() => {
+                  setName('');
+                  setModal('project');
+                }}
+              >
+                <Plus size={18} />
+                {t(
+                  projects.length ? 'workspace.createACharacter' : 'workspace.createFirstCharacter',
+                )}
+              </button>
+              <section className="home-library" aria-labelledby="home-library-heading">
+                <div className="home-library-heading">
+                  <h2 id="home-library-heading">{t('workspace.library.homeTitle')}</h2>
+                  <button
+                    className="home-library-link"
+                    onClick={() => {
+                      navigation.current++;
+                      setShowCharacterLibrary(true);
+                    }}
+                  >
+                    {t('workspace.library.viewAll')}
+                  </button>
+                </div>
+                <div className="home-gallery">
+                  {projects.map((item) => (
+                    <button
+                      key={item.id}
+                      aria-label={t('workspace.library.openCharacter', {name: item.name})}
+                      onClick={() => void act(() => openProject(item.id))}
+                    >
+                      {item.cover_asset_id ? (
+                        <img src={'/api/assets/' + item.cover_asset_id + '/file'} alt="" />
+                      ) : (
+                        <span className="avatar">{item.name.charAt(0).toUpperCase()}</span>
+                      )}
+                      <span>{item.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+              <div className="feature-row">
+                <span>{t('workspace.customPromptCards')}</span>
+                <span>{t('workspace.providersFeature')}</span>
+                <span>{t('workspace.foundryExports')}</span>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="page-heading">
+                <div>
+                  <div className="eyebrow">{t('workspace.characterWorkspace')}</div>
+                  <h1>{project.name}</h1>
+                  <p className="muted">{t('workspace.workspaceTagline')}</p>
+                </div>
+                <ProjectExport
+                  projectId={project.id}
+                  cards={project.cards}
+                  assets={project.assets}
+                  runs={project.runs}
+                  defaultOptions={studioExportOptions}
+                />
+              </div>
+              <div className="workspace-navigation">
+                <nav className="tabs">
+                  <button
+                    aria-label={t('workspace.generationCardsCount', {
+                      count: project.cards.length,
+                      number: formatNumber(project.cards.length),
+                    })}
+                    className={!searchAll && tab === 'board' ? 'active' : ''}
+                    onClick={() => setTab('board')}
+                  >
+                    <Layers size={17} />
+                    {t('workspace.generationCards')}{' '}
+                    <span>{formatNumber(project.cards.length)}</span>
+                  </button>
+                  <button
+                    className={!searchAll && tab === 'templates' ? 'active' : ''}
+                    onClick={() => setTab('templates')}
+                  >
+                    {t('workspace.layoutTemplates')}
+                  </button>
+                  <button
+                    className={!searchAll && tab === 'saved-cards' ? 'active' : ''}
+                    onClick={() => setTab('saved-cards')}
+                  >
+                    {t('workspace.savedCards')}
+                  </button>
+                  <button
+                    aria-label={t('workspace.assetGalleryCount', {
+                      count: outputs.length,
+                      number: formatNumber(outputs.length),
+                    })}
+                    className={!searchAll && tab === 'gallery' ? 'active' : ''}
+                    onClick={() => setTab('gallery')}
+                  >
+                    <ImageIcon size={17} />
+                    {t('workspace.assetGallery')} <span>{formatNumber(outputs.length)}</span>
+                  </button>
+                  <button
+                    aria-label={t('workspace.runHistoryCount', {
+                      count: project.runs.length,
+                      number: formatNumber(project.runs.length),
+                    })}
+                    className={!searchAll && tab === 'history' ? 'active' : ''}
+                    onClick={() => setTab('history')}
+                  >
+                    {t('workspace.runHistory')} <span>{formatNumber(project.runs.length)}</span>
+                  </button>
+                </nav>
+                <WorkspaceSearch
+                  value={searchQuery}
+                  onChange={setSearchQuery}
+                  scope={searchAll ? 'all' : 'current'}
+                  onScopeChange={(mode) => {
+                    if (mode === 'all') {
+                      if (tab !== 'templates' || leaveLayout()) setSearchAll(true);
+                    } else setSearchAll(false);
+                  }}
+                />
+              </div>
+              {searchAll && (
+                <div className="workspace-search-results" aria-live="polite">
+                  {!searchQuery.trim() ? (
+                    <p className="muted">{t('workspace.search.enterName')}</p>
+                  ) : (
+                    <>
+                      {searchLibraryStatus === 'loading' && (
+                        <p className="muted">{t('workspace.search.loading')}</p>
+                      )}
+                      {searchLibraryStatus === 'error' && (
+                        <p role="alert">{t('workspace.search.loadError')}</p>
+                      )}
+                      {workspaceSections.map((section) => {
+                        const matches = searchResults[section].filter((item) =>
+                          matchesName(item.name, searchQuery),
+                        );
+                        return (
+                          matches.length > 0 && (
+                            <section key={section}>
+                              <h2>{t(sectionKeys[section])}</h2>
+                              <div className="workspace-search-results-list">
+                                {matches.map((item) => (
+                                  <WorkspaceSearchResult
+                                    key={section + ':' + item.id}
+                                    item={item}
+                                    onClick={() => {
+                                      if (setTab(section) && section === 'templates') {
+                                        setInitialTemplateId(item.id);
+                                      }
+                                    }}
+                                  />
+                                ))}
+                              </div>
+                            </section>
+                          )
+                        );
+                      })}
+                      {searchLibraryStatus === 'ready' &&
+                        !workspaceSections.some((section) =>
+                          searchResults[section].some((item) =>
+                            matchesName(item.name, searchQuery),
+                          ),
+                        ) && <p className="muted">{t('workspace.search.noResults')}</p>}
+                    </>
+                  )}
+                </div>
+              )}
+              {!searchAll &&
+                librarySelection &&
+                ((librarySelection === 'character' && tab === 'board') ||
+                  (librarySelection === 'template' && tab === 'templates')) && (
+                  <div className="library-selection-toast" role="status">
+                    <div>
+                      <strong>
+                        {t('components.savedCards.selection', {
+                          count:
+                            librarySelection === 'character'
+                              ? selected.length
+                              : templateSelection.ids.length,
+                          number: formatNumber(
+                            librarySelection === 'character'
+                              ? selected.length
+                              : templateSelection.ids.length,
+                          ),
+                        })}
+                      </strong>
+                      <p>{t('components.savedCards.selectionHelp')}</p>
+                      {librarySelection === 'character' &&
+                        selected.some(
+                          (id) => project.cards.find((card) => card.id === id)?.parent_id,
+                        ) && (
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={includeLibraryConnections}
+                              onChange={(e) => setIncludeLibraryConnections(e.target.checked)}
+                            />
+                            {t('components.savedCards.includeConnections')}
+                          </label>
+                        )}
+                    </div>
+                    <div className="actions">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setLibrarySelection(null);
+                          setSelected([]);
+                          setTabState('saved-cards');
+                        }}
+                      >
+                        {t('components.savedCards.cancelSelection')}
+                      </button>
+                      <button
+                        type="button"
+                        className="primary"
+                        disabled={
+                          busy ||
+                          !(librarySelection === 'character'
+                            ? selected.length
+                            : templateSelection.ids.length)
+                        }
+                        onClick={() =>
+                          void act(async () => {
+                            if (librarySelection === 'character')
+                              await api('/projects/' + project.id + '/cards/batch-save', 'POST', {
+                                card_ids: selected,
+                                include_connection: includeLibraryConnections,
+                              });
+                            else
+                              await api(
+                                '/card-templates/' +
+                                  encodeURIComponent(templateSelection.templateId) +
+                                  '/saved-cards',
+                                'POST',
+                                {
+                                  card_ids: templateSelection.ids,
+                                  revision: templateSelection.revision,
+                                },
+                              );
+                            await refresh(project.id);
+                            setSelected([]);
+                            setLibrarySelection(null);
+                            setTabState('saved-cards');
+                            setNotice(new InterfaceError('components.savedCards.selectionSaved'));
+                          })
+                        }
+                      >
+                        {t('components.savedCards.addSelection')}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              {!searchAll && tab === 'board' && (
+                <>
+                  <div className="toolbar">
+                    <div>
+                      <h2>{t('workspace.creativeToolkit')}</h2>
+                      <p className="muted">{t('workspace.variationDirection')}</p>
+                    </div>
+                    <div className="actions">
+                      <button
+                        type="button"
+                        className="select-all-cards"
+                        disabled={!cardIds.length}
+                        onClick={() =>
+                          setSelected((current) =>
+                            allCardsSelected
+                              ? current.filter((id) => !cardIds.includes(id))
+                              : [...new Set([...current, ...selectAllCards(cardIds)])],
+                          )
+                        }
+                      >
+                        {t(
+                          allCardsSelected
+                            ? 'workspace.deselectAllCards'
+                            : 'workspace.selectAllCards',
+                        )}
+                      </button>
+                      <RunAllButton
+                        key={project.id}
+                        projectId={project.id}
+                        cardIds={project.cards.map((c) => c.id)}
+                        runs={project.runs}
+                        busy={busy}
+                        onRun={async (missing) => {
+                          setError('');
+                          setBusy(true);
+                          try {
+                            await run(
+                              project.cards.map((c) => c.id),
+                              true,
+                              missing,
+                            );
+                          } finally {
+                            setBusy(false);
+                          }
+                        }}
+                        onError={setError}
+                      />
+                      <div className="selected-run-actions">
+                        <button
+                          className="secondary"
+                          disabled={busy || !selected.length}
+                          onClick={() => void act(() => run(selected))}
+                        >
+                          <Play size={15} />
+                          {t('workspace.runSelected', {
+                            count: selected.length,
+                            number: formatNumber(selected.length),
+                          })}
+                        </button>
+                        <SelectedCardActions
+                          key={'selected-' + project.id}
+                          selected={selected}
+                          cards={project.cards}
+                          busy={busy}
+                          onDownload={(restoreFocus) =>
+                            void act(async () => {
+                              try {
+                                await downloadSelectedCards();
+                              } finally {
+                                restoreFocus();
+                              }
+                            })
+                          }
+                          onDownloadAs={(restoreFocus) =>
+                            setSelectedExport({
+                              projectId: project.id,
+                              ids: [...selected],
+                              restoreFocus,
+                            })
+                          }
+                          onEditExportOptions={(restoreFocus) => {
+                            const ids = [...selected];
+                            const baseVersions = Object.fromEntries(
+                              project.cards
+                                .filter((item) => ids.includes(item.id))
+                                .map((item) => [item.id, item.edit_version || '']),
+                            );
+                            setSelectedExportEditor({
+                              projectId: project.id,
+                              ids,
+                              baseVersions,
+                              restoreFocus,
+                              options: selectedBatchExportOptions(),
+                            });
+                          }}
+                          onResetExportOptions={(restoreFocus) =>
+                            void act(async () => {
+                              try {
+                                await applySelectedExportOptions(null);
+                              } finally {
+                                window.setTimeout(restoreFocus, 0);
+                              }
+                            })
+                          }
+                          onTag={async (tag) => {
+                            setBusy(true);
+                            try {
+                              await api('/projects/' + project.id + '/cards/batch-tags', 'POST', {
+                                card_ids: selected,
+                                tag,
+                              });
+                              await refresh(project.id);
+                              setNotice(new InterfaceError('workspace.tagAdded'));
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                          onDelete={async () => {
+                            setBusy(true);
+                            try {
+                              await api('/projects/' + project.id + '/cards/batch-delete', 'POST', {
+                                card_ids: selected,
+                              });
+                              if (activeProject.current === project.id) setSelected([]);
+                              await refresh(project.id);
+                              setNotice(new InterfaceError('workspace.selectedDeleted'));
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                          onSaveCards={async (include_connection, decisions) => {
+                            setBusy(true);
+                            try {
+                              let counts: {new: number; revision: number; skip: number};
+                              try {
+                                counts = await api(
+                                  '/projects/' + project.id + '/cards/batch-save-review',
+                                  'POST',
+                                  {decisions, include_connection},
+                                );
+                              } catch (error) {
+                                await refresh(project.id);
+                                throw error;
+                              }
+                              await refresh(project.id);
+                              setNotice(
+                                new InterfaceError(
+                                  counts.new + counts.revision
+                                    ? 'workspace.selectedSaved'
+                                    : 'workspace.selectedSaveSkipped',
+                                ),
+                              );
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                          onSaveTemplate={async (name, parent_policy) => {
+                            setBusy(true);
+                            try {
+                              await api(
+                                '/projects/' + project.id + '/cards/batch-template',
+                                'POST',
+                                {card_ids: selected, name, parent_policy},
+                              );
+                              await refresh(project.id);
+                              setNotice(new InterfaceError('workspace.templateSaved'));
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                        />
+                      </div>
+                      {selectedExport?.projectId === project.id && (
+                        <ProjectExportDialog
+                          projectId={project.id}
+                          cards={project.cards}
+                          assets={project.assets}
+                          runs={project.runs}
+                          defaultOptions={studioExportOptions}
+                          selectedIds={selectedExport.ids}
+                          onClose={() => setSelectedExport(null)}
+                          onRestoreFocus={selectedExport.restoreFocus}
+                        />
+                      )}
+                    </div>
+                  </div>
+                  {searchQuery.trim() && !visibleCards.length && !archivedCards.length && (
+                    <p className="muted">{t('workspace.search.noResults')}</p>
+                  )}
+                  <div className="card-grid">
+                    {visibleCards.map((c, i) => {
+                      const runs = [...project.runs].reverse();
+                      const r = runs.find((r) => r.card_id === c.id);
+                      const img = cardMainImage(c, project.runs, project.assets);
+                      const preview = r && cardShowsLivePreview(c, r) ? r : undefined;
+                      const status = r ? statusLabel(r.status) : t('workspace.readyToCreate');
+                      const statusOnlyMessage =
+                        r &&
+                        ((r.status === 'completed' && r.message === 'Complete') ||
+                          (r.status === 'queued' && r.message === 'Queued' && r.percent == null) ||
+                          (r.status === 'cancelled' && r.message === 'Cancelled'));
+                      return (
+                        <article className="generation-card" key={c.id}>
+                          <div className={'card-art art-' + (i % 4)}>
+                            {preview ? (
+                              <img
+                                src={
+                                  '/api/runs/' +
+                                  preview.id +
+                                  '/preview?v=' +
+                                  preview.preview_version
+                                }
+                                alt={t('workspace.previewOf', {title: c.title})}
+                              />
+                            ) : img ? (
+                              <button
+                                type="button"
+                                className="card-image-button"
+                                aria-label={t('workspace.viewImage', {title: c.title})}
+                                onClick={() =>
+                                  setViewing({
+                                    id: img,
+                                    title: c.title,
+                                    cardId: c.id,
+                                    projectId: project.id,
+                                    outputIds: runs
+                                      .filter((run) => run.card_id === c.id)
+                                      .flatMap((run) => run.outputs),
+                                  })
+                                }
+                              >
+                                <img src={file(img)} alt={c.title} />
+                              </button>
+                            ) : (
+                              <div className="art-placeholder">
+                                <WandSparkles size={35} />
+                                <span>{c.title.toUpperCase()}</span>
+                                <small>{t('workspace.nextVariation')}</small>
+                              </div>
+                            )}
+                            {runs.some((run) => run.card_id === c.id) && (
+                              <VersionHistory
+                                cardId={c.id}
+                                title={c.title}
+                                runs={project.runs}
+                                assets={project.assets}
+                                imageId={img}
+                                busy={busy}
+                                onMainImage={(id) =>
+                                  cardAction(
+                                    '/cards/' + c.id + '/main-image',
+                                    {asset_id: id},
+                                    'workspace.mainImageChanged',
+                                  )
+                                }
+                              />
+                            )}
+                            <label className="card-check">
+                              <input
+                                type="checkbox"
+                                aria-label={t('workspace.selectCard', {title: c.title})}
+                                checked={selected.includes(c.id)}
+                                onChange={(e) => {
+                                  const checked = e.target.checked;
+                                  setSelected((ids) => selectCard(ids, c.id, checked));
+                                }}
+                              />
+                            </label>
+                            <span className="provider-badge">
+                              {t(
+                                c.provider === 'openai'
+                                  ? 'workspace.openaiImages'
+                                  : 'workspace.comfyui',
+                              )}
+                            </span>
+                          </div>
+                          <div className="card-content">
+                            <div className="card-title">
+                              <div className="card-title-name">
+                                <span
+                                  className={'card-status-dot status ' + (r?.status || 'ready')}
+                                  role="img"
+                                  aria-label={status}
+                                  title={status}
+                                />
+                                <h3>
+                                  {c.title}
+                                  <SavedIndicators status={c.saved_status} />
+                                </h3>
+                              </div>
+                              <div className="card-title-actions">
+                                <button
+                                  className="icon"
+                                  aria-label={t('workspace.editCard', {title: c.title})}
+                                  onClick={() => editCard(c)}
+                                >
+                                  <Settings size={16} />
+                                </button>
+                                <CardOptions
+                                  onDuplicate={
+                                    presetCatalogReady ? () => duplicateCard(c) : undefined
+                                  }
+                                  onManage={() => setSavedEditing(c)}
+                                  onSaveRevision={() => setSavedEditing(c)}
+                                  canRevise={
+                                    !!c.saved_source &&
+                                    !c.saved_status?.archived &&
+                                    !!(c.saved_status?.overridden || c.saved_status?.outdated)
+                                  }
+                                  title={c.title}
+                                  hasParent={!!c.parent_id}
+                                  busy={busy}
+                                  onDelete={async () => {
+                                    setBusy(true);
+                                    try {
+                                      await api('/cards/' + c.id, 'DELETE');
+                                      await refresh(project.id);
+                                      setNotice(new InterfaceError('workspace.cardDeleted'));
+                                    } finally {
+                                      setBusy(false);
+                                    }
+                                  }}
+                                  onSave={async (include_connection, savedTitle) => {
+                                    setBusy(true);
+                                    try {
+                                      await api('/saved-cards', 'POST', {
+                                        card_id: c.id,
+                                        include_connection,
+                                        ...(savedTitle !== c.title ? {title: savedTitle} : {}),
+                                      });
+                                      await refresh(project.id);
+                                      setNotice(new InterfaceError('workspace.cardSaved'));
+                                    } finally {
+                                      setBusy(false);
+                                    }
+                                  }}
+                                />
+                              </div>
+                            </div>
+                            <PresetUpdate
+                              card={c}
+                              kind="card"
+                              targetId={c.id}
+                              presets={customPresets}
+                              api={api}
+                              disabled={busy}
+                              onApplied={() => refresh(project.id)}
+                            />
+                            <PromptPreview prompt={c.prompt} />
+
+                            {(c.tags || []).length > 0 && (
+                              <div className="card-tags">
+                                {c.tags?.map((tag) => (
+                                  <span className="card-tag" key={tag}>
+                                    {tag}
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      aria-label={t('workspace.removeTag', {tag, title: c.title})}
+                                      onClick={() =>
+                                        void act(async () => {
+                                          await api(
+                                            '/projects/' + project.id + '/cards/batch-tags',
+                                            'POST',
+                                            {card_ids: [c.id], tag, action: 'remove'},
+                                          );
+                                          await refresh(project.id);
+                                        })
+                                      }
+                                    >
+                                      <X size={12} />
+                                    </button>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            {c.parent_id && (
+                              <div className="dependency">
+                                {t('workspace.usesParent', {
+                                  title:
+                                    project.cards.find((p) => p.id === c.parent_id)?.title || '',
+                                })}
+                              </div>
+                            )}
+
+                            <div className="card-footer">
+                              <span className={'status ' + (r?.status || 'ready')}>{status}</span>
+                              <GenerationControls
+                                title={c.title}
+                                runs={project.runs}
+                                imageId={img}
+                                busy={busy}
+                                availability={savedCardSettings}
+                                onGenerate={() =>
+                                  cardAction(
+                                    '/cards/' + c.id + '/generate',
+                                    undefined,
+                                    'workspace.newSeriesQueued',
+                                  )
+                                }
+                                onEdit={(runId, assetId, feedback) =>
+                                  cardAction(
+                                    '/runs/' + runId + '/revise',
+                                    {asset_id: assetId, feedback, request_only: true},
+                                    'workspace.imageEditQueued',
+                                  )
+                                }
+                              />
+                            </div>
+                            {r && r.message && !statusOnlyMessage && (
+                              <p className="run-message">
+                                {r.percent != null
+                                  ? t('workspace.nodePercent', {
+                                      message: r.message,
+                                      percent: formatNumber(r.percent / 100, {style: 'percent'}),
+                                    })
+                                  : r.message}
+                              </p>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+                    <button className="add-card" disabled={!presetCatalogReady} onClick={newCard}>
+                      <span>
+                        <Plus size={26} />
+                      </span>
+                      <h3>{t('workspace.addGenerationCard')}</h3>
+                      <p>
+                        <Trans
+                          t={t}
+                          i18nKey="workspace.addCardDescription"
+                          components={{break: <br />}}
+                        />
+                      </p>
+                    </button>
+                  </div>
+                  <div className="tip">
+                    <WandSparkles size={20} />
+                    <p>
+                      <Trans
+                        t={t}
+                        i18nKey="workspace.connectedWorkflowTip"
+                        components={{strong: <strong />}}
+                      />
+                    </p>
+                  </div>
+                </>
+              )}
+              {!searchAll && tab === 'board' && archivedCards.length > 0 && (
+                <ArchivedCards
+                  cards={archivedCards}
+                  busy={busy}
+                  formatNumber={formatNumber}
+                  onRestore={(c) =>
+                    void act(async () => {
+                      await api(
+                        '/projects/' + project.id + '/archived-cards/' + c.id + '/restore',
+                        'POST',
+                      );
+                      await refresh(project.id);
+                      setNotice(new InterfaceError('workspace.cardRestored'));
+                    })
+                  }
+                  onSave={(c) =>
+                    void act(async () => {
+                      await api(
+                        '/projects/' + project.id + '/archived-cards/' + c.id + '/save',
+                        'POST',
+                      );
+                      await refresh(project.id);
+                      setNotice(new InterfaceError('workspace.cardSaved'));
+                    })
+                  }
+                  onDeletePermanently={(c) => {
+                    if (
+                      window.confirm(t('workspace.permanentDeleteConfirmation', {title: c.title}))
+                    )
+                      void act(async () => {
+                        await api('/projects/' + project.id + '/archived-cards/' + c.id, 'DELETE');
+                        await refresh(project.id);
+                        setNotice(new InterfaceError('workspace.cardPermanentlyDeleted'));
+                      });
+                  }}
+                />
+              )}
+              {!searchAll && tab === 'gallery' && (
+                <FolderBrowser
+                  key={project.id}
+                  scope={project.id}
+                  items={[...outputs, ...project.assets.filter((a) => a.role === 'source')]}
+                  request={api}
+                  onContentsChanged={() => refresh(project.id)}
+                >
+                  {(galleryItems, membership, _view, reloadFolders) => (
+                    <>
+                      <div className="toolbar">
+                        <div>
+                          <h2>{t('workspace.characterReimagined')}</h2>
+                          <p className="muted">{t('workspace.galleryHelp')}</p>
+                        </div>
+                        <label className="button secondary">
+                          <Upload size={16} />
+                          {t('workspace.importArtwork')}
+                          <input
+                            aria-label={t('workspace.importArtwork')}
+                            type="file"
+                            accept="image/*"
+                            hidden
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f)
+                                void act(async () => {
+                                  await upload('source', f);
+                                  setNotice(new InterfaceError('workspace.artworkAdded'));
+                                });
+                            }}
+                          />
+                        </label>
+                      </div>
+                      {!outputs.length && !project.assets.some((a) => a.role === 'source') ? (
+                        <div className="empty">
+                          <ImageIcon size={38} />
+                          <h3>{t('workspace.galleryWaiting')}</h3>
+                          <p>{t('workspace.galleryEmptyHelp')}</p>
+                        </div>
+                      ) : null}
+                      <div className="gallery">
+                        {searchQuery.trim() &&
+                          !galleryItems.some((a) => matchesName(a.name, searchQuery)) && (
+                            <p className="muted">{t('workspace.search.noResults')}</p>
+                          )}
+                        {galleryItems
+                          .filter((a) => matchesName(a.name, searchQuery))
+                          .map((a) => {
+                            const r = project.runs.find((r) => r.outputs.includes(a.id));
+                            const version = a.run_id ? versions.get(a.run_id) : undefined;
+                            return (
+                              <article key={a.id}>
+                                <img src={file(a.id)} alt={a.name} />
+                                <div className="gallery-info">
+                                  <div className="gallery-heading">
+                                    <h3>
+                                      {a.name}
+                                      {version && (
+                                        <span className="generation-version">
+                                          {t(
+                                            a.run_id && (series.get(a.run_id) || 1) > 1
+                                              ? 'workspace.generationSeriesVersion'
+                                              : 'workspace.generationVersion',
+                                            {
+                                              series: formatNumber(
+                                                a.run_id ? series.get(a.run_id) || 1 : 1,
+                                              ),
+                                              version: formatNumber(version),
+                                            },
+                                          )}
+                                        </span>
+                                      )}
+                                    </h3>
+                                    <GenerationDetails
+                                      title={a.name}
+                                      asset={a}
+                                      run={r || assetGenerationRun(a, project.assets, project.runs)}
+                                      onDelete={() => {
+                                        if (
+                                          window.confirm(
+                                            t('workspace.deleteGalleryImageConfirmation', {
+                                              name: a.name,
+                                            }),
+                                          )
+                                        )
+                                          void act(async () => {
+                                            try {
+                                              await api(
+                                                '/assets/' + encodeURIComponent(a.id),
+                                                'DELETE',
+                                              );
+                                            } catch (error) {
+                                              if (activeProject.current === project.id)
+                                                await reloadFolders();
+                                              throw error;
+                                            }
+                                            if (activeProject.current === project.id) {
+                                              // Discard older refreshes and hide the deleted asset even
+                                              // if refreshing the project or folders fails.
+                                              projectListRequest.current++;
+                                              setProject((current) =>
+                                                current?.id === project.id
+                                                  ? {
+                                                      ...current,
+                                                      assets: current.assets.map((asset) =>
+                                                        asset.id === a.id
+                                                          ? {...asset, role: 'deleted'}
+                                                          : asset,
+                                                      ),
+                                                    }
+                                                  : current,
+                                              );
+                                              await reloadFolders();
+                                            }
+                                          });
+                                      }}
+                                    />
+                                  </div>
+                                  <div className="asset-usage-panel">
+                                    <div className="asset-usage-line">
+                                      <span>{t('workspace.assetUsage.usedIn')}</span>
+                                      <AssetUsage
+                                        name={a.name}
+                                        kind="result"
+                                        usage={resultUsages.get(a.id)}
+                                        versions={versions}
+                                        series={series}
+                                      />
+                                    </div>
+                                    <div className="asset-usage-line asset-usage-reference">
+                                      <span>{t('workspace.assetUsage.asReference')}</span>
+                                      <AssetUsage
+                                        name={a.name}
+                                        kind="input"
+                                        usage={inputUsages.get(a.id)}
+                                        versions={versions}
+                                        series={series}
+                                      />
+                                    </div>
+                                  </div>
+                                  {r && r.selected !== a.id && (
+                                    <div className="asset-use-result">
+                                      <button
+                                        onClick={() =>
+                                          void act(async () => {
+                                            await api('/runs/' + r.id + '/select/' + a.id, 'POST');
+                                            await refresh();
+                                          })
+                                        }
+                                      >
+                                        <Check size={14} />
+                                        {t('workspace.useResult')}
+                                      </button>
+                                    </div>
+                                  )}
+                                  <div className="actions">
+                                    <button onClick={() => setFinishing(a)}>
+                                      {t('workspace.tokenTools')}
+                                    </button>
+                                    {(() => {
+                                      const run =
+                                        r || assetGenerationRun(a, project.assets, project.runs);
+                                      const target = project.cards.find(
+                                        (card) => card.id === run?.card_id,
+                                      );
+                                      return (
+                                        <ImageExport
+                                          id={a.id}
+                                          downloadLabel={t('workspace.downloadAsset', {
+                                            name: a.name,
+                                          })}
+                                          options={{
+                                            ...studioExportOptions,
+                                            ...target?.export_options,
+                                          }}
+                                          onConfigureExport={
+                                            target
+                                              ? () => editCardExportOptions(target.id)
+                                              : undefined
+                                          }
+                                        />
+                                      );
+                                    })()}
+                                  </div>
+                                  {r && (
+                                    <form
+                                      className="revision"
+                                      onSubmit={(e) => {
+                                        e.preventDefault();
+                                        const f = e.currentTarget;
+                                        const feedback = new FormData(f).get('feedback') as string;
+                                        void act(async () => {
+                                          await api('/runs/' + r.id + '/revise', 'POST', {
+                                            asset_id: a.id,
+                                            feedback,
+                                          });
+                                          f.reset();
+                                          setNotice(new InterfaceError('workspace.revisionQueued'));
+                                          await refresh();
+                                        });
+                                      }}
+                                    >
+                                      <input
+                                        name="feedback"
+                                        aria-label={t('workspace.revisionFeedback')}
+                                        placeholder={t('workspace.revisionPlaceholder')}
+                                        required
+                                      />
+                                      <button
+                                        title={t('workspace.generateRevision')}
+                                        aria-label={t('workspace.generateRevision')}
+                                      >
+                                        <RefreshCw size={15} />
+                                      </button>
+                                    </form>
+                                  )}
+                                  <div className="folder-item-action">{membership(a)}</div>
+                                </div>
+                              </article>
+                            );
+                          })}
+                      </div>
+                    </>
+                  )}
+                </FolderBrowser>
+              )}
+              {!searchAll && tab === 'history' && (
+                <div className="history">
+                  {!project.runs.length && (
+                    <div className="empty">{t('workspace.noGenerations')}</div>
+                  )}
+                  {searchQuery.trim() &&
+                    !project.runs.some((r) => matchesName(r.title, searchQuery)) && (
+                      <p className="muted">{t('workspace.search.noResults')}</p>
+                    )}
+                  {[...project.runs]
+                    .reverse()
+                    .filter((r) => matchesName(r.title, searchQuery))
+                    .map((r) => (
+                      <article key={r.id}>
+                        <div>
+                          <h3>
+                            {r.title}
+                            <span className={'status ' + r.status}>{statusLabel(r.status)}</span>
+                          </h3>
+                          <p>{r.message}</p>
+                          <details>
+                            <summary>{t('workspace.savedSnapshot')}</summary>
+                            <pre>{JSON.stringify(r.snapshot, null, 2)}</pre>
+                          </details>
+                        </div>
+                        <div className="actions">
+                          {['failed', 'cancelled', 'interrupted'].includes(r.status) && (
+                            <button
+                              onClick={() =>
+                                void act(async () => {
+                                  await api('/runs/' + r.id + '/retry', 'POST');
+                                  await refresh();
+                                })
+                              }
+                            >
+                              {t('workspace.retry')}
+                            </button>
+                          )}
+                          {['queued', 'running', 'waiting', 'blocked'].includes(r.status) && (
+                            <button
+                              onClick={() =>
+                                void act(async () => {
+                                  await api('/runs/' + r.id + '/cancel', 'POST');
+                                  await refresh();
+                                })
+                              }
+                            >
+                              {t('workspace.cancel')}
+                            </button>
+                          )}
+                        </div>
+                      </article>
+                    ))}
+                </div>
+              )}
+            </>
+          )}
+          {project && !searchAll && tab === 'templates' && (
+            <LayoutTemplates
+              initialTemplateId={initialTemplateId}
+              searchQuery={searchQuery}
+              project={project}
+              busy={busy}
+              api={api}
+              act={act}
+              refresh={refresh}
+              notify={setNotice}
+              showBoard={() => {
+                setLibrarySelection(null);
+                setTabState('board');
+              }}
+              workflows={workflows}
+              models={activeModels}
+              settingsContext={savedCardSettings}
+              onDirtyChange={setLayoutDirty}
+              openaiDefaults={(model) =>
+                openaiParameterDefaults(model || settings.openai_model || defaultModel)
+              }
+              countPlacement={settings.template_count_placement}
+              selection={librarySelection === 'template' ? templateSelection : null}
+              onSelectionChange={setTemplateSelection}
+              presets={customPresets}
+            />
+          )}
+          {project && !searchAll && tab === 'saved-cards' && (
+            <SavedCards
+              searchQuery={searchQuery}
+              project={project}
+              busy={busy}
+              api={api}
+              act={act}
+              refresh={refresh}
+              notify={setNotice}
+              showBoard={() => setTab('board')}
+              settingsContext={savedCardSettings}
+              defaults={openaiParameterDefaults(settings.openai_model || defaultModel)}
+              presets={customPresets}
+              startSelection={(source) => {
+                setSelected([]);
+                setTemplateSelection({templateId: '', revision: 1, ids: []});
+                setIncludeLibraryConnections(false);
+                setLibrarySelection(source);
+                setTabState(source === 'character' ? 'board' : 'templates');
+              }}
+            />
+          )}
+          {savedEditing && (
+            <SavedCardEditor
+              card={savedEditing}
+              api={api}
+              settingsContext={savedCardSettings}
+              boardCardId={savedEditing.id}
+              onClose={() => setSavedEditing(null)}
+              onApply={async (draft: SavedCopy) => {
+                await api('/cards/' + savedEditing.id, 'PUT', {
+                  ...cardContent(draft),
+                  base_version: savedEditing.edit_version,
+                  ...(draft.saved_source ? {saved_revision: draft.saved_source.revision} : {}),
+                });
+                await refresh();
+              }}
+              onSaved={async () => {
+                await refresh();
+                setNotice(new InterfaceError('components.savedHistory.saved'));
+              }}
+            />
+          )}
+          {viewing && (
+            <ImageViewer
+              key={viewing.id}
+              id={viewing.id}
+              title={viewing.title}
+              titleAccessory={
+                project && (
+                  <VersionHistory
+                    cardId={viewing.cardId}
+                    title={viewing.title}
+                    runs={project.runs}
+                    assets={project.assets}
+                    imageId={viewing.id}
+                    mainImageId={
+                      cardMainImage(
+                        viewingCard || {id: viewing.cardId},
+                        project.runs,
+                        project.assets,
+                      ) || null
+                    }
+                    busy={busy}
+                    onMainImage={(id) =>
+                      cardAction(
+                        '/cards/' + viewing.cardId + '/main-image',
+                        {asset_id: id},
+                        'workspace.mainImageChanged',
+                      )
+                    }
+                  />
+                )
+              }
+              toolbarActions={
+                project && (
+                  <GenerationControls
+                    title={viewing.title}
+                    runs={project.runs}
+                    imageId={viewing.id}
+                    busy={busy}
+                    availability={savedCardSettings}
+                    onEdit={(runId, assetId, feedback) =>
+                      cardAction(
+                        '/runs/' + runId + '/revise',
+                        {asset_id: assetId, feedback, request_only: true},
+                        'workspace.imageEditQueued',
+                      )
+                    }
+                  />
+                )
+              }
+              exportOptions={{...studioExportOptions, ...viewingCard?.export_options}}
+              onConfigureExport={() => editCardExportOptions(viewing.cardId)}
+              onClose={() => setViewing(null)}
+              onClear={async () => {
+                await api('/cards/' + viewing.cardId + '/preview/clear', 'POST', {
+                  output_ids: viewing.outputIds,
+                });
+                await refresh(viewing.projectId);
+              }}
+              onDelete={async () => {
+                await api('/assets/' + viewing.id, 'DELETE');
+                await refresh(viewing.projectId);
+              }}
+            />
+          )}
+          <footer>
+            <span>{t('workspace.footerBrand')}</span>
+            <span>{t('workspace.footerTagline')}</span>
+          </footer>
+        </main>
+      </div>
+      {modal && (
+        <div className="overlay">
+          <section
+            className={
+              'modal ' +
+              (modal === 'card' || modal === 'models' || modal === 'presets'
+                ? 'wide'
+                : modal === 'settings'
+                  ? 'studio-settings'
+                  : '')
+            }
+            role="dialog"
+            aria-modal="true"
+            aria-label={t(
+              modal === 'project'
+                ? 'workspace.createACharacter'
+                : modal === 'card'
+                  ? card?.id
+                    ? 'workspace.cardSettings'
+                    : 'workspace.createNewCard'
+                  : modal === 'workflow'
+                    ? 'workspace.importWorkflow'
+                    : modal === 'models'
+                      ? 'workspace.manageModels'
+                      : modal === 'presets'
+                        ? 'components.primitivePresets.heading'
+                        : 'workspace.studioSettings',
+            )}
+          >
+            <div className="modal-heading">
+              <h2>
+                {t(
+                  modal === 'project'
+                    ? 'workspace.createACharacter'
+                    : modal === 'card'
+                      ? card?.id
+                        ? 'workspace.cardSettings'
+                        : 'workspace.createNewCard'
+                      : modal === 'workflow'
+                        ? 'workspace.importWorkflow'
+                        : modal === 'models'
+                          ? 'workspace.manageModels'
+                          : modal === 'presets'
+                            ? 'components.primitivePresets.heading'
+                            : 'workspace.studioSettings',
+                )}
+              </h2>
+              <button
+                className="icon"
+                aria-label={t('workspace.closeDialog')}
+                onClick={() => {
+                  if (
+                    modal === 'presets' &&
+                    presetDirty.current &&
+                    !window.confirm(t('components.primitivePresets.discard'))
+                  )
+                    return;
+                  setModal(null);
+                }}
+              >
+                <X />
+              </button>
+            </div>
+            {modal === 'presets' && (
+              <PrimitivePresets
+                api={api}
+                workflows={workflows}
+                developerMode={developerMode}
+                onDirtyChange={(dirty) => {
+                  presetDirty.current = dirty;
+                }}
+                onChanged={refreshPrimitivePresets}
+                onBack={() => setModal('settings')}
+              />
+            )}
+            {modal === 'models' && !!error && (
+              <div role="alert" className="alert">
+                {interfaceError(error, 'errors.requestFailed')}
+                <button aria-label={t('workspace.dismissError')} onClick={() => setError('')}>
+                  <X size={16} />
+                </button>
+              </div>
+            )}
+            {modal === 'models' && (
+              <ModelManager
+                models={catalogModels.filter((model) => model.catalogued)}
+                busy={busy}
+                onBack={() => setModal('settings')}
+                onSave={(models) =>
+                  void act(async () => {
+                    await api('/model-preferences', 'PUT', {models});
+                    const [updatedProviders, updatedSettings]: [ProviderInfo[], StudioSettings] =
+                      await Promise.all([api('/providers'), api('/settings')]);
+                    setProviders(updatedProviders);
+                    setSettings(updatedSettings);
+                    setSettingsDraft((draft) => ({
+                      ...draft,
+                      openai_model: models.some(
+                        (model) => model.model_id === draft.openai_model && !model.active,
+                      )
+                        ? null
+                        : draft.openai_model,
+                    }));
+                    setModal('settings');
+                    setNotice(
+                      new InterfaceError(
+                        models.some(
+                          (model) =>
+                            !model.active &&
+                            (model.model_id === settings.openai_model ||
+                              model.model_id === defaultModel),
+                        )
+                          ? 'workspace.modelPreferencesFallback'
+                          : 'workspace.modelPreferencesSaved',
+                      ),
+                    );
+                  })
+                }
+              />
+            )}
+            {modal === 'project' && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!leaveLayout()) return;
+                  void act(async () => {
+                    await saveBeforeNavigation();
+                    const p = await api('/projects', 'POST', {name, instructions: ''});
+                    await openProject(p.id, true);
+                    setModal(null);
+                  });
+                }}
+              >
+                <p className="muted">{t('workspace.projectIntro')}</p>
+                <label>
+                  {t('workspace.characterName')}
+                  <input
+                    autoFocus
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder={t('workspace.characterNamePlaceholder')}
+                  />
+                </label>
+                <button className="primary" disabled={busy}>
+                  {t('workspace.createCharacter')}
+                </button>
+              </form>
+            )}
+            {modal === 'card' && card && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!e.currentTarget.reportValidity()) return;
+                  void act(async () => {
+                    const {id, created, edit_version, ...data} = card;
+                    try {
+                      data.parameters = JSON.parse(params);
+                    } catch {
+                      throw new InterfaceError('errors.invalidParameters');
+                    }
+                    await api(
+                      id ? '/cards/' + id : '/projects/' + project!.id + '/cards',
+                      id ? 'PUT' : 'POST',
+                      id ? {...data, ...(edit_version ? {base_version: edit_version} : {})} : data,
+                    );
+                    await refresh();
+                    setModal(null);
+                  });
+                }}
+              >
+                <div className="two-col">
+                  {!card.id && (
+                    <label>
+                      {t('workspace.startPreset')}
+                      <select value={preset} onChange={(e) => changeStartingPreset(e.target.value)}>
+                        {preset.startsWith('original:') && (
+                          <option value={preset}>
+                            {card.preset_source
+                              ? t('workspace.originalPresetVersion', {
+                                  number: formatNumber(card.preset_source.revision),
+                                })
+                              : t('workspace.originalNoPreset')}
+                          </option>
+                        )}
+                        <optgroup label={t('workspace.builtinPresetGroup')}>
+                          {Object.keys(presets).map((p) => {
+                            const title =
+                              customPresets.find(
+                                (item) => item.builtin && item.id === 'builtin:' + p,
+                              )?.preset.title || p;
+                            return (
+                              <option key={p} value={p}>
+                                {title === p ? presetLabel(p) : title}
+                              </option>
+                            );
+                          })}
+                        </optgroup>
+                        <optgroup label={t('workspace.customPresetGroup')}>
+                          {customPresets
+                            .filter((item) => !item.builtin && !item.archived)
+                            .map((item) => (
+                              <option key={item.id} value={'custom:' + item.id}>
+                                {item.preset.title}
+                              </option>
+                            ))}
+                        </optgroup>
+                      </select>
+                      {preset.startsWith('original:') &&
+                        card.preset_source &&
+                        customPresets.some(
+                          (item) => item.id === card.preset_source?.preset_id && item.archived,
+                        ) && <span className="muted">{t('workspace.originalPresetArchived')}</span>}
+                    </label>
+                  )}
+                  <label>
+                    {t('workspace.cardTitle')}
+                    <input
+                      required
+                      value={card.title}
+                      onChange={(e) => setCard({...card, title: e.target.value})}
+                    />
+                  </label>
+                </div>
+                <section
+                  className="card-settings-group"
+                  aria-labelledby="card-generation-settings-heading"
+                >
+                  <h3 id="card-generation-settings-heading">
+                    {t('workspace.cardGenerationSettings')}
+                  </h3>
+                  {card.provider === 'openai' ? (
+                    <CardModelInfo model={selectedModel} override={!!card.model_override?.trim()} />
+                  ) : (
+                    <div className="settings-info">
+                      <strong>{selectedWorkflow?.label || t('workspace.comfyuiWorkflow')}</strong>
+                      <p>
+                        {t('workspace.referenceRoles', {
+                          roles: Array.isArray(selectedWorkflow?.capabilities.reference_roles)
+                            ? formatList(
+                                selectedWorkflow.capabilities.reference_roles.map((role: string) =>
+                                  workflowRoleLabel(role),
+                                ),
+                              ) || t('workspace.none')
+                            : t('workspace.selectWorkflowMappings'),
+                        })}
+                      </p>
+                      <p>
+                        {t('workspace.mappedParameters', {
+                          parameters: selectedWorkflow
+                            ? formatList(Object.keys(selectedWorkflow.parameters)) ||
+                              t('workspace.none')
+                            : t('workspace.selectWorkflowMappings'),
+                        })}
+                      </p>
+                    </div>
+                  )}
+                  <CardAvailabilityNotice
+                    provider={card.provider}
+                    modelOverride={card.model_override}
+                    model={selectedModel}
+                    modelsLoaded={!!openaiProvider}
+                    openaiConfigured={openaiProvider?.configured}
+                    missingWorkflow={
+                      !!card.workflow_id &&
+                      !workflows.some((workflow) => workflow.id === card.workflow_id)
+                    }
+                  />
+                  <label>
+                    {t('workspace.messagePrompt')}
+                    <textarea
+                      rows={5}
+                      required
+                      value={card.prompt}
+                      onChange={(e) => setCard({...card, prompt: e.target.value})}
+                    />
+                  </label>
+                  <label>
+                    {t('workspace.baseThisOn')}
+                    <select
+                      value={card.parent_id || ''}
+                      onChange={(e) => setCard({...card, parent_id: e.target.value || null})}
+                    >
+                      <option value="">{t('workspace.projectReferences')}</option>
+                      {project?.cards
+                        .filter((c) => c.id !== card.id)
+                        .map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.title}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  {friendlySize && sizeDefinition && (
+                    <>
+                      <SizeControl
+                        key={`${card.id}:${selectedModel?.id}`}
+                        definition={sizeDefinition}
+                        value={cardParameterValues.size}
+                        onChange={(value) => updateCardParameter('size', value)}
+                      />
+                      <hr className="generation-settings-divider" />
+                    </>
+                  )}
+                  {card.provider === 'openai' && (
+                    <details
+                      className="advanced-settings"
+                      onInvalidCapture={(e) => {
+                        e.currentTarget.open = true;
+                      }}
+                    >
+                      <summary>
+                        {t('workspace.otherParameters')} {overrideBadge(otherOverrides)}
+                      </summary>
+                      <div className="parameter-fields">
+                        {selectedModel &&
+                          Object.entries(selectedModel.parameters)
+                            .filter(
+                              ([parameter, definition]) =>
+                                (parameter !== 'size' || !friendlySize) &&
+                                (!definition.requires ||
+                                  definition.requires.values.includes(
+                                    cardParameterValues[definition.requires.parameter],
+                                  )),
+                            )
+                            .map(([parameter, definition]) => {
+                              const type = definition.type || 'string';
+                              const label = t('workspace.parameterLabel', {
+                                parameter,
+                                type: parameterTypeKeys[type] ? t(parameterTypeKeys[type]) : type,
+                              });
+                              const value =
+                                cardParameterValues[parameter] ?? definition.default ?? '';
+                              const change = (next: unknown) =>
+                                updateCardParameter(parameter, next);
+                              return (
+                                <div className="parameter-field" key={parameter}>
+                                  <span className="parameter-label">
+                                    {label}
+                                    {definition.description && (
+                                      <button
+                                        type="button"
+                                        className="parameter-info"
+                                        aria-label={t('workspace.parameterInformation', {
+                                          parameter,
+                                        })}
+                                        title={parameterDescription(definition.description)}
+                                      >
+                                        <Info size={14} />
+                                      </button>
+                                    )}
+                                  </span>
+                                  {definition.type === 'enum' &&
+                                  Array.isArray(definition.values) ? (
+                                    <select
+                                      aria-label={label}
+                                      value={String(value)}
+                                      onChange={(e) => change(e.target.value)}
+                                    >
+                                      {!definition.values.some(
+                                        (option) => String(option) === String(value),
+                                      ) &&
+                                        value !== '' && (
+                                          <option value={String(value)}>
+                                            {t('workspace.customValue', {value: String(value)})}
+                                          </option>
+                                        )}
+                                      {definition.values.map((option) => (
+                                        <option key={String(option)} value={String(option)}>
+                                          {parameterEnumLabel(parameter, option)}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  ) : definition.type === 'boolean' ? (
+                                    <input
+                                      aria-label={label}
+                                      type="checkbox"
+                                      checked={value === true}
+                                      onChange={(e) => change(e.target.checked)}
+                                    />
+                                  ) : (
+                                    <input
+                                      aria-label={label}
+                                      type={
+                                        definition.type === 'integer' ||
+                                        definition.type === 'number'
+                                          ? 'number'
+                                          : 'text'
+                                      }
+                                      step={
+                                        definition.type === 'integer'
+                                          ? 1
+                                          : definition.type === 'number'
+                                            ? 'any'
+                                            : undefined
+                                      }
+                                      min={definition.minimum}
+                                      max={definition.maximum}
+                                      value={String(value)}
+                                      onChange={(e) => {
+                                        if (e.target.value === '') change(undefined);
+                                        else if (definition.type === 'integer')
+                                          change(Number.parseInt(e.target.value, 10));
+                                        else if (definition.type === 'number')
+                                          change(Number(e.target.value));
+                                        else change(e.target.value);
+                                      }}
+                                    />
+                                  )}
+                                </div>
+                              );
+                            })}
+                        {(!selectedModel || !Object.keys(selectedModel.parameters).length) && (
+                          <p className="muted">
+                            {t(
+                              selectedModel
+                                ? 'workspace.noParameterMetadata'
+                                : 'workspace.noModelParameterMetadata',
+                            )}
+                          </p>
+                        )}
+                      </div>
+                    </details>
+                  )}
+                  {card.provider === 'comfyui' && (
+                    <label>
+                      {t('workspace.workflow')}
+                      <select
+                        required
+                        value={card.workflow_id || ''}
+                        onChange={(e) => setCard({...card, workflow_id: e.target.value})}
+                      >
+                        <option value="">{t('workspace.chooseImportedWorkflow')}</option>
+                        {card.workflow_id && !workflows.some((w) => w.id === card.workflow_id) && (
+                          <option value={card.workflow_id}>{card.workflow_id}</option>
+                        )}
+                        {workflows.map((w) => (
+                          <option value={w.id} key={w.id}>
+                            {w.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <details
+                    className="advanced-settings"
+                    onInvalidCapture={(e) => {
+                      e.currentTarget.open = true;
+                    }}
+                  >
+                    <summary>
+                      {t('workspace.advanced')} {overrideBadge(advancedOverrides)}
+                    </summary>
+                    <label>
+                      {t('workspace.backendOverride')}
+                      <select
+                        aria-label={t('workspace.backendOverride')}
+                        value={card.provider === modelDefaultBackend ? '' : card.provider}
+                        onChange={(e) => setCardProvider(e.target.value || modelDefaultBackend)}
+                      >
+                        <option value="">
+                          {t('workspace.useModelDefault', {backend: modelDefaultBackendName})}
+                        </option>
+                        {modelDefaultBackend !== 'openai' && (
+                          <option value="openai">
+                            {t('workspace.openaiBackendOverride', {
+                              credential: openaiProvider?.configured
+                                ? ''
+                                : t('workspace.keyNeeded'),
+                            })}
+                          </option>
+                        )}
+                        {modelDefaultBackend !== 'comfyui' && (
+                          <option value="comfyui">{t('workspace.comfyuiBackendOverride')}</option>
+                        )}
+                      </select>
+                    </label>
+                    {card.provider === 'openai' && (
+                      <label>
+                        {t('workspace.openaiModelOverride')}
+                        <select
+                          aria-label={t('workspace.openaiModelOverride')}
+                          value={card.model_override || ''}
+                          onChange={(e) => {
+                            const model_override = e.target.value || null;
+                            const modelId = model_override || settings.openai_model || defaultModel;
+                            const parameters = openaiParameterDefaults(modelId);
+                            setCard({...card, model_override, parameters});
+                            setParams(JSON.stringify(parameters, null, 2));
+                          }}
+                        >
+                          <option value="">
+                            {t('workspace.useStudioDefault', {
+                              model:
+                                models.find((model) => model.id === settings.openai_model)?.alias ||
+                                models.find((model) => model.id === settings.openai_model)?.label ||
+                                settings.openai_model ||
+                                defaultModel,
+                            })}
+                          </option>
+                          {models
+                            .filter(
+                              (model) =>
+                                model.active !== false ||
+                                model.id === card.model_override ||
+                                model.id === settings.openai_model ||
+                                model.id === defaultModel,
+                            )
+                            .map((model) => (
+                              <option key={model.id} value={model.id}>
+                                {model.alias || model.label}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                    )}
+                    <label>
+                      {t('workspace.additionalParameters')}
+                      <textarea
+                        aria-label={t('workspace.additionalParameters')}
+                        className="code"
+                        rows={4}
+                        value={params}
+                        onChange={(e) => setParams(e.target.value)}
+                      />
+                    </label>
+                    {card.provider === 'comfyui' && (
+                      <p className="muted">{t('workspace.parameterMappingsHelp')}</p>
+                    )}
+                  </details>
+                </section>
+                <section
+                  className="card-settings-group"
+                  aria-labelledby="card-other-settings-heading"
+                >
+                  <h3 id="card-other-settings-heading">{t('workspace.cardOtherSettings')}</h3>
+                  <section
+                    className="card-export-options-entry"
+                    aria-labelledby="card-export-options-heading"
+                  >
+                    <div className="card-export-options-content">
+                      <h3 id="card-export-options-heading">{t('workspace.cardExportOptions')}</h3>
+                      <p className="card-export-options-help">
+                        {t('workspace.cardExportSettingsHelp')}
+                      </p>
+                      <p className="card-export-options-summary">
+                        {t('workspace.cardExportOptionsSummary', {
+                          format: t(
+                            cardExportOptions.format === 'original'
+                              ? 'workspace.cardExportOriginalFormat'
+                              : `imageExport.${cardExportOptions.format}`,
+                          ),
+                          dimensions: cardExportDimensions,
+                        })}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => openCardExportOptions(card)}
+                    >
+                      {t('workspace.editExportOptions')}
+                    </button>
+                  </section>
+                </section>
+                <div className="form-actions">
+                  {card.id && (
+                    <button
+                      type="button"
+                      className="danger"
+                      onClick={() =>
+                        void act(async () => {
+                          await api('/cards/' + card.id, 'DELETE');
+                          await refresh();
+                          setModal(null);
+                        })
+                      }
+                    >
+                      <Trash2 size={16} />
+                      {t('workspace.delete')}
+                    </button>
+                  )}
+                  <button type="button" disabled={busy} onClick={() => setModal(null)}>
+                    {t('common.cancel')}
+                  </button>
+                  <button className="primary" disabled={busy}>
+                    {t('workspace.saveCard')}
+                  </button>
+                </div>
+              </form>
+            )}
+            {modal === 'settings' && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void act(async () => {
+                    const saved: StudioSettings = await api('/settings', 'PUT', settingsDraft);
+                    setSettings(saved);
+                    setModal(null);
+                    setNotice(new InterfaceError('workspace.studioSettingsSaved'));
+                  });
+                }}
+              >
+                <div className="studio-settings-grid">
+                  <div className="studio-settings-column">
+                    <LanguageSettings onError={setError} />
+                    <ThemeSettings />
+                    <section className="settings-info">
+                      <label>
+                        {t('workspace.onStartup')}
+                        <select
+                          value={startupPage(settingsDraft)}
+                          onChange={(e) => {
+                            const value = e.target.value;
+                            if (
+                              value === 'home' ||
+                              value === 'last_opened' ||
+                              value === 'last_edited'
+                            )
+                              setSettingsDraft({
+                                ...settingsDraft,
+                                startup_page: value,
+                                open_character_on_startup: value !== 'home',
+                              });
+                          }}
+                        >
+                          <option value="last_opened">{t('workspace.lastOpened')}</option>
+                          <option value="last_edited">{t('workspace.lastEdited')}</option>
+                          <option value="home">{t('workspace.homePage')}</option>
+                        </select>
+                      </label>
+                      <label>
+                        {t('workspace.defaultExportFormat')}
+                        <select
+                          value={settingsDraft.default_export_format || 'original'}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              default_export_format: e.target.value as ImageExportOptions['format'],
+                            })
+                          }
+                        >
+                          <option value="original">{t('workspace.originalExportFormat')}</option>
+                          <option value="png">{t('imageExport.png')}</option>
+                          <option value="jpeg">{t('imageExport.jpeg')}</option>
+                          <option value="webp">{t('imageExport.webp')}</option>
+                        </select>
+                      </label>
+                      <label>
+                        {t('workspace.templateCountPlacement')}
+                        <select
+                          value={settingsDraft.template_count_placement || 'right'}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              template_count_placement: e.target.value as 'right' | 'below',
+                            })
+                          }
+                        >
+                          <option value="right">{t('workspace.templateCountRight')}</option>
+                          <option value="below">{t('workspace.templateCountBelow')}</option>
+                        </select>
+                      </label>
+                      <label>
+                        {t('workspace.applicationInstructions')}
+                        <textarea
+                          rows={5}
+                          value={settingsDraft.instructions}
+                          onChange={(e) =>
+                            setSettingsDraft({...settingsDraft, instructions: e.target.value})
+                          }
+                        />
+                      </label>
+                    </section>
+                  </div>
+                  <div className="studio-settings-column">
+                    <section className="settings-info">
+                      <strong>{t('workspace.openaiImages')}</strong>
+                      <label>
+                        {t('workspace.defaultOpenaiModel')}
+                        <select
+                          required
+                          value={settingsDraft.openai_model || defaultModel}
+                          onChange={(e) =>
+                            setSettingsDraft({...settingsDraft, openai_model: e.target.value})
+                          }
+                        >
+                          {catalogModels
+                            .filter((model) => model.active !== false)
+                            .map((model) => (
+                              <option key={model.id} value={model.id}>
+                                {model.alias || model.label}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                      <p>{t('workspace.defaultModelHelp')}</p>
+                      <p>
+                        {t(
+                          providers.find((p) => p.id === 'openai')?.configured
+                            ? 'workspace.apiKeyConfigured'
+                            : 'workspace.credentialsDeferred',
+                        )}
+                      </p>
+                      <p>{t('workspace.apiKeysHelp')}</p>
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={busy}
+                        onClick={() => setModal('models')}
+                      >
+                        {t('workspace.manageModels')}
+                      </button>
+                    </section>
+                    <section className="settings-info">
+                      <h3>{t('components.primitivePresets.heading')}</h3>
+                      <p>{t('components.primitivePresets.explanation')}</p>
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => setModal('presets')}
+                      >
+                        {t('components.primitivePresets.heading')}
+                      </button>
+                    </section>
+                    <section className="settings-info">
+                      <h3>{t('workspace.comfyuiWorkflows')}</h3>
+                      <label>
+                        {t('workspace.comfyuiServerUrl')}
+                        <input
+                          value={settingsDraft.comfyui_url}
+                          onChange={(e) =>
+                            setSettingsDraft({...settingsDraft, comfyui_url: e.target.value})
+                          }
+                        />
+                      </label>
+                      {workflows.map((w) => (
+                        <div className="workflow-row" key={w.id}>
+                          <span>{w.name}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void act(async () => {
+                                const r = await api('/workflows/' + w.id + '/validate', 'POST');
+                                setNotice(
+                                  r.issues.length
+                                    ? r.issues
+                                    : new InterfaceError('workspace.workflowAvailable'),
+                                );
+                                setModal(null);
+                              })
+                            }
+                          >
+                            {t('workspace.validateConnection')}
+                          </button>
+                        </div>
+                      ))}
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => setModal('workflow')}
+                      >
+                        <Plus size={16} />
+                        {t('workspace.importMapWorkflow')}
+                      </button>
+                    </section>
+                  </div>
+                </div>
+                <div className="studio-settings-actions">
+                  <button className="primary" disabled={busy}>
+                    {t('workspace.saveSettings')}
+                  </button>
+                </div>
+              </form>
+            )}
+            {modal === 'workflow' && (
+              <WorkflowEditor
+                busy={busy}
+                onSave={(body) =>
+                  void act(async () => {
+                    await api('/workflows', 'POST', body);
+                    setWorkflows(await api('/workflows'));
+                    setModal('settings');
+                  })
+                }
+              />
+            )}
+          </section>
+        </div>
+      )}
+      {developerMode && developerToolsOpen && (
+        <DeveloperToolsDialog
+          pending={developerToolsPending}
+          onClose={() => setDeveloperToolsOpen(false)}
+        >
+          <DeveloperSamples
+            api={api}
+            onPendingChange={setDeveloperToolsPending}
+            onBeforeRemove={async (ids) => {
+              if (activeProject.current && ids.includes(activeProject.current)) {
+                if (!leaveLayout()) return false;
+                await saveBeforeNavigation();
+              }
+              return true;
+            }}
+            onChanged={async (removedIds) => {
+              characterRevision.current++;
+              for (const id of removedIds) delete openedTimestamps.current[id];
+              if (activeProject.current && removedIds.includes(activeProject.current)) goHome(true);
+              await refresh(activeProject.current || undefined);
+            }}
+          />
+        </DeveloperToolsDialog>
+      )}
+      {selectedExportEditor && (
+        <CardExportOptionsDialog
+          title={t('workspace.selectedExportOptionsForCards', {
+            count: selectedExportEditor.ids.length,
+            number: formatNumber(selectedExportEditor.ids.length),
+          })}
+          titleIsComplete
+          options={selectedExportEditor.options}
+          resetOptions={studioExportOptions}
+          onRestoreFocus={selectedExportEditor.restoreFocus}
+          onSave={async (options) => {
+            await applySelectedExportOptions(
+              options,
+              selectedExportEditor.ids,
+              selectedExportEditor.baseVersions,
+            );
+            setSelectedExportEditor(null);
+          }}
+          onClose={() => setSelectedExportEditor(null)}
+        />
+      )}
+      {cardExportEditor && (
+        <CardExportOptionsDialog
+          title={cardExportEditor.title}
+          options={cardExportEditor.options}
+          resetOptions={studioExportOptions}
+          onSave={saveCardExportOptions}
+          onClose={() => setCardExportEditor(null)}
+        />
+      )}
+      {finishing && project && (
+        <TokenEditor
+          asset={finishing}
+          frames={project.assets.filter((a) => a.role === 'frame')}
+          close={() => setFinishing(null)}
+          save={(body) =>
+            void act(async () => {
+              await api('/assets/' + finishing.id + '/finish', 'POST', body);
+              await refresh();
+              setFinishing(null);
+              setNotice(new InterfaceError('workspace.tokenSaved'));
+            })
+          }
+          uploadFrame={(f) => void act(() => upload('frame', f))}
+        />
+      )}
+    </div>
+  );
+}

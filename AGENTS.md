@@ -10,7 +10,7 @@
 - The application is a local FastAPI/SQLAlchemy backend and a React/TypeScript/Vite frontend.
 - `backend/app/main.py` contains the HTTP API and static frontend serving. `domain.py` defines strict Pydantic request models and graph validation. `service.py` builds immutable run snapshots and submits pipeline runs. `worker.py` is the single polling generation worker. `providers.py` adapts OpenAI Images and imported ComfyUI workflows.
 - `backend/app/db.py` uses one SQLite database and JSON `Record` bodies. `DATA_DIR` controls the database and assets directory; the default is `data/`. Alembic migrations live in `backend/migrations/`.
-- `frontend/src/main.tsx` owns most workspace state and API calls. Supporting React components live in the adjacent `src/*.tsx` files. Vite proxies `/api` to `127.0.0.1:8000` in development.
+- `frontend/src/main.tsx` initializes the frontend. `frontend/src/Workspace.tsx` owns workspace state and coordinates supporting React components in the adjacent `src/*.tsx` files. Vite proxies `/api` to `127.0.0.1:8000` in development.
 - `common/scripts/studio.py` supervises migration, the API, and optionally the worker. `common/config/config.json` is the backend/frontend language configuration.
 
 ## Setup and running
@@ -143,7 +143,7 @@ docker compose up --build
 - Use complete i18next messages with named interpolation and plural forms. Render frontend-generated failures with `InterfaceError(key, values)` and `interfaceError(error)`. Arbitrary backend/provider details remain verbatim; do not interpret them as translation keys.
 - Do not translate user-authored prompts/names, model IDs, saved snapshots, or provider output. Format dates/numbers/lists through the helpers in `i18n.ts`.
 - Frontend tests run under jsdom/Vitest and generally mock `fetch`, `EventSource`, localStorage, and browser APIs. Use `@testing-library/react` queries and keep test cleanup/localStorage isolation in place.
-- The `api()` helper in `main.tsx` adds `/api`, serializes JSON/FormData bodies, converts non-OK responses to errors, and returns parsed JSON.
+- The `api()` helper in `frontend/src/api.ts` adds `/api`, serializes JSON/FormData bodies, converts non-OK responses to errors, and returns parsed JSON.
 - Production builds use `frontend/dist/`; restart FastAPI after rebuilding a production frontend if the backend process started before `dist/` existed.
 
 ## Configuration and persistence
