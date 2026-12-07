@@ -12,7 +12,7 @@ Palette (raw colors)
         → workspace screens and workflows
 ```
 
-The palette and semantic colors are defined in [palette.css](../frontend/src/palette.css). Global rules and common patterns live in [style.css](../frontend/src/style.css); feature styles are imported by [main.tsx](../frontend/src/main.tsx) or their associated components. Later stylesheets can override earlier rules. The application uses native HTML elements and CSS classes extensively; it does not have a general-purpose React component library for every primitive.
+The palette and semantic colors are defined in [palette.css](../frontend/src/palette.css). Global rules and common patterns live in [style.css](../frontend/src/style.css); feature styles are imported by [Workspace.tsx](../frontend/src/Workspace.tsx) or their associated components. These styles are global: component boundaries do not scope selectors, and later stylesheets can override earlier rules. The application uses native HTML elements and CSS classes extensively; it does not have a general-purpose React component library for every primitive.
 
 ## Theming
 
@@ -125,17 +125,17 @@ The code contains accessibility practices such as labels for icon buttons, `:foc
 
 ## Main component map
 
-[App](../frontend/src/main.tsx) owns workspace state, API calls and the overall shell. Several substantial screens, including the gallery and run history, are rendered directly there.
+[App](../frontend/src/Workspace.tsx) coordinates workspace state and the overall shell. The gallery, generation history and card editor are separate components; [useProjectLifecycle](../frontend/src/useProjectLifecycle.ts) coordinates project navigation and refreshes.
 
 | Area | Components | Responsibility |
 | --- | --- | --- |
-| Shell and character navigation | [App](../frontend/src/main.tsx), [ThemeModeButton](../frontend/src/ThemeModeButton.tsx), [CharacterLibrary](../frontend/src/CharacterLibrary.tsx), [FolderBrowser](../frontend/src/FolderBrowser.tsx) | Header, quick theme switching, sidebar, character navigation, references, workspace tabs and folder filtering/membership. |
+| Shell and character navigation | [App](../frontend/src/Workspace.tsx), [ThemeModeButton](../frontend/src/ThemeModeButton.tsx), [CharacterLibrary](../frontend/src/CharacterLibrary.tsx), [FolderBrowser](../frontend/src/FolderBrowser.tsx) | Header, quick theme switching, sidebar, character navigation, references, workspace tabs and folder filtering/membership. |
 | Generation board | [GenerationControls, VersionHistory and PromptPreview](../frontend/src/GenerationControls.tsx), [RunAllButton](../frontend/src/RunAllButton.tsx), [CardOptions](../frontend/src/CardOptions.tsx), [SelectedCardActions](../frontend/src/SelectedCardActions.tsx), [ArchivedCards](../frontend/src/ArchivedCards.tsx) | Run and edit cards, inspect versions and prompts, perform card and bulk actions, restore archived cards. |
-| Card settings | [SizeControl](../frontend/src/SizeControl.tsx), [CardModelInfo](../frontend/src/CardModelInfo.tsx), [CardAvailabilityNotice](../frontend/src/CardAvailabilityNotice.tsx), [SavedCardSettings](../frontend/src/SavedCardSettings.tsx) | Model information, availability, parameters and reusable settings editing. |
+| Card settings | [CardEditor](../frontend/src/CardEditor.tsx), [SizeControl](../frontend/src/SizeControl.tsx), [CardModelInfo](../frontend/src/CardModelInfo.tsx), [CardAvailabilityNotice](../frontend/src/CardAvailabilityNotice.tsx), [SavedCardSettings](../frontend/src/SavedCardSettings.tsx) | Model information, availability, parameters and reusable settings editing. |
 | Card libraries | [SavedCards](../frontend/src/CardLibraries.tsx), [SavedCardEditor and SavedIndicators](../frontend/src/SavedCardEditor.tsx), [LayoutTemplates](../frontend/src/LayoutTemplates.tsx), [PrimitivePresets](../frontend/src/PrimitivePresets.tsx), [PresetUpdate](../frontend/src/PresetUpdate.tsx) | Save, reuse and edit card definitions, templates and generation presets. |
 | Assets and provenance | [ImageViewer](../frontend/src/ImageViewer.tsx), [GenerationDetails](../frontend/src/GenerationDetails.tsx), [AssetUsage](../frontend/src/AssetUsage.tsx) | View and manage images, inspect prompts/metadata and show use as input or result. Gallery image menus offer confirmed permanent deletion. |
 | Export | [ImageExport and CardExportOptionsDialog](../frontend/src/ImageExport.tsx), [ProjectExport and ProjectExportDialog](../frontend/src/ProjectExport.tsx) | Download individual images or project assets and configure export options. |
-| Studio settings | [ModelManager](../frontend/src/ModelManager.tsx), [LanguageSettings](../frontend/src/LanguageSettings.tsx), [ThemeSettings](../frontend/src/ThemeSettings.tsx), [DeveloperToolsDialog](../frontend/src/DeveloperToolsDialog.tsx), [DeveloperSamples](../frontend/src/DeveloperSamples.tsx) | Model preferences, language, detailed appearance customization and developer tools. Workflow and token editors also live in [main.tsx](../frontend/src/main.tsx). |
+| Studio settings | [StudioSettingsForm](../frontend/src/StudioSettingsForm.tsx), [ModelManager](../frontend/src/ModelManager.tsx), [LanguageSettings](../frontend/src/LanguageSettings.tsx), [ThemeSettings](../frontend/src/ThemeSettings.tsx), [DeveloperToolsDialog](../frontend/src/DeveloperToolsDialog.tsx), [DeveloperSamples](../frontend/src/DeveloperSamples.tsx) | Model preferences, language, detailed appearance customization and developer tools. The [workflow](../frontend/src/WorkflowEditor.tsx) and [token](../frontend/src/TokenEditor.tsx) editors are separate components. |
 
 ## Layout and responsive behavior
 
