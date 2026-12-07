@@ -123,6 +123,8 @@ The code contains accessibility practices such as labels for icon buttons, `:foc
 | Menu positioning, width and stacking; dialog stacking and scrolling | Anchors, portals, nested dialogs and viewport sizes differ by workflow. Their shared visual shell does not change these functional rules. |
 | Responsive breakpoints and compact badges, tooltips and controls | Layout and small elements need dimensions suited to their content and available space. |
 
+For responsibility boundaries and integration guidance for concurrent work, see [frontend refactor integration](frontend-refactor-integration.md).
+
 ## Main component map
 
 [App](../frontend/src/Workspace.tsx) coordinates workspace state and the overall shell. The gallery, generation history and card editor are separate components; [useProjectLifecycle](../frontend/src/useProjectLifecycle.ts) coordinates project navigation and refreshes.
