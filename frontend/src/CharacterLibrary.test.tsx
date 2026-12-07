@@ -132,7 +132,8 @@ function setup() {
       const item = characters.find((c) => c.id === id);
       if (item) item.last_opened_at = time;
     },
-    holdRefresh: () => {
+    holdRefresh: async () => {
+      await waitFor(() => expect(sources[0]?.onmessage).toBeTypeOf('function'));
       holdRefresh = true;
       sources[0].onmessage?.();
     },
@@ -233,7 +234,7 @@ describe('character library actions', () => {
     const state = setup();
     render(<App />);
     await screen.findByRole('heading', {name: 'Alpha'});
-    state.holdRefresh();
+    await state.holdRefresh();
     await waitFor(() =>
       expect(state.requests.filter((r) => r.url === '/api/projects/a').length).toBeGreaterThan(1),
     );
@@ -410,7 +411,7 @@ describe('character library actions', () => {
     await waitFor(() =>
       expect(state.requests.some((r) => r.url === '/api/projects/a/open')).toBe(true),
     );
-    state.holdRefresh();
+    await state.holdRefresh();
     await waitFor(() =>
       expect(state.requests.filter((r) => r.url === '/api/projects/a').length).toBeGreaterThan(1),
     );
