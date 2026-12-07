@@ -338,6 +338,7 @@
   },
   "imageTags": {
     "title": "Image tags and search",
+    "manageImage": "Manage tags for {{name}}",
     "loadError": "Could not load image tags.",
     "search": "Search images by name",
     "activeFilters": "Active filters",

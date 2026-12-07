@@ -115,6 +115,128 @@ it('leaves card tags unchanged when removal is cancelled or rejected', async () 
   expect(onChanged).not.toHaveBeenCalled();
   expect(screen.getByText('Red (2)')).toBeTruthy();
 });
+it('manages tags for a single gallery image and keeps failed changes visible', async () => {
+  const request = vi.fn(async (path: string, method?: string, body?: unknown) => {
+    if (path === '/image-tags')
+      return [
+        {id: 'p', name: 'portrait', count: 1},
+        {id: 'f', name: 'favorite', count: 0},
+      ];
+    if (method === 'POST' && (body as {action: string}).action === 'remove')
+      throw new Error('Could not remove tag');
+    return {};
+  });
+  const asset = {id: 'one', name: 'One', role: 'source', image_tag_ids: ['p']};
+  render(
+    <ImageTags request={request} projectId="x" projectAssets={[asset]}>
+      {(_ids, _select, _clear, tagAction) => tagAction(asset)}
+    </ImageTags>,
+  );
+  const trigger = screen.getByRole('button', {name: 'Manage tags for One'});
+  await waitFor(() => expect(request).toHaveBeenCalledWith('/image-tags'));
+  trigger.focus();
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole('dialog', {name: 'Manage tags for One'});
+  const portrait = within(dialog).getByLabelText('portrait') as HTMLInputElement;
+  const favorite = within(dialog).getByLabelText('favorite') as HTMLInputElement;
+  expect(portrait.checked).toBe(true);
+  fireEvent.click(favorite);
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith('/image-tags/batch', 'POST', {
+      asset_ids: ['one'],
+      tag_id: 'f',
+      action: 'add',
+    }),
+  );
+  await waitFor(() => expect(favorite.checked).toBe(true));
+  fireEvent.click(portrait);
+  expect((await within(dialog).findByRole('alert')).textContent).toContain('Could not remove tag');
+  expect(portrait.checked).toBe(true);
+  fireEvent.keyDown(dialog, {key: 'Escape'});
+  expect(screen.queryByRole('dialog', {name: 'Manage tags for One'})).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+});
+
+it('retains a successful assignment after refresh fails and the editor is reopened', async () => {
+  const request = vi.fn(async (path: string) =>
+    path === '/image-tags' ? [{id: 'p', name: 'portrait', count: 0}] : {},
+  );
+  const asset = {id: 'one', name: 'One', role: 'source', image_tag_ids: []};
+  render(
+    <ImageTags
+      request={request}
+      projectId="x"
+      projectAssets={[asset]}
+      onAssetsChanged={async () => {
+        throw new Error('Refresh failed');
+      }}
+    >
+      {(_ids, _select, _clear, tagAction) => tagAction(asset)}
+    </ImageTags>,
+  );
+  await waitFor(() => expect(request).toHaveBeenCalledWith('/image-tags'));
+  fireEvent.click(screen.getByRole('button', {name: 'Manage tags for One'}));
+  const dialog = screen.getByRole('dialog', {name: 'Manage tags for One'});
+  fireEvent.click(await within(dialog).findByLabelText('portrait'));
+  expect((await within(dialog).findByRole('alert')).textContent).toContain('Refresh failed');
+  fireEvent.keyDown(dialog, {key: 'Escape'});
+  fireEvent.click(screen.getByRole('button', {name: 'Manage tags for One'}));
+  const checkbox = within(screen.getByRole('dialog', {name: 'Manage tags for One'})).getByLabelText(
+    'portrait',
+  ) as HTMLInputElement;
+  expect(checkbox.checked).toBe(true);
+  fireEvent.click(checkbox);
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith('/image-tags/batch', 'POST', {
+      asset_ids: ['one'],
+      tag_id: 'p',
+      action: 'remove',
+    }),
+  );
+});
+
+it('keeps the editor open when a tag edit filters out its image and restores fallback focus', async () => {
+  const request = vi.fn(async (path: string) =>
+    path === '/image-tags' ? [{id: 'p', name: 'portrait', count: 1}] : {},
+  );
+  function Gallery() {
+    const [asset, setAsset] = React.useState({
+      id: 'one',
+      name: 'One',
+      role: 'source',
+      image_tag_ids: ['p'],
+    });
+    return (
+      <ImageTags
+        request={request}
+        projectId="x"
+        projectAssets={[asset]}
+        workspaceFilter={(names) => names.includes('portrait')}
+        onAssetsChanged={async () => {
+          setAsset({...asset, image_tag_ids: []});
+        }}
+      >
+        {(ids, _select, _clear, tagAction) => ids.has(asset.id) && tagAction(asset)}
+      </ImageTags>
+    );
+  }
+  const {container} = render(<Gallery />);
+  const trigger = await screen.findByRole('button', {name: 'Manage tags for One'});
+  trigger.focus();
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole('dialog', {name: 'Manage tags for One'});
+  fireEvent.click(within(dialog).getByLabelText('portrait'));
+  await waitFor(() =>
+    expect(screen.queryByRole('button', {name: 'Manage tags for One'})).toBeNull(),
+  );
+  expect(screen.getByRole('dialog', {name: 'Manage tags for One'})).toBeTruthy();
+  await waitFor(() =>
+    expect((within(dialog).getByLabelText('portrait') as HTMLInputElement).disabled).toBe(false),
+  );
+  fireEvent.keyDown(dialog, {key: 'Escape'});
+  expect(document.activeElement).toBe(container.querySelector('.image-tag-workspace'));
+});
+
 it('keeps the newest catalog and assets when an older load finishes later', async () => {
   let releaseOld!: (value: unknown) => void;
   const old = new Promise((resolve) => {
