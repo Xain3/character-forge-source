@@ -512,7 +512,7 @@ it('refreshes gallery tag names after a global rename', async () => {
   fireEvent.click(screen.getByRole('button', {name: 'Search all images'}));
   fireEvent.click(
     within(screen.getByRole('dialog', {name: 'Search all images'})).getByRole('button', {
-      name: 'Manage image tags',
+      name: 'Manage tags',
     }),
   );
   fireEvent.click(await screen.findByRole('button', {name: 'Rename'}));
