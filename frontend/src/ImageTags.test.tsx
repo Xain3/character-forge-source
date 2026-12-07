@@ -16,7 +16,7 @@ it('selects and deselects visible images without clearing hidden selections', as
   ];
   const view = (query: string) => (
     <ImageTags request={request} projectId="x" projectAssets={assets} searchQuery={query}>
-      {(ids, select, _clear, _bulk, toggle, allSelected) => (
+      {(ids, select, _clear, _tagAction, _bulk, toggle, allSelected) => (
         <>
           <button onClick={() => toggle([...ids])}>
             {allSelected([...ids]) ? 'Deselect' : 'Select'}
@@ -55,7 +55,7 @@ it('offers gallery bulk actions for visible selections and preserves them after 
         {id: 'two', name: 'Two', role: 'output'},
       ]}
     >
-      {(ids, select, _clear, bulk) => (
+      {(ids, select, _clear, _tagAction, bulk) => (
         <>
           {bulk(async () => {})}
           {Array.from(ids).map((id) => (
@@ -124,27 +124,54 @@ it('reports malformed tag entries without crashing image-tag search', async () =
   expect(await screen.findByRole('alert')).toBeTruthy();
 });
 it('filters nested Boolean rules and confirms batch updates', async () => {
- const tags=[{id:'p',name:'portrait',count:1},{id:'f',name:'favorite',count:1}];
- const assets=[{id:'one',name:'One',project_id:'x',role:'output',image_tag_ids:['p','f']},{id:'two',name:'Two',project_id:'x',role:'output',image_tag_ids:['p']}];
- const request=vi.fn(async(path:string,method?:string)=>path==='/image-tags'?tags:path.startsWith('/image-tags/assets')?assets:method==='POST'?{}:null);
- vi.spyOn(window,'confirm').mockReturnValue(true);
- render(<ImageTags request={request} projectId="x"/>);
- await screen.findByText('One');
- fireEvent.click(screen.getByLabelText('Advanced Boolean search'));
- const group=screen.getAllByRole('group',{name:'Search rule'})[0];
- fireEvent.change(within(group).getAllByLabelText('Tag')[0],{target:{value:'p'}});
- fireEvent.click(within(group).getByRole('button',{name:'Add rule'}));
- const groups=screen.getAllByRole('group',{name:'Search rule'});
- fireEvent.change(within(groups[2]).getByLabelText('Operation'),{target:{value:'not'}});
- const nested=screen.getAllByRole('group',{name:'Search rule'}).at(-1)!;
- fireEvent.change(within(nested).getByLabelText('Tag'),{target:{value:'f'}});
- expect(screen.queryByText('One')).toBeNull();
- fireEvent.click(screen.getByLabelText('Two'));
- const batch=screen.getByRole('group',{name:'Tag selected images'});
- fireEvent.change(within(batch).getByLabelText('Tag'),{target:{value:'f'}});
- fireEvent.click(within(batch).getByRole('button',{name:'Add'}));
- await waitFor(()=>expect(request).toHaveBeenCalledWith('/image-tags/batch','POST',{asset_ids:['two'],tag_id:'f',action:'add'}));
- expect(window.confirm).toHaveBeenCalled();
+  const tags = [
+    {id: 'p', name: 'portrait', count: 1},
+    {id: 'f', name: 'favorite', count: 1},
+  ];
+  const assets = [
+    {id: 'one', name: 'One', project_id: 'x', role: 'output', image_tag_ids: ['p', 'f']},
+    {id: 'two', name: 'Two', project_id: 'x', role: 'output', image_tag_ids: ['p']},
+  ];
+  const request = vi.fn(async (path: string, method?: string) =>
+    path === '/image-tags'
+      ? tags
+      : path.startsWith('/image-tags/assets')
+        ? assets
+        : method === 'POST'
+          ? {}
+          : null,
+  );
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  render(<ImageTags request={request} projectId="x" />);
+  await screen.findByText('One');
+  fireEvent.click(screen.getByText('Filter images', {selector: 'summary'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Advanced'}));
+  fireEvent.click(screen.getByLabelText('Enable advanced search'));
+  const group = screen.getAllByRole('group', {name: 'Search rule'})[0];
+  fireEvent.change(within(group).getAllByLabelText('Tag')[0], {target: {value: 'p'}});
+  fireEvent.click(within(group).getByRole('button', {name: 'Add rule'}));
+  const groups = screen.getAllByRole('group', {name: 'Search rule'});
+  fireEvent.change(within(groups[2]).getByLabelText('Operation'), {target: {value: 'not'}});
+  const nested = screen.getAllByRole('group', {name: 'Search rule'}).at(-1)!;
+  fireEvent.change(within(nested).getByLabelText('Tag'), {target: {value: 'f'}});
+  fireEvent.click(
+    within(screen.getByRole('dialog', {name: 'Advanced'})).getByRole('button', {
+      name: 'Close dialog',
+    }),
+  );
+  expect(screen.queryByText('One')).toBeNull();
+  fireEvent.click(screen.getByLabelText('Select Two'));
+  const batch = screen.getByRole('group', {name: 'Tag selected images'});
+  fireEvent.change(within(batch).getByLabelText('Tag'), {target: {value: 'f'}});
+  fireEvent.click(within(batch).getByRole('button', {name: 'Add'}));
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith('/image-tags/batch', 'POST', {
+      asset_ids: ['two'],
+      tag_id: 'f',
+      action: 'add',
+    }),
+  );
+  expect(window.confirm).toHaveBeenCalled();
 });
 
 it('removes case-fold-equivalent card tags in one confirmed request and refreshes the list', async () => {
@@ -512,7 +539,7 @@ it('filters and selects the existing gallery cards without rendering a second gr
   );
   render(
     <ImageTags request={request} projectId="x">
-      {(ids, select, _clear, bulk) => (
+      {(ids, select, _clear, _tagAction, bulk) => (
         <div>
           {bulk(async () => {})}
           {['one', 'two']

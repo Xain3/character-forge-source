@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import shutil
+import tempfile
 import zipfile
 from copy import deepcopy
 from contextlib import asynccontextmanager, nullcontext
@@ -1625,35 +1626,47 @@ def delete_selected_gallery_assets(id: str, body: GalleryBatchIn):
 
 @app.post('/api/projects/{id}/assets/batch-export')
 def export_selected_gallery_assets(id: str, body: GalleryExportIn):
-    buf = io.BytesIO()
-    with Session() as s:
-        project = get(s, id, 'project')
-        items = selected_gallery_assets(s, id, body.asset_ids)
-        with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as archive:
-            for index, asset in enumerate(items, 1):
-                name = safe(Path(asset.body.get('name', 'asset').replace('\\', '/')).stem).strip(' .') or 'asset'
-                path = DATA / 'assets' / asset.body['path']
-                try:
-                    if body.options is None:
-                        archive.write(path, f'{index}-{name}{path.suffix}')
-                    else:
-                        with path.open('rb') as source:
-                            result = export_image(source, body.options)
-                        archive.writestr(f'{index}-{name}-export-{result.width}x{result.height}.{result.extension}', result.data)
-                except FileNotFoundError:
-                    raise HTTPException(404, f'Could not export {name}: image file not found.')
-                except ImageExportBusy as exc:
-                    raise HTTPException(503, f'Could not export {name}: {exc}')
-                except ImageExportError as exc:
-                    raise HTTPException(400, f'Could not export {name}: {exc}')
-                except OSError:
-                    raise HTTPException(400, f'Could not read {name}.')
-        character = safe(project.body['name']).strip(' .') or 'character'
-        timestamp = datetime.now(timezone.utc).strftime('%Y-%m-%d_%H-%M-%SZ')
-        filename = f'{character}_{timestamp}_{len(items)}-images.zip'
-        disposition = f"attachment; filename*=UTF-8''{quote(filename, safe='')}"
-    buf.seek(0)
-    return StreamingResponse(buf, media_type='application/zip', headers={'Content-Disposition': disposition, 'Cache-Control': 'no-store'})
+    archive_file = tempfile.TemporaryFile(mode='w+b')
+    try:
+        with Session() as s:
+            project = get(s, id, 'project')
+            items = selected_gallery_assets(s, id, body.asset_ids)
+            with zipfile.ZipFile(archive_file, 'w', zipfile.ZIP_DEFLATED) as archive:
+                for index, asset in enumerate(items, 1):
+                    name = safe(Path(asset.body.get('name', 'asset').replace('\\', '/')).stem).strip(' .') or 'asset'
+                    path = DATA / 'assets' / asset.body['path']
+                    try:
+                        if body.options is None:
+                            archive.write(path, f'{index}-{name}{path.suffix}')
+                        else:
+                            with path.open('rb') as source:
+                                result = export_image(source, body.options)
+                            archive.writestr(f'{index}-{name}-export-{result.width}x{result.height}.{result.extension}', result.data)
+                    except FileNotFoundError:
+                        raise HTTPException(404, f'Could not export {name}: image file not found.')
+                    except ImageExportBusy as exc:
+                        raise HTTPException(503, f'Could not export {name}: {exc}')
+                    except ImageExportError as exc:
+                        raise HTTPException(400, f'Could not export {name}: {exc}')
+                    except OSError:
+                        raise HTTPException(400, f'Could not read {name}.')
+            character = safe(project.body['name']).strip(' .') or 'character'
+            timestamp = datetime.now(timezone.utc).strftime('%Y-%m-%d_%H-%M-%SZ')
+            filename = f'{character}_{timestamp}_{len(items)}-images.zip'
+            disposition = f"attachment; filename*=UTF-8''{quote(filename, safe='')}"
+        archive_file.seek(0)
+    except Exception:
+        archive_file.close()
+        raise
+
+    def stream_archive():
+        try:
+            while chunk := archive_file.read(1024 * 1024):
+                yield chunk
+        finally:
+            archive_file.close()
+
+    return StreamingResponse(stream_archive(), media_type='application/zip', headers={'Content-Disposition': disposition, 'Cache-Control': 'no-store'})
 @app.post('/api/projects/{id}/runs', status_code=201)
 def run(id: str, body: RunIn):
     with Session() as s: return submit(s,id,body.card_ids,body.pipeline,body.missing_only)
@@ -1971,7 +1984,7 @@ def list_image_tags():
 def create_image_tag(body: ImageTagNameIn):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        if any(tag.body['name'] == body.name for tag in records(s, 'image_tag')): raise HTTPException(409, 'Tag already exists.')
+        if any(tag.body['name'].casefold() == body.name.casefold() for tag in records(s, 'image_tag')): raise HTTPException(409, 'Tag already exists.')
         tag = Record(kind='image_tag', body={'name': body.name}); s.add(tag); s.flush()
         return {**serialize(tag), 'count': 0}
 
@@ -1980,7 +1993,7 @@ def rename_image_tag(id: str, body: ImageTagRenameIn):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         tag = get(s, id, 'image_tag')
-        target = next((other for other in records(s, 'image_tag') if other.id != id and other.body['name'] == body.name), None)
+        target = next((other for other in records(s, 'image_tag') if other.id != id and other.body['name'].casefold() == body.name.casefold()), None)
         if target and not body.merge: raise HTTPException(409, 'Tag already exists; confirm merge.')
         if target:
             for asset in image_tag_assets(s):
@@ -2010,10 +2023,17 @@ def batch_image_tags(body: ImageTagBatchIn):
         assets = [s.get(Record, asset_id) for asset_id in dict.fromkeys(body.asset_ids)]
         if any(not asset or asset.kind != 'asset' for asset in assets): raise HTTPException(404, 'asset not found')
         if any(asset.body.get('role') not in IMAGE_TAG_ROLES for asset in assets): raise ValueError('Choose images from a gallery.')
+        changed_projects = set()
         for asset in assets:
             ids = asset.body.get('image_tag_ids', [])
             updated = list(dict.fromkeys([*ids, body.tag_id])) if body.action == 'add' else [item for item in ids if item != body.tag_id]
-            if updated != ids: asset.body = {**asset.body, 'image_tag_ids': updated}
+            if updated != ids:
+                asset.body = {**asset.body, 'image_tag_ids': updated}
+                changed_projects.add(asset.project_id)
+        for project_id in changed_projects:
+            project = s.get(Record, project_id)
+            if project and project.kind == 'project':
+                project.body = {**project.body, 'last_edited_at': datetime.now(timezone.utc).isoformat()}
     return {'ok': True}
 
 @app.get('/api/image-tags/assets/{id}/file')

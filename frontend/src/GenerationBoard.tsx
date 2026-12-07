@@ -1,0 +1,589 @@
+import type {ComponentProps, Dispatch, SetStateAction} from 'react';
+import {Trans, useTranslation} from 'react-i18next';
+import {formatNumber, InterfaceError} from './i18n';
+import {Play, Settings, WandSparkles, Plus, X, Tag} from './icons';
+import {api, file} from './api';
+import {RunAllButton} from './RunAllButton';
+import {ProjectExportDialog} from './ProjectExport';
+import {SelectedCardActions} from './SelectedCardActions';
+import {CardOptions} from './CardOptions';
+import {SavedIndicators} from './SavedCardEditor';
+import {GenerationControls, PromptPreview, VersionHistory} from './GenerationControls';
+import {PresetUpdate} from './PresetUpdate';
+import {ArchivedCards} from './ArchivedCards';
+import {selectAllCards, selectCard, selectionState} from './cardSelection';
+import {matchesSearch, type WorkspaceSearchFields} from './WorkspaceSearch';
+import {cardMainImage, cardShowsLivePreview} from './versions';
+import type {ImageExportOptions} from './imageExport';
+import type {PrimitivePreset} from './PrimitivePresets';
+import type {Card, Project} from './workspaceTypes';
+
+type SelectedExport = {projectId: string; ids: string[]; restoreFocus: () => void};
+type ExportEditor = SelectedExport & {
+  baseVersions: Record<string, string>;
+  options: ImageExportOptions;
+};
+type Viewing = {id: string; title: string; cardId: string; projectId: string; outputIds: string[]};
+type Props = {
+  project: Project;
+  searchQuery: string;
+  searchFields: WorkspaceSearchFields;
+  filterTags: (tags: string[]) => boolean;
+  openTags: () => void;
+  selected: string[];
+  setSelected: Dispatch<SetStateAction<string[]>>;
+  busy: boolean;
+  setBusy: (value: boolean) => void;
+  setError: (value: unknown) => void;
+  setNotice: (value: unknown) => void;
+  run: (ids: string[], pipeline?: boolean, missingOnly?: boolean) => Promise<void>;
+  act: (fn: () => Promise<unknown>) => Promise<void>;
+  refresh: (id?: string) => Promise<void>;
+  getActiveProject: () => string | null;
+  downloadSelectedCards: () => Promise<void>;
+  selectedBatchExportOptions: () => ImageExportOptions;
+  applySelectedExportOptions: (options: ImageExportOptions | null) => Promise<void>;
+  selectedExport: SelectedExport | null;
+  setSelectedExport: (value: SelectedExport | null) => void;
+  setSelectedExportEditor: (value: ExportEditor | null) => void;
+  studioExportOptions: ImageExportOptions;
+  setViewing: (value: Viewing | null) => void;
+  cardAction: (path: string, body: unknown, message: string) => Promise<void>;
+  presetCatalogReady: boolean;
+  customPresets: PrimitivePreset[];
+  editCard: (card: Card) => void;
+  duplicateCard: (card: Card) => void;
+  setSavedEditing: (card: Card | null) => void;
+  newCard: () => void;
+  savedCardSettings: ComponentProps<typeof GenerationControls>['availability'];
+  statusLabel: (value: string) => string;
+};
+
+export function GenerationBoard({
+  project,
+  searchQuery,
+  searchFields,
+  filterTags,
+  openTags,
+  selected,
+  setSelected,
+  busy,
+  setBusy,
+  setError,
+  setNotice,
+  run,
+  act,
+  refresh,
+  getActiveProject,
+  downloadSelectedCards,
+  selectedBatchExportOptions,
+  applySelectedExportOptions,
+  selectedExport,
+  setSelectedExport,
+  setSelectedExportEditor,
+  studioExportOptions,
+  setViewing,
+  cardAction,
+  presetCatalogReady,
+  customPresets,
+  editCard,
+  duplicateCard,
+  setSavedEditing,
+  newCard,
+  savedCardSettings,
+  statusLabel,
+}: Props) {
+  const {t} = useTranslation();
+  const visibleCards = project.cards.filter(
+    (item) =>
+      matchesSearch(item.title, item.tags || [], searchQuery, searchFields) &&
+      filterTags(item.tags || []),
+  );
+  const cardIds = visibleCards.map((card) => card.id);
+  const archivedCards = (project.archived_cards || []).filter(
+    (item) =>
+      matchesSearch(item.title, item.tags || [], searchQuery, searchFields) &&
+      filterTags(item.tags || []),
+  );
+  const hiddenSelectedCount = project.cards.filter(
+    (card) => selected.includes(card.id) && !cardIds.includes(card.id),
+  ).length;
+  const allCardsSelected = selectionState(cardIds, selected).all;
+  return (
+    <>
+      <>
+        <div className="toolbar">
+          <div>
+            <h2>{t('workspace.creativeToolkit')}</h2>
+            <p className="muted">{t('workspace.variationDirection')}</p>
+          </div>
+          <div className="actions">
+            <button
+              type="button"
+              className="secondary"
+              aria-label={t('manageTags.title')}
+              onClick={openTags}
+            >
+              <Tag size={16} aria-hidden="true" />
+              {t('manageTags.short')}
+            </button>
+            <button
+              type="button"
+              className="select-all-cards"
+              disabled={!cardIds.length}
+              onClick={() =>
+                setSelected((current) =>
+                  allCardsSelected
+                    ? current.filter((id) => !cardIds.includes(id))
+                    : [...new Set([...current, ...selectAllCards(cardIds)])],
+                )
+              }
+            >
+              {t(allCardsSelected ? 'workspace.deselectAllCards' : 'workspace.selectAllCards')}
+            </button>
+            <RunAllButton
+              key={project.id}
+              projectId={project.id}
+              cardIds={project.cards.map((c) => c.id)}
+              runs={project.runs}
+              busy={busy}
+              onRun={async (missing) => {
+                setError('');
+                setBusy(true);
+                try {
+                  await run(
+                    project.cards.map((c) => c.id),
+                    true,
+                    missing,
+                  );
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              onError={setError}
+            />
+            <div className="selected-run-actions">
+              <button
+                className="secondary"
+                disabled={busy || !selected.length}
+                onClick={() => void act(() => run(selected))}
+              >
+                <Play size={15} />
+                {t('workspace.runSelected', {
+                  count: selected.length,
+                  number: formatNumber(selected.length),
+                })}
+              </button>
+              <SelectedCardActions
+                key={'selected-' + project.id}
+                selected={selected}
+                cards={project.cards}
+                busy={busy}
+                onDownload={(restoreFocus) =>
+                  void act(async () => {
+                    try {
+                      await downloadSelectedCards();
+                    } finally {
+                      restoreFocus();
+                    }
+                  })
+                }
+                onDownloadAs={(restoreFocus) =>
+                  setSelectedExport({
+                    projectId: project.id,
+                    ids: [...selected],
+                    restoreFocus,
+                  })
+                }
+                onEditExportOptions={(restoreFocus) => {
+                  const ids = [...selected];
+                  const baseVersions = Object.fromEntries(
+                    project.cards
+                      .filter((item) => ids.includes(item.id))
+                      .map((item) => [item.id, item.edit_version || '']),
+                  );
+                  setSelectedExportEditor({
+                    projectId: project.id,
+                    ids,
+                    baseVersions,
+                    restoreFocus,
+                    options: selectedBatchExportOptions(),
+                  });
+                }}
+                onResetExportOptions={(restoreFocus) =>
+                  void act(async () => {
+                    try {
+                      await applySelectedExportOptions(null);
+                    } finally {
+                      window.setTimeout(restoreFocus, 0);
+                    }
+                  })
+                }
+                onTag={async (tag) => {
+                  setBusy(true);
+                  try {
+                    await api('/projects/' + project.id + '/cards/batch-tags', 'POST', {
+                      card_ids: selected,
+                      tag,
+                    });
+                    await refresh(project.id);
+                    setNotice(new InterfaceError('workspace.tagAdded'));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                onDelete={async () => {
+                  setBusy(true);
+                  try {
+                    await api('/projects/' + project.id + '/cards/batch-delete', 'POST', {
+                      card_ids: selected,
+                    });
+                    if (getActiveProject() === project.id) setSelected([]);
+                    await refresh(project.id);
+                    setNotice(new InterfaceError('workspace.selectedDeleted'));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                onSaveCards={async (include_connection, decisions) => {
+                  setBusy(true);
+                  try {
+                    let counts: {new: number; revision: number; skip: number};
+                    try {
+                      counts = await api(
+                        '/projects/' + project.id + '/cards/batch-save-review',
+                        'POST',
+                        {decisions, include_connection},
+                      );
+                    } catch (error) {
+                      await refresh(project.id);
+                      throw error;
+                    }
+                    await refresh(project.id);
+                    setNotice(
+                      new InterfaceError(
+                        counts.new + counts.revision
+                          ? 'workspace.selectedSaved'
+                          : 'workspace.selectedSaveSkipped',
+                      ),
+                    );
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                onSaveTemplate={async (name, parent_policy) => {
+                  setBusy(true);
+                  try {
+                    await api('/projects/' + project.id + '/cards/batch-template', 'POST', {
+                      card_ids: selected,
+                      name,
+                      parent_policy,
+                    });
+                    await refresh(project.id);
+                    setNotice(new InterfaceError('workspace.templateSaved'));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              />
+            </div>
+            {selectedExport?.projectId === project.id && (
+              <ProjectExportDialog
+                projectId={project.id}
+                cards={project.cards}
+                assets={project.assets}
+                runs={project.runs}
+                defaultOptions={studioExportOptions}
+                selectedIds={selectedExport.ids}
+                onClose={() => setSelectedExport(null)}
+                onRestoreFocus={selectedExport.restoreFocus}
+              />
+            )}
+          </div>
+        </div>
+        {hiddenSelectedCount > 0 && (
+          <p role="status">
+            {t('workspace.hiddenSelected', {
+              count: hiddenSelectedCount,
+              number: formatNumber(hiddenSelectedCount),
+            })}
+          </p>
+        )}
+        {(searchQuery.trim() || !filterTags([])) &&
+          !visibleCards.length &&
+          !archivedCards.length && <p className="muted">{t('workspace.search.noResults')}</p>}
+        <div className="card-grid">
+          {visibleCards.map((c, i) => {
+            const runs = [...project.runs].reverse();
+            const r = runs.find((r) => r.card_id === c.id);
+            const img = cardMainImage(c, project.runs, project.assets);
+            const preview = r && cardShowsLivePreview(c, r) ? r : undefined;
+            const status = r ? statusLabel(r.status) : t('workspace.readyToCreate');
+            const statusOnlyMessage =
+              r &&
+              ((r.status === 'completed' && r.message === 'Complete') ||
+                (r.status === 'queued' && r.message === 'Queued' && r.percent == null) ||
+                (r.status === 'cancelled' && r.message === 'Cancelled'));
+            return (
+              <article className="generation-card" key={c.id}>
+                <div className={'card-art art-' + (i % 4)}>
+                  {preview ? (
+                    <img
+                      src={'/api/runs/' + preview.id + '/preview?v=' + preview.preview_version}
+                      alt={t('workspace.previewOf', {title: c.title})}
+                    />
+                  ) : img ? (
+                    <button
+                      type="button"
+                      className="card-image-button"
+                      aria-label={t('workspace.viewImage', {title: c.title})}
+                      onClick={() =>
+                        setViewing({
+                          id: img,
+                          title: c.title,
+                          cardId: c.id,
+                          projectId: project.id,
+                          outputIds: runs
+                            .filter((run) => run.card_id === c.id)
+                            .flatMap((run) => run.outputs),
+                        })
+                      }
+                    >
+                      <img src={file(img)} alt={c.title} />
+                    </button>
+                  ) : (
+                    <div className="art-placeholder">
+                      <WandSparkles size={35} />
+                      <span>{c.title.toUpperCase()}</span>
+                      <small>{t('workspace.nextVariation')}</small>
+                    </div>
+                  )}
+                  {runs.some((run) => run.card_id === c.id) && (
+                    <VersionHistory
+                      cardId={c.id}
+                      title={c.title}
+                      runs={project.runs}
+                      assets={project.assets}
+                      imageId={img}
+                      busy={busy}
+                      onMainImage={(id) =>
+                        cardAction(
+                          '/cards/' + c.id + '/main-image',
+                          {asset_id: id},
+                          'workspace.mainImageChanged',
+                        )
+                      }
+                    />
+                  )}
+                  <label className="card-check">
+                    <input
+                      type="checkbox"
+                      aria-label={t('workspace.selectCard', {title: c.title})}
+                      checked={selected.includes(c.id)}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setSelected((ids) => selectCard(ids, c.id, checked));
+                      }}
+                    />
+                  </label>
+                  <span className="provider-badge">
+                    {t(c.provider === 'openai' ? 'workspace.openaiImages' : 'workspace.comfyui')}
+                  </span>
+                </div>
+                <div className="card-content">
+                  <div className="card-title">
+                    <div className="card-title-name">
+                      <span
+                        className={'card-status-dot status ' + (r?.status || 'ready')}
+                        role="img"
+                        aria-label={status}
+                        title={status}
+                      />
+                      <h3>
+                        {c.title}
+                        <SavedIndicators status={c.saved_status} />
+                      </h3>
+                    </div>
+                    <div className="card-title-actions">
+                      <button
+                        className="icon"
+                        aria-label={t('workspace.editCard', {title: c.title})}
+                        onClick={() => editCard(c)}
+                      >
+                        <Settings size={16} />
+                      </button>
+                      <CardOptions
+                        onDuplicate={presetCatalogReady ? () => duplicateCard(c) : undefined}
+                        onManage={() => setSavedEditing(c)}
+                        onSaveRevision={() => setSavedEditing(c)}
+                        canRevise={
+                          !!c.saved_source &&
+                          !c.saved_status?.archived &&
+                          !!(c.saved_status?.overridden || c.saved_status?.outdated)
+                        }
+                        title={c.title}
+                        hasParent={!!c.parent_id}
+                        busy={busy}
+                        onDelete={async () => {
+                          setBusy(true);
+                          try {
+                            await api('/cards/' + c.id, 'DELETE');
+                            await refresh(project.id);
+                            setNotice(new InterfaceError('workspace.cardDeleted'));
+                          } finally {
+                            setBusy(false);
+                          }
+                        }}
+                        onSave={async (include_connection, savedTitle) => {
+                          setBusy(true);
+                          try {
+                            await api('/saved-cards', 'POST', {
+                              card_id: c.id,
+                              include_connection,
+                              ...(savedTitle !== c.title ? {title: savedTitle} : {}),
+                            });
+                            await refresh(project.id);
+                            setNotice(new InterfaceError('workspace.cardSaved'));
+                          } finally {
+                            setBusy(false);
+                          }
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <PresetUpdate
+                    card={c}
+                    kind="card"
+                    targetId={c.id}
+                    presets={customPresets}
+                    api={api}
+                    disabled={busy}
+                    onApplied={() => refresh(project.id)}
+                  />
+                  <PromptPreview prompt={c.prompt} />
+
+                  {(c.tags || []).length > 0 && (
+                    <div className="card-tags">
+                      {c.tags?.map((tag) => (
+                        <span className="card-tag" key={tag}>
+                          {tag}
+                          <button
+                            type="button"
+                            disabled={busy}
+                            aria-label={t('workspace.removeTag', {tag, title: c.title})}
+                            onClick={() =>
+                              void act(async () => {
+                                await api('/projects/' + project.id + '/cards/batch-tags', 'POST', {
+                                  card_ids: [c.id],
+                                  tag,
+                                  action: 'remove',
+                                });
+                                await refresh(project.id);
+                              })
+                            }
+                          >
+                            <X size={12} />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {c.parent_id && (
+                    <div className="dependency">
+                      {t('workspace.usesParent', {
+                        title: project.cards.find((p) => p.id === c.parent_id)?.title || '',
+                      })}
+                    </div>
+                  )}
+
+                  <div className="card-footer">
+                    <span className={'status ' + (r?.status || 'ready')}>{status}</span>
+                    <GenerationControls
+                      title={c.title}
+                      runs={project.runs}
+                      imageId={img}
+                      busy={busy}
+                      availability={savedCardSettings}
+                      onGenerate={() =>
+                        cardAction(
+                          '/cards/' + c.id + '/generate',
+                          undefined,
+                          'workspace.newSeriesQueued',
+                        )
+                      }
+                      onEdit={(runId, assetId, feedback) =>
+                        cardAction(
+                          '/runs/' + runId + '/revise',
+                          {asset_id: assetId, feedback, request_only: true},
+                          'workspace.imageEditQueued',
+                        )
+                      }
+                    />
+                  </div>
+                  {r && r.message && !statusOnlyMessage && (
+                    <p className="run-message">
+                      {r.percent != null
+                        ? t('workspace.nodePercent', {
+                            message: r.message,
+                            percent: formatNumber(r.percent / 100, {style: 'percent'}),
+                          })
+                        : r.message}
+                    </p>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+          <button className="add-card" disabled={!presetCatalogReady} onClick={newCard}>
+            <span>
+              <Plus size={26} />
+            </span>
+            <h3>{t('workspace.addGenerationCard')}</h3>
+            <p>
+              <Trans t={t} i18nKey="workspace.addCardDescription" components={{break: <br />}} />
+            </p>
+          </button>
+        </div>
+        <div className="tip">
+          <WandSparkles size={20} />
+          <p>
+            <Trans
+              t={t}
+              i18nKey="workspace.connectedWorkflowTip"
+              components={{strong: <strong />}}
+            />
+          </p>
+        </div>
+      </>
+      {archivedCards.length > 0 && (
+        <ArchivedCards
+          cards={archivedCards}
+          busy={busy}
+          formatNumber={formatNumber}
+          onRestore={(c) =>
+            void act(async () => {
+              await api('/projects/' + project.id + '/archived-cards/' + c.id + '/restore', 'POST');
+              await refresh(project.id);
+              setNotice(new InterfaceError('workspace.cardRestored'));
+            })
+          }
+          onSave={(c) =>
+            void act(async () => {
+              await api('/projects/' + project.id + '/archived-cards/' + c.id + '/save', 'POST');
+              await refresh(project.id);
+              setNotice(new InterfaceError('workspace.cardSaved'));
+            })
+          }
+          onDeletePermanently={(c) => {
+            if (window.confirm(t('workspace.permanentDeleteConfirmation', {title: c.title})))
+              void act(async () => {
+                await api('/projects/' + project.id + '/archived-cards/' + c.id, 'DELETE');
+                await refresh(project.id);
+                setNotice(new InterfaceError('workspace.cardPermanentlyDeleted'));
+              });
+          }}
+        />
+      )}
+    </>
+  );
+}

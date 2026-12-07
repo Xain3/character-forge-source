@@ -53,7 +53,7 @@ it('keeps gallery tag management in the toolbar before and during image selectio
   const boardTrigger = screen.getByRole('button', {name: 'Manage tags'});
   boardTrigger.focus();
   fireEvent.click(boardTrigger);
-  const boardDialog = screen.getByRole('dialog', {name: 'Manage tags'});
+  const boardDialog = await screen.findByRole('dialog', {name: 'Manage tags'});
   const cardsTab = within(boardDialog).getByRole('tab', {name: 'Cards', selected: true});
   cardsTab.focus();
   fireEvent.keyDown(cardsTab, {key: 'ArrowLeft'});
@@ -62,11 +62,11 @@ it('keeps gallery tag management in the toolbar before and during image selectio
   fireEvent.keyDown(imagesTab, {key: 'Escape'});
   expect(document.activeElement).toBe(boardTrigger);
   fireEvent.click(screen.getByRole('button', {name: /Asset gallery/}));
-  const trigger = screen.getByRole('button', {name: 'Manage tags'});
+  const trigger = await screen.findByRole('button', {name: 'Manage tags'});
   expect(trigger.textContent).toBe('Tags');
   trigger.focus();
   fireEvent.click(trigger);
-  const dialog = screen.getByRole('dialog', {name: 'Manage tags'});
+  const dialog = await screen.findByRole('dialog', {name: 'Manage tags'});
   expect(within(dialog).getByRole('tab', {name: 'Images', selected: true})).toBeTruthy();
   fireEvent.keyDown(dialog, {key: 'Escape'});
   expect(document.activeElement).toBe(trigger);
@@ -76,7 +76,7 @@ it('keeps gallery tag management in the toolbar before and during image selectio
   fireEvent.keyDown(screen.getByRole('dialog', {name: 'Tag selected images'}), {key: 'Escape'});
   fireEvent.click(trigger);
   expect(
-    within(screen.getByRole('dialog', {name: 'Manage tags'})).getByLabelText('New tag'),
+    within(await screen.findByRole('dialog', {name: 'Manage tags'})).getByLabelText('New tag'),
   ).toBeTruthy();
 });
 
@@ -396,7 +396,18 @@ it('refreshes cross-section tag search after renaming a tag in global image mana
                   id: 'p',
                   name: 'Hero',
                   instructions: '',
-                  cards: [],
+                  cards: [
+                    {
+                      id: 'c',
+                      title: 'Old card',
+                      tags: ['old'],
+                      prompt: '',
+                      provider: 'openai',
+                      parameters: {},
+                      workflow_id: null,
+                      parent_id: null,
+                    },
+                  ],
                   runs: [],
                   assets: [{id: 'a', name: 'Image', role: 'output', image_tag_ids: ['t']}],
                 }
@@ -416,16 +427,24 @@ it('refreshes cross-section tag search after renaming a tag in global image mana
   );
   render(<App />);
   await screen.findByRole('heading', {name: 'Hero'});
+  fireEvent.click(screen.getByRole('button', {name: 'Filter search results'}));
+  fireEvent.click(await screen.findByLabelText('old'));
+  fireEvent.click(screen.getByRole('button', {name: 'Filter search results'}));
   fireEvent.click(screen.getByRole('button', {name: 'Searching names only; switch to tags'}));
   fireEvent.change(screen.getByRole('searchbox'), {target: {value: 'new'}});
   fireEvent.click(screen.getByRole('button', {name: 'Search all sections'}));
   fireEvent.click(screen.getByRole('button', {name: 'Search all images'}));
-  fireEvent.click(screen.getByRole('button', {name: 'Manage tags'}));
+  fireEvent.click(await screen.findByRole('button', {name: 'Manage tags'}));
   fireEvent.click(await screen.findByRole('button', {name: 'Rename'}));
   await waitFor(() => expect(tagName).toBe('new'));
   fireEvent.click(screen.getByRole('button', {name: 'Close dialog'}));
   fireEvent.click(screen.getByRole('button', {name: 'Close image search'}));
   expect(await screen.findByRole('button', {name: 'Image'})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', {name: 'Filter search results'}));
+  expect(((await screen.findByLabelText('new')) as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(screen.getByRole('button', {name: 'Filter search results'}));
+  fireEvent.change(screen.getByRole('searchbox'), {target: {value: ''}});
+  expect(await screen.findByRole('button', {name: 'Old card'})).toBeTruthy();
   vi.restoreAllMocks();
 });
 
