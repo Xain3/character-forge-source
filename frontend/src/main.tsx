@@ -353,6 +353,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     [finishing, setFinishing] = useState<Asset | null>(null),
     [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const matchesGalleryName = (asset: {name: string}) => matchesName(asset.name, searchQuery);
   const [searchAll, setSearchAll] = useState(false);
   const [initialTemplateId, setInitialTemplateId] = useState<string | undefined>();
   const [searchLibraries, setSearchLibraries] = useState<{
@@ -2521,7 +2522,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   }}
                 />
               )}
-              {tab === 'gallery' && (
+              {!searchAll && tab === 'gallery' && (
                 <>
                   <button type="button" onClick={() => setModal('image-tags')}>
                     {t('imageTags.open')}
@@ -2583,7 +2584,10 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                           </div>
                         ) : null}
                         <div className="gallery">
-                          {galleryItems.map((a) => {
+                          {searchQuery.trim() && !galleryItems.some(matchesGalleryName) && (
+                            <p className="muted">{t('workspace.search.noResults')}</p>
+                          )}
+                          {galleryItems.filter(matchesGalleryName).map((a) => {
                             const r = project.runs.find((r) => r.outputs.includes(a.id));
                             const version = a.run_id ? versions.get(a.run_id) : undefined;
                             return (
