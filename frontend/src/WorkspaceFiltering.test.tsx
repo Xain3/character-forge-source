@@ -368,7 +368,7 @@ it('refreshes cross-section tag search after renaming a tag in global image mana
 });
 
 it('keeps catalog results when a run event refreshes the project', async () => {
-  let eventSource: {onmessage?: () => void} | undefined;
+  let onmessage: (() => void) | undefined;
   const fetchMock = vi.fn(async (url: string) => {
     const data =
       url === '/api/settings'
@@ -388,9 +388,8 @@ it('keeps catalog results when a run event refreshes the project', async () => {
   vi.stubGlobal(
     'EventSource',
     class {
-      onmessage?: () => void;
-      constructor() {
-        eventSource = this;
+      set onmessage(handler: () => void) {
+        onmessage = handler;
       }
       close() {}
     },
@@ -401,8 +400,9 @@ it('keeps catalog results when a run event refreshes the project', async () => {
   fireEvent.click(screen.getByRole('button', {name: 'Search all sections'}));
   await screen.findByRole('button', {name: 'Example saved card'});
   const requests = fetchMock.mock.calls.filter(([url]) => url === '/api/saved-cards').length;
+  expect(onmessage).toBeTypeOf('function');
   await act(async () => {
-    eventSource?.onmessage?.();
+    onmessage?.();
   });
   expect(screen.getByRole('button', {name: 'Example saved card'})).toBeTruthy();
   expect(fetchMock.mock.calls.filter(([url]) => url === '/api/saved-cards')).toHaveLength(requests);
