@@ -2231,6 +2231,12 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                       const r = runs.find((r) => r.card_id === c.id);
                       const img = cardMainImage(c, project.runs, project.assets);
                       const preview = r && cardShowsLivePreview(c, r) ? r : undefined;
+                      const status = r ? statusLabel(r.status) : t('workspace.readyToCreate');
+                      const statusOnlyMessage =
+                        r &&
+                        ((r.status === 'completed' && r.message === 'Complete') ||
+                          (r.status === 'queued' && r.message === 'Queued' && r.percent == null) ||
+                          (r.status === 'cancelled' && r.message === 'Cancelled'));
                       return (
                         <article className="generation-card" key={c.id}>
                           <div className={'card-art art-' + (i % 4)}>
@@ -2308,10 +2314,18 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                           </div>
                           <div className="card-content">
                             <div className="card-title">
-                              <h3>
-                                {c.title}
-                                <SavedIndicators status={c.saved_status} />
-                              </h3>
+                              <div className="card-title-name">
+                                <span
+                                  className={'card-status-dot status ' + (r?.status || 'ready')}
+                                  role="img"
+                                  aria-label={status}
+                                  title={status}
+                                />
+                                <h3>
+                                  {c.title}
+                                  <SavedIndicators status={c.saved_status} />
+                                </h3>
+                              </div>
                               <div className="card-title-actions">
                                 <button
                                   className="icon"
@@ -2408,9 +2422,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                             )}
 
                             <div className="card-footer">
-                              <span className={'status ' + (r?.status || 'ready')}>
-                                {r ? statusLabel(r.status) : t('workspace.readyToCreate')}
-                              </span>
+                              <span className={'status ' + (r?.status || 'ready')}>{status}</span>
                               <GenerationControls
                                 title={c.title}
                                 runs={project.runs}
@@ -2433,7 +2445,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                                 }
                               />
                             </div>
-                            {r && (
+                            {r && r.message && !statusOnlyMessage && (
                               <p className="run-message">
                                 {r.percent != null
                                   ? t('workspace.nodePercent', {
