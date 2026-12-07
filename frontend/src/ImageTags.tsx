@@ -16,20 +16,26 @@ type Asset = {
   image_tag_ids?: string[];
 };
 type Request = (path: string, method?: string, body?: unknown) => Promise<any>;
-function ImageTagAction({
+function ImageTagEditor({
   asset,
   tags,
   request,
   refresh,
+  assigned,
+  onAssigned,
+  onClose,
+  fallbackFocus,
 }: {
   asset: Asset;
   tags: Tag[];
   request: Request;
   refresh: () => Promise<void>;
+  assigned: string[];
+  onAssigned: (ids: string[]) => void;
+  onClose: () => void;
+  fallbackFocus: React.RefObject<HTMLElement | null>;
 }) {
   const {t} = useTranslation();
-  const [open, setOpen] = useState(false);
-  const [assigned, setAssigned] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
   async function toggle(id: string, checked: boolean) {
@@ -41,9 +47,7 @@ function ImageTagAction({
         tag_id: id,
         action: checked ? 'add' : 'remove',
       });
-      setAssigned((current) =>
-        checked ? [...current, id] : current.filter((value) => value !== id),
-      );
+      onAssigned(checked ? [...assigned, id] : assigned.filter((value) => value !== id));
       await refresh();
     } catch (e) {
       setError(e);
@@ -52,48 +56,32 @@ function ImageTagAction({
     }
   }
   return (
-    <>
-      <button
-        type="button"
-        className="icon image-tag-manage"
-        aria-label={t('imageTags.manageImage', {name: asset.name})}
-        title={t('imageTags.manageImage', {name: asset.name})}
-        onClick={() => {
-          setAssigned(asset.image_tag_ids || []);
-          setError(null);
-          setOpen(true);
-        }}
-      >
-        <TagIcon size={18} aria-hidden="true" />
-      </button>
-      {open && (
-        <TagDialog
-          title={t('imageTags.manageImage', {name: asset.name})}
-          onClose={() => {
-            if (!pending) setOpen(false);
-          }}
-        >
-          {tags.length ? (
-            <fieldset className="image-tag-choices" disabled={pending}>
-              <legend>{t('imageTags.tag')}</legend>
-              {tags.map((tag) => (
-                <label key={tag.id}>
-                  <input
-                    type="checkbox"
-                    checked={assigned.includes(tag.id)}
-                    onChange={(event) => void toggle(tag.id, event.target.checked)}
-                  />
-                  {tag.name}
-                </label>
-              ))}
-            </fieldset>
-          ) : (
-            <p>{t('imageTags.noTags')}</p>
-          )}
-          {error != null && <p role="alert">{interfaceError(error)}</p>}
-        </TagDialog>
+    <TagDialog
+      title={t('imageTags.manageImage', {name: asset.name})}
+      fallbackFocus={fallbackFocus}
+      onClose={() => {
+        if (!pending) onClose();
+      }}
+    >
+      {tags.length ? (
+        <fieldset className="image-tag-choices" disabled={pending}>
+          <legend>{t('imageTags.tag')}</legend>
+          {tags.map((tag) => (
+            <label key={tag.id}>
+              <input
+                type="checkbox"
+                checked={assigned.includes(tag.id)}
+                onChange={(event) => void toggle(tag.id, event.target.checked)}
+              />
+              {tag.name}
+            </label>
+          ))}
+        </fieldset>
+      ) : (
+        <p>{t('imageTags.noTags')}</p>
       )}
-    </>
+      {error != null && <p role="alert">{interfaceError(error)}</p>}
+    </TagDialog>
   );
 }
 
@@ -102,20 +90,24 @@ export function TagDialog({
   title,
   onClose,
   children,
+  fallbackFocus,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  fallbackFocus?: React.RefObject<HTMLElement | null>;
 }) {
   const {t} = useTranslation();
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
+    const fallback = fallbackFocus?.current;
     ref.current?.querySelector<HTMLElement>('button')?.focus();
     return () => {
       if (previous?.isConnected) previous.focus();
+      else if (fallback?.isConnected) fallback.focus();
     };
-  }, []);
+  }, [fallbackFocus]);
   return (
     <div
       className="overlay image-tag-dialog-overlay"
@@ -533,6 +525,10 @@ export function ImageTags({
   ) => ReactNode;
 }) {
   const {t} = useTranslation();
+  const workspaceRef = useRef<HTMLElement>(null);
+  const [editingAsset, setEditingAsset] = useState<Asset | null>(null);
+  const [assigned, setAssigned] = useState<string[]>([]);
+  const [committedTags, setCommittedTags] = useState<Record<string, string[]>>({});
   const [tags, setTags] = useState<Tag[]>([]),
     [assets, setAssets] = useState<Asset[]>([]),
     [error, setError] = useState<unknown>(null),
@@ -548,6 +544,25 @@ export function ImageTags({
     [tag, setTag] = useState(''),
     [query, setQuery] = useState('');
   const loadVersion = useRef(0);
+  useEffect(() => {
+    setCommittedTags((current) => {
+      const next = {...current};
+      let changed = false;
+      for (const asset of projectAssets ?? assets) {
+        const committed = current[asset.id];
+        const actual = asset.image_tag_ids ?? [];
+        if (
+          committed &&
+          committed.length === actual.length &&
+          committed.every((id) => actual.includes(id))
+        ) {
+          delete next[asset.id];
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [projectAssets, assets]);
   async function load() {
     const version = ++loadVersion.current;
     let a: Tag[], b: unknown;
@@ -624,7 +639,26 @@ export function ImageTags({
     </label>
   );
   return (
-    <section className="image-tag-workspace">
+    <section className="image-tag-workspace" ref={workspaceRef} tabIndex={-1}>
+      {editingAsset && (
+        <ImageTagEditor
+          key={editingAsset.id}
+          asset={editingAsset}
+          tags={tags}
+          request={request}
+          assigned={assigned}
+          onAssigned={(ids) => {
+            setAssigned(ids);
+            setCommittedTags((current) => ({...current, [editingAsset.id]: ids}));
+          }}
+          onClose={() => setEditingAsset(null)}
+          fallbackFocus={workspaceRef}
+          refresh={async () => {
+            await onAssetsChanged?.();
+            await load();
+          }}
+        />
+      )}
       <div className="image-tag-controls">
         {searchQuery === undefined && (
           <div className="image-tag-toolbar">
@@ -795,15 +829,18 @@ export function ImageTags({
           selection,
           () => setSelected([]),
           (asset) => (
-            <ImageTagAction
-              asset={asset}
-              tags={tags}
-              request={request}
-              refresh={async () => {
-                await onAssetsChanged?.();
-                await load();
+            <button
+              type="button"
+              className="icon image-tag-manage"
+              aria-label={t('imageTags.manageImage', {name: asset.name})}
+              title={t('imageTags.manageImage', {name: asset.name})}
+              onClick={() => {
+                setAssigned(committedTags[asset.id] ?? asset.image_tag_ids ?? []);
+                setEditingAsset(asset);
               }}
-            />
+            >
+              <TagIcon size={18} aria-hidden="true" />
+            </button>
           ),
         )
       ) : (
