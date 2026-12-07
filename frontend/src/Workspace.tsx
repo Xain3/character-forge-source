@@ -1,4 +1,4 @@
-import {lazy, Suspense, useEffect, useRef, useState} from 'react';
+import {lazy, useEffect, useRef, useState} from 'react';
 import {formatNumber, formatList, interfaceError, InterfaceError} from './i18n';
 import {Trans, useTranslation} from 'react-i18next';
 import {
@@ -63,6 +63,7 @@ import './workspace-toolbar.css';
 
 import {api, file, configuredDeveloperMode} from './api';
 import diagnosticsI18n from './diagnosticsI18n';
+import {LazyViewBoundary} from './LazyViewBoundary';
 import {WorkflowEditor} from './WorkflowEditor';
 import {TokenEditor} from './TokenEditor';
 
@@ -1275,7 +1276,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 />
               )}
               {!searchAll && tab === 'gallery' && (
-                <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
+                <LazyViewBoundary onDismiss={() => setTab('board')}>
                   <WorkspaceGallery
                     project={project}
                     outputs={outputs}
@@ -1315,7 +1316,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                       }
                     }}
                   />
-                </Suspense>
+                </LazyViewBoundary>
               )}
               {!searchAll && tab === 'history' && (
                 <GenerationHistory
@@ -1333,7 +1334,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
             </>
           )}
           {project && !searchAll && tab === 'templates' && (
-            <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
+            <LazyViewBoundary onDismiss={() => setTab('board')}>
               <LayoutTemplates
                 initialTemplateId={initialTemplateId}
                 searchQuery={searchQuery}
@@ -1359,10 +1360,10 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 onSelectionChange={setTemplateSelection}
                 presets={customPresets}
               />
-            </Suspense>
+            </LazyViewBoundary>
           )}
           {project && !searchAll && tab === 'saved-cards' && (
-            <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
+            <LazyViewBoundary onDismiss={() => setTab('board')}>
               <SavedCards
                 searchQuery={searchQuery}
                 project={project}
@@ -1383,7 +1384,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   setTabState(source === 'character' ? 'board' : 'templates');
                 }}
               />
-            </Suspense>
+            </LazyViewBoundary>
           )}
           {savedEditing && (
             <SavedCardEditor
@@ -1407,7 +1408,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
             />
           )}
           {viewing && (
-            <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
+            <LazyViewBoundary onDismiss={() => setViewing(null)}>
               <ImageViewer
                 key={viewing.id}
                 id={viewing.id}
@@ -1470,7 +1471,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   await refresh(viewing.projectId);
                 }}
               />
-            </Suspense>
+            </LazyViewBoundary>
           )}
           <footer>
             <span>{t('workspace.footerBrand')}</span>
@@ -1542,7 +1543,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               </button>
             </div>
             {modal === 'presets' && (
-              <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
+              <LazyViewBoundary onDismiss={() => setModal(null)}>
                 <PrimitivePresets
                   api={api}
                   workflows={workflows}
@@ -1553,7 +1554,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   onChanged={refreshPrimitivePresets}
                   onBack={() => setModal('settings')}
                 />
-              </Suspense>
+              </LazyViewBoundary>
             )}
             {modal === 'models' && !!error && (
               <div role="alert" className="alert">
@@ -1564,7 +1565,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               </div>
             )}
             {modal === 'models' && (
-              <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
+              <LazyViewBoundary onDismiss={() => setModal(null)}>
                 <ModelManager
                   models={catalogModels.filter((model) => model.catalogued)}
                   busy={busy}
@@ -1600,7 +1601,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     })
                   }
                 />
-              </Suspense>
+              </LazyViewBoundary>
             )}
             {modal === 'project' && (
               <form
@@ -1680,7 +1681,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               />
             )}
             {modal === 'settings' && (
-              <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
+              <LazyViewBoundary onDismiss={() => setModal(null)}>
                 <StudioSettingsForm
                   settingsDraft={settingsDraft}
                   setSettingsDraft={setSettingsDraft}
@@ -1711,7 +1712,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     })
                   }
                 />
-              </Suspense>
+              </LazyViewBoundary>
             )}
             {modal === 'workflow' && (
               <WorkflowEditor
@@ -1729,7 +1730,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
         </div>
       )}
       {developerMode && developerToolsOpen && (
-        <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
+        <LazyViewBoundary onDismiss={() => setDeveloperToolsOpen(false)}>
           <DeveloperToolsDialog
             pending={developerToolsPending}
             onClose={() => setDeveloperToolsOpen(false)}
@@ -1754,7 +1755,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               }}
             />
           </DeveloperToolsDialog>
-        </Suspense>
+        </LazyViewBoundary>
       )}
       {selectedExportEditor && (
         <CardExportOptionsDialog
