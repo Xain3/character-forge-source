@@ -40,11 +40,7 @@ import {CharacterLibrary, type CharacterLibraryHandle} from './CharacterLibrary'
 import {FolderBrowser} from './FolderBrowser';
 import {assetUsages} from './AssetUsage';
 import {ArchivedCards} from './ArchivedCards';
-import {
-  PrimitivePresets,
-  type PrimitivePreset,
-  type PrimitivePresetContent,
-} from './PrimitivePresets';
+import {PrimitivePresets, type PrimitivePreset} from './PrimitivePresets';
 import {PresetUpdate} from './PresetUpdate';
 import {DeveloperSamples} from './DeveloperSamples';
 import {DeveloperToolsDialog} from './DeveloperToolsDialog';
@@ -75,6 +71,7 @@ import {CardEditor} from './CardEditor';
 import {WorkspaceGallery} from './WorkspaceGallery';
 import {workspaceSearchResults} from './workspaceSearchResults';
 import {useProjectLifecycle} from './useProjectLifecycle';
+import {useCardDraft} from './useCardDraft';
 import {referenceKeys, statusKeys, catalogKey} from './workspaceCatalog';
 import type {
   Card,
@@ -107,8 +104,6 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     [modal, setModal] = useState<string | null>(null),
     [error, setError] = useState<unknown>(''),
     [notice, setNotice] = useState<unknown>(''),
-    [card, setCard] = useState<Card | null>(null),
-    [preset, setPreset] = useState('Pose'),
     [selected, setSelected] = useState<string[]>([]),
     [finishing, setFinishing] = useState<Asset | null>(null),
     [providers, setProviders] = useState<ProviderInfo[]>([]);
@@ -147,8 +142,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       openai_model: null,
       open_character_on_startup: true,
     }),
-    [name, setName] = useState(''),
-    [params, setParams] = useState('{}');
+    [name, setName] = useState('');
   const [cardExportEditor, setCardExportEditor] = useState<{
     cardId: string | null;
     title: string;
@@ -174,6 +168,25 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     projectId: string;
     outputIds: string[];
   } | null>(null);
+  const {
+    card,
+    setCard,
+    preset,
+    params,
+    setParams,
+    newCard,
+    duplicateCard,
+    changeStartingPreset,
+    editCard,
+  } = useCardDraft({
+    customPresets,
+    presets,
+    settings,
+    defaultModel: () => defaultModel,
+    openaiParameterDefaults: (id) => openaiParameterDefaults(id),
+    setModal,
+    t,
+  });
   const studioExportOptions = {
     ...defaultExportOptions,
     format: settings.default_export_format || 'original',
@@ -181,8 +194,6 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   const modeRequest = useRef(0);
   const characterLibraryRef = useRef<CharacterLibraryHandle>(null);
   const presetDirty = useRef(false),
-    presetDraftBaseline = useRef(''),
-    duplicatePresetDraft = useRef(false),
     presetCatalogRequest = useRef(0);
   async function act(fn: () => Promise<unknown>) {
     setError('');
@@ -373,142 +384,6 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     setLibrarySelection(null);
     setTemplateSelection({templateId: '', revision: 1, ids: []});
   }, [project?.id]);
-  function presetValues(key: string) {
-    const matched = key.startsWith('custom:')
-      ? customPresets.find((item) => !item.builtin && item.id === key.slice(7))
-      : customPresets.find((item) => item.builtin && item.id === 'builtin:' + key);
-    const content: PrimitivePresetContent = matched?.preset || {
-      title: key,
-      prompt: presets[key] || '',
-    };
-    const provider = content.provider || (content.workflow_id ? 'comfyui' : 'openai'),
-      model_override = content.model_override || null,
-      workflow_id = content.workflow_id || null;
-    const defaults =
-      provider === 'openai'
-        ? openaiParameterDefaults(model_override || settings.openai_model || defaultModel)
-        : {};
-    return {
-      title: content.title,
-      prompt: content.prompt,
-      provider,
-      model_override,
-      workflow_id,
-      parameters: {...defaults, ...(content.parameters || {})},
-      tags: content.tags || [],
-      export_options: content.export_options
-        ? {...defaultExportOptions, ...content.export_options}
-        : null,
-      preset_source: matched
-        ? {preset_id: matched.id, revision: matched.revision}
-        : Object.hasOwn(presets, key)
-          ? {preset_id: 'builtin:' + key, revision: 1}
-          : null,
-    };
-  }
-  function presetSnapshot(value: Card, parameters: string) {
-    let parsed: unknown = parameters;
-    try {
-      parsed = JSON.parse(parameters);
-    } catch {}
-    return JSON.stringify({
-      title: value.title,
-      prompt: value.prompt,
-      provider: value.provider,
-      model_override: value.model_override || null,
-      workflow_id: value.workflow_id || null,
-      parameters: parsed,
-      tags: value.tags || [],
-      export_options: value.export_options || null,
-    });
-  }
-  function newCard() {
-    const available = preset.startsWith('custom:')
-      ? customPresets.some(
-          (item) => !item.builtin && !item.archived && 'custom:' + item.id === preset,
-        )
-      : Object.hasOwn(presets, preset);
-    const firstCustom = customPresets.find((item) => !item.builtin && !item.archived);
-    const key = available
-      ? preset
-      : Object.keys(presets)[0] || (firstCustom ? 'custom:' + firstCustom.id : '');
-    const values = presetValues(key);
-    const next: Card = {id: '', parent_id: null, ...values};
-    const parameters = JSON.stringify(values.parameters, null, 2);
-    setPreset(key);
-    setCard(next);
-    setParams(parameters);
-    duplicatePresetDraft.current = false;
-    presetDraftBaseline.current = presetSnapshot(next, parameters);
-    setModal('card');
-  }
-  function duplicateCard(source: Card) {
-    const {
-      id,
-      created,
-      cleared_output_ids,
-      main_image_id,
-      provenance,
-      saved_source,
-      saved_status,
-      edit_version,
-      ...content
-    } = source;
-    const next: Card = {...content, id: ''};
-    const parameters = JSON.stringify(next.parameters, null, 2);
-    setPreset('original:' + id);
-    setCard(next);
-    setParams(parameters);
-    duplicatePresetDraft.current = true;
-    presetDraftBaseline.current = presetSnapshot(next, parameters);
-    setModal('card');
-  }
-  function changeStartingPreset(key: string) {
-    if (!card) return;
-    const values = presetValues(key);
-    const next = {...card, ...values};
-    const parameters = JSON.stringify(values.parameters, null, 2);
-    const preview =
-      values.prompt +
-      '\n\n' +
-      JSON.stringify(
-        {
-          provider: values.provider,
-          model: values.model_override,
-          workflow: values.workflow_id,
-          parameters: values.parameters,
-          tags: values.tags,
-          export_options: values.export_options,
-        },
-        null,
-        2,
-      );
-    if (
-      (duplicatePresetDraft.current ||
-        presetSnapshot(card, params) !== presetDraftBaseline.current) &&
-      !window.confirm(t('workspace.replacePresetDraft', {title: values.title, prompt: preview}))
-    )
-      return;
-    setPreset(key);
-    setCard(next);
-    setParams(parameters);
-    duplicatePresetDraft.current = false;
-    presetDraftBaseline.current = presetSnapshot(next, parameters);
-  }
-  function editCard(c: Card) {
-    const {
-      cleared_output_ids,
-      main_image_id,
-      provenance,
-      saved_source,
-      saved_status,
-      edit_version,
-      ...editable
-    } = c;
-    setCard({...editable, edit_version});
-    setParams(JSON.stringify(c.parameters, null, 2));
-    setModal('card');
-  }
   function openCardExportOptions(target: Card) {
     setCardExportEditor({
       cardId: target.id || null,
