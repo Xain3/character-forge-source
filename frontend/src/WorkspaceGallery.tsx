@@ -82,6 +82,7 @@ export function WorkspaceGallery({
         bulkActions,
         toggleSelection,
         selectionState,
+        selectedAssetIds,
       ) => (
         <FolderBrowser
           key={project.id}
@@ -93,6 +94,9 @@ export function WorkspaceGallery({
             const selectableAssetIds = folderItems
               .filter((asset) => visibleIds.has(asset.id))
               .map((asset) => asset.id);
+            const hiddenSelectedCount = folderItems.filter(
+              (asset) => !visibleIds.has(asset.id) && selectedAssetIds.includes(asset.id),
+            ).length;
             return (
               <div className="toolbar gallery-toolbar">
                 <div>
@@ -112,6 +116,20 @@ export function WorkspaceGallery({
                         : 'imageTags.selectAll',
                     )}
                   </button>
+                  {hiddenSelectedCount > 0 && (
+                    <div className="gallery-hidden-selection" role="status">
+                      <span>{t('imageTags.hiddenSelected', {count: hiddenSelectedCount})}</span>
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() =>
+                          toggleSelection(selectedAssetIds.filter((id) => !visibleIds.has(id)))
+                        }
+                      >
+                        {t('imageTags.clearHiddenSelection')}
+                      </button>
+                    </div>
+                  )}
                   {bulkActions((ids) => afterBulkDelete(ids, reloadFolders))}
                   <button
                     type="button"

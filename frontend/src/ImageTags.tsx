@@ -611,6 +611,7 @@ export function ImageTags({
     bulkActions: (afterDelete: (ids: string[]) => Promise<void>) => ReactNode,
     toggleSelection: (ids: string[]) => void,
     selectionState: (ids: string[]) => boolean,
+    selectedIds: string[],
   ) => ReactNode;
 }) {
   const {t} = useTranslation();
@@ -962,6 +963,7 @@ export function ImageTags({
             ),
           toggleSelection,
           selectionState,
+          selected,
         )
       ) : (
         <div className="gallery">
