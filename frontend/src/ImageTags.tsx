@@ -895,7 +895,11 @@ export function ImageTags({
     </label>
   );
   return (
-    <section className="image-tag-workspace" ref={workspaceRef} tabIndex={-1}>
+    <section
+      className={children ? 'image-tag-workspace gallery-workspace' : 'image-tag-workspace'}
+      ref={workspaceRef}
+      tabIndex={-1}
+    >
       {editingAsset && (
         <ImageTagEditor
           key={editingAsset.id}

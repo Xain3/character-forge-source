@@ -2834,7 +2834,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                           );
                         }}
                       >
-                        {(galleryItems, membership) => (
+                        {(galleryItems, membership, _view, reloadFolders) => (
                           <>
                             {!outputs.length && !project.assets.some((a) => a.role === 'source') ? (
                               <div className="empty">

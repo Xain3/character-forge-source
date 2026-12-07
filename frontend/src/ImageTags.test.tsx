@@ -8,6 +8,37 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
+it('selects and deselects visible images without clearing hidden selections', async () => {
+  const request = vi.fn(async () => []);
+  const assets = [
+    {id: 'one', name: 'One', role: 'source'},
+    {id: 'two', name: 'Two', role: 'source'},
+  ];
+  const view = (query: string) => (
+    <ImageTags request={request} projectId="x" projectAssets={assets} searchQuery={query}>
+      {(ids, select, _clear, _bulk, toggle, allSelected) => (
+        <>
+          <button onClick={() => toggle([...ids])}>
+            {allSelected([...ids]) ? 'Deselect' : 'Select'}
+          </button>
+          {[...ids].map((id) => (
+            <React.Fragment key={id}>{select(id, id)}</React.Fragment>
+          ))}
+        </>
+      )}
+    </ImageTags>
+  );
+  const {rerender} = render(view(''));
+  await waitFor(() => expect(request).toHaveBeenCalled());
+  fireEvent.click(screen.getByLabelText('Select one'));
+  rerender(view('Two'));
+  fireEvent.click(screen.getByRole('button', {name: 'Select'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Deselect'}));
+  rerender(view(''));
+  expect((screen.getByLabelText('Select one') as HTMLInputElement).checked).toBe(true);
+  expect((screen.getByLabelText('Select two') as HTMLInputElement).checked).toBe(false);
+});
+
 it('offers gallery bulk actions for visible selections and preserves them after failed deletion', async () => {
   const request = vi.fn(async (path: string, method?: string) => {
     if (path === '/image-tags') return [{id: 'p', name: 'portrait', count: 0}];
