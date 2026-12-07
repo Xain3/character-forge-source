@@ -3,9 +3,12 @@ import React from 'react';
 import {afterEach, expect, it, vi} from 'vitest';
 import {act, cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import './i18n';
-import {ImageTags} from './ImageTags';
-afterEach(()=>{cleanup();vi.restoreAllMocks();});
-it('filters nested Boolean rules and confirms batch updates',async()=>{
+import {ImageTags, ManageTagsDialog} from './ImageTags';
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+it('filters nested Boolean rules and confirms batch updates', async () => {
  const tags=[{id:'p',name:'portrait',count:1},{id:'f',name:'favorite',count:1}];
  const assets=[{id:'one',name:'One',project_id:'x',role:'output',image_tag_ids:['p','f']},{id:'two',name:'Two',project_id:'x',role:'output',image_tag_ids:['p']}];
  const request=vi.fn(async(path:string,method?:string)=>path==='/image-tags'?tags:path.startsWith('/image-tags/assets')?assets:method==='POST'?{}:null);
@@ -27,6 +30,90 @@ it('filters nested Boolean rules and confirms batch updates',async()=>{
  fireEvent.click(within(batch).getByRole('button',{name:'Add'}));
  await waitFor(()=>expect(request).toHaveBeenCalledWith('/image-tags/batch','POST',{asset_ids:['two'],tag_id:'f',action:'add'}));
  expect(window.confirm).toHaveBeenCalled();
+});
+
+it('removes case-fold-equivalent card tags in one confirmed request and refreshes the list', async () => {
+  const request = vi.fn(async (path: string) => (path === '/image-tags' ? [] : {}));
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  const onChanged = vi.fn();
+  function Dialog() {
+    const [cards, setCards] = React.useState([
+      {id: 'one', tags: ['Straße', 'other']},
+      {id: 'two', tags: ['STRASSE']},
+      {id: 'three', tags: ['other']},
+    ]);
+    return (
+      <ManageTagsDialog
+        request={request}
+        initialTab="cards"
+        onClose={() => {}}
+        onImagesChanged={async () => {}}
+        cardScope={{
+          id: 'project',
+          cards,
+          onChanged: async () => {
+            onChanged();
+            setCards([
+              {id: 'one', tags: ['other']},
+              {id: 'two', tags: []},
+              {id: 'three', tags: ['other']},
+            ]);
+          },
+        }}
+      />
+    );
+  }
+  render(<Dialog />);
+  const row = screen.getByText('Straße (2)').closest('li')!;
+  fireEvent.click(within(row).getByRole('button', {name: 'Remove'}));
+  expect(confirm).toHaveBeenCalledWith('Remove Straße from 2 cards?');
+  await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+  expect(request).toHaveBeenCalledWith('/projects/project/cards/batch-tags', 'POST', {
+    card_ids: ['one', 'two'],
+    tag: 'Straße',
+    action: 'remove',
+  });
+  await waitFor(() => expect(screen.queryByText('Straße (2)')).toBeNull());
+  expect(screen.getByText('other (2)')).toBeTruthy();
+});
+
+it('leaves card tags unchanged when removal is cancelled or rejected', async () => {
+  const request = vi.fn(async (path: string) => {
+    if (path === '/image-tags') return [];
+    throw new Error('Removal failed');
+  });
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  const onChanged = vi.fn(async () => {});
+  render(
+    <ManageTagsDialog
+      request={request}
+      initialTab="cards"
+      onClose={() => {}}
+      onImagesChanged={async () => {}}
+      cardScope={{
+        id: 'project',
+        cards: [
+          {id: 'one', tags: ['Red']},
+          {id: 'two', tags: ['red']},
+        ],
+        onChanged,
+      }}
+    />,
+  );
+  request.mockClear();
+  const remove = within(screen.getByText('Red (2)').closest('li')!).getByRole('button', {
+    name: 'Remove',
+  });
+  fireEvent.click(remove);
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(request).not.toHaveBeenCalled();
+  expect(onChanged).not.toHaveBeenCalled();
+  expect(screen.getByText('Red (2)')).toBeTruthy();
+  fireEvent.click(remove);
+  expect((await screen.findByRole('alert')).textContent).toContain('Removal failed');
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(onChanged).not.toHaveBeenCalled();
+  expect(screen.getByText('Red (2)')).toBeTruthy();
 });
 it('keeps the newest catalog and assets when an older load finishes later', async () => {
   let releaseOld!: (value: unknown) => void;
@@ -95,7 +182,7 @@ it('filters nested Boolean rules and confirms batch updates', async () => {
     }),
   );
   expect(screen.queryByText('One')).toBeNull();
-  fireEvent.click(screen.getByLabelText('Two'));
+  fireEvent.click(screen.getByLabelText('Select Two'));
   const batch = screen.getByRole('group', {name: 'Tag selected images'});
   fireEvent.change(within(batch).getByLabelText('Tag'), {target: {value: 'f'}});
   fireEvent.click(within(batch).getByRole('button', {name: 'Add'}));
@@ -111,10 +198,10 @@ it('filters nested Boolean rules and confirms batch updates', async () => {
 it('opens and closes tag management and restores focus', async () => {
   const request = vi.fn(async () => []);
   render(<ImageTags request={request} projectId="x" />);
-  const trigger = screen.getByRole('button', {name: 'Manage image tags'});
+  const trigger = screen.getByRole('button', {name: 'Manage tags'});
   trigger.focus();
   fireEvent.click(trigger);
-  const dialog = screen.getByRole('dialog', {name: 'Manage image tags'});
+  const dialog = screen.getByRole('dialog', {name: 'Manage tags'});
   expect(within(dialog).getByLabelText('New tag')).toBeTruthy();
   fireEvent.keyDown(dialog, {key: 'Escape'});
   expect(screen.queryByRole('dialog')).toBeNull();
