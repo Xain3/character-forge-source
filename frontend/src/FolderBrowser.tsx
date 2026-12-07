@@ -477,13 +477,12 @@ export function FolderBrowser<T extends Item>({
                         <input
                           type="checkbox"
                           checked={selected.includes(f.id)}
-                          onChange={(event) =>
+                          onChange={(event) => {
+                            const checked = event.target.checked;
                             setSelected((ids) =>
-                              event.target.checked
-                                ? [...ids, f.id]
-                                : ids.filter((id) => id !== f.id),
-                            )
-                          }
+                              checked ? [...ids, f.id] : ids.filter((id) => id !== f.id),
+                            );
+                          }}
                         />
                         {f.name}
                       </label>
@@ -571,13 +570,14 @@ export function FolderBrowser<T extends Item>({
                                     type="checkbox"
                                     disabled={!item}
                                     checked={!!item && deleteIds.includes(id)}
-                                    onChange={(event) =>
+                                    onChange={(event) => {
+                                      const checked = event.target.checked;
                                       setDeleteIds((ids) =>
-                                        event.target.checked
+                                        checked
                                           ? [...ids, id]
                                           : ids.filter((value) => value !== id),
-                                      )
-                                    }
+                                      );
+                                    }}
                                   />
                                   <span>
                                     {itemName}

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
+import {act, cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import './i18n';
 import {FolderBrowser, type Folder} from './FolderBrowser';
@@ -89,6 +89,30 @@ function setup() {
 }
 
 describe('folder browser', () => {
+  it('keeps rapid membership checkbox changes', async () => {
+    const state = setup();
+    render(<React.StrictMode>{state.renderBrowser()}</React.StrictMode>);
+    await screen.findByRole('option', {name: 'First'});
+    fireEvent.click(screen.getByRole('button', {name: 'Manage folders for Alpha'}));
+    await screen.findByRole('dialog');
+    fireEvent.click(screen.getByText('Add to another folder or remove memberships'));
+    const first = screen.getByLabelText('First');
+    const second = screen.getByLabelText('Second');
+    act(() => {
+      fireEvent.click(first);
+      fireEvent.click(second);
+    });
+    expect(first).not.toBeChecked();
+    expect(second).toBeChecked();
+    fireEvent.click(screen.getByRole('button', {name: 'Save'}));
+    await waitFor(() =>
+      expect(state.calls).toContainEqual({
+        path: '/folders/characters/items/a',
+        method: 'PUT',
+        body: {folder_ids: ['two'], expected_folder_ids: ['one']},
+      }),
+    );
+  });
   it('opens membership management from an accessible icon and restores focus', async () => {
     const state = setup();
     render(state.renderBrowser());
