@@ -362,6 +362,10 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   const [searchFields, setSearchFields] = useState<WorkspaceSearchFields>('name');
   const [tagFilter, setTagFilter] = useState(initialTagFilter);
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
+  const [catalogRevision, setCatalogRevision] = useState(0);
+  const [imageTagRevision, setImageTagRevision] = useState(0);
+  const imageCatalogProject = useRef<string | undefined>(undefined);
+  const libraryCatalogProject = useRef<string | undefined>(undefined);
   const [imageSearchTags, setImageSearchTags] = useState<{id: string; name: string}[]>([]);
   const [imageSearchTagsStatus, setImageSearchTagsStatus] = useState<'loading' | 'ready' | 'error'>(
     'ready',
@@ -383,8 +387,11 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   useEffect(() => {
     if (!searchProjectId || !needsImageSearchTags) return;
     let active = true;
-    setImageSearchTags([]);
-    setImageSearchTagsStatus('loading');
+    if (imageCatalogProject.current !== searchProjectId) {
+      setImageSearchTags([]);
+      setImageSearchTagsStatus('loading');
+      imageCatalogProject.current = searchProjectId;
+    }
     void api('/image-tags')
       .then((tags) => {
         if (
@@ -406,7 +413,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     return () => {
       active = false;
     };
-  }, [searchProjectId, project?.assets, needsImageSearchTags]);
+  }, [searchProjectId, catalogRevision, needsImageSearchTags]);
   const [savedEditing, setSavedEditing] = useState<Card | null>(null);
   const [librarySelection, setLibrarySelection] = useState<'character' | 'template' | null>(null);
   const [templateSelection, setTemplateSelection] = useState<{
@@ -521,8 +528,11 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   useEffect(() => {
     if (!searchProjectId || (!searchAll && !filterPanelOpen && tab !== 'saved-cards')) return;
     let active = true;
-    setSearchLibraryStatus('loading');
-    setSearchLibraries({templates: [], saved: [], archivedTags: []});
+    if (libraryCatalogProject.current !== searchProjectId) {
+      setSearchLibraryStatus('loading');
+      setSearchLibraries({templates: [], saved: [], archivedTags: []});
+      libraryCatalogProject.current = searchProjectId;
+    }
     void Promise.allSettled([
       api('/card-templates'),
       api('/saved-cards'),
@@ -574,7 +584,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     return () => {
       active = false;
     };
-  }, [searchProjectId, project?.cards, searchAll, filterPanelOpen, tab]);
+  }, [searchProjectId, catalogRevision, searchAll, filterPanelOpen, tab]);
   useEffect(() => {
     if (!layoutDirty) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -673,6 +683,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     return true;
   }
   async function refresh(id = project?.id): Promise<void> {
+    setCatalogRevision((revision) => revision + 1);
     await refreshOnce(id);
   }
   async function openProject(id: string, confirmed = false) {
@@ -862,7 +873,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     };
     es.onmessage = () => {
       if (activeProject.current === project.id)
-        void refresh(project.id).catch((error) =>
+        void refreshOnce(project.id).catch((error) =>
           console.error(diagnosticsI18n.t('projectRefreshFailed'), error),
         );
     };
@@ -1831,7 +1842,13 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 <button type="button" autoFocus onClick={() => setModal(null)}>
                   {t('imageTags.close')}
                 </button>
-                <ImageTags request={api} onAssetsChanged={() => refresh()} />
+                <ImageTags
+                  request={api}
+                  onAssetsChanged={async () => {
+                    setImageTagRevision((revision) => revision + 1);
+                    await refresh();
+                  }}
+                />
               </div>
             </div>
           )}
@@ -2691,9 +2708,13 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                       ...project.assets.filter((a) => a.role === 'source'),
                     ]}
                     onAssetsChanged={() => refresh(project.id)}
-                    revision={project.assets
-                      .map((a) => a.id + ':' + (a.image_tag_ids || []).join(','))
-                      .join('|')}
+                    revision={
+                      imageTagRevision +
+                      ':' +
+                      project.assets
+                        .map((a) => a.id + ':' + (a.image_tag_ids || []).join(','))
+                        .join('|')
+                    }
                   >
                     {(visibleIds, selection, clearSelection) => (
                       <FolderBrowser
