@@ -3,10 +3,94 @@ import React from 'react';
 import {afterEach, expect, it, vi} from 'vitest';
 import {act, cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import './i18n';
-import {ImageTags} from './ImageTags';
+import {ImageTags, ManageTagsDialog} from './ImageTags';
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+it('removes case-fold-equivalent card tags in one confirmed request and refreshes the list', async () => {
+  const request = vi.fn(async (path: string) => (path === '/image-tags' ? [] : {}));
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  const onChanged = vi.fn();
+  function Dialog() {
+    const [cards, setCards] = React.useState([
+      {id: 'one', tags: ['Straße', 'other']},
+      {id: 'two', tags: ['STRASSE']},
+      {id: 'three', tags: ['other']},
+    ]);
+    return (
+      <ManageTagsDialog
+        request={request}
+        initialTab="cards"
+        onClose={() => {}}
+        onImagesChanged={async () => {}}
+        cardScope={{
+          id: 'project',
+          cards,
+          onChanged: async () => {
+            onChanged();
+            setCards([
+              {id: 'one', tags: ['other']},
+              {id: 'two', tags: []},
+              {id: 'three', tags: ['other']},
+            ]);
+          },
+        }}
+      />
+    );
+  }
+  render(<Dialog />);
+  const row = screen.getByText('Straße (2)').closest('li')!;
+  fireEvent.click(within(row).getByRole('button', {name: 'Remove'}));
+  expect(confirm).toHaveBeenCalledWith('Remove Straße from 2 cards?');
+  await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+  expect(request).toHaveBeenCalledWith('/projects/project/cards/batch-tags', 'POST', {
+    card_ids: ['one', 'two'],
+    tag: 'Straße',
+    action: 'remove',
+  });
+  await waitFor(() => expect(screen.queryByText('Straße (2)')).toBeNull());
+  expect(screen.getByText('other (2)')).toBeTruthy();
+});
+
+it('leaves card tags unchanged when removal is cancelled or rejected', async () => {
+  const request = vi.fn(async (path: string) => {
+    if (path === '/image-tags') return [];
+    throw new Error('Removal failed');
+  });
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  const onChanged = vi.fn(async () => {});
+  render(
+    <ManageTagsDialog
+      request={request}
+      initialTab="cards"
+      onClose={() => {}}
+      onImagesChanged={async () => {}}
+      cardScope={{
+        id: 'project',
+        cards: [
+          {id: 'one', tags: ['Red']},
+          {id: 'two', tags: ['red']},
+        ],
+        onChanged,
+      }}
+    />,
+  );
+  request.mockClear();
+  const remove = within(screen.getByText('Red (2)').closest('li')!).getByRole('button', {
+    name: 'Remove',
+  });
+  fireEvent.click(remove);
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(request).not.toHaveBeenCalled();
+  expect(onChanged).not.toHaveBeenCalled();
+  expect(screen.getByText('Red (2)')).toBeTruthy();
+  fireEvent.click(remove);
+  expect((await screen.findByRole('alert')).textContent).toContain('Removal failed');
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(onChanged).not.toHaveBeenCalled();
+  expect(screen.getByText('Red (2)')).toBeTruthy();
 });
 it('keeps the newest catalog and assets when an older load finishes later', async () => {
   let releaseOld!: (value: unknown) => void;
