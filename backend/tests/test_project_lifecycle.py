@@ -56,17 +56,31 @@ def test_independent_variant_copies_selected_assets_without_history(studio):
             Record(id='source-output', kind='asset', project_id=source, body={'role': 'output', 'path': 'generated.png', 'name': 'Output', 'run_id': 'source-run', 'image_tag_ids': ['tag']}),
             Record(id='source-finished', kind='asset', project_id=source, body={'role': 'finished', 'path': 'finished.png', 'name': 'Finished', 'source_id': 'source-output'}),
         ])
-    response = client.post(f'/api/projects/{source}/independent-variants', json={'name': 'Winter', 'copy_generated': True, 'copy_finished': True})
-    assert response.status_code == 201, response.text
-    variant_id = response.json()['id']
-    assert response.json()['variant'] == {'parent_id': source, 'mode': 'independent'}
-    variant = client.get(f'/api/projects/{variant_id}').json()
-    assert len(variant['cards']) == 2 and variant['cards'][1]['parent_id'] == variant['cards'][0]['id']
-    assert variant['cards'][0]['id'] != parent['id']
-    assert variant['runs'] == []
-    copied = {asset['role']: asset for asset in variant['assets']}
-    assert copied['output']['image_tag_ids'] == ['tag'] and 'run_id' not in copied['output']
-    assert copied['finished']['source_id'] == copied['output']['id']
+    cases = [
+        ({}, {'source'}),
+        ({'copy_generated': False, 'copy_finished': False}, {'source'}),
+        ({'copy_generated': True, 'copy_finished': False}, {'source', 'output'}),
+        ({'copy_generated': False, 'copy_finished': True}, {'source', 'finished'}),
+        ({'copy_generated': True, 'copy_finished': True}, {'source', 'output', 'finished'}),
+    ]
+    for index, (options, expected_roles) in enumerate(cases):
+        response = client.post(f'/api/projects/{source}/independent-variants', json={'name': f'Winter {index}', **options})
+        assert response.status_code == 201, response.text
+        variant_id = response.json()['id']
+        assert response.json()['variant'] == {'parent_id': source, 'mode': 'independent'}
+        variant = client.get(f'/api/projects/{variant_id}').json()
+        assert len(variant['cards']) == 2 and variant['cards'][1]['parent_id'] == variant['cards'][0]['id']
+        assert variant['cards'][0]['id'] != parent['id']
+        assert variant['runs'] == []
+        copied = {asset['role']: asset for asset in variant['assets']}
+        assert set(copied) == expected_roles, options
+        if 'output' in copied:
+            assert copied['output']['image_tag_ids'] == ['tag'] and 'run_id' not in copied['output']
+        if 'finished' in copied:
+            if 'output' in copied:
+                assert copied['finished']['source_id'] == copied['output']['id']
+            else:
+                assert 'source_id' not in copied['finished']
     assert (assets / copied['source']['path']).read_bytes() == b'reference.png'
     assert client.delete(f'/api/projects/{source}').status_code == 200
     assert client.get(f'/api/projects/{variant_id}').status_code == 200
