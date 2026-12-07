@@ -5,9 +5,9 @@ import {caseFold} from './caseFold';
 import {ChevronDown, Download, Layers, Tag as TagIcon, Trash2, X} from './icons';
 import {BatchImageExportDialog} from './ImageExport';
 import {downloadGalleryExport} from './imageExport';
+import {matchesSearch, type WorkspaceSearchFields} from './WorkspaceSearch';
 import './selected-card-actions.css';
 import './menu.css';
-import {matchesSearch, type WorkspaceSearchFields} from './WorkspaceSearch';
 import './image-tags.css';
 export type Tag = {id: string; name: string; count: number};
 type Asset = {
@@ -20,6 +20,74 @@ type Asset = {
   image_tag_ids?: string[];
 };
 type Request = (path: string, method?: string, body?: unknown) => Promise<any>;
+function ImageTagEditor({
+  asset,
+  tags,
+  request,
+  refresh,
+  assigned,
+  onAssigned,
+  onClose,
+  fallbackFocus,
+}: {
+  asset: Asset;
+  tags: Tag[];
+  request: Request;
+  refresh: () => Promise<void>;
+  assigned: string[];
+  onAssigned: (ids: string[]) => void;
+  onClose: () => void;
+  fallbackFocus: React.RefObject<HTMLElement | null>;
+}) {
+  const {t} = useTranslation();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  async function toggle(id: string, checked: boolean) {
+    setPending(true);
+    setError(null);
+    try {
+      await request('/image-tags/batch', 'POST', {
+        asset_ids: [asset.id],
+        tag_id: id,
+        action: checked ? 'add' : 'remove',
+      });
+      onAssigned(checked ? [...assigned, id] : assigned.filter((value) => value !== id));
+      await refresh();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <TagDialog
+      title={t('imageTags.manageImage', {name: asset.name})}
+      fallbackFocus={fallbackFocus}
+      onClose={() => {
+        if (!pending) onClose();
+      }}
+    >
+      {tags.length ? (
+        <fieldset className="image-tag-choices" disabled={pending}>
+          <legend>{t('imageTags.tag')}</legend>
+          {tags.map((tag) => (
+            <label key={tag.id}>
+              <input
+                type="checkbox"
+                checked={assigned.includes(tag.id)}
+                onChange={(event) => void toggle(tag.id, event.target.checked)}
+              />
+              {tag.name}
+            </label>
+          ))}
+        </fieldset>
+      ) : (
+        <p>{t('imageTags.noTags')}</p>
+      )}
+      {error != null && <p role="alert">{interfaceError(error)}</p>}
+    </TagDialog>
+  );
+}
 
 function GalleryBulkActions({
   projectId,
@@ -265,20 +333,24 @@ export function TagDialog({
   title,
   onClose,
   children,
+  fallbackFocus,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  fallbackFocus?: React.RefObject<HTMLElement | null>;
 }) {
   const {t} = useTranslation();
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
+    const fallback = fallbackFocus?.current;
     ref.current?.querySelector<HTMLElement>('button')?.focus();
     return () => {
       if (previous?.isConnected) previous.focus();
+      else if (fallback?.isConnected) fallback.focus();
     };
-  }, []);
+  }, [fallbackFocus]);
   return (
     <div
       className="overlay image-tag-dialog-overlay"
@@ -692,10 +764,15 @@ export function ImageTags({
     visibleIds: Set<string>,
     selection: (id: string, name: string) => ReactNode,
     clearSelection: () => void,
+    tagAction: (asset: Asset) => ReactNode,
     bulkActions: (afterDelete: (ids: string[]) => Promise<void>) => ReactNode,
   ) => ReactNode;
 }) {
   const {t} = useTranslation();
+  const workspaceRef = useRef<HTMLElement>(null);
+  const [editingAsset, setEditingAsset] = useState<Asset | null>(null);
+  const [assigned, setAssigned] = useState<string[]>([]);
+  const [committedTags, setCommittedTags] = useState<Record<string, string[]>>({});
   const [tags, setTags] = useState<Tag[]>([]),
     [assets, setAssets] = useState<Asset[]>([]),
     [error, setError] = useState<unknown>(null),
@@ -711,6 +788,25 @@ export function ImageTags({
     [tag, setTag] = useState(''),
     [query, setQuery] = useState('');
   const loadVersion = useRef(0);
+  useEffect(() => {
+    setCommittedTags((current) => {
+      const next = {...current};
+      let changed = false;
+      for (const asset of projectAssets ?? assets) {
+        const committed = current[asset.id];
+        const actual = asset.image_tag_ids ?? [];
+        if (
+          committed &&
+          committed.length === actual.length &&
+          committed.every((id) => actual.includes(id))
+        ) {
+          delete next[asset.id];
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [projectAssets, assets]);
   async function load() {
     const version = ++loadVersion.current;
     let a: Tag[], b: unknown;
@@ -787,7 +883,30 @@ export function ImageTags({
     </label>
   );
   return (
-    <section className={children ? 'image-tag-workspace gallery-workspace' : 'image-tag-workspace'}>
+    <section
+      className={children ? 'image-tag-workspace gallery-workspace' : 'image-tag-workspace'}
+      ref={workspaceRef}
+      tabIndex={-1}
+    >
+      {editingAsset && (
+        <ImageTagEditor
+          key={editingAsset.id}
+          asset={editingAsset}
+          tags={tags}
+          request={request}
+          assigned={assigned}
+          onAssigned={(ids) => {
+            setAssigned(ids);
+            setCommittedTags((current) => ({...current, [editingAsset.id]: ids}));
+          }}
+          onClose={() => setEditingAsset(null)}
+          fallbackFocus={workspaceRef}
+          refresh={async () => {
+            await onAssetsChanged?.();
+            await load();
+          }}
+        />
+      )}
       <div className="image-tag-controls">
         {searchQuery === undefined && (
           <div className="image-tag-toolbar">
@@ -890,74 +1009,87 @@ export function ImageTags({
           {trash && t('imageTags.includeTrash')}
         </p>
       )}
-      {!children &&
-        (chosen.length > 0 ? (
-          <div className="image-tag-batch" role="group" aria-label={t('imageTags.batch')}>
-            <span
-              className="image-tag-count"
-              aria-label={t('imageTags.selected', {count: chosen.length})}
-              title={t('imageTags.selected', {count: chosen.length})}
-            >
-              <Layers size={16} aria-hidden="true" />
-              <span aria-hidden="true">{chosen.length}</span>
-            </span>
+      {chosen.length > 0 ? (
+        <div className="image-tag-batch" role="group" aria-label={t('imageTags.batch')}>
+          <span
+            className="image-tag-count"
+            aria-label={t('imageTags.selected', {count: chosen.length})}
+            title={t('imageTags.selected', {count: chosen.length})}
+          >
+            <Layers size={16} aria-hidden="true" />
+            <span aria-hidden="true">{chosen.length}</span>
+          </span>
+          <button
+            type="button"
+            className="image-tag-clear"
+            aria-label={t('imageTags.clearSelection')}
+            title={t('imageTags.clearSelection')}
+            onClick={() => setSelected([])}
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+          <select
+            aria-label={t('imageTags.tag')}
+            value={tag}
+            onChange={(e) => setTag(e.target.value)}
+          >
+            <option value="">{t('imageTags.choose')}</option>
+            {tags.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+              </option>
+            ))}
+          </select>
+          {(['add', 'remove'] as const).map((action) => (
             <button
               type="button"
-              className="image-tag-clear"
-              aria-label={t('imageTags.clearSelection')}
-              title={t('imageTags.clearSelection')}
-              onClick={() => setSelected([])}
-            >
-              <X size={16} aria-hidden="true" />
-            </button>
-            <select
-              aria-label={t('imageTags.tag')}
-              value={tag}
-              onChange={(e) => setTag(e.target.value)}
-            >
-              <option value="">{t('imageTags.choose')}</option>
-              {tags.map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.name}
-                </option>
-              ))}
-            </select>
-            {(['add', 'remove'] as const).map((action) => (
-              <button
-                type="button"
-                key={action}
-                disabled={busy || !tag || !chosen.length}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      t('imageTags.confirm', {
-                        action: t('imageTags.' + action),
-                        count: chosen.length,
-                      }),
-                    )
+              key={action}
+              disabled={busy || !tag || !chosen.length}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    t('imageTags.confirm', {
+                      action: t('imageTags.' + action),
+                      count: chosen.length,
+                    }),
                   )
-                    void act(async () => {
-                      await request('/image-tags/batch', 'POST', {
-                        asset_ids: chosen.map((a) => a.id),
-                        tag_id: tag,
-                        action,
-                      });
-                      setSelected([]);
+                )
+                  void act(async () => {
+                    await request('/image-tags/batch', 'POST', {
+                      asset_ids: chosen.map((a) => a.id),
+                      tag_id: tag,
+                      action,
                     });
-                }}
-              >
-                {t('imageTags.' + action)}
-              </button>
-            ))}
-          </div>
-        ) : (
-          <p className="image-tag-hint">{t('imageTags.selectHint')}</p>
-        ))}
+                    setSelected([]);
+                  });
+              }}
+            >
+              {t('imageTags.' + action)}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="image-tag-hint">{t('imageTags.selectHint')}</p>
+      )}
       {children ? (
         children(
           new Set(visible.map((asset) => asset.id)),
           selection,
           () => setSelected([]),
+          (asset) => (
+            <button
+              type="button"
+              className="icon image-tag-manage"
+              aria-label={t('imageTags.manageImage', {name: asset.name})}
+              title={t('imageTags.manageImage', {name: asset.name})}
+              onClick={() => {
+                setAssigned(committedTags[asset.id] ?? asset.image_tag_ids ?? []);
+                setEditingAsset(asset);
+              }}
+            >
+              <TagIcon size={18} aria-hidden="true" />
+            </button>
+          ),
           (afterDelete) =>
             projectId && (
               <GalleryBulkActions

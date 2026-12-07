@@ -62,7 +62,7 @@ it('keeps gallery tag management in the toolbar before and during image selectio
   fireEvent.keyDown(imagesTab, {key: 'Escape'});
   expect(document.activeElement).toBe(boardTrigger);
   fireEvent.click(screen.getByRole('button', {name: /Asset gallery/}));
-  const trigger = screen.getByRole('button', {name: 'Manage tags'});
+  const trigger = await screen.findByRole('button', {name: 'Manage tags'});
   expect(trigger.textContent).toBe('Tags');
   trigger.focus();
   fireEvent.click(trigger);
@@ -426,6 +426,102 @@ it('refreshes cross-section tag search after renaming a tag in global image mana
   fireEvent.click(screen.getByRole('button', {name: 'Close dialog'}));
   fireEvent.click(screen.getByRole('button', {name: 'Close image search'}));
   expect(await screen.findByRole('button', {name: 'Image'})).toBeTruthy();
+  vi.restoreAllMocks();
+});
+
+it('keeps catalog results when a run event refreshes the project', async () => {
+  let onmessage: (() => void) | undefined;
+  const fetchMock = vi.fn(async (url: string) => {
+    const data =
+      url === '/api/settings'
+        ? {open_character_on_startup: true}
+        : url === '/api/projects'
+          ? [{id: 'p', name: 'Hero'}]
+          : url === '/api/projects/p'
+            ? {id: 'p', name: 'Hero', instructions: '', cards: [], runs: [], assets: []}
+            : url === '/api/saved-cards'
+              ? [{id: 's', card: {title: 'Example saved card', tags: []}}]
+              : url === '/api/presets'
+                ? {}
+                : [];
+    return {ok: true, json: async () => data};
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  vi.stubGlobal(
+    'EventSource',
+    class {
+      set onmessage(handler: () => void) {
+        onmessage = handler;
+      }
+      close() {}
+    },
+  );
+  render(<App />);
+  await screen.findByRole('heading', {name: 'Hero'});
+  fireEvent.change(screen.getByRole('searchbox'), {target: {value: 'example'}});
+  fireEvent.click(screen.getByRole('button', {name: 'Search all sections'}));
+  await screen.findByRole('button', {name: 'Example saved card'});
+  const requests = fetchMock.mock.calls.filter(([url]) => url === '/api/saved-cards').length;
+  expect(onmessage).toBeTypeOf('function');
+  await act(async () => {
+    onmessage?.();
+  });
+  expect(screen.getByRole('button', {name: 'Example saved card'})).toBeTruthy();
+  expect(fetchMock.mock.calls.filter(([url]) => url === '/api/saved-cards')).toHaveLength(requests);
+});
+
+it('refreshes gallery tag names after a global rename', async () => {
+  let tagName = 'old';
+  vi.spyOn(window, 'prompt').mockReturnValue('new');
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, options?: {method?: string}) => {
+      if (url === '/api/image-tags/t' && options?.method === 'PATCH') tagName = 'new';
+      const data =
+        url === '/api/settings'
+          ? {open_character_on_startup: true}
+          : url === '/api/projects'
+            ? [{id: 'p', name: 'Hero'}]
+            : url === '/api/projects/p'
+              ? {
+                  id: 'p',
+                  name: 'Hero',
+                  instructions: '',
+                  cards: [],
+                  runs: [],
+                  assets: [{id: 'a', name: 'Image', role: 'output', image_tag_ids: ['t']}],
+                }
+              : url === '/api/image-tags'
+                ? [{id: 't', name: tagName, count: 1}]
+                : url === '/api/presets'
+                  ? {}
+                  : [];
+      return {ok: true, json: async () => data};
+    }),
+  );
+  vi.stubGlobal(
+    'EventSource',
+    class {
+      close() {}
+    },
+  );
+  render(<App />);
+  await screen.findByRole('heading', {name: 'Hero'});
+  fireEvent.click(screen.getByRole('button', {name: 'Asset gallery 1'}));
+  await screen.findByLabelText('Select Image');
+  fireEvent.click(screen.getByRole('button', {name: 'Searching names only; switch to tags'}));
+  fireEvent.change(screen.getByRole('searchbox'), {target: {value: 'new'}});
+  fireEvent.click(screen.getByRole('button', {name: 'Search all images'}));
+  fireEvent.click(
+    within(screen.getByRole('dialog', {name: 'Search all images'})).getByRole('button', {
+      name: 'Manage tags',
+    }),
+  );
+  fireEvent.click(await screen.findByRole('button', {name: 'Rename'}));
+  await waitFor(() => expect(tagName).toBe('new'));
+  fireEvent.click(screen.getByRole('button', {name: 'Close dialog'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Close image search'}));
+  expect(await screen.findByLabelText('Select Image')).toBeTruthy();
   vi.restoreAllMocks();
 });
 

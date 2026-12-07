@@ -31,6 +31,11 @@
   "common": {
     "pageTitle": "Character Forge — TTRPG asset studio",
     "unknownDate": "Unknown date",
+    "loading": "Loading…",
+    "viewLoadFailed": "This view could not be loaded.",
+    "viewLoadRecovery": "Choose “Return to previous screen” to close this failed view and return to the screen you were using. Save any unsaved changes there, then reload this page to try again.",
+    "reloadPage": "Reload page",
+    "closeView": "Return to previous screen",
     "cancel": "Cancel",
     "closeDialog": "Close dialog"
   },

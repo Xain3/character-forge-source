@@ -89,7 +89,7 @@ function setup() {
 }
 
 describe('folder browser', () => {
-  it('preserves membership changes when checkbox updates are batched', async () => {
+  it('preserves rapid membership checkbox changes when updates are batched', async () => {
     const state = setup();
     render(<React.StrictMode>{state.renderBrowser()}</React.StrictMode>);
     await screen.findByRole('option', {name: 'First'});
