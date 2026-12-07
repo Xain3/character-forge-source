@@ -9,7 +9,7 @@ DEVELOPER_MODE_FLAG = $(if $(strip $(DEVELOPER_MODE)),$(if $(filter 1,$(words $(
 
 .DEFAULT_GOAL := help
 .PHONY: help run build start start-build stop clean-start \
-	test \
+	test test-startup \
 	install-deps install-deps-node install-all-deps worktree-setup
 
 help: ## Show this help
@@ -45,6 +45,9 @@ dev-no-build: ## Start the development environment without building the frontend
 # Test
 test: ## Run tests: all by default; ARGS="--backend", "--frontend" or file paths
 	$(RUN_TEST) $(ARGS)
+
+test-startup: ## Smoke-test API and worker startup
+	bash ./common/scripts/test_startup.sh
 
 # Dependencies
 worktree-setup: ## Install isolated worktree dependencies from lockfiles
