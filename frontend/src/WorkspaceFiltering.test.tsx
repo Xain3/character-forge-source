@@ -53,7 +53,7 @@ it('keeps gallery tag management in the toolbar before and during image selectio
   const boardTrigger = screen.getByRole('button', {name: 'Manage tags'});
   boardTrigger.focus();
   fireEvent.click(boardTrigger);
-  const boardDialog = screen.getByRole('dialog', {name: 'Manage tags'});
+  const boardDialog = await screen.findByRole('dialog', {name: 'Manage tags'});
   const cardsTab = within(boardDialog).getByRole('tab', {name: 'Cards', selected: true});
   cardsTab.focus();
   fireEvent.keyDown(cardsTab, {key: 'ArrowLeft'});
@@ -62,7 +62,7 @@ it('keeps gallery tag management in the toolbar before and during image selectio
   fireEvent.keyDown(imagesTab, {key: 'Escape'});
   expect(document.activeElement).toBe(boardTrigger);
   fireEvent.click(screen.getByRole('button', {name: /Asset gallery/}));
-  const trigger = screen.getByRole('button', {name: 'Manage tags'});
+  const trigger = await screen.findByRole('button', {name: 'Manage tags'});
   expect(trigger.textContent).toBe('Tags');
   trigger.focus();
   fireEvent.click(trigger);
@@ -420,7 +420,7 @@ it('refreshes cross-section tag search after renaming a tag in global image mana
   fireEvent.change(screen.getByRole('searchbox'), {target: {value: 'new'}});
   fireEvent.click(screen.getByRole('button', {name: 'Search all sections'}));
   fireEvent.click(screen.getByRole('button', {name: 'Search all images'}));
-  fireEvent.click(screen.getByRole('button', {name: 'Manage tags'}));
+  fireEvent.click(await screen.findByRole('button', {name: 'Manage tags'}));
   fireEvent.click(await screen.findByRole('button', {name: 'Rename'}));
   await waitFor(() => expect(tagName).toBe('new'));
   fireEvent.click(screen.getByRole('button', {name: 'Close dialog'}));

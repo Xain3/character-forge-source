@@ -297,8 +297,8 @@ describe('workspace interface localization', () => {
         name: 'Manage card presets',
       }),
     );
-    const manager = screen.getByRole('dialog', {name: 'Manage card presets'});
-    fireEvent.click(within(manager).getByRole('button', {name: 'Create preset'}));
+    const manager = await screen.findByRole('dialog', {name: 'Manage card presets'});
+    fireEvent.click(await within(manager).findByRole('button', {name: 'Create preset'}));
     fireEvent.change(within(manager).getByLabelText('Preset title'), {target: {value: 'My draft'}});
     fireEvent.click(within(manager).getByRole('button', {name: 'Close dialog'}));
     expect(confirm).toHaveBeenCalled();
