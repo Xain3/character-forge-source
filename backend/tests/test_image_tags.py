@@ -51,3 +51,26 @@ def test_finished_asset_copies_tags_independently(studio):
     assert response.json()['image_tag_ids']==[tag]
     client.post('/api/image-tags/batch',json={'asset_ids':['a'],'tag_id':tag,'action':'remove'})
     with session() as s: assert s.get(Record,finished).body['image_tag_ids']==[tag]
+
+def test_unicode_equivalent_tags_conflict_and_merge(studio):
+    client, session = studio
+    first = client.post('/api/image-tags', json={'name': 'Straße'}).json()
+    assert client.post('/api/image-tags', json={'name': 'STRASSE'}).status_code == 409
+    other = client.post('/api/image-tags', json={'name': 'other'}).json()
+    client.post('/api/image-tags/batch', json={'asset_ids': ['a'], 'tag_id': other['id'], 'action': 'add'})
+    assert client.patch('/api/image-tags/' + other['id'], json={'name': 'STRASSE'}).status_code == 409
+    assert client.patch('/api/image-tags/' + other['id'], json={'name': 'STRASSE', 'merge': True}).status_code == 200
+    with session() as s:
+        assert s.get(Record, 'a').body['image_tag_ids'] == [first['id']]
+
+
+def test_batch_tag_updates_only_changed_projects_including_trash(studio):
+    client, session = studio
+    tag = client.post('/api/image-tags', json={'name': 'test'}).json()['id']
+    request = {'asset_ids': ['a', 'b'], 'tag_id': tag, 'action': 'add'}
+    assert client.post('/api/image-tags/batch', json=request).status_code == 200
+    with session() as s:
+        first = {id: s.get(Record, id).body['last_edited_at'] for id in ('p', 'q')}
+    assert client.post('/api/image-tags/batch', json=request).status_code == 200
+    with session() as s:
+        assert {id: s.get(Record, id).body['last_edited_at'] for id in ('p', 'q')} == first

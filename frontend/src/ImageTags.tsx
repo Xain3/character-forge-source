@@ -91,6 +91,7 @@ function ImageTagEditor({
 }
 
 export type TagType = 'images' | 'cards';
+export type TagRename = {oldName: string; newName: string};
 
 export function ManageTagsDialog({
   request,
@@ -102,7 +103,7 @@ export function ManageTagsDialog({
   request: Request;
   initialTab: TagType;
   onClose: () => void;
-  onImagesChanged: () => Promise<void>;
+  onImagesChanged: (rename?: TagRename) => Promise<void>;
   cardScope?: {
     id: string;
     cards: {id: string; tags?: string[]}[];
@@ -229,7 +230,13 @@ function CardTagManager({
   );
 }
 
-function ImageTagManager({request, onChanged}: {request: Request; onChanged: () => Promise<void>}) {
+function ImageTagManager({
+  request,
+  onChanged,
+}: {
+  request: Request;
+  onChanged: (rename?: TagRename) => Promise<void>;
+}) {
   const {t} = useTranslation();
   const [tags, setTags] = useState<Tag[]>([]);
   const [error, setError] = useState<unknown>(null);
@@ -253,12 +260,12 @@ function ImageTagManager({request, onChanged}: {request: Request; onChanged: () 
     };
   }, [request]);
 
-  async function act(mutate: () => Promise<unknown>) {
+  async function act(mutate: () => Promise<unknown>, rename?: TagRename) {
     setBusy(true);
     setError(null);
     try {
       await mutate();
-      const [tags] = await Promise.all([fetchImageTags(request), onChanged()]);
+      const [tags] = await Promise.all([fetchImageTags(request), onChanged(rename)]);
       setTags(tags);
     } catch (error) {
       setError(error);
@@ -295,10 +302,15 @@ function ImageTagManager({request, onChanged}: {request: Request; onChanged: () 
               onClick={() => {
                 const n = window.prompt(t('imageTags.renamePrompt'), x.name);
                 if (!n?.trim()) return;
-                const other = tags.find((y) => y.id !== x.id && y.name === n.trim().toLowerCase());
+                const other = tags.find(
+                  (y) => y.id !== x.id && caseFold(y.name) === caseFold(n.trim()),
+                );
                 if (other && !window.confirm(t('imageTags.mergeConfirm', {name: other.name})))
                   return;
-                void act(() => request('/image-tags/' + x.id, 'PATCH', {name: n, merge: !!other}));
+                void act(() => request('/image-tags/' + x.id, 'PATCH', {name: n, merge: !!other}), {
+                  oldName: x.name,
+                  newName: other?.name ?? n.trim().toLowerCase(),
+                });
               }}
             >
               {t('imageTags.rename')}
@@ -347,7 +359,7 @@ export function ImageTags({
   searchFields?: WorkspaceSearchFields;
   workspaceFilter?: (tags: string[], tagsKnown: boolean) => boolean;
   projectAssets?: Asset[];
-  onAssetsChanged?: () => Promise<void>;
+  onAssetsChanged?: (rename?: TagRename) => Promise<void>;
   children?: (
     visibleIds: Set<string>,
     selection: (id: string, name: string) => ReactNode,
@@ -509,8 +521,8 @@ export function ImageTags({
             request={request}
             initialTab="images"
             onClose={() => setDialog(null)}
-            onImagesChanged={async () => {
-              await onAssetsChanged?.();
+            onImagesChanged={async (rename) => {
+              await onAssetsChanged?.(rename);
               await load();
             }}
           />
