@@ -72,6 +72,15 @@ import {DeveloperSamples} from './DeveloperSamples';
 import {ImageTags} from './ImageTags';
 import {DeveloperToolsDialog} from './DeveloperToolsDialog';
 import {retainCards, selectAllCards, selectCard, selectionState} from './cardSelection';
+import {
+  WorkspaceSearch,
+  WorkspaceSearchResult,
+  matchesName,
+  sectionKeys,
+  workspaceSections,
+  type WorkspaceSearchItem,
+  type WorkspaceSection,
+} from './WorkspaceSearch';
 import './icons.css';
 import './style.css';
 import './light-theme.css';
@@ -343,6 +352,18 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     [selected, setSelected] = useState<string[]>([]),
     [finishing, setFinishing] = useState<Asset | null>(null),
     [providers, setProviders] = useState<ProviderInfo[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchAll, setSearchAll] = useState(false);
+  const [initialTemplateId, setInitialTemplateId] = useState<string | undefined>();
+  const [searchLibraries, setSearchLibraries] = useState<{
+    templates: {id: string; name: string; builtin: boolean; card_count: number}[];
+    saved: SavedCopy[];
+  }>({templates: [], saved: []});
+  const [searchLibraryStatus, setSearchLibraryStatus] = useState<'loading' | 'ready' | 'error'>(
+    'loading',
+  );
+  const searchProjectId = project?.id;
+  const hasSearchQuery = !!searchQuery.trim();
   const [savedEditing, setSavedEditing] = useState<Card | null>(null);
   const [librarySelection, setLibrarySelection] = useState<'character' | 'template' | null>(null);
   const [templateSelection, setTemplateSelection] = useState<{
@@ -444,13 +465,41 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     return !layoutDirtyRef.current || window.confirm(t('components.layouts.discardDraft'));
   }
   function setTab(next: string) {
-    if (next !== tab && tab === 'templates' && !leaveLayout()) return;
+    if (next !== tab && tab === 'templates' && !leaveLayout()) return false;
     if (next !== tab) {
       setLibrarySelection(null);
       setSelected([]);
     }
     setTabState(next);
+    setInitialTemplateId(undefined);
+    setSearchAll(false);
+    return true;
   }
+  useEffect(() => {
+    if (!searchProjectId || !searchAll || !hasSearchQuery) return;
+    let active = true;
+    setSearchLibraryStatus('loading');
+    setSearchLibraries({templates: [], saved: []});
+    void Promise.all([api('/card-templates'), api('/saved-cards')])
+      .then(([templates, saved]) => {
+        if (active) {
+          setSearchLibraries({
+            templates,
+            saved: saved.map((item: {id: string; card: SavedCopy}) => ({
+              ...item.card,
+              id: item.id,
+            })),
+          });
+          setSearchLibraryStatus('ready');
+        }
+      })
+      .catch(() => {
+        if (active) setSearchLibraryStatus('error');
+      });
+    return () => {
+      active = false;
+    };
+  }, [searchProjectId, searchAll, hasSearchQuery]);
   useEffect(() => {
     if (!layoutDirty) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -470,6 +519,8 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     setProject(null);
     setViewing(null);
     setSelected([]);
+    setSearchQuery('');
+    setSearchAll(false);
     setTabState('board');
     setNotice('');
   }
@@ -557,6 +608,8 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     setViewing(null);
     setSelected([]);
     setTabState('board');
+    setSearchQuery('');
+    setSearchAll(false);
     while (version === navigation.current && activeProject.current === id) {
       if (await refreshOnce(id)) break;
     }
@@ -1306,9 +1359,82 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     }
   }
   const viewingCard = project?.cards.find((card) => card.id === viewing?.cardId);
-  const cardIds = project?.cards.map((card) => card.id) || [];
-  const archivedCards = project?.archived_cards || [];
+  const visibleCards = project?.cards.filter((item) => matchesName(item.title, searchQuery)) || [];
+  const cardIds = visibleCards.map((card) => card.id);
+  const archivedCards = (project?.archived_cards || []).filter((item) =>
+    matchesName(item.title, searchQuery),
+  );
   const allCardsSelected = selectionState(cardIds, selected).all;
+  const searchResults: Record<WorkspaceSection, WorkspaceSearchItem[]> =
+    searchAll && hasSearchQuery
+      ? {
+          board: (project?.cards || []).map((item) => {
+            const imageId = cardMainImage(item, project?.runs || [], project?.assets || []);
+            return {
+              id: item.id,
+              name: item.title,
+              preview: {
+                description: item.prompt,
+                metadata: item.provider,
+                imageUrl: imageId ? file(imageId) : undefined,
+              },
+            };
+          }),
+          templates: searchLibraries.templates.map((item) => ({
+            id: item.id,
+            name: item.builtin && item.id === 'basic' ? t('components.layouts.basic') : item.name,
+            preview: {
+              metadata: t('workspace.search.templateCardCount', {
+                count: item.card_count,
+                number: formatNumber(item.card_count),
+              }),
+            },
+            loadPreview: async () => {
+              const detail: {cards?: {title?: string; prompt?: string}[]} = await api(
+                '/card-templates/' + encodeURIComponent(item.id),
+              );
+              const cards = Array.isArray(detail?.cards) ? detail.cards : [];
+              const firstCard = cards[0];
+              return {
+                metadata: t('workspace.search.templateCardCount', {
+                  count: cards.length,
+                  number: formatNumber(cards.length),
+                }),
+                description: firstCard
+                  ? [firstCard.title, firstCard.prompt].filter(Boolean).join(': ')
+                  : t('workspace.search.emptyTemplate'),
+              };
+            },
+          })),
+          'saved-cards': searchLibraries.saved.map((item) => ({
+            id: item.id,
+            name: item.title,
+            preview: {description: item.prompt, metadata: item.provider},
+          })),
+          gallery: (project?.assets || [])
+            .filter((item) => ['output', 'finished', 'source'].includes(item.role))
+            .map((item) => ({
+              id: item.id,
+              name: item.name,
+              preview: {imageUrl: file(item.id), metadata: item.role},
+            })),
+          history: (project?.runs || []).map((item) => {
+            const imageId = item.selected || item.outputs[0];
+            return {
+              id: item.id,
+              name: item.title,
+              preview: {
+                description: item.message,
+                metadata: statusLabel(item.status),
+                imageUrl:
+                  imageId && project?.assets.some((asset) => asset.id === imageId)
+                    ? file(imageId)
+                    : undefined,
+              },
+            };
+          }),
+        }
+      : {board: [], templates: [], 'saved-cards': [], gallery: [], history: []};
   return (
     <div className="app">
       <header className={developerMode ? 'developer-active' : undefined}>
@@ -1729,53 +1855,114 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   defaultOptions={studioExportOptions}
                 />
               </div>
-              <nav className="tabs">
-                <button
-                  aria-label={t('workspace.generationCardsCount', {
-                    count: project.cards.length,
-                    number: formatNumber(project.cards.length),
-                  })}
-                  className={tab === 'board' ? 'active' : ''}
-                  onClick={() => setTab('board')}
-                >
-                  <Layers size={17} />
-                  {t('workspace.generationCards')} <span>{formatNumber(project.cards.length)}</span>
-                </button>
-                <button
-                  className={tab === 'templates' ? 'active' : ''}
-                  onClick={() => setTab('templates')}
-                >
-                  {t('workspace.layoutTemplates')}
-                </button>
-                <button
-                  className={tab === 'saved-cards' ? 'active' : ''}
-                  onClick={() => setTab('saved-cards')}
-                >
-                  {t('workspace.savedCards')}
-                </button>
-                <button
-                  aria-label={t('workspace.assetGalleryCount', {
-                    count: outputs.length,
-                    number: formatNumber(outputs.length),
-                  })}
-                  className={tab === 'gallery' ? 'active' : ''}
-                  onClick={() => setTab('gallery')}
-                >
-                  <ImageIcon size={17} />
-                  {t('workspace.assetGallery')} <span>{formatNumber(outputs.length)}</span>
-                </button>
-                <button
-                  aria-label={t('workspace.runHistoryCount', {
-                    count: project.runs.length,
-                    number: formatNumber(project.runs.length),
-                  })}
-                  className={tab === 'history' ? 'active' : ''}
-                  onClick={() => setTab('history')}
-                >
-                  {t('workspace.runHistory')} <span>{formatNumber(project.runs.length)}</span>
-                </button>
-              </nav>
-              {librarySelection &&
+              <div className="workspace-navigation">
+                <nav className="tabs">
+                  <button
+                    aria-label={t('workspace.generationCardsCount', {
+                      count: project.cards.length,
+                      number: formatNumber(project.cards.length),
+                    })}
+                    className={!searchAll && tab === 'board' ? 'active' : ''}
+                    onClick={() => setTab('board')}
+                  >
+                    <Layers size={17} />
+                    {t('workspace.generationCards')}{' '}
+                    <span>{formatNumber(project.cards.length)}</span>
+                  </button>
+                  <button
+                    className={!searchAll && tab === 'templates' ? 'active' : ''}
+                    onClick={() => setTab('templates')}
+                  >
+                    {t('workspace.layoutTemplates')}
+                  </button>
+                  <button
+                    className={!searchAll && tab === 'saved-cards' ? 'active' : ''}
+                    onClick={() => setTab('saved-cards')}
+                  >
+                    {t('workspace.savedCards')}
+                  </button>
+                  <button
+                    aria-label={t('workspace.assetGalleryCount', {
+                      count: outputs.length,
+                      number: formatNumber(outputs.length),
+                    })}
+                    className={!searchAll && tab === 'gallery' ? 'active' : ''}
+                    onClick={() => setTab('gallery')}
+                  >
+                    <ImageIcon size={17} />
+                    {t('workspace.assetGallery')} <span>{formatNumber(outputs.length)}</span>
+                  </button>
+                  <button
+                    aria-label={t('workspace.runHistoryCount', {
+                      count: project.runs.length,
+                      number: formatNumber(project.runs.length),
+                    })}
+                    className={!searchAll && tab === 'history' ? 'active' : ''}
+                    onClick={() => setTab('history')}
+                  >
+                    {t('workspace.runHistory')} <span>{formatNumber(project.runs.length)}</span>
+                  </button>
+                </nav>
+                <WorkspaceSearch
+                  value={searchQuery}
+                  onChange={setSearchQuery}
+                  scope={searchAll ? 'all' : 'current'}
+                  onScopeChange={(mode) => {
+                    if (mode === 'all') {
+                      if (tab !== 'templates' || leaveLayout()) setSearchAll(true);
+                    } else setSearchAll(false);
+                  }}
+                />
+              </div>
+              {searchAll && (
+                <div className="workspace-search-results" aria-live="polite">
+                  {!searchQuery.trim() ? (
+                    <p className="muted">{t('workspace.search.enterName')}</p>
+                  ) : (
+                    <>
+                      {searchLibraryStatus === 'loading' && (
+                        <p className="muted">{t('workspace.search.loading')}</p>
+                      )}
+                      {searchLibraryStatus === 'error' && (
+                        <p role="alert">{t('workspace.search.loadError')}</p>
+                      )}
+                      {workspaceSections.map((section) => {
+                        const matches = searchResults[section].filter((item) =>
+                          matchesName(item.name, searchQuery),
+                        );
+                        return (
+                          matches.length > 0 && (
+                            <section key={section}>
+                              <h2>{t(sectionKeys[section])}</h2>
+                              <div className="workspace-search-results-list">
+                                {matches.map((item) => (
+                                  <WorkspaceSearchResult
+                                    key={section + ':' + item.id}
+                                    item={item}
+                                    onClick={() => {
+                                      if (setTab(section) && section === 'templates') {
+                                        setInitialTemplateId(item.id);
+                                      }
+                                    }}
+                                  />
+                                ))}
+                              </div>
+                            </section>
+                          )
+                        );
+                      })}
+                      {searchLibraryStatus === 'ready' &&
+                        !workspaceSections.some((section) =>
+                          searchResults[section].some((item) =>
+                            matchesName(item.name, searchQuery),
+                          ),
+                        ) && <p className="muted">{t('workspace.search.noResults')}</p>}
+                    </>
+                  )}
+                </div>
+              )}
+              {!searchAll &&
+                librarySelection &&
                 ((librarySelection === 'character' && tab === 'board') ||
                   (librarySelection === 'template' && tab === 'templates')) && (
                   <div className="library-selection-toast" role="status">
@@ -1860,7 +2047,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     </div>
                   </div>
                 )}
-              {tab === 'board' && (
+              {!searchAll && tab === 'board' && (
                 <>
                   <div className="toolbar">
                     <div>
@@ -1872,7 +2059,13 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                         type="button"
                         className="select-all-cards"
                         disabled={!cardIds.length}
-                        onClick={() => setSelected(allCardsSelected ? [] : selectAllCards(cardIds))}
+                        onClick={() =>
+                          setSelected((current) =>
+                            allCardsSelected
+                              ? current.filter((id) => !cardIds.includes(id))
+                              : [...new Set([...current, ...selectAllCards(cardIds)])],
+                          )
+                        }
                       >
                         {t(
                           allCardsSelected
@@ -2040,8 +2233,11 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                       )}
                     </div>
                   </div>
+                  {searchQuery.trim() && !visibleCards.length && !archivedCards.length && (
+                    <p className="muted">{t('workspace.search.noResults')}</p>
+                  )}
                   <div className="card-grid">
-                    {project.cards.map((c, i) => {
+                    {visibleCards.map((c, i) => {
                       const runs = [...project.runs].reverse();
                       const r = runs.find((r) => r.card_id === c.id);
                       const img = cardMainImage(c, project.runs, project.assets);
@@ -2288,7 +2484,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   </div>
                 </>
               )}
-              {tab === 'board' && archivedCards.length > 0 && (
+              {!searchAll && tab === 'board' && archivedCards.length > 0 && (
                 <ArchivedCards
                   cards={archivedCards}
                   busy={busy}
@@ -2567,58 +2763,67 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   </FolderBrowser>
                 </>
               )}
-              {tab === 'history' && (
+              {!searchAll && tab === 'history' && (
                 <div className="history">
                   {!project.runs.length && (
                     <div className="empty">{t('workspace.noGenerations')}</div>
                   )}
-                  {[...project.runs].reverse().map((r) => (
-                    <article key={r.id}>
-                      <div>
-                        <h3>
-                          {r.title}
-                          <span className={'status ' + r.status}>{statusLabel(r.status)}</span>
-                        </h3>
-                        <p>{r.message}</p>
-                        <details>
-                          <summary>{t('workspace.savedSnapshot')}</summary>
-                          <pre>{JSON.stringify(r.snapshot, null, 2)}</pre>
-                        </details>
-                      </div>
-                      <div className="actions">
-                        {['failed', 'cancelled', 'interrupted'].includes(r.status) && (
-                          <button
-                            onClick={() =>
-                              void act(async () => {
-                                await api('/runs/' + r.id + '/retry', 'POST');
-                                await refresh();
-                              })
-                            }
-                          >
-                            {t('workspace.retry')}
-                          </button>
-                        )}
-                        {['queued', 'running', 'waiting', 'blocked'].includes(r.status) && (
-                          <button
-                            onClick={() =>
-                              void act(async () => {
-                                await api('/runs/' + r.id + '/cancel', 'POST');
-                                await refresh();
-                              })
-                            }
-                          >
-                            {t('workspace.cancel')}
-                          </button>
-                        )}
-                      </div>
-                    </article>
-                  ))}
+                  {searchQuery.trim() &&
+                    !project.runs.some((r) => matchesName(r.title, searchQuery)) && (
+                      <p className="muted">{t('workspace.search.noResults')}</p>
+                    )}
+                  {[...project.runs]
+                    .reverse()
+                    .filter((r) => matchesName(r.title, searchQuery))
+                    .map((r) => (
+                      <article key={r.id}>
+                        <div>
+                          <h3>
+                            {r.title}
+                            <span className={'status ' + r.status}>{statusLabel(r.status)}</span>
+                          </h3>
+                          <p>{r.message}</p>
+                          <details>
+                            <summary>{t('workspace.savedSnapshot')}</summary>
+                            <pre>{JSON.stringify(r.snapshot, null, 2)}</pre>
+                          </details>
+                        </div>
+                        <div className="actions">
+                          {['failed', 'cancelled', 'interrupted'].includes(r.status) && (
+                            <button
+                              onClick={() =>
+                                void act(async () => {
+                                  await api('/runs/' + r.id + '/retry', 'POST');
+                                  await refresh();
+                                })
+                              }
+                            >
+                              {t('workspace.retry')}
+                            </button>
+                          )}
+                          {['queued', 'running', 'waiting', 'blocked'].includes(r.status) && (
+                            <button
+                              onClick={() =>
+                                void act(async () => {
+                                  await api('/runs/' + r.id + '/cancel', 'POST');
+                                  await refresh();
+                                })
+                              }
+                            >
+                              {t('workspace.cancel')}
+                            </button>
+                          )}
+                        </div>
+                      </article>
+                    ))}
                 </div>
               )}
             </>
           )}
-          {project && tab === 'templates' && (
+          {project && !searchAll && tab === 'templates' && (
             <LayoutTemplates
+              initialTemplateId={initialTemplateId}
+              searchQuery={searchQuery}
               project={project}
               busy={busy}
               api={api}
@@ -2642,8 +2847,9 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               presets={customPresets}
             />
           )}
-          {project && tab === 'saved-cards' && (
+          {project && !searchAll && tab === 'saved-cards' && (
             <SavedCards
+              searchQuery={searchQuery}
               project={project}
               busy={busy}
               api={api}
