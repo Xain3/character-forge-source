@@ -3,7 +3,7 @@ import {useTranslation} from 'react-i18next';
 import {formatNumber, InterfaceError, interfaceError} from './i18n';
 import {caseFold} from './caseFold';
 import {Layers, X} from './icons';
-import {Editor, hasRule, matches, rule, TagDialog, type Rule, type Tag} from './ImageTagRules';
+import {Editor, matches, rule, TagDialog, type Rule, type Tag} from './ImageTagRules';
 export {Editor, hasRule, matches, rule, TagDialog} from './ImageTagRules';
 export type {Rule, Tag} from './ImageTagRules';
 import {matchesSearch, type WorkspaceSearchFields} from './WorkspaceSearch';
