@@ -31,6 +31,7 @@
   "common": {
     "pageTitle": "Character Forge — TTRPG asset studio",
     "unknownDate": "Unknown date",
+    "loading": "Loading…",
     "cancel": "Cancel",
     "closeDialog": "Close dialog"
   },
