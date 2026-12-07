@@ -343,7 +343,6 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   const [libraryStatus, setLibraryStatus] = useState<'loading' | 'ready' | 'error'>('loading'),
     [libraryError, setLibraryError] = useState<unknown>(null);
   const [developerToolsOpen, setDeveloperToolsOpen] = useState(false);
-  const [showImageTags, setShowImageTags] = useState(false);
   const [developerToolsPending, setDeveloperToolsPending] = useState(false);
   const [projects, setProjects] = useState<ProjectSummary[]>([]),
     [project, setProject] = useState<Project | null>(null),
@@ -2799,13 +2798,13 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                                 <p>{t('workspace.galleryEmptyHelp')}</p>
                               </div>
                             ) : null}
-                            {!galleryItems.some((a) => visibleIds.has(a.id) && matchesName(a.name, searchQuery)) &&
+                            {!galleryItems.some((a) => visibleIds.has(a.id)) &&
                               galleryItems.length > 0 && (
                                 <p className="muted">{t('imageTags.noResults')}</p>
                               )}
                             <div className="gallery project-gallery">
                               {galleryItems
-                                .filter((a) => visibleIds.has(a.id) && matchesName(a.name, searchQuery))
+                                .filter((a) => visibleIds.has(a.id))
                                 .map((a) => {
                                   const r = project.runs.find((r) => r.outputs.includes(a.id));
                                   const version = a.run_id ? versions.get(a.run_id) : undefined;
