@@ -9,11 +9,8 @@ import {
   Layers,
   Image as ImageIcon,
   X,
-  Upload,
   WandSparkles,
-  Check,
   Trash2,
-  RefreshCw,
   CircleHelp,
   Info,
   PanelLeftClose,
@@ -25,7 +22,7 @@ import {SizeControl, supportsSize} from './SizeControl';
 import {LayoutTemplates, SavedCards} from './CardLibraries';
 import {RunAllButton} from './RunAllButton';
 import {ImageViewer} from './ImageViewer';
-import {CardExportOptionsDialog, ImageExport} from './ImageExport';
+import {CardExportOptionsDialog} from './ImageExport';
 import {ProjectExport, ProjectExportDialog} from './ProjectExport';
 import {defaultExportOptions, downloadProjectExport, type ImageExportOptions} from './imageExport';
 import {SelectedCardActions} from './SelectedCardActions';
@@ -34,8 +31,6 @@ import {SavedCardEditor, SavedIndicators} from './SavedCardEditor';
 import {CardModelInfo} from './CardModelInfo';
 import {CardAvailabilityNotice} from './CardAvailabilityNotice';
 import {cardContent, type SavedCopy} from './savedCards';
-import {LanguageSettings} from './LanguageSettings';
-import {ThemeSettings} from './ThemeSettings';
 import {ThemeModeButton} from './ThemeModeButton';
 import {
   cardMainImage,
@@ -44,10 +39,9 @@ import {
   generationVersions,
 } from './versions';
 import {GenerationControls, PromptPreview, VersionHistory} from './GenerationControls';
-import {assetGenerationRun, GenerationDetails} from './GenerationDetails';
 import {CharacterLibrary, type CharacterLibraryHandle} from './CharacterLibrary';
 import {FolderBrowser} from './FolderBrowser';
-import {AssetUsage, assetUsages} from './AssetUsage';
+import {assetUsages} from './AssetUsage';
 import {ArchivedCards} from './ArchivedCards';
 import {
   PrimitivePresets,
@@ -64,8 +58,6 @@ import {
   matchesName,
   sectionKeys,
   workspaceSections,
-  type WorkspaceSearchItem,
-  type WorkspaceSection,
 } from './WorkspaceSearch';
 import './icons.css';
 import './style.css';
@@ -80,6 +72,11 @@ import {api, file, configuredDeveloperMode} from './api';
 import diagnosticsI18n from './diagnosticsI18n';
 import {WorkflowEditor} from './WorkflowEditor';
 import {TokenEditor} from './TokenEditor';
+import {StudioSettingsForm} from './StudioSettingsForm';
+import {GenerationHistory} from './GenerationHistory';
+import {WorkspaceGallery} from './WorkspaceGallery';
+import {workspaceSearchResults} from './workspaceSearchResults';
+import {startupPage} from './workspaceStartup';
 import {
   presetKeys,
   referenceKeys,
@@ -92,7 +89,6 @@ import {
 } from './workspaceCatalog';
 import type {
   Card,
-  StartupPage,
   StudioSettings,
   ModelInfo,
   ProviderInfo,
@@ -104,8 +100,6 @@ import type {
 } from './workspaceTypes';
 
 const lastCharacterKey = 'character-forge:last-character';
-const startupPage = (settings: StudioSettings): StartupPage =>
-  settings.startup_page || (settings.open_character_on_startup === false ? 'home' : 'last_opened');
 export function App({developerMode: initialDeveloperMode = false}: {developerMode?: boolean} = {}) {
   const {t} = useTranslation();
   const [developerMode, setDeveloperMode] = useState(initialDeveloperMode);
@@ -1143,76 +1137,14 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     matchesName(item.title, searchQuery),
   );
   const allCardsSelected = selectionState(cardIds, selected).all;
-  const searchResults: Record<WorkspaceSection, WorkspaceSearchItem[]> =
-    searchAll && hasSearchQuery
-      ? {
-          board: (project?.cards || []).map((item) => {
-            const imageId = cardMainImage(item, project?.runs || [], project?.assets || []);
-            return {
-              id: item.id,
-              name: item.title,
-              preview: {
-                description: item.prompt,
-                metadata: item.provider,
-                imageUrl: imageId ? file(imageId) : undefined,
-              },
-            };
-          }),
-          templates: searchLibraries.templates.map((item) => ({
-            id: item.id,
-            name: item.builtin && item.id === 'basic' ? t('components.layouts.basic') : item.name,
-            preview: {
-              metadata: t('workspace.search.templateCardCount', {
-                count: item.card_count,
-                number: formatNumber(item.card_count),
-              }),
-            },
-            loadPreview: async () => {
-              const detail: {cards?: {title?: string; prompt?: string}[]} = await api(
-                '/card-templates/' + encodeURIComponent(item.id),
-              );
-              const cards = Array.isArray(detail?.cards) ? detail.cards : [];
-              const firstCard = cards[0];
-              return {
-                metadata: t('workspace.search.templateCardCount', {
-                  count: cards.length,
-                  number: formatNumber(cards.length),
-                }),
-                description: firstCard
-                  ? [firstCard.title, firstCard.prompt].filter(Boolean).join(': ')
-                  : t('workspace.search.emptyTemplate'),
-              };
-            },
-          })),
-          'saved-cards': searchLibraries.saved.map((item) => ({
-            id: item.id,
-            name: item.title,
-            preview: {description: item.prompt, metadata: item.provider},
-          })),
-          gallery: (project?.assets || [])
-            .filter((item) => ['output', 'finished', 'source'].includes(item.role))
-            .map((item) => ({
-              id: item.id,
-              name: item.name,
-              preview: {imageUrl: file(item.id), metadata: item.role},
-            })),
-          history: (project?.runs || []).map((item) => {
-            const imageId = item.selected || item.outputs[0];
-            return {
-              id: item.id,
-              name: item.title,
-              preview: {
-                description: item.message,
-                metadata: statusLabel(item.status),
-                imageUrl:
-                  imageId && project?.assets.some((asset) => asset.id === imageId)
-                    ? file(imageId)
-                    : undefined,
-              },
-            };
-          }),
-        }
-      : {board: [], templates: [], 'saved-cards': [], gallery: [], history: []};
+  const searchResults = workspaceSearchResults({
+    searchAll,
+    hasSearchQuery,
+    project,
+    searchLibraries,
+    statusLabel,
+    t,
+  });
   return (
     <div className="app">
       <header className={developerMode ? 'developer-active' : undefined}>
@@ -2291,286 +2223,58 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 />
               )}
               {!searchAll && tab === 'gallery' && (
-                <FolderBrowser
-                  key={project.id}
-                  scope={project.id}
-                  items={[...outputs, ...project.assets.filter((a) => a.role === 'source')]}
-                  request={api}
-                  onContentsChanged={() => refresh(project.id)}
-                >
-                  {(galleryItems, membership, _view, reloadFolders) => (
-                    <>
-                      <div className="toolbar">
-                        <div>
-                          <h2>{t('workspace.characterReimagined')}</h2>
-                          <p className="muted">{t('workspace.galleryHelp')}</p>
-                        </div>
-                        <label className="button secondary">
-                          <Upload size={16} />
-                          {t('workspace.importArtwork')}
-                          <input
-                            aria-label={t('workspace.importArtwork')}
-                            type="file"
-                            accept="image/*"
-                            hidden
-                            onChange={(e) => {
-                              const f = e.target.files?.[0];
-                              if (f)
-                                void act(async () => {
-                                  await upload('source', f);
-                                  setNotice(new InterfaceError('workspace.artworkAdded'));
-                                });
-                            }}
-                          />
-                        </label>
-                      </div>
-                      {!outputs.length && !project.assets.some((a) => a.role === 'source') ? (
-                        <div className="empty">
-                          <ImageIcon size={38} />
-                          <h3>{t('workspace.galleryWaiting')}</h3>
-                          <p>{t('workspace.galleryEmptyHelp')}</p>
-                        </div>
-                      ) : null}
-                      <div className="gallery">
-                        {searchQuery.trim() &&
-                          !galleryItems.some((a) => matchesName(a.name, searchQuery)) && (
-                            <p className="muted">{t('workspace.search.noResults')}</p>
-                          )}
-                        {galleryItems
-                          .filter((a) => matchesName(a.name, searchQuery))
-                          .map((a) => {
-                            const r = project.runs.find((r) => r.outputs.includes(a.id));
-                            const version = a.run_id ? versions.get(a.run_id) : undefined;
-                            return (
-                              <article key={a.id}>
-                                <img src={file(a.id)} alt={a.name} />
-                                <div className="gallery-info">
-                                  <div className="gallery-heading">
-                                    <h3>
-                                      {a.name}
-                                      {version && (
-                                        <span className="generation-version">
-                                          {t(
-                                            a.run_id && (series.get(a.run_id) || 1) > 1
-                                              ? 'workspace.generationSeriesVersion'
-                                              : 'workspace.generationVersion',
-                                            {
-                                              series: formatNumber(
-                                                a.run_id ? series.get(a.run_id) || 1 : 1,
-                                              ),
-                                              version: formatNumber(version),
-                                            },
-                                          )}
-                                        </span>
-                                      )}
-                                    </h3>
-                                    <GenerationDetails
-                                      title={a.name}
-                                      asset={a}
-                                      run={r || assetGenerationRun(a, project.assets, project.runs)}
-                                      onDelete={() => {
-                                        if (
-                                          window.confirm(
-                                            t('workspace.deleteGalleryImageConfirmation', {
-                                              name: a.name,
-                                            }),
-                                          )
-                                        )
-                                          void act(async () => {
-                                            try {
-                                              await api(
-                                                '/assets/' + encodeURIComponent(a.id),
-                                                'DELETE',
-                                              );
-                                            } catch (error) {
-                                              if (activeProject.current === project.id)
-                                                await reloadFolders();
-                                              throw error;
-                                            }
-                                            if (activeProject.current === project.id) {
-                                              // Discard older refreshes and hide the deleted asset even
-                                              // if refreshing the project or folders fails.
-                                              projectListRequest.current++;
-                                              setProject((current) =>
-                                                current?.id === project.id
-                                                  ? {
-                                                      ...current,
-                                                      assets: current.assets.map((asset) =>
-                                                        asset.id === a.id
-                                                          ? {...asset, role: 'deleted'}
-                                                          : asset,
-                                                      ),
-                                                    }
-                                                  : current,
-                                              );
-                                              await reloadFolders();
-                                            }
-                                          });
-                                      }}
-                                    />
-                                  </div>
-                                  <div className="asset-usage-panel">
-                                    <div className="asset-usage-line">
-                                      <span>{t('workspace.assetUsage.usedIn')}</span>
-                                      <AssetUsage
-                                        name={a.name}
-                                        kind="result"
-                                        usage={resultUsages.get(a.id)}
-                                        versions={versions}
-                                        series={series}
-                                      />
-                                    </div>
-                                    <div className="asset-usage-line asset-usage-reference">
-                                      <span>{t('workspace.assetUsage.asReference')}</span>
-                                      <AssetUsage
-                                        name={a.name}
-                                        kind="input"
-                                        usage={inputUsages.get(a.id)}
-                                        versions={versions}
-                                        series={series}
-                                      />
-                                    </div>
-                                  </div>
-                                  {r && r.selected !== a.id && (
-                                    <div className="asset-use-result">
-                                      <button
-                                        onClick={() =>
-                                          void act(async () => {
-                                            await api('/runs/' + r.id + '/select/' + a.id, 'POST');
-                                            await refresh();
-                                          })
-                                        }
-                                      >
-                                        <Check size={14} />
-                                        {t('workspace.useResult')}
-                                      </button>
-                                    </div>
-                                  )}
-                                  <div className="actions">
-                                    <button onClick={() => setFinishing(a)}>
-                                      {t('workspace.tokenTools')}
-                                    </button>
-                                    {(() => {
-                                      const run =
-                                        r || assetGenerationRun(a, project.assets, project.runs);
-                                      const target = project.cards.find(
-                                        (card) => card.id === run?.card_id,
-                                      );
-                                      return (
-                                        <ImageExport
-                                          id={a.id}
-                                          downloadLabel={t('workspace.downloadAsset', {
-                                            name: a.name,
-                                          })}
-                                          options={{
-                                            ...studioExportOptions,
-                                            ...target?.export_options,
-                                          }}
-                                          onConfigureExport={
-                                            target
-                                              ? () => editCardExportOptions(target.id)
-                                              : undefined
-                                          }
-                                        />
-                                      );
-                                    })()}
-                                  </div>
-                                  {r && (
-                                    <form
-                                      className="revision"
-                                      onSubmit={(e) => {
-                                        e.preventDefault();
-                                        const f = e.currentTarget;
-                                        const feedback = new FormData(f).get('feedback') as string;
-                                        void act(async () => {
-                                          await api('/runs/' + r.id + '/revise', 'POST', {
-                                            asset_id: a.id,
-                                            feedback,
-                                          });
-                                          f.reset();
-                                          setNotice(new InterfaceError('workspace.revisionQueued'));
-                                          await refresh();
-                                        });
-                                      }}
-                                    >
-                                      <input
-                                        name="feedback"
-                                        aria-label={t('workspace.revisionFeedback')}
-                                        placeholder={t('workspace.revisionPlaceholder')}
-                                        required
-                                      />
-                                      <button
-                                        title={t('workspace.generateRevision')}
-                                        aria-label={t('workspace.generateRevision')}
-                                      >
-                                        <RefreshCw size={15} />
-                                      </button>
-                                    </form>
-                                  )}
-                                  <div className="folder-item-action">{membership(a)}</div>
-                                </div>
-                              </article>
-                            );
-                          })}
-                      </div>
-                    </>
-                  )}
-                </FolderBrowser>
+                <WorkspaceGallery
+                  project={project}
+                  outputs={outputs}
+                  searchQuery={searchQuery}
+                  versions={versions}
+                  series={series}
+                  inputUsages={inputUsages}
+                  resultUsages={resultUsages}
+                  studioExportOptions={studioExportOptions}
+                  act={act}
+                  refresh={refresh}
+                  upload={upload}
+                  setNotice={setNotice}
+                  setFinishing={setFinishing}
+                  editCardExportOptions={editCardExportOptions}
+                  deleteAsset={async (id, reloadFolders) => {
+                    try {
+                      await api('/assets/' + encodeURIComponent(id), 'DELETE');
+                    } catch (error) {
+                      if (activeProject.current === project.id) await reloadFolders();
+                      throw error;
+                    }
+                    if (activeProject.current === project.id) {
+                      // Discard older refreshes and hide the deleted asset even if refresh fails.
+                      projectListRequest.current++;
+                      setProject((current) =>
+                        current?.id === project.id
+                          ? {
+                              ...current,
+                              assets: current.assets.map((asset) =>
+                                asset.id === id ? {...asset, role: 'deleted'} : asset,
+                              ),
+                            }
+                          : current,
+                      );
+                      await reloadFolders();
+                    }
+                  }}
+                />
               )}
               {!searchAll && tab === 'history' && (
-                <div className="history">
-                  {!project.runs.length && (
-                    <div className="empty">{t('workspace.noGenerations')}</div>
-                  )}
-                  {searchQuery.trim() &&
-                    !project.runs.some((r) => matchesName(r.title, searchQuery)) && (
-                      <p className="muted">{t('workspace.search.noResults')}</p>
-                    )}
-                  {[...project.runs]
-                    .reverse()
-                    .filter((r) => matchesName(r.title, searchQuery))
-                    .map((r) => (
-                      <article key={r.id}>
-                        <div>
-                          <h3>
-                            {r.title}
-                            <span className={'status ' + r.status}>{statusLabel(r.status)}</span>
-                          </h3>
-                          <p>{r.message}</p>
-                          <details>
-                            <summary>{t('workspace.savedSnapshot')}</summary>
-                            <pre>{JSON.stringify(r.snapshot, null, 2)}</pre>
-                          </details>
-                        </div>
-                        <div className="actions">
-                          {['failed', 'cancelled', 'interrupted'].includes(r.status) && (
-                            <button
-                              onClick={() =>
-                                void act(async () => {
-                                  await api('/runs/' + r.id + '/retry', 'POST');
-                                  await refresh();
-                                })
-                              }
-                            >
-                              {t('workspace.retry')}
-                            </button>
-                          )}
-                          {['queued', 'running', 'waiting', 'blocked'].includes(r.status) && (
-                            <button
-                              onClick={() =>
-                                void act(async () => {
-                                  await api('/runs/' + r.id + '/cancel', 'POST');
-                                  await refresh();
-                                })
-                              }
-                            >
-                              {t('workspace.cancel')}
-                            </button>
-                          )}
-                        </div>
-                      </article>
-                    ))}
-                </div>
+                <GenerationHistory
+                  runs={project.runs}
+                  searchQuery={searchQuery}
+                  statusLabel={statusLabel}
+                  onRunAction={(id, action) =>
+                    void act(async () => {
+                      await api('/runs/' + id + '/' + action, 'POST');
+                      await refresh();
+                    })
+                  }
+                />
               )}
             </>
           )}
@@ -3306,188 +3010,36 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               </form>
             )}
             {modal === 'settings' && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
+              <StudioSettingsForm
+                settingsDraft={settingsDraft}
+                setSettingsDraft={setSettingsDraft}
+                setError={setError}
+                defaultModel={defaultModel}
+                catalogModels={catalogModels}
+                providers={providers}
+                workflows={workflows}
+                busy={busy}
+                onSave={() =>
                   void act(async () => {
                     const saved: StudioSettings = await api('/settings', 'PUT', settingsDraft);
                     setSettings(saved);
                     setModal(null);
                     setNotice(new InterfaceError('workspace.studioSettingsSaved'));
-                  });
-                }}
-              >
-                <div className="studio-settings-grid">
-                  <div className="studio-settings-column">
-                    <LanguageSettings onError={setError} />
-                    <ThemeSettings />
-                    <section className="settings-info">
-                      <label>
-                        {t('workspace.onStartup')}
-                        <select
-                          value={startupPage(settingsDraft)}
-                          onChange={(e) => {
-                            const value = e.target.value;
-                            if (
-                              value === 'home' ||
-                              value === 'last_opened' ||
-                              value === 'last_edited'
-                            )
-                              setSettingsDraft({
-                                ...settingsDraft,
-                                startup_page: value,
-                                open_character_on_startup: value !== 'home',
-                              });
-                          }}
-                        >
-                          <option value="last_opened">{t('workspace.lastOpened')}</option>
-                          <option value="last_edited">{t('workspace.lastEdited')}</option>
-                          <option value="home">{t('workspace.homePage')}</option>
-                        </select>
-                      </label>
-                      <label>
-                        {t('workspace.defaultExportFormat')}
-                        <select
-                          value={settingsDraft.default_export_format || 'original'}
-                          onChange={(e) =>
-                            setSettingsDraft({
-                              ...settingsDraft,
-                              default_export_format: e.target.value as ImageExportOptions['format'],
-                            })
-                          }
-                        >
-                          <option value="original">{t('workspace.originalExportFormat')}</option>
-                          <option value="png">{t('imageExport.png')}</option>
-                          <option value="jpeg">{t('imageExport.jpeg')}</option>
-                          <option value="webp">{t('imageExport.webp')}</option>
-                        </select>
-                      </label>
-                      <label>
-                        {t('workspace.templateCountPlacement')}
-                        <select
-                          value={settingsDraft.template_count_placement || 'right'}
-                          onChange={(e) =>
-                            setSettingsDraft({
-                              ...settingsDraft,
-                              template_count_placement: e.target.value as 'right' | 'below',
-                            })
-                          }
-                        >
-                          <option value="right">{t('workspace.templateCountRight')}</option>
-                          <option value="below">{t('workspace.templateCountBelow')}</option>
-                        </select>
-                      </label>
-                      <label>
-                        {t('workspace.applicationInstructions')}
-                        <textarea
-                          rows={5}
-                          value={settingsDraft.instructions}
-                          onChange={(e) =>
-                            setSettingsDraft({...settingsDraft, instructions: e.target.value})
-                          }
-                        />
-                      </label>
-                    </section>
-                  </div>
-                  <div className="studio-settings-column">
-                    <section className="settings-info">
-                      <strong>{t('workspace.openaiImages')}</strong>
-                      <label>
-                        {t('workspace.defaultOpenaiModel')}
-                        <select
-                          required
-                          value={settingsDraft.openai_model || defaultModel}
-                          onChange={(e) =>
-                            setSettingsDraft({...settingsDraft, openai_model: e.target.value})
-                          }
-                        >
-                          {catalogModels
-                            .filter((model) => model.active !== false)
-                            .map((model) => (
-                              <option key={model.id} value={model.id}>
-                                {model.alias || model.label}
-                              </option>
-                            ))}
-                        </select>
-                      </label>
-                      <p>{t('workspace.defaultModelHelp')}</p>
-                      <p>
-                        {t(
-                          providers.find((p) => p.id === 'openai')?.configured
-                            ? 'workspace.apiKeyConfigured'
-                            : 'workspace.credentialsDeferred',
-                        )}
-                      </p>
-                      <p>{t('workspace.apiKeysHelp')}</p>
-                      <button
-                        type="button"
-                        className="secondary"
-                        disabled={busy}
-                        onClick={() => setModal('models')}
-                      >
-                        {t('workspace.manageModels')}
-                      </button>
-                    </section>
-                    <section className="settings-info">
-                      <h3>{t('components.primitivePresets.heading')}</h3>
-                      <p>{t('components.primitivePresets.explanation')}</p>
-                      <button
-                        type="button"
-                        className="secondary"
-                        onClick={() => setModal('presets')}
-                      >
-                        {t('components.primitivePresets.heading')}
-                      </button>
-                    </section>
-                    <section className="settings-info">
-                      <h3>{t('workspace.comfyuiWorkflows')}</h3>
-                      <label>
-                        {t('workspace.comfyuiServerUrl')}
-                        <input
-                          value={settingsDraft.comfyui_url}
-                          onChange={(e) =>
-                            setSettingsDraft({...settingsDraft, comfyui_url: e.target.value})
-                          }
-                        />
-                      </label>
-                      {workflows.map((w) => (
-                        <div className="workflow-row" key={w.id}>
-                          <span>{w.name}</span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void act(async () => {
-                                const r = await api('/workflows/' + w.id + '/validate', 'POST');
-                                setNotice(
-                                  r.issues.length
-                                    ? r.issues
-                                    : new InterfaceError('workspace.workflowAvailable'),
-                                );
-                                setModal(null);
-                              })
-                            }
-                          >
-                            {t('workspace.validateConnection')}
-                          </button>
-                        </div>
-                      ))}
-                      <button
-                        type="button"
-                        className="secondary"
-                        onClick={() => setModal('workflow')}
-                      >
-                        <Plus size={16} />
-                        {t('workspace.importMapWorkflow')}
-                      </button>
-                    </section>
-                  </div>
-                </div>
-                <div className="studio-settings-actions">
-                  <button className="primary" disabled={busy}>
-                    {t('workspace.saveSettings')}
-                  </button>
-                </div>
-              </form>
+                  })
+                }
+                onOpen={setModal}
+                onValidateWorkflow={(id) =>
+                  void act(async () => {
+                    const r = await api('/workflows/' + id + '/validate', 'POST');
+                    setNotice(
+                      r.issues.length
+                        ? r.issues
+                        : new InterfaceError('workspace.workflowAvailable'),
+                    );
+                    setModal(null);
+                  })
+                }
+              />
             )}
             {modal === 'workflow' && (
               <WorkflowEditor
