@@ -45,7 +45,9 @@ import './primitive-reset.css';
 import './preset-update.css';
 
 import {retainCards} from './cardSelection';
-import type {TagType} from './ImageTags';
+import type {TagRename, TagType} from './ImageTags';
+import {caseFold} from './caseFold';
+import type {Rule} from './tagRules';
 import './image-tags.css';
 import {
   WorkspaceSearch,
@@ -155,6 +157,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFields, setSearchFields] = useState<WorkspaceSearchFields>('name');
   const [tagFilter, setTagFilter] = useState(initialTagFilter);
+  const [tagRenames, setTagRenames] = useState<TagRename[]>([]);
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
   const [catalogRevision, setCatalogRevision] = useState(0);
   const [imageTagRevision, setImageTagRevision] = useState(0);
@@ -355,6 +358,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   useEffect(() => {
     if (previousFilterProject.current && previousFilterProject.current !== searchProjectId) {
       setTagFilter(initialTagFilter());
+      setTagRenames([]);
       setFilterPanelOpen(false);
       setManageTags(null);
     }
@@ -753,8 +757,43 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   const viewingCard = project?.cards.find((card) => card.id === viewing?.cardId);
   const tagFilterEnabled = searchAll || ['board', 'saved-cards', 'gallery'].includes(tab);
   const activeTagFilter = tagFilterEnabled && hasTagFilter(tagFilter);
-  const filterTags = (tags: string[], tagsKnown = true) =>
-    !activeTagFilter || (tagsKnown && matchesTagFilter(tags, tagFilter, searchQuery, searchFields));
+  function reconcileImageTagRename(rename?: TagRename) {
+    if (!rename) return;
+    const oldName = caseFold(rename.oldName),
+      newName = caseFold(rename.newName);
+    if (oldName === newName) return;
+    const containsRule = (r: Rule): boolean => r.tag === oldName || r.children.some(containsRule);
+    const wasFiltered = tagFilter.selected.includes(oldName) || containsRule(tagFilter.expression);
+    const rewrite = (r: Rule): Rule => ({
+      ...r,
+      tag: r.tag === oldName ? newName : r.tag,
+      children: r.children.map(rewrite),
+    });
+    setTagFilter((current) => ({
+      ...current,
+      selected: [...new Set(current.selected.map((name) => (name === oldName ? newName : name)))],
+      expression: rewrite(current.expression),
+    }));
+    if (wasFiltered)
+      setTagRenames((current) => [
+        ...current.map((item) => (caseFold(item.newName) === oldName ? {...item, newName} : item)),
+        {oldName, newName},
+      ]);
+  }
+  const filterTags = (tags: string[], tagsKnown = true, isImage = false) => {
+    const names = isImage
+      ? tags
+      : [
+          ...tags,
+          ...tagRenames
+            .filter((rename) => tags.some((tag) => caseFold(tag) === caseFold(rename.oldName)))
+            .map((rename) => rename.newName),
+        ];
+    return (
+      !activeTagFilter ||
+      (tagsKnown && matchesTagFilter(names, tagFilter, searchQuery, searchFields))
+    );
+  };
   const catalogTags = [
     ...imageSearchTags.map((tag) => tag.name),
     ...(project?.cards || []).flatMap((card) => card.tags || []),
@@ -766,7 +805,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     matchesSearch(item.name, item.tags || [], searchQuery, searchFields) &&
     (!activeTagFilter ||
       (['board', 'saved-cards', 'gallery'].includes(section) &&
-        filterTags(item.tags || [], item.tagsKnown)));
+        filterTags(item.tags || [], item.tagsKnown, section === 'gallery')));
   const searchResults = workspaceSearchResults({
     searchAll,
     hasSearchQuery: hasSearchQuery || activeTagFilter,
@@ -1061,7 +1100,8 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 <LazyViewBoundary onDismiss={() => setModal(null)}>
                   <ImageTags
                     request={api}
-                    onAssetsChanged={async () => {
+                    onAssetsChanged={async (rename) => {
+                      reconcileImageTagRename(rename);
                       setImageTagRevision((revision) => revision + 1);
                       await refresh();
                     }}
@@ -1270,7 +1310,19 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                       <WorkspaceTagFilter
                         tags={catalogTags}
                         value={tagFilter}
-                        onChange={setTagFilter}
+                        onChange={(next) => {
+                          const ruleContains = (rule: Rule, name: string): boolean =>
+                            rule.tag === name ||
+                            rule.children.some((child) => ruleContains(child, name));
+                          setTagRenames((current) =>
+                            current.filter(
+                              (rename) =>
+                                next.selected.includes(rename.newName) ||
+                                ruleContains(next.expression, rename.newName),
+                            ),
+                          );
+                          setTagFilter(next);
+                        }}
                         enabled={tagFilterEnabled}
                         query={searchQuery}
                         fields={searchFields}
@@ -1471,7 +1523,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     outputs={outputs}
                     searchQuery={searchQuery}
                     searchFields={searchFields}
-                    filterTags={filterTags}
+                    filterTags={(tags, known) => filterTags(tags, known, true)}
                     imageTagRevision={imageTagRevision}
                     openTags={() => setManageTags({projectId: project.id, tab: 'images'})}
                     versions={versions}
@@ -1532,7 +1584,8 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     request={api}
                     initialTab={manageTags.tab}
                     onClose={() => setManageTags(null)}
-                    onImagesChanged={async () => {
+                    onImagesChanged={async (rename) => {
+                      reconcileImageTagRename(rename);
                       setImageTagRevision((revision) => revision + 1);
                       await refresh(project.id);
                     }}

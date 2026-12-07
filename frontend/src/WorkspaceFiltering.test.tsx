@@ -396,7 +396,18 @@ it('refreshes cross-section tag search after renaming a tag in global image mana
                   id: 'p',
                   name: 'Hero',
                   instructions: '',
-                  cards: [],
+                  cards: [
+                    {
+                      id: 'c',
+                      title: 'Old card',
+                      tags: ['old'],
+                      prompt: '',
+                      provider: 'openai',
+                      parameters: {},
+                      workflow_id: null,
+                      parent_id: null,
+                    },
+                  ],
                   runs: [],
                   assets: [{id: 'a', name: 'Image', role: 'output', image_tag_ids: ['t']}],
                 }
@@ -416,6 +427,9 @@ it('refreshes cross-section tag search after renaming a tag in global image mana
   );
   render(<App />);
   await screen.findByRole('heading', {name: 'Hero'});
+  fireEvent.click(screen.getByRole('button', {name: 'Filter search results'}));
+  fireEvent.click(await screen.findByLabelText('old'));
+  fireEvent.click(screen.getByRole('button', {name: 'Filter search results'}));
   fireEvent.click(screen.getByRole('button', {name: 'Searching names only; switch to tags'}));
   fireEvent.change(screen.getByRole('searchbox'), {target: {value: 'new'}});
   fireEvent.click(screen.getByRole('button', {name: 'Search all sections'}));
@@ -426,6 +440,11 @@ it('refreshes cross-section tag search after renaming a tag in global image mana
   fireEvent.click(screen.getByRole('button', {name: 'Close dialog'}));
   fireEvent.click(screen.getByRole('button', {name: 'Close image search'}));
   expect(await screen.findByRole('button', {name: 'Image'})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', {name: 'Filter search results'}));
+  expect(((await screen.findByLabelText('new')) as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(screen.getByRole('button', {name: 'Filter search results'}));
+  fireEvent.change(screen.getByRole('searchbox'), {target: {value: ''}});
+  expect(await screen.findByRole('button', {name: 'Old card'})).toBeTruthy();
   vi.restoreAllMocks();
 });
 
