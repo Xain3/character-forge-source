@@ -2409,6 +2409,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                             )}
 
                             <div className="card-footer">
+                              <span className={'status ' + (r?.status || 'ready')}>{status}</span>
                               <GenerationControls
                                 title={c.title}
                                 runs={project.runs}
