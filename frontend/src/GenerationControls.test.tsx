@@ -317,7 +317,7 @@ describe('card version controls', () => {
     fireEvent.click(screen.getByRole('button', {name: 'Close version history'}));
     expect(screen.getByRole('img', {name: 'Pose'}).getAttribute('src')).toBe('/api/assets/i1/file');
     fireEvent.click(screen.getByRole('button', {name: 'View image for Pose'}));
-    const viewer = screen.getByRole('dialog', {name: 'Image: Pose'});
+    const viewer = await screen.findByRole('dialog', {name: 'Image: Pose'});
     const historyTrigger = within(viewer).getByRole('button', {name: 'Version history for Pose'});
     expect(historyTrigger.closest('.image-viewer-title')?.querySelector('h2')?.textContent).toBe(
       'Pose',
