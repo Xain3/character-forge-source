@@ -53,7 +53,7 @@ it('filters gallery names and hides the gallery while searching all sections', a
   expect(screen.queryByRole('heading', {name: 'Sketch'})).toBeNull();
   fireEvent.change(search, {target: {value: 'missing'}});
   expect(screen.queryByRole('heading', {name: 'Portrait'})).toBeNull();
-  expect(screen.getByText('No names match your search.')).toBeTruthy();
+  expect(screen.getByText('No images match these filters.')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', {name: 'Search all sections'}));
   expect(screen.queryByRole('heading', {name: 'Your character, reimagined'})).toBeNull();
 });
