@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {useTranslation} from 'react-i18next';
 import {interfaceError} from './i18n';
 import './image-tags.css';
@@ -14,6 +14,67 @@ type Asset = {
 };
 type Request = (path: string, method?: string, body?: unknown) => Promise<any>;
 type Rule = {op: 'tag' | 'untagged' | 'and' | 'or' | 'not'; tag: string; children: Rule[]};
+export function ImageSearchDialog({children, onClose}: {children: ReactNode; onClose: () => void}) {
+  const {t} = useTranslation();
+  const dialog = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    const node = dialog.current;
+    node?.querySelector<HTMLElement>('button')?.focus();
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        close.current();
+        return;
+      }
+      if (event.key !== 'Tab' || !node) return;
+      const items = Array.from(
+        node.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [href], [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((item) => !item.closest('details:not([open])') || item.tagName === 'SUMMARY');
+      if (!items.length) {
+        event.preventDefault();
+        node.focus();
+        return;
+      }
+      if (!node.contains(document.activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? items[items.length - 1] : items[0]).focus();
+      } else if (event.shiftKey && document.activeElement === items[0]) {
+        event.preventDefault();
+        items[items.length - 1].focus();
+      } else if (!event.shiftKey && document.activeElement === items[items.length - 1]) {
+        event.preventDefault();
+        items[0].focus();
+      }
+    };
+    document.addEventListener('keydown', keydown);
+    return () => {
+      document.removeEventListener('keydown', keydown);
+      if (previous?.isConnected) previous.focus();
+    };
+  }, []);
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('imageTags.open')}
+      className="overlay"
+      ref={dialog}
+      tabIndex={-1}
+    >
+      <div className="modal wide">
+        <button type="button" onClick={onClose}>
+          {t('imageTags.close')}
+        </button>
+        {children}
+      </div>
+    </div>
+  );
+}
 const rule = (op: Rule['op'] = 'tag'): Rule => ({
   op,
   tag: '',
@@ -26,6 +87,17 @@ function matches(r: Rule, ids: string[]): boolean {
   return r.op === 'and'
     ? r.children.every((c) => matches(c, ids))
     : r.children.some((c) => matches(c, ids));
+}
+function reconcileRule(value: Rule, valid: Set<string>, from?: string, to?: string): Rule | null {
+  if (value.op === 'tag' && value.tag) {
+    const tag = value.tag === from ? to || '' : value.tag;
+    return tag && valid.has(tag) ? {...value, tag} : null;
+  }
+  if (!value.children.length) return value;
+  const children = value.children
+    .map((child) => reconcileRule(child, valid, from, to))
+    .filter((child): child is Rule => child !== null);
+  return children.length ? {...value, children} : null;
 }
 function Editor({
   value,
@@ -98,10 +170,12 @@ export function ImageTags({
   request,
   projectId,
   revision,
+  onChanged,
 }: {
   request: Request;
   projectId?: string;
   revision?: string;
+  onChanged?: () => void;
 }) {
   const {t} = useTranslation();
   const [tags, setTags] = useState<Tag[]>([]),
@@ -117,22 +191,43 @@ export function ImageTags({
     [expr, setExpr] = useState<Rule>(() => rule('and')),
     [name, setName] = useState(''),
     [tag, setTag] = useState('');
+  const loadVersion = useRef(0);
+  function reconcile(catalog: Tag[], from?: string, to?: string) {
+    const valid = new Set(catalog.map((item) => item.id));
+    const map = (id: string) => (id === from ? to || '' : id);
+    setFilter((current) => [...new Set(current.map(map).filter((id) => valid.has(id)))]);
+    setTag((current) => (valid.has(map(current)) ? map(current) : ''));
+    setExpr((current) => reconcileRule(current, valid, from, to) ?? rule('and'));
+  }
   async function load() {
-    const [a, b] = await Promise.all([
-      request('/image-tags'),
-      request('/image-tags/assets?include_trashed=' + trash),
-    ]);
+    const version = ++loadVersion.current;
+    let a: Tag[], b: Asset[];
+    try {
+      [a, b] = await Promise.all([
+        request('/image-tags'),
+        request('/image-tags/assets?include_trashed=' + trash),
+      ]);
+    } catch (error) {
+      if (version === loadVersion.current) throw error;
+      return;
+    }
+    if (version !== loadVersion.current) return;
+    reconcile(a);
     setTags(a);
     setAssets(projectId ? b.filter((x: Asset) => x.project_id === projectId) : b);
   }
   useEffect(() => {
     void load().catch(setError);
+    return () => {
+      loadVersion.current++;
+    };
   }, [request, projectId, trash, revision]);
   async function act(f: () => Promise<unknown>) {
     setBusy(true);
     setError(null);
     try {
       await f();
+      onChanged?.();
       await load();
     } catch (e) {
       setError(e);
@@ -187,9 +282,15 @@ export function ImageTags({
                   );
                   if (other && !window.confirm(t('imageTags.mergeConfirm', {name: other.name})))
                     return;
-                  void act(() =>
-                    request('/image-tags/' + x.id, 'PATCH', {name: n, merge: !!other}),
-                  );
+                  void act(async () => {
+                    await request('/image-tags/' + x.id, 'PATCH', {name: n, merge: !!other});
+                    if (other)
+                      reconcile(
+                        tags.filter((item) => item.id !== x.id),
+                        x.id,
+                        other.id,
+                      );
+                  });
                 }}
               >
                 {t('imageTags.rename')}

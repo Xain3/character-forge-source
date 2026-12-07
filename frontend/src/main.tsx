@@ -69,7 +69,7 @@ import {
 } from './PrimitivePresets';
 import {PresetUpdate} from './PresetUpdate';
 import {DeveloperSamples} from './DeveloperSamples';
-import {ImageTags} from './ImageTags';
+import {ImageSearchDialog, ImageTags} from './ImageTags';
 import {DeveloperToolsDialog} from './DeveloperToolsDialog';
 import {retainCards, selectAllCards, selectCard, selectionState} from './cardSelection';
 import {
@@ -332,6 +332,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   const [developerMode, setDeveloperMode] = useState(initialDeveloperMode);
   const [showCharacterLibrary, setShowCharacterLibrary] = useState(false);
   const [showImageTags, setShowImageTags] = useState(false);
+  const [imageTagRevision, setImageTagRevision] = useState(0);
   const [homeSidebarExpanded, setHomeSidebarExpanded] = useState(false);
   const [libraryStatus, setLibraryStatus] = useState<'loading' | 'ready' | 'error'>('loading'),
     [libraryError, setLibraryError] = useState<unknown>(null);
@@ -1706,22 +1707,12 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
         </aside>
         <main>
           {modal === 'image-tags' && (
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-label={t('imageTags.open')}
-              className="overlay"
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') setModal(null);
-              }}
-            >
-              <div className="modal wide">
-                <button type="button" autoFocus onClick={() => setModal(null)}>
-                  {t('imageTags.close')}
-                </button>
-                <ImageTags request={api} />
-              </div>
-            </div>
+            <ImageSearchDialog onClose={() => setModal(null)}>
+              <ImageTags
+                request={api}
+                onChanged={() => setImageTagRevision((value) => value + 1)}
+              />
+            </ImageSearchDialog>
           )}
           {!!error &&
             modal !== 'models' &&
@@ -2538,9 +2529,14 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     <ImageTags
                       request={api}
                       projectId={project.id}
-                      revision={project.assets
-                        .map((a) => a.id + ':' + (a.image_tag_ids || []).join(','))
-                        .join('|')}
+                      revision={
+                        imageTagRevision +
+                        ':' +
+                        project.assets
+                          .map((a) => a.id + ':' + a.role + ':' + (a.image_tag_ids || []).join(','))
+                          .join('|')
+                      }
+                      onChanged={() => setImageTagRevision((value) => value + 1)}
                     />
                   )}
                   <FolderBrowser

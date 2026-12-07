@@ -1927,7 +1927,7 @@ def rename_image_tag(id: str, body: ImageTagRenameIn):
         target = next((other for other in records(s, 'image_tag') if other.id != id and other.body['name'] == body.name), None)
         if target and not body.merge: raise HTTPException(409, 'Tag already exists; confirm merge.')
         if target:
-            for asset in image_tag_assets(s):
+            for asset in records(s, 'asset'):
                 ids = asset.body.get('image_tag_ids', [])
                 if id in ids: asset.body = {**asset.body, 'image_tag_ids': list(dict.fromkeys(target.id if item == id else item for item in ids))}
             s.delete(tag)
@@ -1940,7 +1940,7 @@ def delete_image_tag(id: str):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         tag = get(s, id, 'image_tag')
-        for asset in image_tag_assets(s):
+        for asset in records(s, 'asset'):
             ids = asset.body.get('image_tag_ids', [])
             if id in ids: asset.body = {**asset.body, 'image_tag_ids': [item for item in ids if item != id]}
         s.delete(tag)
