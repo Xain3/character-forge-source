@@ -107,6 +107,39 @@
   border: 1px solid var(--color-border-control);
   border-radius: var(--radius-button);
 }
+.project-gallery article {
+  display: flex;
+  flex-direction: column;
+}
+.project-gallery .gallery-info {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.project-gallery .folder-item-action {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: auto;
+  padding: 8px 0 0;
+}
+.project-gallery .image-tag-manage {
+  min-width: 36px;
+  min-height: 36px;
+}
+.image-tag-choices {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.image-tag-choices legend {
+  margin-bottom: 12px;
+}
+.image-tag-choices label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .image-tag-count {
   display: inline-flex;
   align-items: center;

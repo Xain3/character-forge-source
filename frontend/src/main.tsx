@@ -2730,7 +2730,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                         .join('|')
                     }
                   >
-                    {(visibleIds, selection, clearSelection) => (
+                    {(visibleIds, selection, clearSelection, tagAction) => (
                       <FolderBrowser
                         key={project.id}
                         scope={project.id}
@@ -2790,7 +2790,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                               galleryItems.length > 0 && (
                                 <p className="muted">{t('imageTags.noResults')}</p>
                               )}
-                            <div className="gallery">
+                            <div className="gallery project-gallery">
                               {galleryItems
                                 .filter((a) => visibleIds.has(a.id))
                                 .map((a) => {
@@ -2976,7 +2976,10 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                                             </button>
                                           </form>
                                         )}
-                                        <div className="folder-item-action">{membership(a)}</div>
+                                        <div className="folder-item-action">
+                                          {membership(a)}
+                                          {tagAction(a)}
+                                        </div>
                                       </div>
                                     </article>
                                   );

@@ -2,7 +2,7 @@ import {useEffect, useId, useRef, useState, type ReactNode} from 'react';
 import {useTranslation} from 'react-i18next';
 import {formatNumber, InterfaceError, interfaceError} from './i18n';
 import {caseFold} from './caseFold';
-import {Layers, X} from './icons';
+import {Layers, Tag as TagIcon, X} from './icons';
 import {matchesSearch, type WorkspaceSearchFields} from './WorkspaceSearch';
 import './image-tags.css';
 export type Tag = {id: string; name: string; count: number};
@@ -16,6 +16,87 @@ type Asset = {
   image_tag_ids?: string[];
 };
 type Request = (path: string, method?: string, body?: unknown) => Promise<any>;
+function ImageTagAction({
+  asset,
+  tags,
+  request,
+  refresh,
+}: {
+  asset: Asset;
+  tags: Tag[];
+  request: Request;
+  refresh: () => Promise<void>;
+}) {
+  const {t} = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [assigned, setAssigned] = useState<string[]>([]);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  async function toggle(id: string, checked: boolean) {
+    setPending(true);
+    setError(null);
+    try {
+      await request('/image-tags/batch', 'POST', {
+        asset_ids: [asset.id],
+        tag_id: id,
+        action: checked ? 'add' : 'remove',
+      });
+      setAssigned((current) =>
+        checked ? [...current, id] : current.filter((value) => value !== id),
+      );
+      await refresh();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className="icon image-tag-manage"
+        aria-label={t('imageTags.manageImage', {name: asset.name})}
+        title={t('imageTags.manageImage', {name: asset.name})}
+        onClick={() => {
+          setAssigned(asset.image_tag_ids || []);
+          setError(null);
+          setOpen(true);
+        }}
+      >
+        <TagIcon size={18} aria-hidden="true" />
+      </button>
+      {open && (
+        <TagDialog
+          title={t('imageTags.manageImage', {name: asset.name})}
+          onClose={() => {
+            if (!pending) setOpen(false);
+          }}
+        >
+          {tags.length ? (
+            <fieldset className="image-tag-choices" disabled={pending}>
+              <legend>{t('imageTags.tag')}</legend>
+              {tags.map((tag) => (
+                <label key={tag.id}>
+                  <input
+                    type="checkbox"
+                    checked={assigned.includes(tag.id)}
+                    onChange={(event) => void toggle(tag.id, event.target.checked)}
+                  />
+                  {tag.name}
+                </label>
+              ))}
+            </fieldset>
+          ) : (
+            <p>{t('imageTags.noTags')}</p>
+          )}
+          {error != null && <p role="alert">{interfaceError(error)}</p>}
+        </TagDialog>
+      )}
+    </>
+  );
+}
+
 export type Rule = {op: 'tag' | 'untagged' | 'and' | 'or' | 'not'; tag: string; children: Rule[]};
 export function TagDialog({
   title,
@@ -448,6 +529,7 @@ export function ImageTags({
     visibleIds: Set<string>,
     selection: (id: string, name: string) => ReactNode,
     clearSelection: () => void,
+    tagAction: (asset: Asset) => ReactNode,
   ) => ReactNode;
 }) {
   const {t} = useTranslation();
@@ -708,7 +790,22 @@ export function ImageTags({
         <p className="image-tag-hint">{t('imageTags.selectHint')}</p>
       )}
       {children ? (
-        children(new Set(visible.map((asset) => asset.id)), selection, () => setSelected([]))
+        children(
+          new Set(visible.map((asset) => asset.id)),
+          selection,
+          () => setSelected([]),
+          (asset) => (
+            <ImageTagAction
+              asset={asset}
+              tags={tags}
+              request={request}
+              refresh={async () => {
+                await onAssetsChanged?.();
+                await load();
+              }}
+            />
+          ),
+        )
       ) : (
         <div className="gallery">
           {visible.map((a) => (
