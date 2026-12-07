@@ -347,6 +347,8 @@
     "selected_one": "{{count}} image selected",
     "selected_other": "{{count}} images selected",
     "clearSelection": "Clear selection",
+    "selectAll": "Select all",
+    "deselectAll": "Deselect all",
     "tagSelected": "Tag selected",
     "bulkActions": "Selected image actions",
     "downloadSelected": "Download selected",
