@@ -1,0 +1,2011 @@
+import {lazy, useEffect, useRef, useState} from 'react';
+import {formatNumber, formatList, interfaceError, InterfaceError} from './i18n';
+import {Trans, useTranslation} from 'react-i18next';
+import {
+  Flame,
+  Plus,
+  Settings,
+  Layers,
+  Image as ImageIcon,
+  X,
+  WandSparkles,
+  Trash2,
+  CircleHelp,
+  Info,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Wrench,
+} from './icons';
+
+// Keep shared styles eager and in their established order while optional views load lazily.
+import './SavedCardEditor';
+import './PresetUpdate';
+import './WorkspaceSearch';
+import './layout-templates.css';
+import './card-options.css';
+// Keep board feature styles in their original cascade positions.
+import './menu.css';
+import './run-all.css';
+import './image-viewer.css';
+import {CardExportOptionsDialog} from './ImageExport';
+import {ProjectExport} from './ProjectExport';
+import {defaultExportOptions, type ImageExportOptions} from './imageExport';
+import './selected-card-actions.css';
+import {SavedCardEditor} from './SavedCardEditor';
+import {cardContent, type SavedCopy} from './savedCards';
+import {ThemeModeButton} from './ThemeModeButton';
+import {cardMainImage, generationSeries, generationVersions} from './versions';
+import {GenerationControls, VersionHistory} from './GenerationControls';
+import {CharacterLibrary, type CharacterLibraryHandle} from './CharacterLibrary';
+import {FolderBrowser} from './FolderBrowser';
+import {assetUsages} from './AssetUsage';
+import type {PrimitivePreset} from './PrimitivePresets';
+import './primitive-presets.css';
+import './primitive-reset.css';
+import './preset-update.css';
+
+import {retainCards} from './cardSelection';
+import {ImageTags, ManageTagsDialog, type TagType} from './ImageTags';
+import {
+  WorkspaceSearch,
+  WorkspaceSearchResult,
+  matchesSearch,
+  type WorkspaceSearchItem,
+  type WorkspaceSearchFields,
+  type WorkspaceSection,
+  sectionKeys,
+  workspaceSections,
+} from './WorkspaceSearch';
+import './icons.css';
+import {
+  hasTagFilter,
+  initialTagFilter,
+  matchesTagFilter,
+  WorkspaceTagFilter,
+} from './WorkspaceTagFilter';
+import './style.css';
+import './light-theme.css';
+import './home-sidebar.css';
+import './button-interactions.css';
+import './studio-settings.css';
+import './generation-cards.css';
+import './workspace-toolbar.css';
+
+import {api, file, configuredDeveloperMode} from './api';
+import diagnosticsI18n from './diagnosticsI18n';
+import {LazyViewBoundary} from './LazyViewBoundary';
+import {WorkflowEditor} from './WorkflowEditor';
+import {TokenEditor} from './TokenEditor';
+
+import {GenerationHistory} from './GenerationHistory';
+import {GenerationBoard} from './GenerationBoard';
+import {CardEditor} from './CardEditor';
+
+import {workspaceSearchResults} from './workspaceSearchResults';
+import {useProjectLifecycle} from './useProjectLifecycle';
+import {useCardDraft} from './useCardDraft';
+import {downloadSelectedCardImages} from './selectedCardExport';
+import {referenceKeys, statusKeys, catalogKey} from './workspaceCatalog';
+import type {
+  Card,
+  StudioSettings,
+  ModelInfo,
+  ProviderInfo,
+  ProjectSummary,
+  Asset,
+  Project,
+  Run,
+  Workflow,
+} from './workspaceTypes';
+
+const ModelManager = lazy(() =>
+  import('./ModelManager').then((module) => ({default: module.ModelManager})),
+);
+const LayoutTemplates = lazy(() =>
+  import('./CardLibraries').then((module) => ({default: module.LayoutTemplates})),
+);
+const SavedCards = lazy(() =>
+  import('./CardLibraries').then((module) => ({default: module.SavedCards})),
+);
+const ImageViewer = lazy(() =>
+  import('./ImageViewer').then((module) => ({default: module.ImageViewer})),
+);
+const PrimitivePresets = lazy(() =>
+  import('./PrimitivePresets').then((module) => ({default: module.PrimitivePresets})),
+);
+const DeveloperSamples = lazy(() =>
+  import('./DeveloperSamples').then((module) => ({default: module.DeveloperSamples})),
+);
+const DeveloperToolsDialog = lazy(() =>
+  import('./DeveloperToolsDialog').then((module) => ({default: module.DeveloperToolsDialog})),
+);
+const StudioSettingsForm = lazy(() =>
+  import('./StudioSettingsForm').then((module) => ({default: module.StudioSettingsForm})),
+);
+const WorkspaceGallery = lazy(() =>
+  import('./WorkspaceGallery').then((module) => ({default: module.WorkspaceGallery})),
+);
+
+export function App({developerMode: initialDeveloperMode = false}: {developerMode?: boolean} = {}) {
+  const {t} = useTranslation();
+  const [developerMode, setDeveloperMode] = useState(initialDeveloperMode);
+  const [showCharacterLibrary, setShowCharacterLibrary] = useState(false);
+  const [homeSidebarExpanded, setHomeSidebarExpanded] = useState(false);
+  const [libraryStatus, setLibraryStatus] = useState<'loading' | 'ready' | 'error'>('loading'),
+    [libraryError, setLibraryError] = useState<unknown>(null);
+  const [developerToolsOpen, setDeveloperToolsOpen] = useState(false);
+  const [developerToolsPending, setDeveloperToolsPending] = useState(false);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]),
+    [project, setProject] = useState<Project | null>(null),
+    [presets, setPresets] = useState<Record<string, string>>({}),
+    [workflows, setWorkflows] = useState<Workflow[]>([]);
+  const [customPresets, setCustomPresets] = useState<PrimitivePreset[]>([]);
+  const [presetCatalogReady, setPresetCatalogReady] = useState(false);
+  const [tab, setTabState] = useState('board'),
+    [modal, setModal] = useState<string | null>(null),
+    [error, setError] = useState<unknown>(''),
+    [notice, setNotice] = useState<unknown>(''),
+    [selected, setSelected] = useState<string[]>([]),
+    [finishing, setFinishing] = useState<Asset | null>(null),
+    [providers, setProviders] = useState<ProviderInfo[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchFields, setSearchFields] = useState<WorkspaceSearchFields>('name');
+  const [tagFilter, setTagFilter] = useState(initialTagFilter);
+  const [filterPanelOpen, setFilterPanelOpen] = useState(false);
+  const [catalogRevision, setCatalogRevision] = useState(0);
+  const [imageTagRevision, setImageTagRevision] = useState(0);
+  const imageCatalogProject = useRef<string | undefined>(undefined);
+  const libraryCatalogProject = useRef<string | undefined>(undefined);
+  const [manageTags, setManageTags] = useState<{projectId: string; tab: TagType} | null>(null);
+  const [imageSearchTags, setImageSearchTags] = useState<{id: string; name: string}[]>([]);
+  const [imageSearchTagsStatus, setImageSearchTagsStatus] = useState<'loading' | 'ready' | 'error'>(
+    'ready',
+  );
+  const [searchAll, setSearchAll] = useState(false);
+  const [initialTemplateId, setInitialTemplateId] = useState<string | undefined>();
+  const [searchLibraries, setSearchLibraries] = useState<{
+    templates: {id: string; name: string; builtin: boolean; card_count: number}[];
+    saved: SavedCopy[];
+    archivedTags: string[];
+  }>({templates: [], saved: [], archivedTags: []});
+  const [searchLibraryStatus, setSearchLibraryStatus] = useState<'loading' | 'ready' | 'error'>(
+    'loading',
+  );
+  const searchProjectId = project?.id;
+  const hasSearchQuery = !!searchQuery.trim();
+  const needsImageSearchTags =
+    searchFields !== 'name' || filterPanelOpen || (searchAll && hasTagFilter(tagFilter));
+  useEffect(() => {
+    if (!searchProjectId || !needsImageSearchTags) return;
+    let active = true;
+    if (imageCatalogProject.current !== searchProjectId) {
+      setImageSearchTags([]);
+      setImageSearchTagsStatus('loading');
+      imageCatalogProject.current = searchProjectId;
+    }
+    void api('/image-tags')
+      .then((tags) => {
+        if (
+          !Array.isArray(tags) ||
+          !tags.every((tag) => tag && typeof tag.id === 'string' && typeof tag.name === 'string')
+        )
+          throw new Error('Invalid image tags');
+        if (active) {
+          setImageSearchTags(tags);
+          setImageSearchTagsStatus('ready');
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setImageSearchTags([]);
+          setImageSearchTagsStatus('error');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [searchProjectId, catalogRevision, needsImageSearchTags]);
+  const [savedEditing, setSavedEditing] = useState<Card | null>(null);
+  const [librarySelection, setLibrarySelection] = useState<'character' | 'template' | null>(null);
+  const [templateSelection, setTemplateSelection] = useState<{
+    templateId: string;
+    revision: number;
+    ids: string[];
+  }>({templateId: '', revision: 1, ids: []});
+  const [includeLibraryConnections, setIncludeLibraryConnections] = useState(false);
+  const [layoutDirty, setLayoutDirty] = useState(false);
+  const layoutDirtyRef = useRef(false);
+  const [busy, setBusy] = useState(false),
+    [settings, setSettings] = useState<StudioSettings>({
+      instructions: '',
+      comfyui_url: '',
+      openai_model: null,
+      open_character_on_startup: true,
+    }),
+    [settingsDraft, setSettingsDraft] = useState<StudioSettings>({
+      instructions: '',
+      comfyui_url: '',
+      openai_model: null,
+      open_character_on_startup: true,
+    }),
+    [name, setName] = useState('');
+  const [cardExportEditor, setCardExportEditor] = useState<{
+    cardId: string | null;
+    title: string;
+    options: ImageExportOptions;
+    baseVersion?: string;
+  } | null>(null);
+  const [selectedExportEditor, setSelectedExportEditor] = useState<{
+    projectId: string;
+    ids: string[];
+    baseVersions: Record<string, string>;
+    restoreFocus: () => void;
+    options: ImageExportOptions;
+  } | null>(null);
+  const [selectedExport, setSelectedExport] = useState<{
+    projectId: string;
+    ids: string[];
+    restoreFocus: () => void;
+  } | null>(null);
+  const [viewing, setViewing] = useState<{
+    id: string;
+    title: string;
+    cardId: string;
+    projectId: string;
+    outputIds: string[];
+  } | null>(null);
+  const {
+    card,
+    setCard,
+    preset,
+    params,
+    setParams,
+    newCard,
+    duplicateCard,
+    changeStartingPreset,
+    editCard,
+  } = useCardDraft({
+    customPresets,
+    presets,
+    settings,
+    defaultModel: () => defaultModel,
+    openaiParameterDefaults: (id) => openaiParameterDefaults(id),
+    setModal,
+    t,
+  });
+  const studioExportOptions = {
+    ...defaultExportOptions,
+    format: settings.default_export_format || 'original',
+  };
+  const modeRequest = useRef(0);
+  const characterLibraryRef = useRef<CharacterLibraryHandle>(null);
+  const presetDirty = useRef(false),
+    presetCatalogRequest = useRef(0);
+  async function act(fn: () => Promise<unknown>) {
+    setError('');
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+  layoutDirtyRef.current = layoutDirty;
+  function leaveLayout() {
+    return !layoutDirtyRef.current || window.confirm(t('components.layouts.discardDraft'));
+  }
+  function setTab(next: string) {
+    if (next !== tab && tab === 'templates' && !leaveLayout()) return false;
+    if (next !== tab) {
+      setLibrarySelection(null);
+      setSelected([]);
+    }
+    setTabState(next);
+    setInitialTemplateId(undefined);
+    setSearchAll(false);
+    return true;
+  }
+  const {
+    clearRemembered,
+    goHome,
+    refresh: refreshLifecycle,
+    openProject,
+    saveInstructions,
+    saveBeforeNavigation,
+    initializeLibrary,
+    getActiveProject,
+    invalidateNavigation,
+    invalidateProjectList,
+    markCharactersChanged,
+    forgetOpened,
+    hasPendingInstructions,
+    updateInstructionDraft,
+  } = useProjectLifecycle({
+    project,
+    setProject,
+    setProjects,
+    setPresets,
+    setWorkflows,
+    setSettings,
+    setProviders,
+    setLibraryStatus,
+    setLibraryError,
+    setError,
+    setNotice,
+    setShowCharacterLibrary,
+    setViewing,
+    setSelected,
+    setSearchQuery,
+    setSearchAll,
+    setTabState,
+    leaveLayout,
+    act,
+  });
+  async function refresh(id?: string) {
+    setCatalogRevision((revision) => revision + 1);
+    await refreshLifecycle(id);
+  }
+  useEffect(() => {
+    setTagFilter(initialTagFilter());
+    setFilterPanelOpen(false);
+    setManageTags(null);
+  }, [searchProjectId]);
+  useEffect(() => {
+    if (!searchProjectId || (!searchAll && !filterPanelOpen && tab !== 'saved-cards')) return;
+    let active = true;
+    if (libraryCatalogProject.current !== searchProjectId) {
+      setSearchLibraryStatus('loading');
+      setSearchLibraries({templates: [], saved: [], archivedTags: []});
+      libraryCatalogProject.current = searchProjectId;
+    }
+    void Promise.allSettled([
+      api('/card-templates'),
+      api('/saved-cards'),
+      filterPanelOpen || tab === 'saved-cards'
+        ? api('/saved-cards?include_archived=true')
+        : Promise.resolve([]),
+    ]).then(([templates, saved, archived]) => {
+      if (!active) return;
+      const validCards = (value: unknown) =>
+        Array.isArray(value) &&
+        value.every(
+          (item) =>
+            item &&
+            typeof item.id === 'string' &&
+            item.card &&
+            typeof item.card.title === 'string' &&
+            (item.card.tags == null ||
+              (Array.isArray(item.card.tags) &&
+                item.card.tags.every((tag: unknown) => typeof tag === 'string'))),
+        );
+      const validTemplates =
+        templates.status === 'fulfilled' &&
+        Array.isArray(templates.value) &&
+        templates.value.every(
+          (item: unknown) =>
+            !!item &&
+            typeof item === 'object' &&
+            'id' in item &&
+            typeof item.id === 'string' &&
+            'name' in item &&
+            typeof item.name === 'string',
+        );
+      const validSaved = saved.status === 'fulfilled' && validCards(saved.value);
+      const validArchived = archived.status === 'fulfilled' && validCards(archived.value);
+      setSearchLibraries({
+        templates: validTemplates ? templates.value : [],
+        saved: validSaved
+          ? saved.value.map((item: {id: string; card: SavedCopy}) => ({
+              ...item.card,
+              id: item.id,
+            }))
+          : [],
+        archivedTags: validArchived
+          ? archived.value.flatMap((item: {card?: SavedCopy}) => item.card?.tags || [])
+          : [],
+      });
+      setSearchLibraryStatus(validTemplates && validSaved && validArchived ? 'ready' : 'error');
+    });
+    return () => {
+      active = false;
+    };
+  }, [searchProjectId, catalogRevision, searchAll, filterPanelOpen, tab]);
+  useEffect(() => {
+    if (!layoutDirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [layoutDirty]);
+  async function refreshDeveloperMode() {
+    const request = ++modeRequest.current;
+    try {
+      const mode = configuredDeveloperMode(await api('/frontend-config'));
+      if (request === modeRequest.current) setDeveloperMode(mode);
+    } catch (error) {
+      if (request === modeRequest.current) console.error(diagnosticsI18n.t('configFailed'), error);
+    }
+  }
+  useEffect(() => {
+    void act(() => initializeLibrary(true));
+  }, []);
+  async function refreshPrimitivePresets() {
+    const request = ++presetCatalogRequest.current;
+    try {
+      const items: unknown = await api('/primitive-presets?include_archived=true');
+      if (request !== presetCatalogRequest.current) return;
+      if (Array.isArray(items)) {
+        setCustomPresets(items);
+        const builtins: PrimitivePreset[] = items.filter((item: PrimitivePreset) => item.builtin);
+        if (builtins.length)
+          setPresets(
+            Object.fromEntries(
+              builtins
+                .filter((item) => !item.archived)
+                .map((item) => [item.id.slice(8), item.preset.prompt]),
+            ),
+          );
+      } else setCustomPresets([]);
+      setPresetCatalogReady(true);
+    } catch (error) {
+      if (request !== presetCatalogRequest.current) return;
+      setPresetCatalogReady(false);
+      throw error;
+    }
+  }
+  useEffect(() => {
+    void refreshPrimitivePresets().catch(setError);
+  }, []);
+  useEffect(() => {
+    const check = () => {
+      void refresh(getActiveProject() || undefined).catch((error) =>
+        console.error(diagnosticsI18n.t('projectRefreshFailed'), error),
+      );
+    };
+    const focus = () => {
+      check();
+      void refreshDeveloperMode();
+      void refreshPrimitivePresets().catch(setError);
+    };
+    window.addEventListener('focus', focus);
+    window.addEventListener('storage', check);
+    return () => {
+      window.removeEventListener('focus', focus);
+      window.removeEventListener('storage', check);
+      modeRequest.current++;
+    };
+  }, []);
+  useEffect(() => {
+    if (!project) return;
+    const es = new EventSource('/api/events/' + project.id);
+    es.onopen = () => {
+      if (getActiveProject() === project.id) void refreshDeveloperMode();
+    };
+    es.onmessage = () => {
+      if (getActiveProject() === project.id)
+        void refreshLifecycle(project.id).catch((error) =>
+          console.error(diagnosticsI18n.t('projectRefreshFailed'), error),
+        );
+    };
+    return () => es.close();
+  }, [project?.id]);
+  useEffect(() => {
+    if (project)
+      setSelected((ids) =>
+        retainCards(
+          ids,
+          project.cards.map((card) => card.id),
+        ),
+      );
+  }, [project]);
+  useEffect(() => {
+    setSelectedExport((current) => (current && current.projectId !== project?.id ? null : current));
+  }, [project?.id]);
+  useEffect(() => {
+    setSelectedExportEditor((current) =>
+      current && current.projectId !== project?.id ? null : current,
+    );
+  }, [project?.id]);
+  useEffect(() => {
+    setLibrarySelection(null);
+    setTemplateSelection({templateId: '', revision: 1, ids: []});
+  }, [project?.id]);
+  function openCardExportOptions(target: Card) {
+    setCardExportEditor({
+      cardId: target.id || null,
+      title: target.title,
+      baseVersion: target.edit_version,
+      options: {...studioExportOptions, ...target.export_options},
+    });
+  }
+  function editCardExportOptions(cardId: string) {
+    const target = project?.cards.find((item) => item.id === cardId);
+    if (target) openCardExportOptions(target);
+  }
+  async function saveCardExportOptions(options: ImageExportOptions) {
+    if (!cardExportEditor) return;
+    const {cardId, baseVersion} = cardExportEditor;
+    if (cardId) {
+      const saved: Card = await api('/cards/' + cardId + '/export-options', 'PUT', {
+        ...options,
+        ...(baseVersion ? {base_version: baseVersion} : {}),
+      });
+      const savedOptions = saved.export_options || options;
+      setProject((current) =>
+        current && current.id === project?.id
+          ? {
+              ...current,
+              cards: current.cards.map((item) =>
+                item.id === cardId
+                  ? {
+                      ...item,
+                      export_options: savedOptions,
+                      edit_version: saved.edit_version ?? item.edit_version,
+                      saved_status: saved.saved_status ?? item.saved_status,
+                    }
+                  : item,
+              ),
+            }
+          : current,
+      );
+      setCard((current) =>
+        current?.id === cardId && current.edit_version === baseVersion
+          ? {
+              ...current,
+              export_options: savedOptions,
+              edit_version: saved.edit_version ?? current.edit_version,
+            }
+          : current,
+      );
+      await refresh();
+    } else setCard((current) => (current ? {...current, export_options: options} : current));
+    setCardExportEditor(null);
+  }
+  function selectedBatchExportOptions() {
+    const selectedCards = project?.cards.filter((item) => selected.includes(item.id)) || [];
+    const options = selectedCards[0]?.export_options;
+    return {...studioExportOptions, ...options};
+  }
+  async function applySelectedExportOptions(
+    exportOptions: ImageExportOptions | null,
+    ids = selected,
+    baseVersions?: Record<string, string>,
+  ) {
+    if (!project) return;
+    setBusy(true);
+    try {
+      await api('/projects/' + project.id + '/cards/batch-export-options', 'POST', {
+        card_ids: ids,
+        export_options: exportOptions,
+        ...(baseVersions ? {base_versions: baseVersions} : {}),
+      });
+      await refresh(project.id);
+      setNotice(
+        new InterfaceError(
+          exportOptions
+            ? 'workspace.selectedExportOptionsSaved'
+            : 'workspace.selectedExportOptionsReset',
+        ),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function downloadSelectedCards() {
+    if (!project) return;
+    setNotice('');
+    const skippedCards = await downloadSelectedCardImages(project, selected, studioExportOptions);
+    if (skippedCards?.length)
+      setNotice(
+        new InterfaceError('workspace.selectedExportSkipped', {titles: formatList(skippedCards)}),
+      );
+  }
+
+  async function upload(role: string, f: File) {
+    if (!project) return;
+    const body = new FormData();
+    body.append('file', f);
+    body.append('role', role);
+    await api('/projects/' + project.id + '/assets', 'POST', body);
+    await refresh();
+  }
+  async function run(ids: string[], pipeline = false, missingOnly = false) {
+    if (!project) return;
+    const runs: Run[] = await api('/projects/' + project.id + '/runs', 'POST', {
+      card_ids: ids,
+      pipeline,
+      missing_only: missingOnly,
+    });
+    setNotice(
+      new InterfaceError(
+        runs.length ? 'workspace.generationQueued' : 'workspace.allCardsHaveImages',
+      ),
+    );
+    await refresh();
+  }
+  async function cardAction(path: string, body: unknown, message: string) {
+    if (!project) return;
+    setBusy(true);
+    try {
+      await api(path, 'POST', body);
+      await refresh(project.id);
+      if (getActiveProject() === project.id) setNotice(new InterfaceError(message));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const outputs = project?.assets.filter((a) => ['output', 'finished'].includes(a.role)) || [];
+  const versions = generationVersions(project?.assets || [], project?.runs || []);
+  const series = generationSeries(project?.runs || []);
+  const inputUsages = assetUsages(project?.cards || [], project?.runs || [], 'input');
+  const resultUsages = assetUsages(project?.cards || [], project?.runs || [], 'result');
+  const openaiProvider = providers.find((p) => p.id === 'openai');
+  const defaultModel =
+    providers.find((p) => p.id === 'openai')?.default_model || 'gpt-image-2.6-sunburst';
+  const catalogModels = openaiProvider?.models || [];
+  const customModelIds = [settings.openai_model, card?.model_override?.trim()].filter(
+    (id): id is string =>
+      id !== null &&
+      id !== undefined &&
+      id !== '' &&
+      !catalogModels.some((model) => model.id === id),
+  );
+  const configuredModels: ModelInfo[] = customModelIds
+    .filter((id) => !openaiProvider?.models?.some((model) => model.id === id))
+    .map((id) => ({
+      id,
+      label: id,
+      catalogued: false,
+      capabilities: {},
+      parameters: openaiProvider?.custom_model_parameters || {},
+    }));
+  const models = Array.from(
+    new Map([...catalogModels, ...configuredModels].map((model) => [model.id, model])).values(),
+  );
+  const activeModels = models.filter((model) => model.active !== false);
+  const savedCardSettings = {
+    models,
+    defaultModel: settings.openai_model || defaultModel,
+    workflows,
+    customParameters: openaiProvider?.custom_model_parameters,
+    exportDefaults: studioExportOptions,
+    modelsLoaded: !!openaiProvider,
+    openaiConfigured: openaiProvider?.configured,
+  };
+  const defaultModelInfo = models.find((model) => model.id === defaultModel);
+  function statusLabel(value: string) {
+    const key = catalogKey(statusKeys, value);
+    return key ? t(key) : value;
+  }
+  function openaiParameterDefaults(modelId: string) {
+    const schema =
+      models.find((model) => model.id === modelId)?.parameters ||
+      openaiProvider?.custom_model_parameters ||
+      {};
+    return Object.fromEntries(
+      Object.entries(schema)
+        .filter(([, definition]) => definition.default !== undefined)
+        .map(([key, definition]) => [key, definition.default]),
+    );
+  }
+  function openSettings() {
+    setSettingsDraft({...settings});
+    setModal('settings');
+  }
+  async function characterAction(
+    action: 'rename' | 'duplicate' | 'createFrom' | 'delete',
+    character: ProjectSummary,
+    newName: string,
+  ) {
+    const leaves =
+      action === 'duplicate' ||
+      action === 'createFrom' ||
+      (action === 'delete' && getActiveProject() === character.id);
+    if (leaves && !leaveLayout()) return;
+    await saveBeforeNavigation();
+    if (action === 'rename') {
+      const renamed: ProjectSummary | undefined = await api(
+        '/projects/' + character.id + '/name',
+        'PATCH',
+        {name: newName},
+      );
+      markCharactersChanged();
+      setProjects((items) =>
+        items.map((item) =>
+          item.id === character.id
+            ? {
+                ...item,
+                name: newName,
+                ...(renamed?.last_edited_at ? {last_edited_at: renamed.last_edited_at} : {}),
+              }
+            : item,
+        ),
+      );
+      setProject((current) =>
+        current?.id === character.id ? {...current, name: newName} : current,
+      );
+    } else if (action === 'delete') {
+      await api('/projects/' + character.id, 'DELETE');
+      markCharactersChanged();
+      clearRemembered(character.id);
+      if (getActiveProject() === character.id) goHome(true);
+      await refresh(getActiveProject() || undefined);
+    } else {
+      const copy: ProjectSummary = await api('/projects/' + character.id + '/duplicate', 'POST', {
+        name: newName,
+        include_references: action === 'duplicate',
+      });
+      await openProject(copy.id, true);
+    }
+  }
+  const viewingCard = project?.cards.find((card) => card.id === viewing?.cardId);
+  const tagFilterEnabled = searchAll || ['board', 'saved-cards', 'gallery'].includes(tab);
+  const activeTagFilter = tagFilterEnabled && hasTagFilter(tagFilter);
+  const filterTags = (tags: string[], tagsKnown = true) =>
+    !activeTagFilter || (tagsKnown && matchesTagFilter(tags, tagFilter, searchQuery, searchFields));
+  const catalogTags = [
+    ...imageSearchTags.map((tag) => tag.name),
+    ...(project?.cards || []).flatMap((card) => card.tags || []),
+    ...(project?.archived_cards || []).flatMap((card) => card.tags || []),
+    ...searchLibraries.saved.flatMap((card) => card.tags || []),
+    ...searchLibraries.archivedTags,
+  ];
+  const matchesResult = (item: WorkspaceSearchItem, section: WorkspaceSection) =>
+    matchesSearch(item.name, item.tags || [], searchQuery, searchFields) &&
+    (!activeTagFilter ||
+      (['board', 'saved-cards', 'gallery'].includes(section) &&
+        filterTags(item.tags || [], item.tagsKnown)));
+  const searchResults = workspaceSearchResults({
+    searchAll,
+    hasSearchQuery: hasSearchQuery || activeTagFilter,
+    project,
+    searchLibraries,
+    imageSearchTags,
+    statusLabel,
+    t,
+  });
+  return (
+    <div className="app">
+      <header className={developerMode ? 'developer-active' : undefined}>
+        <a
+          className="brand"
+          href="/"
+          aria-label={t('workspace.homeAria')}
+          onClick={(e) => {
+            if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && e.button === 0) {
+              e.preventDefault();
+              if (!hasPendingInstructions()) goHome();
+              else
+                void act(async () => {
+                  await saveBeforeNavigation();
+                  goHome();
+                });
+            }
+          }}
+        >
+          <span className="logo">
+            <Flame size={25} />
+          </span>
+          <span>
+            {t('workspace.brandCharacter')}
+            <span className="brand-light">{t('workspace.brandForge')}</span>
+            <small>{t('workspace.brandTagline')}</small>
+          </span>
+        </a>
+        <div className="header-right">
+          {developerMode && (
+            <div className="developer-menu">
+              <span className="mode-indicator">{t('workspace.developerMode')}</span>
+              <button
+                type="button"
+                className="icon developer-tools-trigger"
+                aria-label={t('workspace.developerTools.open')}
+                title={t('workspace.developerTools.open')}
+                onClick={() => setDeveloperToolsOpen(true)}
+              >
+                <Wrench size={17} />
+              </button>
+            </div>
+          )}
+          <select
+            className="model-shortcut"
+            aria-label={t('workspace.defaultOpenaiModel')}
+            value={settings.openai_model || ''}
+            disabled={busy}
+            onChange={(e) => {
+              const openai_model = e.target.value || null;
+              void act(async () => {
+                const saved: StudioSettings = await api('/settings', 'PUT', {
+                  ...settings,
+                  openai_model,
+                });
+                setSettings(saved);
+              });
+            }}
+          >
+            <option value="">
+              {t('workspace.openaiDefault', {
+                model: defaultModelInfo?.alias || defaultModelInfo?.label || defaultModel,
+              })}
+            </option>
+            {activeModels.map((model) => (
+              <option key={model.id} value={model.id}>
+                {t('workspace.openaiModel', {model: model.alias || model.label})}
+              </option>
+            ))}
+          </select>
+          <ThemeModeButton onError={() => setError(new InterfaceError('themeSettings.failed'))} />
+          <button
+            className="icon"
+            aria-label={t('workspace.settings')}
+            onClick={() => openSettings()}
+          >
+            <Settings size={20} />
+          </button>
+        </div>
+      </header>
+      <div className="shell">
+        <aside>
+          <div className="side-head">
+            <span className="side-head-title">{t('workspace.characterLibrary')}</span>
+            <div className="side-head-actions">
+              <button
+                type="button"
+                className="icon"
+                aria-label={t('workspace.newCharacter')}
+                onClick={() => {
+                  setName('');
+                  setModal('project');
+                }}
+              >
+                <Plus size={18} />
+              </button>
+              {!project && (
+                <button
+                  type="button"
+                  className="icon sidebar-toggle"
+                  aria-label={t(
+                    homeSidebarExpanded ? 'workspace.collapseSidebar' : 'workspace.expandSidebar',
+                  )}
+                  aria-expanded={homeSidebarExpanded}
+                  onClick={() => setHomeSidebarExpanded((expanded) => !expanded)}
+                >
+                  {homeSidebarExpanded ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
+                </button>
+              )}
+            </div>
+          </div>
+          <CharacterLibrary
+            ref={characterLibraryRef}
+            showTrash={false}
+            homeSidebarExpanded={homeSidebarExpanded}
+            onSidebarExpandedChange={setHomeSidebarExpanded}
+            onViewAll={() =>
+              void act(async () => {
+                if (!leaveLayout()) return;
+                await saveBeforeNavigation();
+                goHome(true);
+                setShowCharacterLibrary(true);
+              })
+            }
+            characters={[...projects]
+              .filter((item) => item.last_opened_at)
+              .sort(
+                (a, b) =>
+                  (b.last_opened_at || '').localeCompare(a.last_opened_at || '') ||
+                  a.name.localeCompare(b.name) ||
+                  a.id.localeCompare(b.id),
+              )
+              .slice(0, 5)}
+            activeId={project?.id}
+            busy={busy}
+            onOpen={(id) =>
+              void act(async () => {
+                await saveBeforeNavigation();
+                await openProject(id);
+              })
+            }
+            onAction={characterAction}
+            loadTrash={() => api('/projects/trash')}
+            onRestore={async (id) => {
+              await api('/projects/' + id + '/restore', 'POST');
+              clearRemembered(id);
+              await refresh(getActiveProject() || undefined);
+            }}
+          />
+          {project && (
+            <>
+              <div className="side-head refs-heading">
+                {t('workspace.referenceImages')}{' '}
+                <span>
+                  {t('workspace.referenceLimit', {
+                    count: project.assets.filter((a) =>
+                      ['source', 'character', 'style'].includes(a.role),
+                    ).length,
+                    number: formatNumber(
+                      project.assets.filter((a) =>
+                        ['source', 'character', 'style'].includes(a.role),
+                      ).length,
+                    ),
+                    limit: formatNumber(5),
+                  })}
+                </span>
+              </div>
+              {(['source', 'character', 'style'] as const).map((role) => {
+                const images = project.assets.filter((a) => a.role === role);
+                const title = t(referenceKeys[role].title);
+                const help = t(referenceKeys[role].help);
+                const action = t(referenceKeys[role].action);
+                return (
+                  <section className="reference-group" key={role}>
+                    <div className="ref-label">
+                      <div className="ref-title">
+                        {title}
+                        <button
+                          type="button"
+                          className="ref-info"
+                          aria-label={t('workspace.referenceHelp', {title, help})}
+                          title={help}
+                        >
+                          <Info size={14} />
+                        </button>
+                      </div>
+                      <span>
+                        {role === 'character'
+                          ? t('workspace.upToReferences', {count: 3, number: formatNumber(3)})
+                          : t('workspace.optional')}
+                      </span>
+                    </div>
+                    <div className="reference-images">
+                      {images.map((a) => (
+                        <div className="ref-image" key={a.id}>
+                          <img src={file(a.id)} alt={a.name} />
+                          <button
+                            aria-label={t('workspace.removeAsset', {name: a.name})}
+                            onClick={() =>
+                              void act(async () => {
+                                await api('/assets/' + a.id + '/reference', 'DELETE');
+                                await refresh();
+                              })
+                            }
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+                      ))}
+                      {images.length < (role === 'character' ? 3 : 1) && (
+                        <label className="upload" title={action}>
+                          <Plus size={20} />
+                          <input
+                            aria-label={action}
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) void act(() => upload(role, f));
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                  </section>
+                );
+              })}
+              <div className="shared">
+                <label>
+                  {t('workspace.characterInstructions')}
+                  <textarea
+                    aria-label={t('workspace.characterInstructions')}
+                    value={project.instructions}
+                    onChange={(e) => {
+                      updateInstructionDraft(project.id, e.target.value);
+                      setProject({...project, instructions: e.target.value});
+                    }}
+                    onBlur={() => saveInstructions(project)}
+                    placeholder={t('workspace.appearancePlaceholder')}
+                  />
+                </label>
+                <p>{t('workspace.sharedInstructionsHelp')}</p>
+              </div>
+            </>
+          )}
+          <div className="side-bottom">
+            <button type="button" onClick={() => setModal('image-tags')}>
+              {t('imageTags.open')}
+            </button>
+            {!showCharacterLibrary && (
+              <button
+                type="button"
+                className="trash-link"
+                aria-label={t('workspace.trash')}
+                onClick={() => void characterLibraryRef.current?.openTrash()}
+              >
+                <Trash2 size={17} />
+                <span>{t('workspace.trash')}</span>
+              </button>
+            )}
+            <div className="sidebar-footer-note">
+              <CircleHelp size={17} />
+              <span>{t('workspace.adventureTagline')}</span>
+            </div>
+          </div>
+        </aside>
+        <main>
+          {modal === 'image-tags' && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={t('imageTags.open')}
+              className="overlay"
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setModal(null);
+              }}
+            >
+              <div className="modal wide">
+                <button type="button" autoFocus onClick={() => setModal(null)}>
+                  {t('imageTags.close')}
+                </button>
+                <ImageTags
+                  request={api}
+                  onAssetsChanged={async () => {
+                    setImageTagRevision((revision) => revision + 1);
+                    await refresh();
+                  }}
+                />
+              </div>
+            </div>
+          )}
+          {!!error &&
+            modal !== 'models' &&
+            !(showCharacterLibrary && libraryStatus === 'error') && (
+              <div role="alert" className="alert">
+                {interfaceError(error, 'errors.requestFailed')}
+                <button aria-label={t('workspace.dismissError')} onClick={() => setError('')}>
+                  <X size={16} />
+                </button>
+              </div>
+            )}
+          {!!notice && (
+            <div role="status" className="notice">
+              {Array.isArray(notice)
+                ? formatList(notice.map(String), {style: 'narrow', type: 'unit'})
+                : interfaceError(notice, 'errors.requestFailed')}
+              <button aria-label={t('workspace.dismissNotification')} onClick={() => setNotice('')}>
+                <X size={16} />
+              </button>
+            </div>
+          )}
+          {showCharacterLibrary ? (
+            <FolderBrowser
+              scope="characters"
+              items={projects}
+              request={api}
+              onContentsChanged={() => refresh()}
+            >
+              {(items, membership, view) => (
+                <CharacterLibrary
+                  full
+                  characters={items}
+                  folderAction={membership}
+                  folderFiltered={view !== 'all'}
+                  busy={busy}
+                  loading={libraryStatus === 'loading'}
+                  loadError={libraryStatus === 'error' ? libraryError : null}
+                  onRetry={() => void act(() => initializeLibrary(false))}
+                  onCreate={() => {
+                    setName('');
+                    setModal('project');
+                  }}
+                  onOpen={(id) => void act(() => openProject(id))}
+                  onAction={characterAction}
+                  loadTrash={() => api('/projects/trash')}
+                  onRestore={async (id) => {
+                    await api('/projects/' + id + '/restore', 'POST');
+                    await refresh();
+                  }}
+                  loadCovers={(id) => api('/projects/' + id + '/cover-options')}
+                  onCover={async (id, asset_id) => {
+                    await api('/projects/' + id + '/cover', 'PATCH', {asset_id});
+                    await refresh();
+                  }}
+                />
+              )}
+            </FolderBrowser>
+          ) : !project ? (
+            <div className="welcome">
+              <WandSparkles size={44} />
+              <h1>
+                <Trans
+                  t={t}
+                  i18nKey="workspace.welcomeHeading"
+                  components={{break: <br />, emphasis: <em />}}
+                />
+              </h1>
+              <p>
+                <Trans t={t} i18nKey="workspace.welcomeDescription" components={{break: <br />}} />
+              </p>
+              <button
+                className="primary"
+                onClick={() => {
+                  setName('');
+                  setModal('project');
+                }}
+              >
+                <Plus size={18} />
+                {t(
+                  projects.length ? 'workspace.createACharacter' : 'workspace.createFirstCharacter',
+                )}
+              </button>
+              <section className="home-library" aria-labelledby="home-library-heading">
+                <div className="home-library-heading">
+                  <h2 id="home-library-heading">{t('workspace.library.homeTitle')}</h2>
+                  <button
+                    className="home-library-link"
+                    onClick={() => {
+                      invalidateNavigation();
+                      setShowCharacterLibrary(true);
+                    }}
+                  >
+                    {t('workspace.library.viewAll')}
+                  </button>
+                </div>
+                <div className="home-gallery">
+                  {projects.map((item) => (
+                    <button
+                      key={item.id}
+                      aria-label={t('workspace.library.openCharacter', {name: item.name})}
+                      onClick={() => void act(() => openProject(item.id))}
+                    >
+                      {item.cover_asset_id ? (
+                        <img src={'/api/assets/' + item.cover_asset_id + '/file'} alt="" />
+                      ) : (
+                        <span className="avatar">{item.name.charAt(0).toUpperCase()}</span>
+                      )}
+                      <span>{item.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+              <div className="feature-row">
+                <span>{t('workspace.customPromptCards')}</span>
+                <span>{t('workspace.providersFeature')}</span>
+                <span>{t('workspace.foundryExports')}</span>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="page-heading">
+                <div>
+                  <div className="eyebrow">{t('workspace.characterWorkspace')}</div>
+                  <h1>{project.name}</h1>
+                  <p className="muted">{t('workspace.workspaceTagline')}</p>
+                </div>
+                <ProjectExport
+                  projectId={project.id}
+                  cards={project.cards}
+                  assets={project.assets}
+                  runs={project.runs}
+                  defaultOptions={studioExportOptions}
+                />
+              </div>
+              <div className="workspace-navigation">
+                <nav className="tabs">
+                  <button
+                    aria-label={t('workspace.generationCardsCount', {
+                      count: project.cards.length,
+                      number: formatNumber(project.cards.length),
+                    })}
+                    className={!searchAll && tab === 'board' ? 'active' : ''}
+                    onClick={() => setTab('board')}
+                  >
+                    <Layers size={17} />
+                    {t('workspace.generationCards')}{' '}
+                    <span>{formatNumber(project.cards.length)}</span>
+                  </button>
+                  <button
+                    className={!searchAll && tab === 'templates' ? 'active' : ''}
+                    onClick={() => setTab('templates')}
+                  >
+                    {t('workspace.layoutTemplates')}
+                  </button>
+                  <button
+                    className={!searchAll && tab === 'saved-cards' ? 'active' : ''}
+                    onClick={() => setTab('saved-cards')}
+                  >
+                    {t('workspace.savedCards')}
+                  </button>
+                  <button
+                    aria-label={t('workspace.assetGalleryCount', {
+                      count: outputs.length,
+                      number: formatNumber(outputs.length),
+                    })}
+                    className={!searchAll && tab === 'gallery' ? 'active' : ''}
+                    onClick={() => setTab('gallery')}
+                  >
+                    <ImageIcon size={17} />
+                    {t('workspace.assetGallery')} <span>{formatNumber(outputs.length)}</span>
+                  </button>
+                  <button
+                    aria-label={t('workspace.runHistoryCount', {
+                      count: project.runs.length,
+                      number: formatNumber(project.runs.length),
+                    })}
+                    className={!searchAll && tab === 'history' ? 'active' : ''}
+                    onClick={() => setTab('history')}
+                  >
+                    {t('workspace.runHistory')} <span>{formatNumber(project.runs.length)}</span>
+                  </button>
+                </nav>
+                <WorkspaceSearch
+                  value={searchQuery}
+                  onChange={setSearchQuery}
+                  scope={searchAll ? 'all' : 'current'}
+                  fields={searchFields}
+                  onFieldsChange={setSearchFields}
+                  filterActive={activeTagFilter}
+                  onFilterOpenChange={setFilterPanelOpen}
+                  filterContent={
+                    <>
+                      {!searchAll && searchLibraryStatus === 'error' && (
+                        <p role="alert">{t('workspace.search.loadError')}</p>
+                      )}
+                      {!searchAll && imageSearchTagsStatus === 'error' && (
+                        <p role="alert">{t('imageTags.loadError')}</p>
+                      )}
+                      <WorkspaceTagFilter
+                        tags={catalogTags}
+                        value={tagFilter}
+                        onChange={setTagFilter}
+                        enabled={tagFilterEnabled}
+                        query={searchQuery}
+                        fields={searchFields}
+                        onAdvancedEnable={() => {
+                          if (tab === 'templates' && !leaveLayout()) return false;
+                          setSearchAll(true);
+                          return true;
+                        }}
+                      />
+                    </>
+                  }
+                  onScopeChange={(mode) => {
+                    if (mode === 'all') {
+                      if (tab !== 'templates' || leaveLayout()) setSearchAll(true);
+                    } else setSearchAll(false);
+                  }}
+                />
+              </div>
+              {searchAll && (
+                <div className="workspace-search-results" aria-live="polite">
+                  {!searchQuery.trim() && !activeTagFilter ? (
+                    <p className="muted">{t('workspace.search.enterName')}</p>
+                  ) : (
+                    <>
+                      {(searchLibraryStatus === 'loading' ||
+                        ((searchFields !== 'name' || activeTagFilter) &&
+                          imageSearchTagsStatus === 'loading')) && (
+                        <p className="muted">{t('workspace.search.loading')}</p>
+                      )}
+                      {searchLibraryStatus === 'error' && (
+                        <p role="alert">{t('workspace.search.loadError')}</p>
+                      )}
+                      {imageSearchTagsStatus === 'error' &&
+                        (searchFields !== 'name' || activeTagFilter) && (
+                          <p role="alert">{t('imageTags.loadError')}</p>
+                        )}
+                      {workspaceSections.map((section) => {
+                        const matches = searchResults[section].filter((item) =>
+                          matchesResult(item, section),
+                        );
+                        return (
+                          matches.length > 0 && (
+                            <section key={section}>
+                              <h2>{t(sectionKeys[section])}</h2>
+                              <div className="workspace-search-results-list">
+                                {matches.map((item) => (
+                                  <WorkspaceSearchResult
+                                    key={section + ':' + item.id}
+                                    item={item}
+                                    onClick={() => {
+                                      if (setTab(section) && section === 'templates') {
+                                        setInitialTemplateId(item.id);
+                                      }
+                                    }}
+                                  />
+                                ))}
+                              </div>
+                            </section>
+                          )
+                        );
+                      })}
+                      {searchLibraryStatus === 'ready' &&
+                        ((searchFields === 'name' && !activeTagFilter) ||
+                          imageSearchTagsStatus === 'ready') &&
+                        !workspaceSections.some((section) =>
+                          searchResults[section].some((item) => matchesResult(item, section)),
+                        ) && <p className="muted">{t('workspace.search.noResults')}</p>}
+                    </>
+                  )}
+                </div>
+              )}
+              {!searchAll &&
+                librarySelection &&
+                ((librarySelection === 'character' && tab === 'board') ||
+                  (librarySelection === 'template' && tab === 'templates')) && (
+                  <div className="library-selection-toast" role="status">
+                    <div>
+                      <strong>
+                        {t('components.savedCards.selection', {
+                          count:
+                            librarySelection === 'character'
+                              ? selected.length
+                              : templateSelection.ids.length,
+                          number: formatNumber(
+                            librarySelection === 'character'
+                              ? selected.length
+                              : templateSelection.ids.length,
+                          ),
+                        })}
+                      </strong>
+                      <p>{t('components.savedCards.selectionHelp')}</p>
+                      {librarySelection === 'character' &&
+                        selected.some(
+                          (id) => project.cards.find((card) => card.id === id)?.parent_id,
+                        ) && (
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={includeLibraryConnections}
+                              onChange={(e) => setIncludeLibraryConnections(e.target.checked)}
+                            />
+                            {t('components.savedCards.includeConnections')}
+                          </label>
+                        )}
+                    </div>
+                    <div className="actions">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setLibrarySelection(null);
+                          setSelected([]);
+                          setTabState('saved-cards');
+                        }}
+                      >
+                        {t('components.savedCards.cancelSelection')}
+                      </button>
+                      <button
+                        type="button"
+                        className="primary"
+                        disabled={
+                          busy ||
+                          !(librarySelection === 'character'
+                            ? selected.length
+                            : templateSelection.ids.length)
+                        }
+                        onClick={() =>
+                          void act(async () => {
+                            if (librarySelection === 'character')
+                              await api('/projects/' + project.id + '/cards/batch-save', 'POST', {
+                                card_ids: selected,
+                                include_connection: includeLibraryConnections,
+                              });
+                            else
+                              await api(
+                                '/card-templates/' +
+                                  encodeURIComponent(templateSelection.templateId) +
+                                  '/saved-cards',
+                                'POST',
+                                {
+                                  card_ids: templateSelection.ids,
+                                  revision: templateSelection.revision,
+                                },
+                              );
+                            await refresh(project.id);
+                            setSelected([]);
+                            setLibrarySelection(null);
+                            setTabState('saved-cards');
+                            setNotice(new InterfaceError('components.savedCards.selectionSaved'));
+                          })
+                        }
+                      >
+                        {t('components.savedCards.addSelection')}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              {!searchAll && tab === 'board' && (
+                <GenerationBoard
+                  project={project}
+                  searchQuery={searchQuery}
+                  searchFields={searchFields}
+                  filterTags={filterTags}
+                  openTags={() => setManageTags({projectId: project.id, tab: 'cards'})}
+                  selected={selected}
+                  setSelected={setSelected}
+                  busy={busy}
+                  setBusy={setBusy}
+                  setError={setError}
+                  setNotice={setNotice}
+                  run={run}
+                  act={act}
+                  refresh={refresh}
+                  getActiveProject={getActiveProject}
+                  downloadSelectedCards={downloadSelectedCards}
+                  selectedBatchExportOptions={selectedBatchExportOptions}
+                  applySelectedExportOptions={applySelectedExportOptions}
+                  selectedExport={selectedExport}
+                  setSelectedExport={setSelectedExport}
+                  setSelectedExportEditor={setSelectedExportEditor}
+                  studioExportOptions={studioExportOptions}
+                  setViewing={setViewing}
+                  cardAction={cardAction}
+                  presetCatalogReady={presetCatalogReady}
+                  customPresets={customPresets}
+                  editCard={editCard}
+                  duplicateCard={duplicateCard}
+                  setSavedEditing={setSavedEditing}
+                  newCard={newCard}
+                  savedCardSettings={savedCardSettings}
+                  statusLabel={statusLabel}
+                />
+              )}
+              {!searchAll && tab === 'gallery' && (
+                <LazyViewBoundary onDismiss={() => setTab('board')}>
+                  <WorkspaceGallery
+                    project={project}
+                    outputs={outputs}
+                    searchQuery={searchQuery}
+                    searchFields={searchFields}
+                    filterTags={filterTags}
+                    imageTagRevision={imageTagRevision}
+                    openTags={() => setManageTags({projectId: project.id, tab: 'images'})}
+                    versions={versions}
+                    series={series}
+                    inputUsages={inputUsages}
+                    resultUsages={resultUsages}
+                    studioExportOptions={studioExportOptions}
+                    act={act}
+                    refresh={refresh}
+                    upload={upload}
+                    setNotice={setNotice}
+                    setFinishing={setFinishing}
+                    editCardExportOptions={editCardExportOptions}
+                    deleteAsset={async (id, reloadFolders) => {
+                      try {
+                        await api('/assets/' + encodeURIComponent(id), 'DELETE');
+                      } catch (error) {
+                        if (getActiveProject() === project.id) await reloadFolders();
+                        throw error;
+                      }
+                      if (getActiveProject() === project.id) {
+                        // Discard older refreshes and hide the deleted asset even if refresh fails.
+                        invalidateProjectList();
+                        setProject((current) =>
+                          current?.id === project.id
+                            ? {
+                                ...current,
+                                assets: current.assets.map((asset) =>
+                                  asset.id === id ? {...asset, role: 'deleted'} : asset,
+                                ),
+                              }
+                            : current,
+                        );
+                        await reloadFolders();
+                      }
+                    }}
+                  />
+                </LazyViewBoundary>
+              )}
+              {manageTags?.projectId === project.id && (
+                <ManageTagsDialog
+                  request={api}
+                  initialTab={manageTags.tab}
+                  onClose={() => setManageTags(null)}
+                  onImagesChanged={async () => {
+                    setImageTagRevision((revision) => revision + 1);
+                    await refresh(project.id);
+                  }}
+                  cardScope={{
+                    id: project.id,
+                    cards: project.cards,
+                    onChanged: () => refresh(project.id),
+                  }}
+                />
+              )}
+              {!searchAll && tab === 'history' && (
+                <GenerationHistory
+                  runs={project.runs}
+                  searchQuery={searchQuery}
+                  searchFields={searchFields}
+                  statusLabel={statusLabel}
+                  onRunAction={(id, action) =>
+                    void act(async () => {
+                      await api('/runs/' + id + '/' + action, 'POST');
+                      await refresh();
+                    })
+                  }
+                />
+              )}
+            </>
+          )}
+          {project && !searchAll && tab === 'templates' && (
+            <LazyViewBoundary onDismiss={() => setTab('board')}>
+              <LayoutTemplates
+                initialTemplateId={initialTemplateId}
+                searchQuery={searchQuery}
+                searchFields={searchFields}
+                project={project}
+                busy={busy}
+                api={api}
+                act={act}
+                refresh={refresh}
+                notify={setNotice}
+                showBoard={() => {
+                  setLibrarySelection(null);
+                  setTabState('board');
+                }}
+                workflows={workflows}
+                models={activeModels}
+                settingsContext={savedCardSettings}
+                onDirtyChange={setLayoutDirty}
+                openaiDefaults={(model) =>
+                  openaiParameterDefaults(model || settings.openai_model || defaultModel)
+                }
+                countPlacement={settings.template_count_placement}
+                selection={librarySelection === 'template' ? templateSelection : null}
+                onSelectionChange={setTemplateSelection}
+                presets={customPresets}
+              />
+            </LazyViewBoundary>
+          )}
+          {project && !searchAll && tab === 'saved-cards' && (
+            <LazyViewBoundary onDismiss={() => setTab('board')}>
+              <SavedCards
+                searchQuery={searchQuery}
+                searchFields={searchFields}
+                filterTags={filterTags}
+                project={project}
+                busy={busy}
+                api={api}
+                act={act}
+                refresh={refresh}
+                notify={setNotice}
+                showBoard={() => setTab('board')}
+                settingsContext={savedCardSettings}
+                defaults={openaiParameterDefaults(settings.openai_model || defaultModel)}
+                presets={customPresets}
+                startSelection={(source) => {
+                  setSelected([]);
+                  setTemplateSelection({templateId: '', revision: 1, ids: []});
+                  setIncludeLibraryConnections(false);
+                  setLibrarySelection(source);
+                  setTabState(source === 'character' ? 'board' : 'templates');
+                }}
+              />
+            </LazyViewBoundary>
+          )}
+          {savedEditing && (
+            <SavedCardEditor
+              card={savedEditing}
+              api={api}
+              settingsContext={savedCardSettings}
+              boardCardId={savedEditing.id}
+              onClose={() => setSavedEditing(null)}
+              onApply={async (draft: SavedCopy) => {
+                await api('/cards/' + savedEditing.id, 'PUT', {
+                  ...cardContent(draft),
+                  base_version: savedEditing.edit_version,
+                  ...(draft.saved_source ? {saved_revision: draft.saved_source.revision} : {}),
+                });
+                await refresh();
+              }}
+              onSaved={async () => {
+                await refresh();
+                setNotice(new InterfaceError('components.savedHistory.saved'));
+              }}
+            />
+          )}
+          {viewing && (
+            <LazyViewBoundary onDismiss={() => setViewing(null)}>
+              <ImageViewer
+                key={viewing.id}
+                id={viewing.id}
+                title={viewing.title}
+                titleAccessory={
+                  project && (
+                    <VersionHistory
+                      cardId={viewing.cardId}
+                      title={viewing.title}
+                      runs={project.runs}
+                      assets={project.assets}
+                      imageId={viewing.id}
+                      mainImageId={
+                        cardMainImage(
+                          viewingCard || {id: viewing.cardId},
+                          project.runs,
+                          project.assets,
+                        ) || null
+                      }
+                      busy={busy}
+                      onMainImage={(id) =>
+                        cardAction(
+                          '/cards/' + viewing.cardId + '/main-image',
+                          {asset_id: id},
+                          'workspace.mainImageChanged',
+                        )
+                      }
+                    />
+                  )
+                }
+                toolbarActions={
+                  project && (
+                    <GenerationControls
+                      title={viewing.title}
+                      runs={project.runs}
+                      imageId={viewing.id}
+                      busy={busy}
+                      availability={savedCardSettings}
+                      onEdit={(runId, assetId, feedback) =>
+                        cardAction(
+                          '/runs/' + runId + '/revise',
+                          {asset_id: assetId, feedback, request_only: true},
+                          'workspace.imageEditQueued',
+                        )
+                      }
+                    />
+                  )
+                }
+                exportOptions={{...studioExportOptions, ...viewingCard?.export_options}}
+                onConfigureExport={() => editCardExportOptions(viewing.cardId)}
+                onClose={() => setViewing(null)}
+                onClear={async () => {
+                  await api('/cards/' + viewing.cardId + '/preview/clear', 'POST', {
+                    output_ids: viewing.outputIds,
+                  });
+                  await refresh(viewing.projectId);
+                }}
+                onDelete={async () => {
+                  await api('/assets/' + viewing.id, 'DELETE');
+                  await refresh(viewing.projectId);
+                }}
+              />
+            </LazyViewBoundary>
+          )}
+          <footer>
+            <span>{t('workspace.footerBrand')}</span>
+            <span>{t('workspace.footerTagline')}</span>
+          </footer>
+        </main>
+      </div>
+      {modal && modal !== 'image-tags' && (
+        <div className="overlay">
+          <section
+            className={
+              'modal ' +
+              (modal === 'card' || modal === 'models' || modal === 'presets'
+                ? 'wide'
+                : modal === 'settings'
+                  ? 'studio-settings'
+                  : '')
+            }
+            role="dialog"
+            aria-modal="true"
+            aria-label={t(
+              modal === 'project'
+                ? 'workspace.createACharacter'
+                : modal === 'card'
+                  ? card?.id
+                    ? 'workspace.cardSettings'
+                    : 'workspace.createNewCard'
+                  : modal === 'workflow'
+                    ? 'workspace.importWorkflow'
+                    : modal === 'models'
+                      ? 'workspace.manageModels'
+                      : modal === 'presets'
+                        ? 'components.primitivePresets.heading'
+                        : 'workspace.studioSettings',
+            )}
+          >
+            <div className="modal-heading">
+              <h2>
+                {t(
+                  modal === 'project'
+                    ? 'workspace.createACharacter'
+                    : modal === 'card'
+                      ? card?.id
+                        ? 'workspace.cardSettings'
+                        : 'workspace.createNewCard'
+                      : modal === 'workflow'
+                        ? 'workspace.importWorkflow'
+                        : modal === 'models'
+                          ? 'workspace.manageModels'
+                          : modal === 'presets'
+                            ? 'components.primitivePresets.heading'
+                            : 'workspace.studioSettings',
+                )}
+              </h2>
+              <button
+                className="icon"
+                aria-label={t('workspace.closeDialog')}
+                onClick={() => {
+                  if (
+                    modal === 'presets' &&
+                    presetDirty.current &&
+                    !window.confirm(t('components.primitivePresets.discard'))
+                  )
+                    return;
+                  setModal(null);
+                }}
+              >
+                <X />
+              </button>
+            </div>
+            {modal === 'presets' && (
+              <LazyViewBoundary onDismiss={() => setModal(null)}>
+                <PrimitivePresets
+                  api={api}
+                  workflows={workflows}
+                  developerMode={developerMode}
+                  onDirtyChange={(dirty) => {
+                    presetDirty.current = dirty;
+                  }}
+                  onChanged={refreshPrimitivePresets}
+                  onBack={() => setModal('settings')}
+                />
+              </LazyViewBoundary>
+            )}
+            {modal === 'models' && !!error && (
+              <div role="alert" className="alert">
+                {interfaceError(error, 'errors.requestFailed')}
+                <button aria-label={t('workspace.dismissError')} onClick={() => setError('')}>
+                  <X size={16} />
+                </button>
+              </div>
+            )}
+            {modal === 'models' && (
+              <LazyViewBoundary onDismiss={() => setModal(null)}>
+                <ModelManager
+                  models={catalogModels.filter((model) => model.catalogued)}
+                  busy={busy}
+                  onBack={() => setModal('settings')}
+                  onSave={(models) =>
+                    void act(async () => {
+                      await api('/model-preferences', 'PUT', {models});
+                      const [updatedProviders, updatedSettings]: [ProviderInfo[], StudioSettings] =
+                        await Promise.all([api('/providers'), api('/settings')]);
+                      setProviders(updatedProviders);
+                      setSettings(updatedSettings);
+                      setSettingsDraft((draft) => ({
+                        ...draft,
+                        openai_model: models.some(
+                          (model) => model.model_id === draft.openai_model && !model.active,
+                        )
+                          ? null
+                          : draft.openai_model,
+                      }));
+                      setModal('settings');
+                      setNotice(
+                        new InterfaceError(
+                          models.some(
+                            (model) =>
+                              !model.active &&
+                              (model.model_id === settings.openai_model ||
+                                model.model_id === defaultModel),
+                          )
+                            ? 'workspace.modelPreferencesFallback'
+                            : 'workspace.modelPreferencesSaved',
+                        ),
+                      );
+                    })
+                  }
+                />
+              </LazyViewBoundary>
+            )}
+            {modal === 'project' && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!leaveLayout()) return;
+                  void act(async () => {
+                    await saveBeforeNavigation();
+                    const p = await api('/projects', 'POST', {name, instructions: ''});
+                    await openProject(p.id, true);
+                    setModal(null);
+                  });
+                }}
+              >
+                <p className="muted">{t('workspace.projectIntro')}</p>
+                <label>
+                  {t('workspace.characterName')}
+                  <input
+                    autoFocus
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder={t('workspace.characterNamePlaceholder')}
+                  />
+                </label>
+                <button className="primary" disabled={busy}>
+                  {t('workspace.createCharacter')}
+                </button>
+              </form>
+            )}
+            {modal === 'card' && card && (
+              <CardEditor
+                card={card}
+                setCard={setCard}
+                project={project}
+                params={params}
+                setParams={setParams}
+                preset={preset}
+                changeStartingPreset={changeStartingPreset}
+                presets={presets}
+                customPresets={customPresets}
+                models={models}
+                openaiProvider={openaiProvider}
+                providers={providers}
+                workflows={workflows}
+                settings={settings}
+                defaultModel={defaultModel}
+                studioExportOptions={studioExportOptions}
+                openaiParameterDefaults={openaiParameterDefaults}
+                openCardExportOptions={openCardExportOptions}
+                busy={busy}
+                onSave={() =>
+                  void act(async () => {
+                    const {id, created, edit_version, ...data} = card;
+                    try {
+                      data.parameters = JSON.parse(params);
+                    } catch {
+                      throw new InterfaceError('errors.invalidParameters');
+                    }
+                    await api(
+                      id ? '/cards/' + id : '/projects/' + project!.id + '/cards',
+                      id ? 'PUT' : 'POST',
+                      id ? {...data, ...(edit_version ? {base_version: edit_version} : {})} : data,
+                    );
+                    await refresh();
+                    setModal(null);
+                  })
+                }
+                onDelete={() =>
+                  void act(async () => {
+                    await api('/cards/' + card.id, 'DELETE');
+                    await refresh();
+                    setModal(null);
+                  })
+                }
+                onCancel={() => setModal(null)}
+              />
+            )}
+            {modal === 'settings' && (
+              <LazyViewBoundary onDismiss={() => setModal(null)}>
+                <StudioSettingsForm
+                  settingsDraft={settingsDraft}
+                  setSettingsDraft={setSettingsDraft}
+                  setError={setError}
+                  defaultModel={defaultModel}
+                  catalogModels={catalogModels}
+                  providers={providers}
+                  workflows={workflows}
+                  busy={busy}
+                  onSave={() =>
+                    void act(async () => {
+                      const saved: StudioSettings = await api('/settings', 'PUT', settingsDraft);
+                      setSettings(saved);
+                      setModal(null);
+                      setNotice(new InterfaceError('workspace.studioSettingsSaved'));
+                    })
+                  }
+                  onOpen={setModal}
+                  onValidateWorkflow={(id) =>
+                    void act(async () => {
+                      const r = await api('/workflows/' + id + '/validate', 'POST');
+                      setNotice(
+                        r.issues.length
+                          ? r.issues
+                          : new InterfaceError('workspace.workflowAvailable'),
+                      );
+                      setModal(null);
+                    })
+                  }
+                />
+              </LazyViewBoundary>
+            )}
+            {modal === 'workflow' && (
+              <WorkflowEditor
+                busy={busy}
+                onSave={(body) =>
+                  void act(async () => {
+                    await api('/workflows', 'POST', body);
+                    setWorkflows(await api('/workflows'));
+                    setModal('settings');
+                  })
+                }
+              />
+            )}
+          </section>
+        </div>
+      )}
+      {developerMode && developerToolsOpen && (
+        <LazyViewBoundary onDismiss={() => setDeveloperToolsOpen(false)}>
+          <DeveloperToolsDialog
+            pending={developerToolsPending}
+            onClose={() => setDeveloperToolsOpen(false)}
+          >
+            <DeveloperSamples
+              api={api}
+              onPendingChange={setDeveloperToolsPending}
+              onBeforeRemove={async (ids) => {
+                const activeId = getActiveProject();
+                if (activeId && ids.includes(activeId)) {
+                  if (!leaveLayout()) return false;
+                  await saveBeforeNavigation();
+                }
+                return true;
+              }}
+              onChanged={async (removedIds) => {
+                markCharactersChanged();
+                forgetOpened(removedIds);
+                const activeId = getActiveProject();
+                if (activeId && removedIds.includes(activeId)) goHome(true);
+                await refresh(getActiveProject() || undefined);
+              }}
+            />
+          </DeveloperToolsDialog>
+        </LazyViewBoundary>
+      )}
+      {selectedExportEditor && (
+        <CardExportOptionsDialog
+          title={t('workspace.selectedExportOptionsForCards', {
+            count: selectedExportEditor.ids.length,
+            number: formatNumber(selectedExportEditor.ids.length),
+          })}
+          titleIsComplete
+          options={selectedExportEditor.options}
+          resetOptions={studioExportOptions}
+          onRestoreFocus={selectedExportEditor.restoreFocus}
+          onSave={async (options) => {
+            await applySelectedExportOptions(
+              options,
+              selectedExportEditor.ids,
+              selectedExportEditor.baseVersions,
+            );
+            setSelectedExportEditor(null);
+          }}
+          onClose={() => setSelectedExportEditor(null)}
+        />
+      )}
+      {cardExportEditor && (
+        <CardExportOptionsDialog
+          title={cardExportEditor.title}
+          options={cardExportEditor.options}
+          resetOptions={studioExportOptions}
+          onSave={saveCardExportOptions}
+          onClose={() => setCardExportEditor(null)}
+        />
+      )}
+      {finishing && project && (
+        <TokenEditor
+          asset={finishing}
+          frames={project.assets.filter((a) => a.role === 'frame')}
+          close={() => setFinishing(null)}
+          save={(body) =>
+            void act(async () => {
+              await api('/assets/' + finishing.id + '/finish', 'POST', body);
+              await refresh();
+              setFinishing(null);
+              setNotice(new InterfaceError('workspace.tokenSaved'));
+            })
+          }
+          uploadFrame={(f) => void act(() => upload('frame', f))}
+        />
+      )}
+    </div>
+  );
+}

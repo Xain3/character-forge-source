@@ -62,7 +62,7 @@ it('keeps gallery tag management in the toolbar before and during image selectio
   fireEvent.keyDown(imagesTab, {key: 'Escape'});
   expect(document.activeElement).toBe(boardTrigger);
   fireEvent.click(screen.getByRole('button', {name: /Asset gallery/}));
-  const trigger = screen.getByRole('button', {name: 'Manage tags'});
+  const trigger = await screen.findByRole('button', {name: 'Manage tags'});
   expect(trigger.textContent).toBe('Tags');
   trigger.focus();
   fireEvent.click(trigger);
