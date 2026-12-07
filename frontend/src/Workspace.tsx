@@ -218,14 +218,13 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     saveInstructions,
     saveBeforeNavigation,
     initializeLibrary,
-    navigation,
-    activeProject,
-    projectListRequest,
-    openedTimestamps,
-    instructionDraft,
-    instructionRevision,
-    instructionSave,
-    characterRevision,
+    getActiveProject,
+    invalidateNavigation,
+    invalidateProjectList,
+    markCharactersChanged,
+    forgetOpened,
+    hasPendingInstructions,
+    updateInstructionDraft,
   } = useProjectLifecycle({
     project,
     setProject,
@@ -322,7 +321,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   }, []);
   useEffect(() => {
     const check = () => {
-      void refresh(activeProject.current || undefined).catch((error) =>
+      void refresh(getActiveProject() || undefined).catch((error) =>
         console.error(diagnosticsI18n.t('projectRefreshFailed'), error),
       );
     };
@@ -343,10 +342,10 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     if (!project) return;
     const es = new EventSource('/api/events/' + project.id);
     es.onopen = () => {
-      if (activeProject.current === project.id) void refreshDeveloperMode();
+      if (getActiveProject() === project.id) void refreshDeveloperMode();
     };
     es.onmessage = () => {
-      if (activeProject.current === project.id)
+      if (getActiveProject() === project.id)
         void refresh(project.id).catch((error) =>
           console.error(diagnosticsI18n.t('projectRefreshFailed'), error),
         );
@@ -669,7 +668,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     try {
       await api(path, 'POST', body);
       await refresh(project.id);
-      if (activeProject.current === project.id) setNotice(new InterfaceError(message));
+      if (getActiveProject() === project.id) setNotice(new InterfaceError(message));
     } finally {
       setBusy(false);
     }
@@ -740,7 +739,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     const leaves =
       action === 'duplicate' ||
       action === 'createFrom' ||
-      (action === 'delete' && activeProject.current === character.id);
+      (action === 'delete' && getActiveProject() === character.id);
     if (leaves && !leaveLayout()) return;
     await saveBeforeNavigation();
     if (action === 'rename') {
@@ -749,7 +748,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
         'PATCH',
         {name: newName},
       );
-      characterRevision.current++;
+      markCharactersChanged();
       setProjects((items) =>
         items.map((item) =>
           item.id === character.id
@@ -766,10 +765,10 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       );
     } else if (action === 'delete') {
       await api('/projects/' + character.id, 'DELETE');
-      characterRevision.current++;
+      markCharactersChanged();
       clearRemembered(character.id);
-      if (activeProject.current === character.id) goHome(true);
-      await refresh(activeProject.current || undefined);
+      if (getActiveProject() === character.id) goHome(true);
+      await refresh(getActiveProject() || undefined);
     } else {
       const copy: ProjectSummary = await api('/projects/' + character.id + '/duplicate', 'POST', {
         name: newName,
@@ -803,7 +802,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           onClick={(e) => {
             if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && e.button === 0) {
               e.preventDefault();
-              if (!instructionDraft.current && !instructionSave.current) goHome();
+              if (!hasPendingInstructions()) goHome();
               else
                 void act(async () => {
                   await saveBeforeNavigation();
@@ -939,7 +938,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
             onRestore={async (id) => {
               await api('/projects/' + id + '/restore', 'POST');
               clearRemembered(id);
-              await refresh(activeProject.current || undefined);
+              await refresh(getActiveProject() || undefined);
             }}
           />
           {project && (
@@ -1028,8 +1027,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     aria-label={t('workspace.characterInstructions')}
                     value={project.instructions}
                     onChange={(e) => {
-                      instructionDraft.current = {id: project.id, value: e.target.value};
-                      instructionRevision.current++;
+                      updateInstructionDraft(project.id, e.target.value);
                       setProject({...project, instructions: e.target.value});
                     }}
                     onBlur={() => saveInstructions(project)}
@@ -1146,7 +1144,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   <button
                     className="home-library-link"
                     onClick={() => {
-                      navigation.current++;
+                      invalidateNavigation();
                       setShowCharacterLibrary(true);
                     }}
                   >
@@ -1507,7 +1505,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                               await api('/projects/' + project.id + '/cards/batch-delete', 'POST', {
                                 card_ids: selected,
                               });
-                              if (activeProject.current === project.id) setSelected([]);
+                              if (getActiveProject() === project.id) setSelected([]);
                               await refresh(project.id);
                               setNotice(new InterfaceError('workspace.selectedDeleted'));
                             } finally {
@@ -1890,12 +1888,12 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     try {
                       await api('/assets/' + encodeURIComponent(id), 'DELETE');
                     } catch (error) {
-                      if (activeProject.current === project.id) await reloadFolders();
+                      if (getActiveProject() === project.id) await reloadFolders();
                       throw error;
                     }
-                    if (activeProject.current === project.id) {
+                    if (getActiveProject() === project.id) {
                       // Discard older refreshes and hide the deleted asset even if refresh fails.
-                      projectListRequest.current++;
+                      invalidateProjectList();
                       setProject((current) =>
                         current?.id === project.id
                           ? {
@@ -2319,17 +2317,19 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
             api={api}
             onPendingChange={setDeveloperToolsPending}
             onBeforeRemove={async (ids) => {
-              if (activeProject.current && ids.includes(activeProject.current)) {
+              const activeId = getActiveProject();
+              if (activeId && ids.includes(activeId)) {
                 if (!leaveLayout()) return false;
                 await saveBeforeNavigation();
               }
               return true;
             }}
             onChanged={async (removedIds) => {
-              characterRevision.current++;
-              for (const id of removedIds) delete openedTimestamps.current[id];
-              if (activeProject.current && removedIds.includes(activeProject.current)) goHome(true);
-              await refresh(activeProject.current || undefined);
+              markCharactersChanged();
+              forgetOpened(removedIds);
+              const activeId = getActiveProject();
+              if (activeId && removedIds.includes(activeId)) goHome(true);
+              await refresh(getActiveProject() || undefined);
             }}
           />
         </DeveloperToolsDialog>

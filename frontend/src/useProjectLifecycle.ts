@@ -276,6 +276,24 @@ export function useProjectLifecycle({
       }
     }
   }
+  const getActiveProject = () => activeProject.current;
+  const invalidateNavigation = () => {
+    navigation.current++;
+  };
+  const invalidateProjectList = () => {
+    projectListRequest.current++;
+  };
+  const markCharactersChanged = () => {
+    characterRevision.current++;
+  };
+  const forgetOpened = (ids: string[]) => {
+    for (const id of ids) delete openedTimestamps.current[id];
+  };
+  const hasPendingInstructions = () => !!instructionDraft.current || !!instructionSave.current;
+  const updateInstructionDraft = (id: string, value: string) => {
+    instructionDraft.current = {id, value};
+    instructionRevision.current++;
+  };
   return {
     clearRemembered,
     goHome,
@@ -284,13 +302,12 @@ export function useProjectLifecycle({
     saveInstructions,
     saveBeforeNavigation,
     initializeLibrary,
-    navigation,
-    activeProject,
-    projectListRequest,
-    openedTimestamps,
-    instructionDraft,
-    instructionRevision,
-    instructionSave,
-    characterRevision,
+    getActiveProject,
+    invalidateNavigation,
+    invalidateProjectList,
+    markCharactersChanged,
+    forgetOpened,
+    hasPendingInstructions,
+    updateInstructionDraft,
   };
 }
