@@ -1971,7 +1971,7 @@ def list_image_tags():
 def create_image_tag(body: ImageTagNameIn):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        if any(tag.body['name'] == body.name for tag in records(s, 'image_tag')): raise HTTPException(409, 'Tag already exists.')
+        if any(tag.body['name'].casefold() == body.name.casefold() for tag in records(s, 'image_tag')): raise HTTPException(409, 'Tag already exists.')
         tag = Record(kind='image_tag', body={'name': body.name}); s.add(tag); s.flush()
         return {**serialize(tag), 'count': 0}
 
@@ -1980,7 +1980,7 @@ def rename_image_tag(id: str, body: ImageTagRenameIn):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         tag = get(s, id, 'image_tag')
-        target = next((other for other in records(s, 'image_tag') if other.id != id and other.body['name'] == body.name), None)
+        target = next((other for other in records(s, 'image_tag') if other.id != id and other.body['name'].casefold() == body.name.casefold()), None)
         if target and not body.merge: raise HTTPException(409, 'Tag already exists; confirm merge.')
         if target:
             for asset in image_tag_assets(s):
@@ -2010,10 +2010,17 @@ def batch_image_tags(body: ImageTagBatchIn):
         assets = [s.get(Record, asset_id) for asset_id in dict.fromkeys(body.asset_ids)]
         if any(not asset or asset.kind != 'asset' for asset in assets): raise HTTPException(404, 'asset not found')
         if any(asset.body.get('role') not in IMAGE_TAG_ROLES for asset in assets): raise ValueError('Choose images from a gallery.')
+        changed_projects = set()
         for asset in assets:
             ids = asset.body.get('image_tag_ids', [])
             updated = list(dict.fromkeys([*ids, body.tag_id])) if body.action == 'add' else [item for item in ids if item != body.tag_id]
-            if updated != ids: asset.body = {**asset.body, 'image_tag_ids': updated}
+            if updated != ids:
+                asset.body = {**asset.body, 'image_tag_ids': updated}
+                changed_projects.add(asset.project_id)
+        for project_id in changed_projects:
+            project = s.get(Record, project_id)
+            if project and project.kind == 'project':
+                project.body = {**project.body, 'last_edited_at': datetime.now(timezone.utc).isoformat()}
     return {'ok': True}
 
 @app.get('/api/image-tags/assets/{id}/file')
