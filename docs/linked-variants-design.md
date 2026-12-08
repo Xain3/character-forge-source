@@ -193,6 +193,18 @@ is remapped during preservation or detachment. Hidden card overrides are saved
 in the archive during detachment. Linked creation and core workspace controls
 are available.
 
+Replacing an active reference is a single reviewed operation, including when
+the reference is inherited. The preview captures chain versions and identifies
+each direct branch. A branch can retain its current reference or inherit the
+replacement; retaining it copies visible bytes locally and masks the new item,
+while a branch that already hides the reference stays hidden. A branch cannot
+inherit the replacement if doing so would exceed its effective reference limits;
+the preview identifies the affected descendants. The write transaction rechecks
+versions, choices and all reference limits, preserves historical frame links,
+then writes the replacement and changes masks atomically. Failed copies, invalid
+images, stale reviews or invalid descendant states leave the original intact and
+remove any newly created files. Existing generation snapshots remain unchanged.
+
 ## Linked HTTP API
 
 `POST /api/projects/{id}/linked-variants` creates a linked child. The normal

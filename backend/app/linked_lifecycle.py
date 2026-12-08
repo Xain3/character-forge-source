@@ -217,7 +217,8 @@ def detach(project_id, expected_version, *, session_factory, data_dir):
         raise
 
 
-def preserve_and_remove_reference(asset_id, expected_versions, *, choices=None, session_factory, data_dir):
+def preserve_and_remove_reference(asset_id, expected_versions, *, choices=None, session_factory, data_dir,
+                                  target_project_id=None, replacement_image=None, replacement_name=None):
     """Archive an active reference, preserving it in each direct linked child.
 
     Callers supply versions for the source and every descendant seen in a
@@ -233,25 +234,41 @@ def preserve_and_remove_reference(asset_id, expected_versions, *, choices=None, 
             asset = s.get(Record, asset_id, populate_existing=True)
             if asset is None or asset.kind != 'asset' or asset.body.get('role') not in REFERENCE_ROLES:
                 raise LinkedConflict('The active reference is no longer available.')
-            source_id = asset.project_id
+            replacing = replacement_image is not None
+            source_id = target_project_id if target_project_id is not None else asset.project_id
             _project(s, source_id)
             child_ids = descendants(s, source_id)
             owners = [source_id, *child_ids]
             if not isinstance(expected_versions, dict) or set(expected_versions) != set(owners):
                 raise LinkedConflict('Linked dependencies changed. Review them again.')
             views = {owner: read(s, owner) for owner in owners}
+            if asset_id not in views[source_id].resolved.references:
+                raise LinkedConflict('The active reference is no longer available in this character.')
             if any(views[owner].version != expected_versions[owner] for owner in owners):
                 raise LinkedConflict('Linked dependencies changed. Review them again.')
             projects = {owner: _project(s, owner) for owner in child_ids}
             direct = [owner for owner in child_ids if _state(projects[owner])['parent_id'] == source_id]
             if choices is not None and (set(choices) != set(direct) or any(value not in ('preserve', 'remove') for value in choices.values())):
                 raise LinkedConflict('Linked dependencies changed. Review them again.')
+            if replacing and choices is None:
+                raise LinkedConflict('Choose what happens in each linked branch.')
             branches = {child: [child, *descendants(s, child)] for child in direct}
             preserved = []
             asset_dir = Path(data_dir) / 'assets'
             path = asset.body.get('path')
             if not isinstance(path, str) or not path or (asset_dir / path).resolve().parent != asset_dir.resolve():
                 raise LinkedConflict('Invalid reference path.')
+            replacement_id = None
+            if replacing:
+                replacement_id = uuid4().hex
+                # Project-copy files are recovered by the existing orphan cleanup
+                # if the process exits between writing the image and commit.
+                destination = asset_dir / ('project-copy-' + replacement_id + '.png')
+                copied.append(destination)
+                replacement_image.save(destination)
+                s.add(Record(id=replacement_id, kind='asset', project_id=source_id,
+                             body={'role': asset.body['role'], 'path': destination.name,
+                                   'name': replacement_name or asset.body['role']}))
             for child in direct:
                 hidden = asset_id not in views[child].resolved.references
                 remove = choices is not None and choices[child] == 'remove'
@@ -264,6 +281,11 @@ def preserve_and_remove_reference(asset_id, expected_versions, *, choices=None, 
                         state['references']['hidden'] = [key for key in state['references']['hidden'] if key != asset_id]
                         state['references']['overrides'].pop(asset_id, None)
                         project.body = {**project.body, 'variant': state}
+                    if replacing and not remove:
+                        child_project = projects[child]
+                        state = deepcopy(_state(child_project))
+                        state['references']['hidden'].append(replacement_id)
+                        child_project.body = {**child_project.body, 'variant': state}
                     if not used:
                         continue
                 new_id = uuid4().hex
@@ -286,18 +308,28 @@ def preserve_and_remove_reference(asset_id, expected_versions, *, choices=None, 
                     if not hidden and not remove:
                         state = deepcopy(_state(project))
                         _remap_layer(state['references'], {asset_id: new_id})
+                        if replacing and owner == child:
+                            state['references']['hidden'].append(replacement_id)
                         project.body = {**project.body, 'variant': state}
                     for row in records(s, 'asset', owner):
                         finish = row.body.get('finish')
                         if isinstance(finish, dict) and finish.get('frame_id') == asset_id:
                             row.body = {**row.body, 'finish': {**finish, 'frame_id': new_id}}
-            asset.body = {**asset.body, 'role': 'archived'}
+            if asset.project_id == source_id:
+                asset.body = {**asset.body, 'role': 'archived'}
+            else:
+                project = _project(s, source_id)
+                state = deepcopy(_state(project))
+                state['references']['hidden'].append(asset_id)
+                project.body = {**project.body, 'variant': state}
             s.flush()
             for owner in owners:
                 read(s, owner)
             for owner in [source_id, *direct]:
                 mark_project_edited(s, owner)
-            return {'id': asset_id, 'preserved_children': preserved}
+            result = {'id': asset_id, 'preserved_children': preserved}
+            if replacing: result['replacement_id'] = replacement_id
+            return result
     except Exception:
         for path in copied:
             path.unlink(missing_ok=True)

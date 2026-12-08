@@ -18,6 +18,7 @@ import {
   Info,
   PanelLeftClose,
   PanelLeftOpen,
+  RefreshCw,
   Wrench,
 } from './icons';
 
@@ -250,6 +251,8 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     asset: Asset;
     preview: ReferencePreview;
     projectId: string;
+    replacementFile?: File;
+    scopedRemoval?: boolean;
   } | null>(null);
   const [cardReview, setCardReview] = useState<{
     card: Card;
@@ -687,25 +690,26 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     if (!project) return;
     await saveBeforeNavigation();
     const linked = project.variant?.mode === 'linked';
-    if (asset.linked?.inherited && linked) {
+    const hasChildren =
+      !!project.linked_children ||
+      projects.some(
+        (item) =>
+          (item.id === project.id && !!item.linked_children) ||
+          (item.variant?.mode === 'linked' && item.variant.parent_id === project.id),
+      );
+    if (hasChildren) {
+      const preview: ReferencePreview = await api(
+        '/projects/' + project.id + '/references/' + asset.id + '/preservation',
+      );
+      setReferenceReview({asset, preview, projectId: project.id, scopedRemoval: true});
+      return;
+    } else if (asset.linked?.inherited && linked) {
       const current: {version: string} = await api('/projects/' + project.id + '/linked-state');
       await api('/projects/' + project.id + '/linked-items/references/visibility', 'POST', {
         expected_version: current.version,
         origin_id: asset.linked.origin_id,
         hidden: true,
       });
-    } else if (
-      projects.some(
-        (item) =>
-          (item.id === project.id && !!item.linked_children) ||
-          (item.variant?.mode === 'linked' && item.variant.parent_id === project.id),
-      )
-    ) {
-      const preview: ReferencePreview = await api(
-        '/assets/' + asset.id + '/reference/preservation',
-      );
-      setReferenceReview({asset, preview, projectId: project.id});
-      return;
     } else if (linked) {
       const current: {version: string} = await api('/projects/' + project.id + '/linked-state');
       await api('/projects/' + project.id + '/linked-references/' + asset.id + '/remove', 'POST', {
@@ -715,6 +719,14 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       await api('/assets/' + asset.id + '/reference', 'DELETE');
     }
     await refresh(project.id);
+  }
+  async function replaceReference(asset: Asset, replacementFile: File) {
+    if (!project) return;
+    await saveBeforeNavigation();
+    const preview: ReferencePreview = await api(
+      '/projects/' + project.id + '/references/' + asset.id + '/replacement',
+    );
+    setReferenceReview({asset, preview, projectId: project.id, replacementFile});
   }
   async function run(ids: string[], pipeline = false, missingOnly = false) {
     if (!project) return;
@@ -1155,6 +1167,23 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                               {t('workspace.variant.referenceInherited')}
                             </span>
                           )}
+                          <label
+                            className="ref-replace"
+                            title={t('workspace.replaceAsset', {name: a.name})}
+                          >
+                            <RefreshCw size={13} aria-hidden="true" />
+                            <input
+                              type="file"
+                              accept="image/*"
+                              disabled={busy}
+                              aria-label={t('workspace.replaceAsset', {name: a.name})}
+                              onChange={(e) => {
+                                const next = e.target.files?.[0];
+                                if (next) void act(() => replaceReference(a, next));
+                                e.target.value = '';
+                              }}
+                            />
+                          </label>
                           <button
                             aria-label={t('workspace.removeAsset', {name: a.name})}
                             onClick={() => void act(() => removeReference(a))}
@@ -2292,14 +2321,43 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       {referenceReview && (
         <ReferencePreservationDialog
           name={referenceReview.asset.name}
+          replacementName={referenceReview.replacementFile?.name}
           preview={referenceReview.preview}
           onClose={() => setReferenceReview(null)}
           onConfirm={async (choices) => {
-            await api(
-              '/assets/' + referenceReview.asset.id + '/reference/preserve-and-remove',
-              'POST',
-              {expected_versions: referenceReview.preview.versions, confirmed: true, choices},
-            );
+            if (referenceReview.replacementFile) {
+              const body = new FormData();
+              body.append('file', referenceReview.replacementFile);
+              body.append(
+                'review',
+                JSON.stringify({
+                  expected_versions: referenceReview.preview.versions,
+                  confirmed: true,
+                  choices,
+                }),
+              );
+              await api(
+                '/projects/' +
+                  referenceReview.projectId +
+                  '/references/' +
+                  referenceReview.asset.id +
+                  '/replace',
+                'POST',
+                body,
+              );
+            } else {
+              await api(
+                referenceReview.scopedRemoval
+                  ? '/projects/' +
+                      referenceReview.projectId +
+                      '/references/' +
+                      referenceReview.asset.id +
+                      '/preserve-and-remove'
+                  : '/assets/' + referenceReview.asset.id + '/reference/preserve-and-remove',
+                'POST',
+                {expected_versions: referenceReview.preview.versions, confirmed: true, choices},
+              );
+            }
             await refresh(referenceReview.projectId);
             setReferenceReview(null);
           }}

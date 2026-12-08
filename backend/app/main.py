@@ -1004,6 +1004,72 @@ def reference_preservation_preview(id: str):
         except linked_persistence.LinkedConflict as exc:
             raise HTTPException(409, str(exc)) from exc
 
+@app.get('/api/projects/{id}/references/{asset_id}/preservation')
+@app.get('/api/projects/{id}/references/{asset_id}/replacement')
+def reference_replacement_preview(id: str, asset_id: str):
+    with Session() as s:
+        s.connection().exec_driver_sql('BEGIN')
+        get(s, id, 'project')
+        asset = get(s, asset_id, 'asset')
+        if asset.body.get('role') not in linked_persistence.REFERENCE_ROLES:
+            raise HTTPException(409, 'The active reference is no longer available.')
+        try:
+            owners = [id, *linked_persistence.descendants(s, id)]
+            views = {owner: linked_persistence.read(s, owner) for owner in owners}
+            if asset_id not in views[id].resolved.references:
+                raise linked_persistence.LinkedConflict('The active reference is no longer available in this character.')
+            direct = [owner for owner in owners[1:]
+                      if linked_persistence._state(get(s, owner, 'project'))['parent_id'] == id]
+            role = asset.body['role']
+            limit = {'source': 1, 'style': 1, 'character': 3}.get(role)
+            branches = []
+            for child in direct:
+                blockers = []
+                for owner in [child, *linked_persistence.descendants(s, child)]:
+                    others = sum(ref.get('role') == role for key, ref in views[owner].resolved.references.items() if key != asset_id)
+                    if limit is not None and others >= limit:
+                        blockers.append({'id': owner, 'name': get(s, owner, 'project').body['name']})
+                branches.append({'id': child, 'name': get(s, child, 'project').body['name'],
+                                 'visible': asset_id in views[child].resolved.references, 'replacement_blockers': blockers})
+            return {'dependents': linked_dependents(s, id, asset_id, 'reference'),
+                    'versions': {owner: view.version for owner, view in views.items()}, 'branches': branches}
+        except linked_persistence.LinkedConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+@app.post('/api/projects/{id}/references/{asset_id}/preserve-and-remove')
+def remove_project_reference(id: str, asset_id: str, body: PreserveReferenceChoiceIn):
+    if not body.confirmed or body.choices is None:
+        raise HTTPException(400, 'Confirm the reference removal and branch choices first.')
+    try:
+        return linked_lifecycle.preserve_and_remove_reference(
+            asset_id, body.expected_versions, choices=body.choices, session_factory=Session,
+            data_dir=DATA, target_project_id=id,
+        )
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+@app.post('/api/projects/{id}/references/{asset_id}/replace', status_code=201)
+async def replace_reference(id: str, asset_id: str, file: UploadFile = File(...), review: str = Form(...)):
+    try:
+        body = PreserveReferenceChoiceIn.model_validate_json(review)
+    except ValidationError as exc:
+        raise HTTPException(422, 'Invalid replacement review.') from exc
+    if not body.confirmed or body.choices is None:
+        raise HTTPException(400, 'Confirm the reference replacement and branch choices first.')
+    data = await file.read(20 * 1024 * 1024 + 1)
+    if len(data) > 20 * 1024 * 1024: raise ValueError('Image exceeds 20 MB')
+    try:
+        image = Image.open(io.BytesIO(data)); image.load(); image = ImageOps.exif_transpose(image).convert('RGBA')
+    except Exception: raise ValueError('Upload a valid image.')
+    if max(image.size) > 8192: raise ValueError('Image dimensions exceed 8192 pixels')
+    try:
+        return linked_lifecycle.preserve_and_remove_reference(
+            asset_id, body.expected_versions, choices=body.choices, session_factory=Session, data_dir=DATA,
+            target_project_id=id, replacement_image=image, replacement_name=file.filename,
+        )
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+
 @app.post('/api/assets/{id}/reference/preserve-and-remove')
 def preserve_and_remove_reference(id: str, body: PreserveReferenceChoiceIn):
     if not body.confirmed:

@@ -1,10 +1,15 @@
 import {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {useTranslation} from 'react-i18next';
-import {interfaceError} from './i18n';
+import {formatList, interfaceError} from './i18n';
 
 export type ReferencePreview = {
-  branches: {id: string; name: string; visible: boolean}[];
+  branches: {
+    id: string;
+    name: string;
+    visible: boolean;
+    replacement_blockers?: {id: string; name: string}[];
+  }[];
   dependents: {id: string; name: string}[];
   versions: Record<string, string>;
 };
@@ -14,11 +19,13 @@ export function ReferencePreservationDialog({
   preview,
   onConfirm,
   onClose,
+  replacementName,
 }: {
   name: string;
   preview: ReferencePreview;
   onConfirm: (choices: Record<string, 'preserve' | 'remove'>) => Promise<void>;
   onClose: () => void;
+  replacementName?: string;
 }) {
   const {t} = useTranslation();
   const [choices, setChoices] = useState<Record<string, 'preserve' | 'remove'>>(
@@ -29,7 +36,9 @@ export function ReferencePreservationDialog({
   const dialog = useRef<HTMLElement>(null);
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    dialog.current?.querySelector<HTMLInputElement>('input')?.focus();
+    dialog.current
+      ?.querySelector<HTMLElement>('input:not(:disabled),button:not(:disabled)')
+      ?.focus();
     return () => previous?.focus();
   }, []);
   return createPortal(
@@ -44,7 +53,9 @@ export function ReferencePreservationDialog({
           if (event.key === 'Escape' && !pending) onClose();
           if (event.key === 'Tab') {
             const controls = Array.from(
-              dialog.current?.querySelectorAll<HTMLElement>('input,button:not(:disabled)') || [],
+              dialog.current?.querySelectorAll<HTMLElement>(
+                'input:not(:disabled),button:not(:disabled)',
+              ) || [],
             );
             const first = controls[0],
               last = controls.at(-1);
@@ -58,12 +69,25 @@ export function ReferencePreservationDialog({
           }
         }}
       >
-        <h2 id="reference-preservation-title">{t('workspace.variant.referenceChoiceTitle')}</h2>
-        <p>{t('workspace.variant.referenceChoiceHelp', {name})}</p>
+        <h2 id="reference-preservation-title">
+          {t(
+            replacementName
+              ? 'workspace.variant.referenceReplaceTitle'
+              : 'workspace.variant.referenceChoiceTitle',
+          )}
+        </h2>
+        <p>
+          {t(
+            replacementName
+              ? 'workspace.variant.referenceReplaceHelp'
+              : 'workspace.variant.referenceChoiceHelp',
+            {name, replacement: replacementName},
+          )}
+        </p>
         {preview.dependents.length > 0 && (
           <p>
             {t('workspace.variant.referenceAffected', {
-              names: preview.dependents.map((item) => item.name).join(', '),
+              names: formatList(preview.dependents.map((item) => item.name)),
             })}
           </p>
         )}
@@ -76,20 +100,40 @@ export function ReferencePreservationDialog({
               <input
                 type="radio"
                 name={'reference-' + branch.id}
+                disabled={pending}
                 checked={choices[branch.id] === 'preserve'}
                 onChange={() => setChoices({...choices, [branch.id]: 'preserve'})}
               />
-              {t('workspace.variant.preserveBranch')}
+              {t(
+                replacementName
+                  ? 'workspace.variant.keepOldReference'
+                  : 'workspace.variant.preserveBranch',
+              )}
             </label>
             <label className="inline">
               <input
                 type="radio"
                 name={'reference-' + branch.id}
+                disabled={
+                  pending ||
+                  (replacementName !== undefined && !!branch.replacement_blockers?.length)
+                }
                 checked={choices[branch.id] === 'remove'}
                 onChange={() => setChoices({...choices, [branch.id]: 'remove'})}
               />
-              {t('workspace.variant.removeBranch')}
+              {t(
+                replacementName
+                  ? 'workspace.variant.useReplacement'
+                  : 'workspace.variant.removeBranch',
+              )}
             </label>
+            {replacementName !== undefined && !!branch.replacement_blockers?.length && (
+              <p>
+                {t('workspace.variant.replacementBlocked', {
+                  names: formatList(branch.replacement_blockers.map((item) => item.name)),
+                })}
+              </p>
+            )}
           </fieldset>
         ))}
         <div className="form-actions">
@@ -108,7 +152,11 @@ export function ReferencePreservationDialog({
                 .finally(() => setPending(false));
             }}
           >
-            {t('workspace.variant.confirmReferenceRemoval')}
+            {t(
+              replacementName
+                ? 'workspace.variant.confirmReferenceReplacement'
+                : 'workspace.variant.confirmReferenceRemoval',
+            )}
           </button>
         </div>
       </section>
