@@ -88,7 +88,10 @@ import {GenerationHistory} from './features/generation/GenerationHistory';
 import {GenerationBoard} from './features/generation/GenerationBoard';
 import {CardEditor} from './features/cards/CardEditor';
 import {LinkedDependents, LinkedVariantControls} from './features/cards/LinkedVariantControls';
-import {ReferencePreservationDialog, type ReferencePreview} from './features/cards/ReferencePreservationDialog';
+import {
+  ReferencePreservationDialog,
+  type ReferencePreview,
+} from './features/cards/ReferencePreservationDialog';
 import {removeSourceCard, type CardPreservationPreview} from './features/cards/sourceCardRemoval';
 import {CardPreservationDialog} from './features/cards/CardPreservationDialog';
 

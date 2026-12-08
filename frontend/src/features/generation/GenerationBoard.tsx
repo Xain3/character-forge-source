@@ -8,7 +8,7 @@ import {ProjectExportDialog} from '../projects/ProjectExport';
 import {SelectedCardActions} from '../cards/SelectedCardActions';
 import {CardOptions} from '../cards/CardOptions';
 import {SavedIndicators} from '../cards/SavedCardEditor';
-import {cardContent} from '../cards/savedCards';:frontend/src/features/generation/GenerationBoard.tsx
+import {cardContent} from '../cards/savedCards';
 import {GenerationControls, PromptPreview, VersionHistory} from './GenerationControls';
 import {PresetUpdate} from '../cards/PresetUpdate';
 import {ArchivedCards} from '../cards/ArchivedCards';
@@ -19,7 +19,7 @@ import type {ImageExportOptions} from '../assets/imageExport';
 import type {PrimitivePreset} from '../cards/PrimitivePresets';
 import type {Card, Project} from '../../workspace/workspaceTypes';
 import {LinkedCardControls} from '../cards/LinkedVariantControls';
-import {removeSourceCard, type ReviewCardRemoval} from '../cards/sourceCardRemoval';:frontend/src/features/generation/GenerationBoard.tsx
+import {removeSourceCard, type ReviewCardRemoval} from '../cards/sourceCardRemoval';
 
 type SelectedExport = {projectId: string; ids: string[]; restoreFocus: () => void};
 type ExportEditor = SelectedExport & {
