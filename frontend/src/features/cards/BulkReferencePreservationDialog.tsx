@@ -46,8 +46,13 @@ export function BulkReferencePreservationDialog({
         aria-modal="true"
         aria-labelledby="bulk-reference-title"
         onKeyDown={(event) => {
-          if (event.key === 'Escape' && !pending) onClose();
+          if (event.key === 'Escape') {
+            event.stopPropagation();
+            event.preventDefault();
+            if (!pending) onClose();
+          }
           if (event.key === 'Tab') {
+            event.stopPropagation();
             const controls = Array.from(
               dialog.current?.querySelectorAll<HTMLElement>(
                 'input:not(:disabled),button:not(:disabled)',

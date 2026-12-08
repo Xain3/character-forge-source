@@ -24,6 +24,19 @@ function setup() {
       scope = parts[2],
       folders = stores[scope];
     if (method === 'GET') return structuredClone(folders);
+    if (method === 'POST' && path.endsWith('/assets/batch-delete/preview'))
+      return {
+        references: [
+          {
+            id: 'image',
+            name: 'Image',
+            role: 'source',
+            branches: [{id: 'child', name: 'Child', visible: true, descendants: ['Child']}],
+          },
+        ],
+        versions: {hero: 'root-version', child: 'child-version'},
+        folder_version: 'folder-version',
+      };
     if (method === 'POST' && parts.length === 3) {
       if (folders.some((f) => f.name.toLowerCase() === body.name.toLowerCase()))
         throw new Error('Name already exists');
@@ -128,6 +141,33 @@ describe('folder browser', () => {
     expect(await screen.findByRole('dialog', {name: 'Folders for Alpha'})).toBeInTheDocument();
     fireEvent.keyDown(document, {key: 'Escape'});
     expect(trigger).toHaveFocus();
+  });
+  it('keeps keyboard handling in the linked-reference review over the folder dialog', async () => {
+    const state = setup();
+    render(state.renderBrowser('hero'));
+    await screen.findByRole('option', {name: 'Gallery folder'});
+    fireEvent.change(screen.getByLabelText('Folder view'), {target: {value: 'gallery'}});
+    fireEvent.click(screen.getByRole('button', {name: 'Delete folder'}));
+    const folderDialog = await screen.findByRole('dialog', {name: 'Delete folder: Gallery folder'});
+    fireEvent.click(within(folderDialog).getByLabelText('Delete selected contents as well'));
+    fireEvent.click(within(folderDialog).getByRole('button', {name: 'Delete folder'}));
+
+    const heading = await screen.findByRole('heading', {name: 'Review linked references'});
+    const bulkDialog = heading.closest('[role="dialog"]')!;
+    const radios = within(bulkDialog).getAllByRole('radio');
+    const confirm = within(bulkDialog).getByRole('button', {
+      name: 'Apply choices and delete selected images',
+    });
+    confirm.focus();
+    fireEvent.keyDown(confirm, {key: 'Tab'});
+    expect(radios[0]).toHaveFocus();
+
+    fireEvent.keyDown(radios[0], {key: 'Escape'});
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', {name: 'Review linked references'})).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('dialog', {name: 'Delete folder: Gallery folder'})).toBeInTheDocument();
+    expect(within(folderDialog).getByLabelText('Delete selected contents as well')).toBeChecked();
   });
   it('filters unfiled and folder views, persists multiple memberships and isolates scopes', async () => {
     const state = setup(),
