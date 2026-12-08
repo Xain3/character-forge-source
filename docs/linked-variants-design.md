@@ -1,7 +1,7 @@
 # Linked character variants: persistence and resolution design
 
-Status: implementation contract for the follow-up to #78. Backend API work is
-partially implemented; linked-variant UI integration remains outstanding.
+Status: implementation contract for the follow-up to #78. Core linked-variant
+API and workspace controls are implemented; limitations are listed below.
 
 ## Identity and storage
 
@@ -135,7 +135,8 @@ items. Existing databases need no migration for this additive JSON document.
 
 The HTTP API exposes linked creation, resolved project reads, versioned field
 overrides, local card and reference operations, visibility, detachment, and
-project-scoped generation. The frontend is not yet integrated with these routes.
+project-scoped generation. The workspace uses these routes for linked editing,
+generation, and inheritance controls.
 
 ## Lifecycle and snapshots implemented so far
 
@@ -163,7 +164,7 @@ being attributed to the source. Project-scoped card generation and linked card e
 Legacy unscoped card routes still require linked-aware integration. Existing run snapshots keep their
 reference paths, and gallery deletion checks all saved snapshots before removing
 an image file. Single-card detachment is available through the linked API. The
-frontend and the remaining legacy card operations still require integration.
+remaining legacy card operations still require integration.
 
 ## Source and reference safeguards
 
@@ -181,11 +182,11 @@ Reference preservation can also copy the removed reference into each direct
 linked child, remap descendants and keep the links. A preview supplies versions
 for the source and every descendant; explicit confirmation and matching versions
 are required, and file-copy failure rolls back the operation. Trashed descendants
-must be restored before this operation. Selecting individual descendants and exposing these controls in the UI remain
-unimplemented. Inherited frames can be used by the finishing API and are remapped
+must be restored before this operation. Selecting individual descendants remains
+unimplemented; the workspace offers preservation for all affected descendants. Inherited frames can be used by the finishing API and are remapped
 in image metadata during preservation or detachment. Detachment
 can still require restoring hidden overrides or resolving descendant history
-first. Linked API creation is available; application UI controls remain open.
+first. Linked creation and core workspace controls are available.
 
 ## Linked HTTP API
 
@@ -212,7 +213,7 @@ reference origins and hidden items. Linked edits use the returned version:
 
 Legacy mutations that cannot safely operate on linked cards reject them with a
 conflict. Standard duplication from a linked source, linked card library and
-batch actions, and the frontend controls remain to be integrated. Single-card
+batch actions remain to be integrated. Single-card
 and character detachment still reject descendant history that needs identity
 migration, and preserved-reference selection currently applies to all affected
 direct children.

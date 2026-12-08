@@ -82,6 +82,7 @@ import {TokenEditor} from './TokenEditor';
 import {GenerationHistory} from './GenerationHistory';
 import {GenerationBoard} from './GenerationBoard';
 import {CardEditor} from './CardEditor';
+import {LinkedDependents, LinkedVariantControls} from './LinkedVariantControls';
 
 import {workspaceSearchResults} from './workspaceSearchResults';
 import {useProjectLifecycle} from './useProjectLifecycle';
@@ -245,6 +246,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     title: string;
     options: ImageExportOptions;
     baseVersion?: string;
+    linkedVersion?: string;
   } | null>(null);
   const [selectedExportEditor, setSelectedExportEditor] = useState<{
     projectId: string;
@@ -289,6 +291,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     format: settings.default_export_format || 'original',
   };
   const modeRequest = useRef(0);
+  const linkedCardVersion = useRef<string | undefined>(undefined);
   const characterLibraryRef = useRef<CharacterLibraryHandle>(null);
   const presetDirty = useRef(false),
     presetCatalogRequest = useRef(0);
@@ -535,6 +538,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       cardId: target.id || null,
       title: target.title,
       baseVersion: target.edit_version,
+      linkedVersion: project?.linked_version,
       options: {...studioExportOptions, ...target.export_options},
     });
   }
@@ -544,7 +548,31 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   }
   async function saveCardExportOptions(options: ImageExportOptions) {
     if (!cardExportEditor) return;
-    const {cardId, baseVersion} = cardExportEditor;
+    const {cardId, baseVersion, linkedVersion} = cardExportEditor;
+    if (project?.variant?.mode === 'linked' && cardId) {
+      if (modal === 'card' && card?.id === cardId) {
+        setCard({...card, export_options: options});
+      } else {
+        const target = project.cards.find((item) => item.id === cardId);
+        if (!target) throw new InterfaceError('errors.requestFailed');
+        if (target.linked?.inherited) {
+          await api(
+            '/projects/' + project.id + '/linked-cards/' + cardId + '/fields/export_options',
+            'POST',
+            {expected_version: linkedVersion, action: 'override', value: options},
+          );
+        } else {
+          await api('/projects/' + project.id + '/linked-cards/' + cardId, 'PUT', {
+            ...cardContent(target),
+            export_options: options,
+            expected_version: linkedVersion,
+          });
+        }
+        await refresh(project.id);
+      }
+      setCardExportEditor(null);
+      return;
+    }
     if (cardId) {
       const saved: Card = await api('/cards/' + cardId + '/export-options', 'PUT', {
         ...options,
@@ -626,8 +654,57 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     const body = new FormData();
     body.append('file', f);
     body.append('role', role);
+    if (project.variant?.mode === 'linked') {
+      await saveBeforeNavigation();
+      const state: {version: string} = await api('/projects/' + project.id + '/linked-state');
+      body.append('expected_version', state.version);
+    }
     await api('/projects/' + project.id + '/assets', 'POST', body);
     await refresh();
+  }
+  async function removeReference(asset: Asset) {
+    if (!project) return;
+    await saveBeforeNavigation();
+    const linked = project.variant?.mode === 'linked';
+    if (asset.linked?.inherited && linked) {
+      const current: {version: string} = await api('/projects/' + project.id + '/linked-state');
+      await api('/projects/' + project.id + '/linked-items/references/visibility', 'POST', {
+        expected_version: current.version,
+        origin_id: asset.linked.origin_id,
+        hidden: true,
+      });
+    } else if (
+      projects.some(
+        (item) =>
+          (item.id === project.id && !!item.linked_children) ||
+          (item.variant?.mode === 'linked' && item.variant.parent_id === project.id),
+      )
+    ) {
+      const preview: {dependents: {name: string}[]; versions: Record<string, string>} = await api(
+        '/assets/' + asset.id + '/reference/preservation',
+      );
+      if (
+        !window.confirm(
+          t('workspace.variant.preserveReferenceConfirm', {
+            name: asset.name,
+            names: formatList(preview.dependents.map((item) => item.name)),
+          }),
+        )
+      )
+        return;
+      await api('/assets/' + asset.id + '/reference/preserve-and-remove', 'POST', {
+        expected_versions: preview.versions,
+        confirmed: true,
+      });
+    } else if (linked) {
+      const current: {version: string} = await api('/projects/' + project.id + '/linked-state');
+      await api('/projects/' + project.id + '/linked-references/' + asset.id + '/remove', 'POST', {
+        expected_version: current.version,
+      });
+    } else {
+      await api('/assets/' + asset.id + '/reference', 'DELETE');
+    }
+    await refresh(project.id);
   }
   async function run(ids: string[], pipeline = false, missingOnly = false) {
     if (!project) return;
@@ -642,6 +719,25 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       ),
     );
     await refresh();
+  }
+  function openCardDraft(action: 'edit' | 'duplicate' | 'new', target?: Card) {
+    if (project?.variant?.mode !== 'linked') {
+      if (action === 'edit' && target) editCard(target);
+      else if (action === 'duplicate' && target) duplicateCard(target);
+      else newCard();
+      return;
+    }
+    void act(async () => {
+      await saveBeforeNavigation();
+      const latest: Project = await api('/projects/' + project.id);
+      if (getActiveProject() !== project.id) return;
+      linkedCardVersion.current = latest.linked_version;
+      const current = target && latest.cards.find((item) => item.id === target.id);
+      if (action !== 'new' && !current) throw new InterfaceError('errors.requestFailed');
+      if (action === 'edit' && current) editCard(current);
+      else if (action === 'duplicate' && current) duplicateCard(current);
+      else newCard();
+    });
   }
   async function cardAction(path: string, body: unknown, message: string) {
     if (!project) return;
@@ -716,7 +812,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     action: 'rename' | 'duplicate' | 'createFrom' | 'delete' | 'variant',
     character: ProjectSummary,
     newName: string,
-    variant?: {copy_generated: boolean; copy_finished: boolean},
+    variant?: {mode: 'independent' | 'linked'; copy_generated: boolean; copy_finished: boolean},
   ) {
     const leaves =
       action === 'duplicate' ||
@@ -754,13 +850,17 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       await refresh(getActiveProject() || undefined);
     } else if (action === 'variant') {
       const copy: ProjectSummary = await api(
-        '/projects/' + character.id + '/independent-variants',
+        '/projects/' +
+          character.id +
+          (variant?.mode === 'linked' ? '/linked-variants' : '/independent-variants'),
         'POST',
-        {
-          name: newName,
-          copy_generated: variant?.copy_generated ?? false,
-          copy_finished: variant?.copy_finished ?? false,
-        },
+        variant?.mode === 'linked'
+          ? {name: newName}
+          : {
+              name: newName,
+              copy_generated: variant?.copy_generated ?? false,
+              copy_finished: variant?.copy_finished ?? false,
+            },
       );
       await openProject(copy.id, true);
     } else {
@@ -917,7 +1017,15 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
         </div>
       </header>
       <div className="shell">
-        <aside>
+        <aside
+          className={
+            project &&
+            (project.variant?.mode === 'linked' ||
+              projects.some((item) => item.id === project.id && item.linked_children))
+              ? 'linked-character'
+              : undefined
+          }
+        >
           <div className="side-head">
             <span className="side-head-title">{t('workspace.characterLibrary')}</span>
             <div className="side-head-actions">
@@ -1032,14 +1140,14 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                       {images.map((a) => (
                         <div className="ref-image" key={a.id}>
                           <img src={file(a.id)} alt={a.name} />
+                          {a.linked?.inherited && (
+                            <span className="linked-reference-label">
+                              {t('workspace.variant.referenceInherited')}
+                            </span>
+                          )}
                           <button
                             aria-label={t('workspace.removeAsset', {name: a.name})}
-                            onClick={() =>
-                              void act(async () => {
-                                await api('/assets/' + a.id + '/reference', 'DELETE');
-                                await refresh();
-                              })
-                            }
+                            onClick={() => void act(() => removeReference(a))}
                           >
                             <X size={13} />
                           </button>
@@ -1080,6 +1188,27 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 </label>
                 <p>{t('workspace.sharedInstructionsHelp')}</p>
               </div>
+              <LinkedDependents
+                project={project}
+                projects={projects}
+                busy={busy}
+                onOpen={(id) =>
+                  void act(async () => {
+                    await saveBeforeNavigation();
+                    await openProject(id);
+                  })
+                }
+              />
+              {project.variant?.mode === 'linked' && (
+                <LinkedVariantControls
+                  project={project}
+                  projects={projects}
+                  busy={busy}
+                  act={act}
+                  refresh={refresh}
+                  saveBeforeNavigation={saveBeforeNavigation}
+                />
+              )}
             </>
           )}
           <div className="side-bottom">
@@ -1527,10 +1656,10 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   cardAction={cardAction}
                   presetCatalogReady={presetCatalogReady}
                   customPresets={customPresets}
-                  editCard={editCard}
-                  duplicateCard={duplicateCard}
+                  editCard={(item) => openCardDraft('edit', item)}
+                  duplicateCard={(item) => openCardDraft('duplicate', item)}
                   setSavedEditing={setSavedEditing}
-                  newCard={newCard}
+                  newCard={() => openCardDraft('new')}
                   savedCardSettings={savedCardSettings}
                   statusLabel={statusLabel}
                 />
@@ -1733,7 +1862,11 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                       busy={busy}
                       onMainImage={(id) =>
                         cardAction(
-                          '/cards/' + viewing.cardId + '/main-image',
+                          (project.variant?.mode === 'linked'
+                            ? '/projects/' + project.id + '/cards/'
+                            : '/cards/') +
+                            viewing.cardId +
+                            '/main-image',
                           {asset_id: id},
                           'workspace.mainImageChanged',
                         )
@@ -1763,9 +1896,17 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 onConfigureExport={() => editCardExportOptions(viewing.cardId)}
                 onClose={() => setViewing(null)}
                 onClear={async () => {
-                  await api('/cards/' + viewing.cardId + '/preview/clear', 'POST', {
-                    output_ids: viewing.outputIds,
-                  });
+                  await api(
+                    (project?.variant?.mode === 'linked'
+                      ? '/projects/' + viewing.projectId + '/cards/'
+                      : '/cards/') +
+                      viewing.cardId +
+                      '/preview/clear',
+                    'POST',
+                    {
+                      output_ids: viewing.outputIds,
+                    },
+                  );
                   await refresh(viewing.projectId);
                 }}
                 onDelete={async () => {
@@ -1963,18 +2104,47 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     } catch {
                       throw new InterfaceError('errors.invalidParameters');
                     }
-                    await api(
-                      id ? '/cards/' + id : '/projects/' + project!.id + '/cards',
-                      id ? 'PUT' : 'POST',
-                      id ? {...data, ...(edit_version ? {base_version: edit_version} : {})} : data,
-                    );
+                    if (project?.variant?.mode === 'linked') {
+                      const payload = {
+                        ...cardContent(card),
+                        parameters: data.parameters,
+                        expected_version: linkedCardVersion.current,
+                      };
+                      await api(
+                        '/projects/' + project.id + '/linked-cards' + (id ? '/' + id : ''),
+                        id ? 'PUT' : 'POST',
+                        payload,
+                      );
+                    } else
+                      await api(
+                        id ? '/cards/' + id : '/projects/' + project!.id + '/cards',
+                        id ? 'PUT' : 'POST',
+                        id
+                          ? {...data, ...(edit_version ? {base_version: edit_version} : {})}
+                          : data,
+                      );
                     await refresh();
                     setModal(null);
                   })
                 }
                 onDelete={() =>
                   void act(async () => {
-                    await api('/cards/' + card.id, 'DELETE');
+                    if (project?.variant?.mode === 'linked') {
+                      const path = card.linked?.inherited
+                        ? '/linked-items/cards/visibility'
+                        : '/linked-cards/' + card.id + '/remove';
+                      await api(
+                        '/projects/' + project.id + path,
+                        'POST',
+                        card.linked?.inherited
+                          ? {
+                              expected_version: linkedCardVersion.current,
+                              origin_id: card.linked.origin_id,
+                              hidden: true,
+                            }
+                          : {expected_version: linkedCardVersion.current},
+                      );
+                    } else await api('/cards/' + card.id, 'DELETE');
                     await refresh();
                     setModal(null);
                   })

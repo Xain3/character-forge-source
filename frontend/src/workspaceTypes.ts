@@ -18,6 +18,15 @@ export type Card = SavedLink & {
   cleared_output_ids?: string[];
   main_image_id?: string;
   provenance?: unknown;
+  linked?: {
+    origin_id: string;
+    inherited: boolean;
+    provenance: {
+      owner: string;
+      mode: string;
+      fields?: Record<string, {owner: string; mode: string}>;
+    };
+  };
 };
 export type StartupPage = 'home' | 'last_opened' | 'last_edited';
 export type StudioSettings = {
@@ -72,6 +81,7 @@ export type Asset = {
   run_id?: string;
   source_id?: string;
   image_tag_ids?: string[];
+  linked?: {origin_id: string; inherited: boolean};
 };
 export type Run = {
   id: string;
@@ -97,6 +107,9 @@ export type Project = {
   archived_cards?: Card[];
   assets: Asset[];
   runs: Run[];
+  variant?: {parent_id: string; mode: 'independent' | 'linked'; fields?: Record<string, unknown>};
+  linked_version?: string;
+  linked_fields?: Record<string, {owner: string; mode: string}>;
 };
 export type Workflow = {
   id: string;

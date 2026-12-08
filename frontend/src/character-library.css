@@ -34,3 +34,6 @@
 .variant-families ul { list-style: none; padding-left: 1.25rem; }
 .variant-families li.variant-branch { border-left: 2px dashed currentColor; margin: .4rem 0; padding-left: .65rem; }
 .variant-families li.variant-branch.linked { border-left-style: solid; }
+.variant-options { border: 1px solid var(--color-border); border-radius: var(--radius-input); padding: .8rem; }
+.variant-options label { display: flex; align-items: center; gap: .5rem; margin: .5rem 0; }
+.variant-options label input[type='radio'], .variant-options label input[type='checkbox'] { display: inline-block; width: auto; padding: 0; margin: 0; flex: 0 0 auto; accent-color: var(--color-focus); }

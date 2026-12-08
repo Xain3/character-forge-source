@@ -63,6 +63,7 @@ export function useProjectLifecycle({
     instructionDraft = useRef<{id: string; value: string} | null>(null),
     instructionRevision = useRef(0),
     instructionSave = useRef<Promise<void> | null>(null),
+    linkedVersions = useRef<Record<string, string>>({}),
     characterRevision = useRef(0);
   function clearRemembered(id: string) {
     if (window.localStorage.getItem(lastCharacterKey) === id)
@@ -116,9 +117,15 @@ export function useProjectLifecycle({
       try {
         const updated: Project = await api('/projects/' + id);
         if (listRequest !== projectListRequest.current) return false;
+        if (updated.linked_version && !instructionSave.current)
+          linkedVersions.current[id] = updated.linked_version;
         if (version === navigation.current && activeProject.current === id)
           setProject((current) => ({
             ...updated,
+            linked_version:
+              instructionSave.current && current?.id === id
+                ? current.linked_version
+                : updated.linked_version,
             name:
               characterVersion !== characterRevision.current && current?.id === id
                 ? current.name
@@ -202,7 +209,39 @@ export function useProjectLifecycle({
       previous = instructionSave.current;
     const save = (async () => {
       if (previous) await previous.catch(() => {});
-      await api('/projects/' + current.id + '/instructions', 'PATCH', {instructions: value});
+      if (current.variant?.mode === 'linked') {
+        try {
+          const result: {version: string; provenance: {owner: string; mode: string}} = await api(
+            '/projects/' + current.id + '/linked-fields/instructions',
+            'POST',
+            {
+              expected_version: linkedVersions.current[current.id] || current.linked_version,
+              action: 'override',
+              value,
+            },
+          );
+          linkedVersions.current[current.id] = result.version;
+          setProject((existing) =>
+            existing?.id === current.id
+              ? {
+                  ...existing,
+                  linked_version: result.version,
+                  linked_fields: {...existing.linked_fields, instructions: result.provenance},
+                }
+              : existing,
+          );
+        } catch (error) {
+          try {
+            const updated: Project = await api('/projects/' + current.id);
+            if (updated.linked_version) linkedVersions.current[current.id] = updated.linked_version;
+          } catch {
+            // Keep the draft and the original save error if the refresh also fails.
+          }
+          throw error;
+        }
+      } else {
+        await api('/projects/' + current.id + '/instructions', 'PATCH', {instructions: value});
+      }
       if (instructionDraft.current?.id === current.id && instructionRevision.current === revision) {
         instructionDraft.current = null;
         instructionRevision.current++;
