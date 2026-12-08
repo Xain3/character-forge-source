@@ -211,7 +211,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     return () => {
       active = false;
     };
-  }, [searchProjectId, catalogRevision, needsImageSearchTags]);
+  }, [searchProjectId, project?.assets, catalogRevision, needsImageSearchTags, imageTagRevision]);
   const [savedEditing, setSavedEditing] = useState<Card | null>(null);
   const [librarySelection, setLibrarySelection] = useState<'character' | 'template' | null>(null);
   const [templateSelection, setTemplateSelection] = useState<{
@@ -354,11 +354,15 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     setCatalogRevision((revision) => revision + 1);
     await refreshLifecycle(id);
   }
+  const previousFilterProject = useRef<string | undefined>(undefined);
   useEffect(() => {
-    setTagFilter(initialTagFilter());
-    setTagRenames([]);
-    setFilterPanelOpen(false);
-    setManageTags(null);
+    if (previousFilterProject.current && previousFilterProject.current !== searchProjectId) {
+      setTagFilter(initialTagFilter());
+      setTagRenames([]);
+      setFilterPanelOpen(false);
+      setManageTags(null);
+    }
+    previousFilterProject.current = searchProjectId;
   }, [searchProjectId]);
   useEffect(() => {
     if (!searchProjectId || (!searchAll && !filterPanelOpen && tab !== 'saved-cards')) return;
@@ -1533,6 +1537,21 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     setNotice={setNotice}
                     setFinishing={setFinishing}
                     editCardExportOptions={editCardExportOptions}
+                    afterBulkDelete={async (ids, reloadFolders) => {
+                      if (getActiveProject() !== project.id) return;
+                      invalidateProjectList();
+                      setProject((current) =>
+                        current?.id === project.id
+                          ? {
+                              ...current,
+                              assets: current.assets.map((asset) =>
+                                ids.includes(asset.id) ? {...asset, role: 'deleted'} : asset,
+                              ),
+                            }
+                          : current,
+                      );
+                      await reloadFolders();
+                    }}
                     deleteAsset={async (id, reloadFolders) => {
                       try {
                         await api('/assets/' + encodeURIComponent(id), 'DELETE');

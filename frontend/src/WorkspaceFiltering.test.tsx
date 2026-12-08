@@ -71,7 +71,9 @@ it('keeps gallery tag management in the toolbar before and during image selectio
   fireEvent.keyDown(dialog, {key: 'Escape'});
   expect(document.activeElement).toBe(trigger);
   fireEvent.click(await screen.findByLabelText('Select Image'));
-  expect(screen.getByRole('group', {name: 'Tag selected images'})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', {name: 'Tag selected (1)'}));
+  expect(screen.getByRole('dialog', {name: 'Tag selected images'})).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole('dialog', {name: 'Tag selected images'}), {key: 'Escape'});
   fireEvent.click(trigger);
   expect(
     within(await screen.findByRole('dialog', {name: 'Manage tags'})).getByLabelText('New tag'),

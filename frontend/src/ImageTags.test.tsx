@@ -8,6 +8,90 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
+it('offers gallery bulk actions for visible selections and preserves them after failed deletion', async () => {
+  const request = vi.fn(async (path: string, method?: string) => {
+    if (path === '/image-tags') return [{id: 'p', name: 'portrait', count: 0}];
+    if (method === 'POST' && path.includes('batch-delete')) throw new Error('Image is in use');
+    return {};
+  });
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  render(
+    <ImageTags
+      request={request}
+      projectId="x"
+      projectAssets={[
+        {id: 'one', name: 'One', role: 'source'},
+        {id: 'two', name: 'Two', role: 'output'},
+      ]}
+    >
+      {(ids, select, _clear, _tagAction, bulk) => (
+        <>
+          {bulk(async () => {})}
+          {Array.from(ids).map((id) => (
+            <React.Fragment key={id}>{select(id, id)}</React.Fragment>
+          ))}
+        </>
+      )}
+    </ImageTags>,
+  );
+  await screen.findByRole('button', {name: 'Tag selected'});
+  expect((screen.getByRole('button', {name: 'Tag selected'}) as HTMLButtonElement).disabled).toBe(
+    true,
+  );
+  fireEvent.click(screen.getByLabelText('Select one'));
+  const menu = screen.getByRole('button', {name: 'Selected image actions'});
+  fireEvent.click(menu);
+  expect(screen.getByRole('menuitem', {name: 'Download selected as…'})).toBeTruthy();
+  fireEvent.keyDown(document, {key: 'Escape'});
+  expect(document.activeElement).toBe(menu);
+  fireEvent.click(screen.getByRole('button', {name: 'Tag selected (1)'}));
+  const dialog = screen.getByRole('dialog', {name: 'Tag selected images'});
+  fireEvent.change(within(dialog).getByLabelText('Tag'), {target: {value: 'p'}});
+  fireEvent.click(within(dialog).getByRole('button', {name: 'Remove'}));
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith('/image-tags/batch', 'POST', {
+      asset_ids: ['one'],
+      tag_id: 'p',
+      action: 'remove',
+    }),
+  );
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  fireEvent.click(screen.getByLabelText('Select two'));
+  fireEvent.click(menu);
+  fireEvent.click(screen.getByRole('menuitem', {name: 'Delete selected'}));
+  expect((await screen.findByRole('alert')).textContent).toContain('Image is in use');
+  expect((screen.getByLabelText('Select two') as HTMLInputElement).checked).toBe(true);
+});
+it('keeps the newest catalog and assets when an older load finishes later', async () => {
+  let releaseOld!: (value: unknown) => void;
+  const old = new Promise((resolve) => {
+    releaseOld = resolve;
+  });
+  let calls = 0;
+  const request = vi.fn(async (path: string) => {
+    if (path === '/image-tags')
+      return ++calls === 1 ? old : [{id: 'new', name: 'new tag', count: 1}];
+    return [{id: 'one', name: 'One', project_id: 'x', role: 'output', image_tag_ids: ['new']}];
+  });
+  const {rerender} = render(<ImageTags request={request} projectId="x" revision="old" />);
+  rerender(<ImageTags request={request} projectId="x" revision="new" />);
+  fireEvent.click(screen.getByText('Filter images', {selector: 'summary'}));
+  await screen.findByLabelText('new tag');
+  await act(async () => {
+    releaseOld([{id: 'old', name: 'old tag', count: 1}]);
+  });
+  expect(screen.getByLabelText('new tag')).toBeTruthy();
+  expect(screen.queryByLabelText('old tag')).toBeNull();
+});
+it('reports malformed tag entries without crashing image-tag search', async () => {
+  const request = vi.fn(async (path: string) =>
+    path === '/image-tags'
+      ? [{id: 'bad', name: null, count: 1}]
+      : [{id: 'one', name: 'Image', project_id: 'x', role: 'output', image_tag_ids: ['bad']}],
+  );
+  render(<ImageTags request={request} projectId="x" searchQuery="tag" searchFields="tag" />);
+  expect(await screen.findByRole('alert')).toBeTruthy();
+});
 it('filters nested Boolean rules and confirms batch updates', async () => {
   const tags = [
     {id: 'p', name: 'portrait', count: 1},
@@ -424,8 +508,9 @@ it('filters and selects the existing gallery cards without rendering a second gr
   );
   render(
     <ImageTags request={request} projectId="x">
-      {(ids, select) => (
+      {(ids, select, _clear, _tagAction, bulk) => (
         <div>
+          {bulk(async () => {})}
           {['one', 'two']
             .filter((id) => ids.has(id))
             .map((id) => (
@@ -443,9 +528,10 @@ it('filters and selects the existing gallery cards without rendering a second gr
   fireEvent.change(screen.getByLabelText('Search images by name'), {target: {value: 'portrait'}});
   expect(screen.queryByText('Gallery two')).toBeNull();
   fireEvent.click(screen.getByLabelText('Select one'));
-  expect(screen.getByLabelText('1 image selected')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', {name: 'Clear selection'}));
-  expect(screen.queryByLabelText('1 image selected')).toBeNull();
+  expect(screen.getByRole('button', {name: 'Tag selected (1)'})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', {name: 'Selected image actions'}));
+  fireEvent.click(screen.getByRole('menuitem', {name: 'Clear selection'}));
+  expect((screen.getByLabelText('Select one') as HTMLInputElement).checked).toBe(false);
 });
 it('combines workspace name search and tag filters without a duplicate search field', async () => {
   const request = vi.fn(async (path: string) =>

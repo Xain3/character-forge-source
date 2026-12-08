@@ -32,6 +32,7 @@ type Props = {
   setFinishing: (asset: Asset) => void;
   editCardExportOptions: (id: string) => void;
   deleteAsset: (id: string, reloadFolders: () => Promise<void>) => Promise<void>;
+  afterBulkDelete: (ids: string[], reloadFolders: () => Promise<void>) => Promise<void>;
 };
 
 export function WorkspaceGallery({
@@ -54,6 +55,7 @@ export function WorkspaceGallery({
   setFinishing,
   editCardExportOptions,
   deleteAsset,
+  afterBulkDelete,
 }: Props) {
   const {t} = useTranslation();
   return (
@@ -72,7 +74,7 @@ export function WorkspaceGallery({
         project.assets.map((a) => a.id + ':' + (a.image_tag_ids || []).join(',')).join('|')
       }
     >
-      {(visibleIds, selection, clearSelection, tagAction) => (
+      {(visibleIds, selection, clearSelection, tagAction, bulkActions) => (
         <FolderBrowser
           key={project.id}
           scope={project.id}
@@ -88,6 +90,7 @@ export function WorkspaceGallery({
                   <h2>{t('workspace.characterReimagined')}</h2>
                   <p className="muted">{t('workspace.galleryHelp')}</p>
                 </div>
+                {bulkActions((ids) => afterBulkDelete(ids, reloadFolders))}
                 <button
                   type="button"
                   className="secondary"

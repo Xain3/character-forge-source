@@ -89,22 +89,24 @@ function setup() {
 }
 
 describe('folder browser', () => {
-  it('keeps rapid membership checkbox changes', async () => {
+  it('preserves rapid membership checkbox changes when updates are batched', async () => {
     const state = setup();
     render(<React.StrictMode>{state.renderBrowser()}</React.StrictMode>);
     await screen.findByRole('option', {name: 'First'});
     fireEvent.click(screen.getByRole('button', {name: 'Manage folders for Alpha'}));
-    await screen.findByRole('dialog');
-    fireEvent.click(screen.getByText('Add to another folder or remove memberships'));
-    const first = screen.getByLabelText('First');
-    const second = screen.getByLabelText('Second');
+    const dialog = await screen.findByRole('dialog', {name: 'Folders for Alpha'});
+    fireEvent.click(within(dialog).getByText('Add to another folder or remove memberships'));
+    const first = within(dialog).getByLabelText('First');
+    const second = within(dialog).getByLabelText('Second');
+
     act(() => {
-      fireEvent.click(first);
       fireEvent.click(second);
+      fireEvent.click(first);
     });
+
     expect(first).not.toBeChecked();
     expect(second).toBeChecked();
-    fireEvent.click(screen.getByRole('button', {name: 'Save'}));
+    fireEvent.click(within(dialog).getByRole('button', {name: 'Save'}));
     await waitFor(() =>
       expect(state.calls).toContainEqual({
         path: '/folders/characters/items/a',
