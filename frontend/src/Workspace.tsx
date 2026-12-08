@@ -83,6 +83,7 @@ import {GenerationHistory} from './GenerationHistory';
 import {GenerationBoard} from './GenerationBoard';
 import {CardEditor} from './CardEditor';
 import {LinkedDependents, LinkedVariantControls} from './LinkedVariantControls';
+import {removeSourceCard} from './sourceCardRemoval';
 
 import {workspaceSearchResults} from './workspaceSearchResults';
 import {useProjectLifecycle} from './useProjectLifecycle';
@@ -2130,6 +2131,12 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 onDelete={() =>
                   void act(async () => {
                     if (project?.variant?.mode === 'linked') {
+                      if (!card.linked?.inherited && project.linked_children) {
+                        if (!(await removeSourceCard(project, card, t))) return;
+                        await refresh();
+                        setModal(null);
+                        return;
+                      }
                       const path = card.linked?.inherited
                         ? '/linked-items/cards/visibility'
                         : '/linked-cards/' + card.id + '/remove';
@@ -2144,7 +2151,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                             }
                           : {expected_version: linkedCardVersion.current},
                       );
-                    } else await api('/cards/' + card.id, 'DELETE');
+                    } else if (project && !(await removeSourceCard(project, card, t))) return;
                     await refresh();
                     setModal(null);
                   })

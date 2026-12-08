@@ -18,6 +18,7 @@ import type {ImageExportOptions} from './imageExport';
 import type {PrimitivePreset} from './PrimitivePresets';
 import type {Card, Project} from './workspaceTypes';
 import {LinkedCardControls} from './LinkedVariantControls';
+import {removeSourceCard} from './sourceCardRemoval';
 
 type SelectedExport = {projectId: string; ids: string[]; restoreFocus: () => void};
 type ExportEditor = SelectedExport & {
@@ -441,7 +442,7 @@ export function GenerationBoard({
                           onDelete={async () => {
                             setBusy(true);
                             try {
-                              await api('/cards/' + c.id, 'DELETE');
+                              if (!(await removeSourceCard(project, c, t))) return;
                               await refresh(project.id);
                               setNotice(new InterfaceError('workspace.cardDeleted'));
                             } finally {

@@ -163,6 +163,7 @@
       "detachCardConfirm": "Detach this card and keep its current settings?",
       "referenceInherited": "Inherited",
       "preserveReferenceConfirm": "Remove {{name}} and preserve it in linked characters: {{names}}?",
+      "preserveCardConfirm": "Remove {{name}} and preserve its resolved settings in linked characters: {{names}}?",
       "fields": {"title": "Title", "prompt": "Prompt", "provider": "Provider", "parameters": "Parameters", "workflow_id": "Workflow", "parent_id": "Input card", "model_override": "Model", "tags": "Tags", "export_options": "Export settings"},
       "independentOnly": "The new variant is independent. Linked inheritance is not yet available.",
       "copyGenerated": "Copy generated images",

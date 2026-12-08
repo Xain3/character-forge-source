@@ -215,3 +215,16 @@ conflict. Standard duplication from a linked source, linked card library and
 batch actions remain to be integrated. Single-card and character detachment migrate descendant run and preview
 associations. Preserved-reference selection currently applies to all affected
 direct children.
+
+## Source-card preservation
+
+A source-card preservation preview returns affected descendants and a version
+for each character in the chain. After confirmation, removal materializes the
+resolved card in each visible direct child, preserving its local overrides and
+projected identity. Descendant edges and history associations are remapped in the
+same transaction, while run snapshots remain unchanged. Hidden branches remain
+hidden. Removal fails atomically if the source has dependent cards, a preview is
+stale, a descendant is unavailable, or a hidden card has local overrides that
+would otherwise be lost. In the last case, restore the card before retrying.
+The current operation preserves all affected direct children; per-branch
+preserve/remove choices remain outstanding.

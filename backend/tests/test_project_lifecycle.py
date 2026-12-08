@@ -2432,3 +2432,77 @@ def test_linked_inherited_card_editor_saves_atomically_without_freezing_unchange
     assert client.put(f'/api/cards/{original}', json={'title': 'Changed', 'prompt': 'Blue'}).status_code == 200
     current = client.get(f'/api/projects/{child}').json()['cards'][0]
     assert current['title'] == 'Changed' and current['prompt'] == ''
+
+
+def test_source_card_preservation_keeps_linked_descendants_and_history(studio):
+    from app.linked_persistence import read, set_item_hidden
+
+    client, session, _ = studio
+    root = new_project(client)
+    source = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait', 'prompt': 'Red'}).json()['id']
+    child = client.post(f'/api/projects/{root}/linked-variants', json={'name': 'Child'}).json()['id']
+    grandchild = client.post(f'/api/projects/{child}/linked-variants', json={'name': 'Grandchild'}).json()['id']
+    hidden = client.post(f'/api/projects/{root}/linked-variants', json={'name': 'Hidden'}).json()['id']
+    with session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        set_item_hidden(s, hidden, read(s, hidden).version, 'cards', source, hidden=True)
+    detail = client.get(f'/api/projects/{child}').json()
+    projected = detail['cards'][0]['id']
+    override = client.post(f'/api/projects/{child}/linked-cards/{projected}/fields/prompt',
+                           json={'action': 'override', 'value': '', 'expected_version': detail['linked_version']})
+    assert override.status_code == 200
+    grand = client.get(f'/api/projects/{grandchild}').json()['cards'][0]['id']
+    run = client.post(f'/api/projects/{grandchild}/cards/{grand}/generate').json()[0]
+    preview = client.get(f'/api/cards/{source}/preservation')
+    assert preview.status_code == 200
+    versions = preview.json()['versions']
+    endpoint = f'/api/cards/{source}/preserve-and-remove'
+    assert client.post(endpoint, json={'expected_versions': versions, 'confirmed': False}).status_code == 400
+    assert client.post(endpoint, json={'expected_versions': {**versions, root: 'stale'}, 'confirmed': True}).status_code == 409
+    result = client.post(endpoint, json={'expected_versions': versions, 'confirmed': True})
+    assert result.status_code == 200, result.text
+    assert client.get(f'/api/projects/{root}').json()['cards'] == []
+    preserved = client.get(f'/api/projects/{child}').json()
+    assert preserved['variant']['mode'] == 'linked'
+    assert preserved['cards'][0]['id'] == projected and preserved['cards'][0]['prompt'] == ''
+    descendant = client.get(f'/api/projects/{grandchild}').json()
+    assert descendant['runs'][0]['card_id'] == descendant['cards'][0]['id']
+    assert descendant['runs'][0]['snapshot'] == run['snapshot']
+    assert client.get(f'/api/projects/{hidden}').json()['cards'] == []
+
+
+def test_source_card_preservation_rejects_source_graph_dependencies(studio):
+    client, _, _ = studio
+    root = new_project(client)
+    source = client.post(f'/api/projects/{root}/cards', json={'title': 'Parent'}).json()['id']
+    client.post(f'/api/projects/{root}/cards', json={'title': 'Dependent', 'parent_id': source})
+    child = client.post(f'/api/projects/{root}/linked-variants', json={'name': 'Child'}).json()['id']
+    versions = client.get(f'/api/cards/{source}/preservation').json()['versions']
+    result = client.post(f'/api/cards/{source}/preserve-and-remove', json={'expected_versions': versions, 'confirmed': True})
+    assert result.status_code == 409
+    assert len(client.get(f'/api/projects/{root}').json()['cards']) == 2
+    assert len(client.get(f'/api/projects/{child}').json()['cards']) == 2
+
+
+def test_source_card_preservation_rolls_back_if_hidden_overrides_cannot_be_preserved(studio):
+    from app.linked_persistence import read, replace_state, set_item_hidden
+
+    client, session, _ = studio
+    root = new_project(client)
+    source = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait', 'prompt': 'Red'}).json()['id']
+    hidden = client.post(f'/api/projects/{root}/linked-variants', json={'name': 'Hidden'}).json()['id']
+    visible = client.post(f'/api/projects/{root}/linked-variants', json={'name': 'Visible'}).json()['id']
+    with session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        state = dict(s.get(Record, hidden).body['variant'])
+        state['cards'] = {'hidden': [], 'overrides': {source: {'prompt': {'mode': 'override', 'value': 'Mine'}}}}
+        version = replace_state(s, hidden, read(s, hidden).version, state).version
+        set_item_hidden(s, hidden, version, 'cards', source, hidden=True)
+    versions = client.get(f'/api/cards/{source}/preservation').json()['versions']
+    response = client.post(f'/api/cards/{source}/preserve-and-remove', json={'expected_versions': versions, 'confirmed': True})
+    assert response.status_code == 409
+    assert client.get(f'/api/projects/{root}').json()['cards'][0]['id'] == source
+    result = client.get(f'/api/projects/{visible}').json()
+    assert result['cards'][0]['linked']['inherited']
+    with session() as s:
+        assert s.get(Record, hidden).body['variant']['cards']['overrides'][source]['prompt']['value'] == 'Mine'

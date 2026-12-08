@@ -929,6 +929,30 @@ def card_linked_dependents(id: str):
         card = get(s, id, 'card')
         return {'dependents': linked_dependents(s, card.project_id, id, 'card')}
 
+@app.get('/api/cards/{id}/preservation')
+def card_preservation_preview(id: str):
+    with Session() as s:
+        s.connection().exec_driver_sql('BEGIN')
+        card = get(s, id, 'card')
+        try:
+            ids = [card.project_id, *linked_persistence.descendants(s, card.project_id)]
+            versions = {project_id: linked_persistence.read(s, project_id).version for project_id in ids}
+            return {'dependents': linked_dependents(s, card.project_id, id, 'card'), 'versions': versions}
+        except linked_persistence.LinkedConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+@app.post('/api/cards/{id}/preserve-and-remove')
+def preserve_and_remove_card(id: str, body: PreserveReferenceIn):
+    if not body.confirmed:
+        raise HTTPException(400, 'Confirm preserving and removing this card first.')
+    try:
+        with Session.begin() as s:
+            s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+            get(s, id, 'card')
+            return linked_lifecycle.preserve_and_remove_card(s, id, body.expected_versions)
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+
 @app.get('/api/assets/{id}/linked-dependents')
 def reference_linked_dependents(id: str):
     with Session() as s:
@@ -1058,6 +1082,11 @@ def project(id: str):
         for card in data['cards']:
             if card['id'] in main_images: card['main_image_id'] = main_images[card['id']]
         result = {**serialize(p), **data}
+        direct_children = sum(1 for row in records(s, 'project')
+                              if isinstance(row.body.get('variant'), dict)
+                              and row.body['variant'].get('mode') == 'linked'
+                              and row.body['variant'].get('parent_id') == id)
+        if direct_children: result['linked_children'] = direct_children
         if isinstance(p.body.get('variant'), dict) and p.body['variant'].get('mode') == 'linked':
             try:
                 view = linked_persistence.read(s, id)

@@ -274,3 +274,54 @@ def detach_card(s, project_id, card_id, expected_version):
         read(s, child)
     mark_project_edited(s, project_id)
     return result
+
+
+def preserve_and_remove_card(s, card_id, expected_versions):
+    """Archive a source card after preserving its resolved form in linked children.
+
+    Call under BEGIN IMMEDIATE; the caller owns transaction commit and rollback.
+    """
+    from datetime import datetime, timezone
+    from .service import mark_project_edited
+
+    card = s.get(Record, card_id, populate_existing=True)
+    if card is None or card.kind != 'card':
+        raise LinkedConflict('The source card is no longer available.')
+    source_id = card.project_id
+    _project(s, source_id)
+    if any(row.id != card_id and row.body.get('parent_id') == card_id
+           for row in records(s, 'card', source_id)):
+        raise LinkedConflict('Disconnect dependent cards first.')
+    children = descendants(s, source_id)
+    owners = [source_id, *children]
+    if not isinstance(expected_versions, dict) or set(expected_versions) != set(owners):
+        raise LinkedConflict('Linked dependencies changed. Review them again.')
+    views = {owner: read(s, owner) for owner in owners}
+    if any(views[owner].version != expected_versions[owner] for owner in owners):
+        raise LinkedConflict('Linked dependencies changed. Review them again.')
+    direct = [owner for owner in children if _state(_project(s, owner))['parent_id'] == source_id]
+    for child in direct:
+        state = _state(_project(s, child))
+        if card_id not in views[child].resolved.cards:
+            if card_id in state['cards']['overrides']:
+                raise LinkedConflict('Restore the hidden card with local overrides before removing its source.')
+            continue
+        _, ids = project_cards(s, child, views[child])
+        detach_card(s, child, ids[card_id], views[child].version)
+    # The source card must remain available until every direct child has been
+    # materialized. Remove their masks and the source in the same transaction.
+    for child in direct:
+        project = _project(s, child)
+        state = deepcopy(_state(project))
+        state['cards']['hidden'].remove(card_id)
+        project.body = {**project.body, 'variant': state}
+    s.add(Record(kind='archived_card', project_id=source_id,
+                 body={**card.body, 'archived_card_id': card.id,
+                       'archived_card_created': card.created.isoformat(),
+                       'archived_at': datetime.now(timezone.utc).isoformat()}))
+    s.delete(card)
+    s.flush()
+    for owner in owners:
+        read(s, owner)
+    mark_project_edited(s, source_id)
+    return {'id': card_id, 'preserved_children': direct}

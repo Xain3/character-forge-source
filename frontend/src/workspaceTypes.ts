@@ -102,6 +102,7 @@ export type Run = {
 export type Project = {
   id: string;
   name: string;
+  linked_children?: number;
   instructions: string;
   cards: Card[];
   archived_cards?: Card[];
