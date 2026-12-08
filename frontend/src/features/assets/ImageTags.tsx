@@ -6,6 +6,7 @@ import {ChevronDown, Download, Layers, Tag as TagIcon, Trash2, X} from '../../sh
 import {BatchImageExportDialog} from './ImageExport';
 import {downloadGalleryExport} from './imageExport';
 import {Editor, TagDialog} from './TagControls';
+import {BulkReferencePreservationDialog, type BulkReferenceReview, type ReferenceChoices} from '../cards/BulkReferencePreservationDialog';
 export {Editor, TagDialog} from './TagControls';
 import {matchesSearch, type WorkspaceSearchFields} from '../../workspace/WorkspaceSearch';
 import '../../styles/selected-card-actions.css';
@@ -118,6 +119,11 @@ function GalleryBulkActions({
     [tag, setTag] = useState('');
   const [pending, setPending] = useState(false),
     [error, setError] = useState<unknown>(null);
+  const [bulkReview, setBulkReview] = useState<{
+    ids: string[];
+    references: BulkReferenceReview;
+    versions: Record<string, string>;
+  } | null>(null);
   const menu = useRef<HTMLDivElement>(null),
     trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -172,18 +178,48 @@ function GalleryBulkActions({
   async function remove() {
     const ids = chosen.map((asset) => asset.id);
     setOpen(false);
-    if (!window.confirm(t('imageTags.deleteSelectedConfirm', {count: ids.length}))) return;
     setPending(true);
     setError(null);
     try {
-      await request('/projects/' + encodeURIComponent(projectId) + '/assets/batch-delete', 'POST', {
+      const base = '/projects/' + encodeURIComponent(projectId) + '/assets/batch-delete';
+      const preview = await request(base + '/preview', 'POST', {asset_ids: ids});
+      const references = (preview.references || []) as BulkReferenceReview;
+      if (references.some((reference) => reference.branches.length > 0)) {
+        setBulkReview({ids, references, versions: preview.versions});
+        return;
+      }
+      if (!window.confirm(t('imageTags.deleteSelectedConfirm', {count: ids.length}))) return;
+      await request(base + '/apply', 'POST', {
         asset_ids: ids,
+        expected_versions: preview.versions,
+        choices: Object.fromEntries(references.map((reference) => [reference.id, {}])),
+        confirmed: true,
       });
       clearSelection();
       await afterDelete(ids);
       await refresh();
     } catch (e) {
       setError(e);
+    } finally {
+      setPending(false);
+    }
+  }
+  async function confirmBulkDelete(choices: ReferenceChoices) {
+    if (!bulkReview) return;
+    setPending(true);
+    setError(null);
+    try {
+      await request('/projects/' + encodeURIComponent(projectId) + '/assets/batch-delete/apply', 'POST', {
+        asset_ids: bulkReview.ids,
+        expected_versions: bulkReview.versions,
+        choices,
+        confirmed: true,
+      });
+      const ids = bulkReview.ids;
+      setBulkReview(null);
+      clearSelection();
+      await afterDelete(ids);
+      await refresh();
     } finally {
       setPending(false);
     }
@@ -328,6 +364,13 @@ function GalleryBulkActions({
         <BatchImageExportDialog
           onClose={() => setDialog(null)}
           onDownload={(options) => downloadGalleryExport(projectId, snapshot, options)}
+        />
+      )}
+      {bulkReview && (
+        <BulkReferencePreservationDialog
+          references={bulkReview.references}
+          onClose={() => setBulkReview(null)}
+          onConfirm={confirmBulkDelete}
         />
       )}
     </>

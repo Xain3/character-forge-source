@@ -3,6 +3,7 @@
 Linked creation remains internal until all existing editing routes support it.
 """
 from copy import deepcopy
+from contextlib import nullcontext
 from pathlib import Path
 import shutil
 from uuid import uuid4
@@ -330,6 +331,122 @@ def preserve_and_remove_reference(asset_id, expected_versions, *, choices=None, 
             result = {'id': asset_id, 'preserved_children': preserved}
             if replacing: result['replacement_id'] = replacement_id
             return result
+    except Exception:
+        for path in copied:
+            path.unlink(missing_ok=True)
+        raise
+
+
+def preserve_and_remove_references(asset_ids, expected_versions, choices, *, session_factory, data_dir,
+                                   target_project_id, session=None, created_files=None):
+    """Remove a reviewed set of references in one transaction.
+
+    The version map is checked once against the original graph. All branch
+    choices are then applied against that same resolved snapshot so removals in
+    the set cannot make later choices appear stale.
+    """
+    from .linked_persistence import REFERENCE_ROLES
+    from .service import mark_project_edited
+
+    copied = created_files if created_files is not None else []
+    try:
+        transaction = session_factory.begin() if session is None else nullcontext(session)
+        with transaction as s:
+            if session is None:
+                s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+            _project(s, target_project_id)
+            child_ids = descendants(s, target_project_id)
+            owners = [target_project_id, *child_ids]
+            if not isinstance(expected_versions, dict) or set(expected_versions) != set(owners):
+                raise LinkedConflict('Linked dependencies changed. Review them again.')
+            views = {owner: read(s, owner) for owner in owners}
+            if any(views[owner].version != expected_versions[owner] for owner in owners):
+                raise LinkedConflict('Linked dependencies changed. Review them again.')
+            if not isinstance(asset_ids, list) or not asset_ids or len(set(asset_ids)) != len(asset_ids):
+                raise LinkedConflict('Select distinct references and review them again.')
+            selected = {}
+            for asset_id in asset_ids:
+                asset = s.get(Record, asset_id, populate_existing=True)
+                if (asset is None or asset.kind != 'asset' or asset.body.get('role') not in REFERENCE_ROLES
+                        or asset_id not in views[target_project_id].resolved.references):
+                    raise LinkedConflict('A selected reference is no longer available. Review the selection again.')
+                selected[asset_id] = asset
+            projects = {owner: _project(s, owner) for owner in child_ids}
+            direct = [owner for owner in child_ids
+                      if _state(projects[owner])['parent_id'] == target_project_id]
+            if set(choices) != set(asset_ids):
+                raise LinkedConflict('Linked dependencies changed. Review them again.')
+            for asset_id in asset_ids:
+                if (not isinstance(choices[asset_id], dict) or set(choices[asset_id]) != set(direct)
+                        or any(value not in ('preserve', 'remove') for value in choices[asset_id].values())):
+                    raise LinkedConflict('Linked dependencies changed. Review them again.')
+
+            branches = {child: [child, *descendants(s, child)] for child in direct}
+            asset_dir = Path(data_dir) / 'assets'
+            preserved = {asset_id: [] for asset_id in asset_ids}
+            target_project = _project(s, target_project_id)
+            for asset_id, asset in selected.items():
+                path = asset.body.get('path')
+                if not isinstance(path, str) or not path or (asset_dir / path).resolve().parent != asset_dir.resolve():
+                    raise LinkedConflict('Invalid reference path.')
+                for child in direct:
+                    hidden = asset_id not in views[child].resolved.references
+                    remove = choices[asset_id][child] == 'remove'
+                    if hidden or remove:
+                        used = any(
+                            isinstance(row.body.get('finish'), dict)
+                            and row.body['finish'].get('frame_id') == asset_id
+                            for owner in branches[child] for row in records(s, 'asset', owner)
+                        )
+                        for owner in branches[child]:
+                            project = projects[owner]
+                            state = deepcopy(_state(project))
+                            state['references']['hidden'] = [key for key in state['references']['hidden'] if key != asset_id]
+                            state['references']['overrides'].pop(asset_id, None)
+                            project.body = {**project.body, 'variant': state}
+                        if not used:
+                            continue
+                    new_id = uuid4().hex
+                    destination = asset_dir / ('project-copy-' + new_id + Path(path).suffix)
+                    try:
+                        with (asset_dir / path).open('rb') as src, destination.open('xb') as dst:
+                            copied.append(destination)
+                            shutil.copyfileobj(src, dst)
+                    except OSError as exc:
+                        raise LinkedConflict('Could not preserve a reference file.') from exc
+                    data = deepcopy(asset.body)
+                    data.update(path=destination.name)
+                    if hidden or remove:
+                        data['role'] = 'archived'
+                    data.pop('run_id', None)
+                    data.pop('source_id', None)
+                    s.add(Record(id=new_id, kind='asset', project_id=child, body=data))
+                    preserved[asset_id].append(child)
+                    for owner in branches[child]:
+                        project = projects[owner]
+                        if not hidden and not remove:
+                            state = deepcopy(_state(project))
+                            _remap_layer(state['references'], {asset_id: new_id})
+                            project.body = {**project.body, 'variant': state}
+                        for row in records(s, 'asset', owner):
+                            finish = row.body.get('finish')
+                            if isinstance(finish, dict) and finish.get('frame_id') == asset_id:
+                                row.body = {**row.body, 'finish': {**finish, 'frame_id': new_id}}
+
+                if asset.project_id == target_project_id:
+                    asset.body = {**asset.body, 'role': 'archived'}
+                else:
+                    state = deepcopy(_state(target_project))
+                    if asset_id not in state['references']['hidden']:
+                        state['references']['hidden'].append(asset_id)
+                    target_project.body = {**target_project.body, 'variant': state}
+
+            s.flush()
+            for owner in owners:
+                read(s, owner)
+            for owner in [target_project_id, *direct]:
+                mark_project_edited(s, owner)
+            return {'preserved_children': preserved}
     except Exception:
         for path in copied:
             path.unlink(missing_ok=True)

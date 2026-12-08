@@ -3,6 +3,7 @@ import {Folder as FolderIcon} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
 import {InterfaceError, interfaceError} from '../../i18n/i18n';
 import '../../styles/folder-browser.css';
+import {BulkReferencePreservationDialog, type BulkReferenceReview, type ReferenceChoices} from '../cards/BulkReferencePreservationDialog';
 
 export type Folder = {id: string; name: string; item_ids: string[]};
 type Item = {id: string; name: string};
@@ -46,6 +47,19 @@ export function FolderBrowser<T extends Item>({
     [deleteIds, setDeleteIds] = useState<string[]>([]),
     [reviewFolders, setReviewFolders] = useState<Folder[]>([]);
   const [expectedMemberships, setExpectedMemberships] = useState<string[]>([]);
+  const [bulkReview, setBulkReview] = useState<{
+    assetIds: string[];
+    references: BulkReferenceReview;
+    versions: Record<string, string>;
+    folderReview: {
+      folder_id: string;
+      expected_members: string[];
+      expected_shared: string[];
+      delete_item_ids: string[];
+      retain_item_ids: string[];
+      expected_version: string;
+    };
+  } | null>(null);
   const [sharedChoices, setSharedChoices] = useState<Record<string, 'retain' | 'delete'>>({});
   const dialogRef = useRef<HTMLElement>(null),
     viewRef = useRef<HTMLSelectElement>(null),
@@ -287,12 +301,40 @@ export function FolderBrowser<T extends Item>({
               items.some((item) => item.id === id) &&
               (shared.includes(id) ? sharedChoices[id] === 'delete' : deleteIds.includes(id)),
           );
-          await request(base + '/' + encodeURIComponent(target.id) + '/delete', 'POST', {
-            expected_members: members,
-            expected_shared: shared,
-            delete_item_ids: deletions,
-            retain_item_ids: members.filter((id) => !deletions.includes(id)),
-          });
+          if (scope !== 'characters') {
+            const folderReview = {
+              folder_id: target.id,
+              expected_members: members,
+              expected_shared: shared,
+              delete_item_ids: deletions,
+              retain_item_ids: members.filter((id) => !deletions.includes(id)),
+            };
+            const batch = '/projects/' + encodeURIComponent(scope) + '/assets/batch-delete';
+            const preview = await request(batch + '/preview', 'POST', {
+              asset_ids: deletions,
+              folder_review: folderReview,
+            });
+            const references = (preview.references || []) as BulkReferenceReview;
+            const reviewedFolder = {...folderReview, expected_version: preview.folder_version as string};
+            if (references.some((reference) => reference.branches.length > 0)) {
+              setBulkReview({assetIds: deletions, references, versions: preview.versions, folderReview: reviewedFolder});
+              return;
+            }
+            await request(batch + '/apply', 'POST', {
+              asset_ids: deletions,
+              folder_review: reviewedFolder,
+              expected_versions: preview.versions,
+              choices: Object.fromEntries(references.map((reference) => [reference.id, {}])),
+              confirmed: true,
+            });
+          } else {
+            await request(base + '/' + encodeURIComponent(target.id) + '/delete', 'POST', {
+              expected_members: members,
+              expected_shared: shared,
+              delete_item_ids: deletions,
+              retain_item_ids: members.filter((id) => !deletions.includes(id)),
+            });
+          }
         } else await request(base + '/' + encodeURIComponent(target.id), 'DELETE');
         if (generation.current === version) setView('all');
       }
@@ -312,6 +354,34 @@ export function FolderBrowser<T extends Item>({
       }
     } catch (e) {
       if (generation.current === version) setError(e);
+    } finally {
+      if (generation.current === version) setPending(false);
+    }
+  }
+  async function confirmBulkFolderDelete(choices: ReferenceChoices) {
+    if (!bulkReview) return;
+    const version = generation.current;
+    setPending(true);
+    setError(null);
+    try {
+      const batch = '/projects/' + encodeURIComponent(scope) + '/assets/batch-delete';
+      await request(batch + '/apply', 'POST', {
+        asset_ids: bulkReview.assetIds,
+        folder_review: bulkReview.folderReview,
+        expected_versions: bulkReview.versions,
+        choices,
+        confirmed: true,
+      });
+      if (generation.current !== version) return;
+      setBulkReview(null);
+      setDialog(null);
+      const updated = await load();
+      if (generation.current !== version) return;
+      setFolders(updated);
+      setLoaded(true);
+      await onContentsChanged();
+    } catch (e) {
+      if (generation.current === version) throw e;
     } finally {
       if (generation.current === version) setPending(false);
     }
@@ -625,6 +695,13 @@ export function FolderBrowser<T extends Item>({
             </form>
           </section>
         </div>
+      )}
+      {bulkReview && (
+        <BulkReferencePreservationDialog
+          references={bulkReview.references}
+          onClose={() => setBulkReview(null)}
+          onConfirm={confirmBulkFolderDelete}
+        />
       )}
     </>
   );
