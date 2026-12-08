@@ -199,6 +199,16 @@ class ProjectExportIn(Strict):
     excluded_card_ids: list[str] = Field(default_factory=list)
     included_asset_ids: list[str] | None = None
     include_unassigned: StrictBool = True
+class GalleryBatchIn(Strict):
+    asset_ids: list[str] = Field(min_length=1, max_length=1000)
+    @field_validator('asset_ids')
+    @classmethod
+    def unique_assets(cls, values):
+        if any(not value for value in values) or len(set(values)) != len(values):
+            raise ValueError('Select distinct, non-empty image IDs.')
+        return values
+class GalleryExportIn(GalleryBatchIn):
+    options: ExportSettings | None = None
 class TemplateIn(Strict):
     name: str = Field(min_length=1, max_length=120)
     project_id: str

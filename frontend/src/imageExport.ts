@@ -157,3 +157,38 @@ export async function downloadProjectExport(
     }
   }
 }
+
+export async function downloadGalleryExport(
+  projectId: string,
+  assetIds: string[],
+  options: ImageExportOptions | null,
+) {
+  const response = await fetch(
+    '/api/projects/' + encodeURIComponent(projectId) + '/assets/batch-export',
+    {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({asset_ids: assetIds, options}),
+    },
+  );
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    if (typeof body?.detail === 'string') throw new Error(body.detail);
+    throw new InterfaceError('workspace.projectExportFailed');
+  }
+  if (
+    response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== 'application/zip'
+  )
+    throw new InterfaceError('workspace.projectExportInvalidResponse');
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  try {
+    link.href = url;
+    link.download = attachmentFilename(response.headers.get('Content-Disposition'), 'images.zip');
+    document.body.appendChild(link);
+    link.click();
+  } finally {
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+}

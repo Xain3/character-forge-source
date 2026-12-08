@@ -3,7 +3,7 @@ import React from 'react';
 import {afterEach, expect, it, vi} from 'vitest';
 import {act, cleanup, fireEvent, render, screen} from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
-import {WorkspaceSearch, WorkspaceSearchResult} from './WorkspaceSearch';
+import {matchesSearch, WorkspaceSearch, WorkspaceSearchResult} from './WorkspaceSearch';
 import './i18n';
 
 afterEach(cleanup);
@@ -38,6 +38,31 @@ it('supports fixed and collapsible search controls', () => {
   fireEvent.click(screen.getByRole('button', {name: 'Open workspace search'}));
   fireEvent.change(screen.getByRole('searchbox'), {target: {value: 'Pose'}});
   expect(onChange).toHaveBeenCalledWith('Pose');
+});
+
+it('cycles the search fields and matches names or tags', () => {
+  const onFieldsChange = vi.fn();
+  const props = {
+    value: '',
+    onChange: vi.fn(),
+    scope: 'current' as const,
+    onScopeChange: vi.fn(),
+    onFieldsChange,
+  };
+  const {rerender} = render(<WorkspaceSearch {...props} fields="name" />);
+  fireEvent.click(screen.getByRole('button', {name: 'Searching names only; switch to tags'}));
+  expect(onFieldsChange).toHaveBeenLastCalledWith('tag');
+  rerender(<WorkspaceSearch {...props} fields="tag" />);
+  fireEvent.click(
+    screen.getByRole('button', {name: 'Searching tags only; switch to names and tags'}),
+  );
+  expect(onFieldsChange).toHaveBeenLastCalledWith('both');
+  rerender(<WorkspaceSearch {...props} fields="both" />);
+  fireEvent.click(screen.getByRole('button', {name: 'Searching names and tags; switch to names'}));
+  expect(onFieldsChange).toHaveBeenLastCalledWith('name');
+  expect(matchesSearch('Landscape', ['Portrait'], 'portrait', 'name')).toBe(false);
+  expect(matchesSearch('Landscape', ['Portrait'], 'portrait', 'tag')).toBe(true);
+  expect(matchesSearch('Portrait', [], 'portrait', 'both')).toBe(true);
 });
 
 it('keeps a preview open over the popup and dismisses it with Escape', () => {

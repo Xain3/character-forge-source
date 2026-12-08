@@ -113,6 +113,9 @@ function workspace(modelAlias?: string, customPresets: unknown[] = []) {
       else if (url === '/api/projects') data = [{id: project.id, name: project.name}];
       else if (url === '/api/projects/p') data = project;
       else if (url === '/api/projects/p/runs') data = [project.runs[0]];
+      else if (url === '/api/image-tags') data = [];
+      else if (url === '/api/image-tags/assets?include_trashed=false')
+        data = project.assets.map((asset) => ({...asset, project_id: project.id}));
       return {ok: true, json: async () => data};
     }),
   );
@@ -290,12 +293,12 @@ describe('workspace interface localization', () => {
     await screen.findByRole('heading', {name: 'User {{character}}'});
     fireEvent.click(screen.getByRole('button', {name: 'Settings'}));
     fireEvent.click(
-      within(screen.getByRole('dialog', {name: 'Studio settings'})).getByRole('button', {
+      await within(screen.getByRole('dialog', {name: 'Studio settings'})).findByRole('button', {
         name: 'Manage card presets',
       }),
     );
     const manager = screen.getByRole('dialog', {name: 'Manage card presets'});
-    fireEvent.click(within(manager).getByRole('button', {name: 'Create preset'}));
+    fireEvent.click(await within(manager).findByRole('button', {name: 'Create preset'}));
     fireEvent.change(within(manager).getByLabelText('Preset title'), {target: {value: 'My draft'}});
     fireEvent.click(within(manager).getByRole('button', {name: 'Close dialog'}));
     expect(confirm).toHaveBeenCalled();
@@ -575,7 +578,7 @@ describe('workspace interface localization', () => {
     render(<App />);
     await screen.findByRole('heading', {name: 'User {{character}}'});
     fireEvent.click(screen.getByRole('button', {name: 'Asset gallery 0'}));
-    fireEvent.click(screen.getByRole('button', {name: 'Token tools'}));
+    fireEvent.click(await screen.findByRole('button', {name: 'Token tools'}));
     await french();
     const dialog = screen.getByRole('dialog', {name: 'Outils de jeton'});
     expect(within(dialog).getByLabelText('Aperçu User {{asset}}')).toBeInTheDocument();

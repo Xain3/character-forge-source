@@ -14,6 +14,8 @@ type Props<T extends Item> = {
   items: T[];
   request: Request;
   onContentsChanged: () => Promise<void>;
+  onViewChanged?: () => void;
+  renderHeader?: (reload: () => Promise<void>, shownItems: T[]) => React.ReactNode;
   children: (
     items: T[],
     membership: (item: T) => React.ReactNode,
@@ -27,6 +29,8 @@ export function FolderBrowser<T extends Item>({
   items,
   request,
   onContentsChanged,
+  onViewChanged,
+  renderHeader,
   children,
 }: Props<T>) {
   const {t} = useTranslation();
@@ -340,24 +344,26 @@ export function FolderBrowser<T extends Item>({
         });
   return (
     <>
-      <div className="folder-browser" aria-label={t('workspace.folders.browser')}>
-        <label>
-          {t('workspace.folders.view')}
-          <select
-            ref={viewRef}
-            value={view}
-            disabled={!loaded || pending}
-            onChange={(event) => setView(event.target.value)}
-          >
-            <option value="all">{t('workspace.folders.all')}</option>
-            <option value="unfiled">{t('workspace.folders.unfiled')}</option>
-            {folders.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.name}
-              </option>
-            ))}
-          </select>
-        </label>
+      {renderHeader?.(reload, shown)}
+      <div className="folder-browser" role="group" aria-label={t('workspace.folders.browser')}>
+        <select
+          ref={viewRef}
+          aria-label={t('workspace.folders.view')}
+          value={view}
+          disabled={!loaded || pending}
+          onChange={(event) => {
+            setView(event.target.value);
+            onViewChanged?.();
+          }}
+        >
+          <option value="all">{t('workspace.folders.all')}</option>
+          <option value="unfiled">{t('workspace.folders.unfiled')}</option>
+          {folders.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.name}
+            </option>
+          ))}
+        </select>
         <button
           type="button"
           disabled={!loaded || pending}
@@ -478,7 +484,7 @@ export function FolderBrowser<T extends Item>({
                           type="checkbox"
                           checked={selected.includes(f.id)}
                           onChange={(event) => {
-                            const checked = event.target.checked;
+                            const checked = event.currentTarget.checked;
                             setSelected((ids) =>
                               checked ? [...ids, f.id] : ids.filter((id) => id !== f.id),
                             );

@@ -8,6 +8,60 @@
   color: var(--color-text-muted);
 }
 
+.board-toolbar-container {
+  container-type: inline-size;
+}
+
+.board-toolbar-actions {
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.board-hidden-selection {
+  flex-basis: 100%;
+  text-align: right;
+}
+
+@container (max-width: 820px) {
+  .toolbar.board-toolbar {
+    flex-direction: column;
+    gap: 12px;
+  }
+  .board-toolbar-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .board-hidden-selection {
+    text-align: left;
+  }
+}
+
+@container (max-width: 500px) {
+  .board-toolbar-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .board-toolbar-actions > button,
+  .board-toolbar-actions > .selected-run-actions {
+    width: 100%;
+    min-width: 0;
+  }
+  .board-toolbar-actions .selected-run-actions > button {
+    flex: 1;
+    min-width: 0;
+  }
+  .board-hidden-selection {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (max-width: 400px) {
+  .board-toolbar-actions > .primary,
+  .board-toolbar-actions > .selected-run-actions {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (min-width: 851px) and (max-width: 1050px) {
   .toolbar {
     flex-direction: row;

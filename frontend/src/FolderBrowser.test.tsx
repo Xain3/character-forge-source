@@ -89,22 +89,24 @@ function setup() {
 }
 
 describe('folder browser', () => {
-  it('keeps rapid membership checkbox changes', async () => {
+  it('preserves rapid membership checkbox changes when updates are batched', async () => {
     const state = setup();
     render(<React.StrictMode>{state.renderBrowser()}</React.StrictMode>);
     await screen.findByRole('option', {name: 'First'});
     fireEvent.click(screen.getByRole('button', {name: 'Manage folders for Alpha'}));
-    await screen.findByRole('dialog');
-    fireEvent.click(screen.getByText('Add to another folder or remove memberships'));
-    const first = screen.getByLabelText('First');
-    const second = screen.getByLabelText('Second');
+    const dialog = await screen.findByRole('dialog', {name: 'Folders for Alpha'});
+    fireEvent.click(within(dialog).getByText('Add to another folder or remove memberships'));
+    const first = within(dialog).getByLabelText('First');
+    const second = within(dialog).getByLabelText('Second');
+
     act(() => {
-      fireEvent.click(first);
       fireEvent.click(second);
+      fireEvent.click(first);
     });
+
     expect(first).not.toBeChecked();
     expect(second).toBeChecked();
-    fireEvent.click(screen.getByRole('button', {name: 'Save'}));
+    fireEvent.click(within(dialog).getByRole('button', {name: 'Save'}));
     await waitFor(() =>
       expect(state.calls).toContainEqual({
         path: '/folders/characters/items/a',
@@ -430,7 +432,7 @@ describe('folder browser', () => {
       return method === 'GET' ? [] : {ok: true};
     });
     render2(request);
-    await screen.findByRole('option', {name: 'All'});
+    await screen.findByRole('option', {name: 'All folders'});
     fireEvent.click(screen.getByRole('button', {name: 'New folder'}));
     const save = screen.getByRole('button', {name: 'Save'});
     expect(save).toBeDisabled();
@@ -493,7 +495,7 @@ describe('folder browser', () => {
     );
     cleanup();
     render2(vi.fn(async () => []));
-    await screen.findByRole('option', {name: 'All'});
+    await screen.findByRole('option', {name: 'All folders'});
     fireEvent.click(screen.getByRole('button', {name: 'Manage folders for Alpha'}));
     await screen.findByRole('dialog');
     expect(screen.getByText('Create a folder to organize this item.')).toBeInTheDocument();
@@ -597,7 +599,7 @@ describe('folder browser', () => {
       return [];
     });
     render2(request);
-    await screen.findByRole('option', {name: 'All'});
+    await screen.findByRole('option', {name: 'All folders'});
     fireEvent.click(screen.getByRole('button', {name: 'New folder'}));
     fireEvent.change(screen.getByLabelText('Folder name'), {target: {value: 'Once'}});
     fireEvent.click(screen.getByRole('button', {name: 'Save'}));
@@ -769,7 +771,7 @@ describe('folder browser', () => {
       return structuredClone(folders);
     });
     render2(request);
-    await screen.findByRole('option', {name: 'All'});
+    await screen.findByRole('option', {name: 'All folders'});
     fireEvent.click(screen.getByRole('button', {name: 'New folder'}));
     fireEvent.change(screen.getByLabelText('Folder name'), {target: {value: 'N'}});
     fireEvent.click(screen.getByRole('button', {name: 'Save'}));
