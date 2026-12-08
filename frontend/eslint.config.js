@@ -30,11 +30,11 @@ export default tseslint.config(
     },
   },
   {
-    files: ['src/icons.tsx'],
+    files: ['src/shared/icons.tsx'],
     rules: {'no-restricted-imports': 'off'},
   },
   {
-    files: ['src/imageExport.ts'],
+    files: ['src/features/assets/imageExport.ts'],
     rules: {'no-control-regex': 'off'},
   },
 );

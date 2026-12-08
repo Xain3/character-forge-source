@@ -6,8 +6,8 @@ Examples:
     run_test.py --frontend --vitest-args "-t size"
     run_test.py --backend
     run_test.py --frontend
-    run_test.py backend/tests/test_studio.py frontend/src/SizeControl.test.tsx
-    run_test.py frontend/src/SizeControl.tsx backend/app/service.py
+    run_test.py backend/tests/test_studio.py frontend/src/shared/SizeControl.test.tsx
+    run_test.py frontend/src/shared/SizeControl.tsx backend/app/service.py
 """
 
 import argparse
