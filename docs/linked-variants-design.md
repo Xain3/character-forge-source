@@ -153,8 +153,12 @@ reference bytes, materializes cards and rewrites descendant layer identities and
 edges. Inherited card IDs are projected deterministically per character, and the
 detached character keeps those IDs. A failed operation rolls back the database
 and removes copied files. Detachment migrates descendant run and preview associations while leaving
-submitted snapshots unchanged. Hidden items with retained overrides still
-require a separate preservation workflow before detachment.
+submitted snapshots unchanged. A hidden inherited card with local overrides or
+frozen fields is resolved against its immediate source and materialized as an
+archived local card, preserving its hidden state and projected identity. Its
+parent identity and descendant history associations are remapped together with
+visible cards. The user can later restore it from the archive. A collision or
+invalid resolved card fails the whole operation rather than discarding edits.
 
 Project-level run submission now resolves linked fields, the card graph and
 active references in the same transaction, saving the resolved graph and values
@@ -185,8 +189,8 @@ must be restored before this operation. The user chooses whether to preserve or
 remove the reference separately for each direct child branch. Inherited frames
 used by image history are copied as archived assets when necessary, including
 when they are hidden or the branch removes the active reference. Image metadata
-is remapped during preservation or detachment. Hidden card overrides can still
-require attention before detachment. Linked creation and core workspace controls
+is remapped during preservation or detachment. Hidden card overrides are saved
+in the archive during detachment. Linked creation and core workspace controls
 are available.
 
 ## Linked HTTP API
@@ -250,7 +254,10 @@ resolved card in each visible direct child, preserving its local overrides and
 projected identity. Descendant edges and history associations are remapped in the
 same transaction, while run snapshots remain unchanged. Hidden branches remain
 hidden. Removal fails atomically if the source has dependent cards, a preview is
-stale, a descendant is unavailable, or a hidden card has local overrides that
-would otherwise be lost. In the last case, restore the card before retrying.
+stale, a descendant is unavailable, or preserving hidden work fails. A direct
+child that hides the source while retaining overrides receives an archived local
+copy with its effective values and stable projected identity; descendant history
+and archived parent connections are remapped. Hidden cards without local edits
+remain hidden and are not materialized.
 The current operation preserves all affected direct children; per-branch
 preserve/remove choices remain outstanding.

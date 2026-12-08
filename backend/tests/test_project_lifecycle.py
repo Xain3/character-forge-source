@@ -2544,7 +2544,7 @@ def test_source_card_preservation_rejects_source_graph_dependencies(studio):
     assert len(client.get(f'/api/projects/{child}').json()['cards']) == 2
 
 
-def test_source_card_preservation_rolls_back_if_hidden_overrides_cannot_be_preserved(studio):
+def test_source_card_preservation_archives_hidden_overrides(studio):
     from app.linked_persistence import read, replace_state, set_item_hidden
 
     client, session, _ = studio
@@ -2560,12 +2560,12 @@ def test_source_card_preservation_rolls_back_if_hidden_overrides_cannot_be_prese
         set_item_hidden(s, hidden, version, 'cards', source, hidden=True)
     versions = client.get(f'/api/cards/{source}/preservation').json()['versions']
     response = client.post(f'/api/cards/{source}/preserve-and-remove', json={'expected_versions': versions, 'confirmed': True})
-    assert response.status_code == 409
-    assert client.get(f'/api/projects/{root}').json()['cards'][0]['id'] == source
+    assert response.status_code == 200, response.text
+    assert client.get(f'/api/projects/{root}').json()['cards'] == []
     result = client.get(f'/api/projects/{visible}').json()
-    assert result['cards'][0]['linked']['inherited']
-    with session() as s:
-        assert s.get(Record, hidden).body['variant']['cards']['overrides'][source]['prompt']['value'] == 'Mine'
+    assert not result['cards'][0]['linked']['inherited']
+    result = client.get(f'/api/projects/{hidden}').json()
+    assert not result['cards'] and result['archived_cards'][0]['prompt'] == 'Mine'
 
 
 def test_duplicate_linked_character_copies_resolved_state_and_optional_references(studio):

@@ -112,3 +112,44 @@ it('shows field provenance and sends an individual reset with the chain version'
     }),
   );
 });
+
+it('explains that hidden local card changes are archived before detaching', async () => {
+  const requests: {url: string; body: any}[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, opts: any = {}) => {
+      requests.push({url, body: opts.body ? JSON.parse(opts.body) : null});
+      const data = url.endsWith('/linked-state')
+        ? {version: 'v2', dependents: [], hidden: {cards: [], references: []}}
+        : url.endsWith('/root')
+          ? {id: 'root', name: 'Root', cards: [], assets: [], runs: []}
+          : {};
+      return {ok: true, json: async () => data};
+    }),
+  );
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  render(
+    <LinkedVariantControls
+      project={project}
+      projects={[{id: 'root', name: 'Root'}]}
+      busy={false}
+      act={async (fn) => {
+        await fn();
+      }}
+      refresh={async () => {}}
+      saveBeforeNavigation={async () => {}}
+    />,
+  );
+  await screen.findByText('Linked to Root');
+  fireEvent.click(screen.getByRole('button', {name: 'Detach character'}));
+  expect(confirm).toHaveBeenLastCalledWith(
+    expect.stringContaining('Hidden cards with local changes will be kept in the archive.'),
+  );
+  expect(requests.some((item) => item.url.endsWith('/detach-linked'))).toBe(false);
+  fireEvent.click(screen.getByRole('button', {name: 'Detach character'}));
+  await waitFor(() =>
+    expect(requests.find((item) => item.url.endsWith('/detach-linked'))?.body).toEqual({
+      expected_version: 'v2',
+    }),
+  );
+});

@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app.db import Base, Record
+from app.db import Base, Record, records
 from app.linked_persistence import LinkedConflict, create, descendants, read, replace_state
 
 
@@ -295,11 +295,12 @@ def test_hide_and_restore_inherited_item_keeps_overrides(database):
         assert read(s, child).resolved.cards['card']['prompt'] == ''
 
 
-def test_detach_preserves_hidden_override_by_refusing_to_discard_it(database, tmp_path):
+def test_detach_preserves_hidden_override_in_archive(database, tmp_path):
     from app.linked_lifecycle import detach
     from app.linked_persistence import set_item_hidden
 
     (tmp_path / 'assets').mkdir()
+    (tmp_path / 'assets' / 'ref.png').write_bytes(b'reference')
     child = linked(database, 'root', 'Child')
     with database.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
@@ -307,10 +308,12 @@ def test_detach_preserves_hidden_override_by_refusing_to_discard_it(database, tm
         state['cards']['overrides']['card'] = {'prompt': {'mode': 'override', 'value': 'Mine'}}
         version = replace_state(s, child, read(s, child).version, state).version
         version = set_item_hidden(s, child, version, 'cards', 'card', hidden=True).version
-    with pytest.raises(LinkedConflict, match='hidden items'):
-        detach(child, version, session_factory=database, data_dir=tmp_path)
+    result = detach(child, version, session_factory=database, data_dir=tmp_path)
     with database() as s:
-        assert s.get(Record, child).body['variant']['cards']['overrides']['card']['prompt']['value'] == 'Mine'
+        archived = records(s, 'archived_card', child)
+        assert len(archived) == 1 and archived[0].body['prompt'] == 'Mine'
+        assert archived[0].body['archived_card_id'] == result['cards']['card']
+        assert read(s, child).resolved.cards == {}
 
 
 def test_restoring_inherited_reference_rejects_effective_limit_overflow(database):

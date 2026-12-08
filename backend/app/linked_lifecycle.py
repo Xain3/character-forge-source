@@ -8,6 +8,7 @@ import shutil
 from uuid import uuid4
 
 from .db import Record, records
+from .domain import CardIn
 from .linked_persistence import LinkedConflict, _project, _state, descendants, project_cards, projected_card_id, read
 
 
@@ -45,6 +46,43 @@ def _remap_layer(layer, mapping, *, cards=False):
         result[new_key] = entries
     layer['overrides'] = result
 
+def _archive_hidden_card(s, project_id, origin, parent_view, entries, mapping):
+    """Materialize hidden local intent without making the card visible."""
+    from datetime import datetime, timezone
+
+    source = s.get(Record, origin)
+    if source is None or source.kind != 'card' or origin not in parent_view.resolved.cards:
+        raise LinkedConflict('The hidden card source is unavailable.')
+    card_id = mapping[origin]
+    if s.get(Record, card_id) is not None or any(
+        row.body.get('archived_card_id') == card_id for row in records(s, 'archived_card', project_id)
+    ):
+        raise LinkedConflict('A preserved card identity is already in use.')
+    data = deepcopy(parent_view.resolved.cards[origin])
+    for field, entry in entries.items():
+        data[field] = deepcopy(entry['value'])
+    try:
+        CardIn.model_validate({key: data[key] for key in CardIn.model_fields if key in data})
+    except ValueError as exc:
+        raise LinkedConflict('The hidden card settings cannot be preserved.') from exc
+    parent = data.get('parent_id')
+    if parent:
+        data['parent_id'] = mapping.get(parent, parent)
+        data['archived_linked_parent'] = True
+    s.add(Record(kind='archived_card', project_id=project_id, body={
+        **data, 'archived_card_id': card_id, 'archived_card_created': source.created.isoformat(),
+        'archived_at': datetime.now(timezone.utc).isoformat(),
+    }))
+
+def _remap_hidden_card_history(s, project_id, children, origin, new_id):
+    """Keep old descendant histories and archived edges attached if restored."""
+    for owner in [project_id, *children]:
+        if owner != project_id:
+            _migrate_card_history(s, owner, {projected_card_id(owner, origin): projected_card_id(owner, new_id)})
+        for archived in records(s, 'archived_card', owner):
+            if archived.body.get('parent_id') == origin:
+                archived.body = {**archived.body, 'parent_id': new_id}
+
 
 def detach(project_id, expected_version, *, session_factory, data_dir):
     """Materialize one child and remap descendants; clean copies on failure.
@@ -61,8 +99,6 @@ def detach(project_id, expected_version, *, session_factory, data_dir):
             state = _state(project)
             if state is None:
                 raise LinkedConflict('Character is not linked.')
-            if any(set(state[kind]['hidden']) & set(state[kind]['overrides']) for kind in ('cards', 'references')):
-                raise LinkedConflict('Restore hidden items with local overrides before detaching.')
             view = read(s, project_id)
             if view.version != expected_version:
                 raise LinkedConflict('Linked character changed. Reload and try again.')
@@ -72,6 +108,14 @@ def detach(project_id, expected_version, *, session_factory, data_dir):
             local_cards = {row.id: row for row in records(s, 'card', project_id)}
             local_refs = {row.id: row for row in records(s, 'asset', project_id)}
             _, card_map = project_cards(s, project_id, view)
+            hidden_edits = {origin: state['cards']['overrides'][origin]
+                            for origin in state['cards']['hidden']
+                            if state['cards']['overrides'].get(origin)}
+            parent_view = read(s, state['parent_id']) if hidden_edits else None
+            for origin in hidden_edits:
+                card_map[origin] = projected_card_id(project_id, origin)
+            for origin, entries in hidden_edits.items():
+                _archive_hidden_card(s, project_id, origin, parent_view, entries, card_map)
             ref_map = {key: (key if key in local_refs else uuid4().hex) for key in view.resolved.references}
             family = {project_id, *children}
             hidden_frames = {}
@@ -91,8 +135,8 @@ def detach(project_id, expected_version, *, session_factory, data_dir):
             _migrate_card_history(s, project_id, {key: card_map[key] for key in inherited})
             for owner in children:
                 _, projected = project_cards(s, owner, read(s, owner))
-                _migrate_card_history(s, owner, {projected[key]: projected_card_id(owner, card_map[key])
-                                                for key in inherited if key in projected})
+                _migrate_card_history(s, owner, {projected.get(key, projected_card_id(owner, key)): projected_card_id(owner, card_map[key])
+                                                for key in inherited})
             for key, body in view.resolved.cards.items():
                 data = deepcopy(body)
                 parent = data.get('parent_id')
@@ -282,8 +326,8 @@ def detach_card(s, project_id, card_id, expected_version):
     children = descendants(s, project_id)
     for child in children:
         _, projected = project_cards(s, child, read(s, child))
-        if origin in projected:
-            _migrate_card_history(s, child, {projected[origin]: projected_card_id(child, card_id)})
+        _migrate_card_history(s, child, {projected.get(origin, projected_card_id(child, origin)):
+                                        projected_card_id(child, card_id)})
     mapping = {origin: card_id}
     data = deepcopy(view.resolved.cards[origin])
     if data.get('parent_id') in mapping:
@@ -340,8 +384,11 @@ def preserve_and_remove_card(s, card_id, expected_versions):
     for child in direct:
         state = _state(_project(s, child))
         if card_id not in views[child].resolved.cards:
-            if card_id in state['cards']['overrides']:
-                raise LinkedConflict('Restore the hidden card with local overrides before removing its source.')
+            entries = state['cards']['overrides'].get(card_id)
+            if entries:
+                new_id = projected_card_id(child, card_id)
+                _archive_hidden_card(s, child, card_id, views[source_id], entries, {card_id: new_id})
+                _remap_hidden_card_history(s, child, descendants(s, child), card_id, new_id)
             continue
         _, ids = project_cards(s, child, views[child])
         detach_card(s, child, ids[card_id], views[child].version)
@@ -351,6 +398,7 @@ def preserve_and_remove_card(s, card_id, expected_versions):
         project = _project(s, child)
         state = deepcopy(_state(project))
         state['cards']['hidden'].remove(card_id)
+        state['cards']['overrides'].pop(card_id, None)
         project.body = {**project.body, 'variant': state}
     s.add(Record(kind='archived_card', project_id=source_id,
                  body={**card.body, 'archived_card_id': card.id,
