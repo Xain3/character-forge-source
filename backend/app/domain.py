@@ -37,6 +37,33 @@ class FolderDeleteIn(Strict):
     delete_item_ids: list[str]
     retain_item_ids: list[str]
 
+class GalleryFolderDeleteReviewIn(FolderDeleteIn):
+    folder_id: str = Field(min_length=1)
+    expected_version: str | None = None
+
+    @field_validator('expected_members', 'expected_shared', 'delete_item_ids', 'retain_item_ids')
+    @classmethod
+    def unique_folder_ids(cls, values):
+        if any(not value for value in values) or len(set(values)) != len(values):
+            raise ValueError('Folder review contains duplicate or empty IDs.')
+        return values
+
+class GalleryDeletePreviewIn(Strict):
+    asset_ids: list[str] = Field(default_factory=list)
+    folder_review: GalleryFolderDeleteReviewIn | None = None
+
+    @field_validator('asset_ids')
+    @classmethod
+    def unique_assets(cls, values):
+        if any(not value for value in values) or len(set(values)) != len(values):
+            raise ValueError('Select distinct, non-empty image IDs.')
+        return values
+
+class GalleryDeleteApplyIn(GalleryDeletePreviewIn):
+    expected_versions: dict[str, str]
+    choices: dict[str, dict[str, Literal['preserve', 'remove']]] = Field(default_factory=dict)
+    confirmed: StrictBool
+
 class CharacterCoverIn(Strict):
     asset_id: str | None
 

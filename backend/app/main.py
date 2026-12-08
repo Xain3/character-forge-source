@@ -47,6 +47,8 @@ from .domain import (
     LinkedClearIn,
     FinishIn,
     FolderDeleteIn,
+    GalleryDeleteApplyIn,
+    GalleryDeletePreviewIn,
     FolderMembershipIn,
     FolderNameIn,
     GalleryBatchIn,
@@ -530,8 +532,17 @@ def set_folder_memberships(scope: str, item_id: str, body: FolderMembershipIn):
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         kind, project_id = folder_scope(s, scope)
         item = get(s, item_id, 'project' if kind == 'character_folder' else 'asset')
-        if kind == 'gallery_folder' and (item.project_id != project_id or item.body.get('role') not in ('source', 'output', 'finished')):
-            raise ValueError('Choose an image from this character’s gallery.')
+        if kind == 'gallery_folder':
+            local_gallery_item = item.project_id == project_id and item.body.get('role') in ('source', 'output', 'finished')
+            linked_reference = False
+            project = get(s, project_id, 'project')
+            if item.project_id != project_id and linked_persistence._state(project) is not None:
+                try:
+                    linked_reference = item_id in linked_persistence.read(s, project_id).resolved.references
+                except linked_persistence.LinkedConflict as exc:
+                    raise HTTPException(409, str(exc)) from exc
+            if not local_gallery_item and not linked_reference:
+                raise ValueError('Choose an image from this character’s gallery.')
         folders = scoped_folders(s, kind, project_id)
         selected = set(body.folder_ids)
         current = {folder.id for folder in folders if item_id in folder.body.get('item_ids', [])}
@@ -592,8 +603,8 @@ def validate_linked_descendants(s, project_id):
     except linked_persistence.LinkedConflict as exc:
         raise HTTPException(409, f'This change would invalidate a linked character: {exc}') from exc
 
-def delete_gallery_assets(s, project_id, items):
-    deleting = {item.id for item in items}
+def delete_gallery_assets(s, project_id, items, additional_deleting=()):
+    deleting = {item.id for item in items} | set(additional_deleting)
     runs = records(s, 'run', project_id)
     all_assets = records(s, 'asset')
     all_runs = records(s, 'run')
@@ -2533,6 +2544,168 @@ def selected_gallery_assets(s, project_id, ids):
     if any(asset_id not in assets or assets[asset_id].body.get('role') not in ('source', 'output', 'finished') for asset_id in ids):
         raise HTTPException(409, 'An image is no longer available in this gallery. Review your choices again.')
     return [assets[asset_id] for asset_id in ids]
+
+def gallery_folder_membership_version(folders):
+    value = sorted(
+        ({'id': folder.id, 'name': folder.body.get('name'), 'item_ids': list(folder.body.get('item_ids', []))}
+         for folder in folders), key=lambda folder: folder['id'],
+    )
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+def reviewed_gallery_delete_context(s, project_id, asset_ids, folder_review):
+    project = get(s, project_id, 'project')
+    view = linked_persistence.read(s, project_id)
+    local = {asset.id: asset for asset in records(s, 'asset', project_id)}
+    selected = []
+    for asset_id in asset_ids:
+        reference = view.resolved.references.get(asset_id)
+        asset = s.get(Record, asset_id, populate_existing=True)
+        if reference is not None and reference.get('role') == 'source' and asset is not None and asset.kind == 'asset':
+            selected.append(asset)
+            continue
+        asset = local.get(asset_id)
+        if asset is None or asset.body.get('role') not in ('output', 'finished'):
+            raise HTTPException(409, 'An image is no longer available in this gallery. Review your choices again.')
+        selected.append(asset)
+
+    folder_version = None
+    if folder_review is not None:
+        folder = folder_by_id(s, 'gallery_folder', project_id, folder_review.folder_id)
+        folders = scoped_folders(s, 'gallery_folder', project_id)
+        folder_version = gallery_folder_membership_version(folders)
+        members = set(folder.body.get('item_ids', []))
+        shared = members & {item_id for other in folders if other.id != folder.id for item_id in other.body.get('item_ids', [])}
+        deleting, retaining = set(folder_review.delete_item_ids), set(folder_review.retain_item_ids)
+        if (set(folder_review.expected_members) != members or set(folder_review.expected_shared) != shared
+                or deleting & retaining or deleting | retaining != members or set(asset_ids) != deleting):
+            raise HTTPException(409, 'The folder contents changed. Review your choices again.')
+        if folder_review.expected_version is not None and folder_review.expected_version != folder_version:
+            raise HTTPException(409, 'Folder memberships changed. Review your choices again.')
+    return project, view, selected, folder_version
+
+def preview_gallery_delete(s, project_id, asset_ids, folder_review):
+    _, view, selected, folder_version = reviewed_gallery_delete_context(s, project_id, asset_ids, folder_review)
+    child_ids = linked_persistence.descendants(s, project_id)
+    owners = [project_id, *child_ids]
+    views = {owner: view if owner == project_id else linked_persistence.read(s, owner) for owner in owners}
+    direct = [owner for owner in child_ids
+              if linked_persistence._state(get(s, owner, 'project'))['parent_id'] == project_id]
+    references = []
+    for asset in selected:
+        if asset.body.get('role') != 'source':
+            continue
+        references.append({
+            'id': asset.id,
+            'name': asset.body.get('name') or 'Reference',
+            'role': asset.body['role'],
+            'branches': [
+                {'id': child, 'name': get(s, child, 'project').body['name'],
+                 'visible': asset.id in views[child].resolved.references,
+                 'descendants': [get(s, owner, 'project').body['name']
+                                 for owner in [child, *linked_persistence.descendants(s, child)]]}
+                for child in direct
+            ],
+        })
+    return {
+        'references': references,
+        'versions': {owner: views[owner].version for owner in owners},
+        'dependents': linked_dependents(s, project_id),
+        'folder_version': folder_version,
+    }
+
+@app.post('/api/projects/{id}/assets/batch-delete/preview')
+def preview_selected_gallery_delete(id: str, body: GalleryDeletePreviewIn):
+    try:
+        with Session() as s:
+            s.connection().exec_driver_sql('BEGIN')
+            return preview_gallery_delete(s, id, body.asset_ids, body.folder_review)
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+def validate_reference_asset_deletion(s, project_id, items, deleting_ids):
+    deleting = set(deleting_ids)
+    all_assets = records(s, 'asset')
+    all_runs = records(s, 'run')
+    runs = records(s, 'run', project_id)
+    asset_dir = DATA / 'assets'
+    for item in items:
+        if item.project_id != project_id:
+            continue
+        path = item.body.get('path')
+        if not isinstance(path, str) or not path or (asset_dir / path).resolve().parent != asset_dir.resolve():
+            raise ValueError('Invalid reference path.')
+        if any(any(ref.get('id') == item.id or ref.get('path') == path
+                   for ref in run.body.get('snapshot', {}).get('references', [])) for run in all_runs):
+            raise ValueError('This image is used by a saved generation and cannot be deleted.')
+        if any(run.body.get('selected') == item.id and any(
+            child.body.get('parent_run_id') == run.id
+            and (child.body.get('status') in ACTIVE or child.body.get('worker_in_flight'))
+            for child in runs
+        ) for run in runs):
+            raise ValueError('This image is needed by a pending dependent generation.')
+        if any(other.id not in deleting and other.body.get('role') != 'deleted' and other.body.get('path') == path
+               for other in all_assets):
+            raise ValueError('This image file is used by another asset and cannot be deleted.')
+
+@app.post('/api/projects/{id}/assets/batch-delete/apply')
+def apply_selected_gallery_delete(id: str, body: GalleryDeleteApplyIn):
+    if not body.confirmed:
+        raise HTTPException(400, 'Confirm the reviewed image deletion first.')
+    created_files = []
+    cleanup_needed = False
+    try:
+        with Session.begin() as s:
+            s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+            _, view, items, _ = reviewed_gallery_delete_context(s, id, body.asset_ids, body.folder_review)
+            if body.folder_review is not None and not body.folder_review.expected_version:
+                raise linked_persistence.LinkedConflict('Folder memberships changed. Review your choices again.')
+            child_ids = linked_persistence.descendants(s, id)
+            owners = [id, *child_ids]
+            views = {owner: view if owner == id else linked_persistence.read(s, owner) for owner in owners}
+            if set(body.expected_versions) != set(owners) or any(
+                views[owner].version != body.expected_versions[owner] for owner in owners
+            ):
+                raise linked_persistence.LinkedConflict('Linked dependencies changed. Review them again.')
+            references = [item for item in items if item.body.get('role') == 'source']
+            reference_ids = {item.id for item in references}
+            if set(body.choices) != reference_ids:
+                raise linked_persistence.LinkedConflict('Linked dependencies changed. Review them again.')
+            other_items = [item for item in items if item.id not in reference_ids]
+            validate_reference_asset_deletion(s, id, references, body.asset_ids)
+            delete_gallery_assets(s, id, other_items, additional_deleting=body.asset_ids)
+            if references:
+                linked_lifecycle.preserve_and_remove_references(
+                    [item.id for item in references], body.expected_versions, body.choices,
+                    session_factory=Session, data_dir=DATA, target_project_id=id, session=s,
+                    created_files=created_files,
+                )
+                for item in references:
+                    if item.project_id == id:
+                        item.body = {**item.body, 'role': 'deleted', 'folder_cleanup_pending': True}
+                        for preview in records(s, 'card_preview', id):
+                            if preview.body.get('asset_id') == item.id:
+                                s.delete(preview)
+                mark_project_edited(s, id)
+            deleting = set(body.asset_ids)
+            for folder in scoped_folders(s, 'gallery_folder', id):
+                folder.body = {**folder.body, 'item_ids': [item_id for item_id in folder.body.get('item_ids', []) if item_id not in deleting]}
+            if body.folder_review is not None:
+                s.delete(folder_by_id(s, 'gallery_folder', id, body.folder_review.folder_id))
+            cleanup_needed = bool(other_items or any(item.project_id == id for item in references))
+    except linked_persistence.LinkedConflict as exc:
+        for path in created_files:
+            path.unlink(missing_ok=True)
+        raise HTTPException(409, str(exc)) from exc
+    except Exception:
+        for path in created_files:
+            path.unlink(missing_ok=True)
+        raise
+    if cleanup_needed:
+        try:
+            cleanup_deleted_folder_assets()
+        except Exception:
+            logging.getLogger(__name__).exception('Could not clean up deleted gallery images')
+    return {'ok': True}
 
 @app.post('/api/projects/{id}/assets/batch-delete')
 def delete_selected_gallery_assets(id: str, body: GalleryBatchIn):
