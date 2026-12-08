@@ -163,6 +163,32 @@ class IndependentVariantIn(ProjectNameIn):
     copy_finished: StrictBool = False
 class ProjectInstructionsIn(Strict):
     instructions: str
+class LinkedDetachIn(Strict):
+    expected_version: str = Field(min_length=1)
+class ArchivedCardActionIn(Strict):
+    expected_version: str | None = None
+    base_version: str | None = None
+    disconnect_missing_parent: StrictBool = False
+class LinkedItemVisibilityIn(LinkedDetachIn):
+    origin_id: str = Field(min_length=1)
+    hidden: StrictBool
+class LinkedFieldOperationIn(LinkedDetachIn):
+    action: Literal['override', 'freeze', 'reset']
+    value: Any = None
+    @model_validator(mode='after')
+    def validate_value_presence(self):
+        if self.action == 'override' and 'value' not in self.model_fields_set:
+            raise ValueError('An override requires a value.')
+        if self.action != 'override' and 'value' in self.model_fields_set:
+            raise ValueError('Freeze and reset do not take a value.')
+        return self
+class LinkedClearIn(LinkedDetachIn):
+    confirmed: StrictBool
+class PreserveReferenceIn(Strict):
+    expected_versions: dict[str, str]
+    confirmed: StrictBool
+class PreserveReferenceChoiceIn(PreserveReferenceIn):
+    choices: dict[str, Literal['preserve', 'remove']] | None = None
 class PresetSource(Strict):
     preset_id: str = Field(min_length=1, max_length=200)
     revision: int = Field(ge=1, strict=True)
@@ -224,6 +250,11 @@ class SavedSource(Strict):
 class CardEditIn(CardIn):
     base_version: str | None = None
     saved_revision: int | None = Field(default=None, ge=1, strict=True)
+class LinkedCardCreateIn(CardIn):
+    expected_version: str = Field(min_length=1)
+class LinkedCardEditIn(LinkedCardCreateIn):
+    base_version: str | None = None
+    saved_revision: int | None = Field(default=None, ge=1, strict=True)
 class CardExportOptionsIn(ExportSettings):
     base_version: str | None = None
 class TemplateCardIn(CardIn):
@@ -261,6 +292,13 @@ class SavedDraftIn(Strict):
     base_card_version: str | None = None
     include_connection: StrictBool = False
     parent_title: str | None = Field(default=None, max_length=120)
+    project_id: str | None = None
+    expected_version: str | None = None
+    saved_title: str | None = Field(default=None, min_length=1, max_length=120)
+    @field_validator('saved_title', mode='before')
+    @classmethod
+    def normalize_saved_title(cls, value):
+        return value.strip() if isinstance(value, str) else value
 class SavedRevisionIn(SavedDraftIn):
     base_revision: int = Field(ge=1, strict=True)
     source_revision: int = Field(ge=1, strict=True)
@@ -269,8 +307,10 @@ class SavedRestoreIn(Strict):
     base_revision: int = Field(ge=1, strict=True)
 class SavedAddIn(Strict):
     revision: int | None = Field(default=None, ge=1, strict=True)
+    expected_version: str | None = None
 class BatchCardsIn(Strict):
     card_ids: list[str] = Field(min_length=1)
+    expected_version: str | None = None
 class BatchSaveCardsIn(BatchCardsIn):
     include_connection: StrictBool
 class BatchSaveDecision(Strict):
@@ -284,6 +324,7 @@ class BatchSaveDecision(Strict):
 class BatchSaveReviewIn(Strict):
     decisions: list[BatchSaveDecision] = Field(min_length=1)
     include_connection: StrictBool
+    expected_version: str | None = None
 class BatchExportOptionsIn(BatchCardsIn):
     export_options: ExportSettings | None = None
     base_versions: dict[str, str] | None = None

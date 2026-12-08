@@ -105,6 +105,7 @@ export function useCardDraft({
       saved_source,
       saved_status,
       edit_version,
+      linked,
       ...content
     } = source;
     const next: Card = {...content, id: ''};

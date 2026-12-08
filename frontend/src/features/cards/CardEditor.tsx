@@ -241,7 +241,11 @@ export function CardEditor({
         {!card.id && (
           <label>
             {t('workspace.startPreset')}
-            <select value={preset} onChange={(e) => changeStartingPreset(e.target.value)}>
+            <select
+              value={preset}
+              disabled={card.linked?.inherited}
+              onChange={(e) => changeStartingPreset(e.target.value)}
+            >
               {preset.startsWith('original:') && (
                 <option value={preset}>
                   {card.preset_source
@@ -330,7 +334,6 @@ export function CardEditor({
           {t('workspace.messagePrompt')}
           <textarea
             rows={5}
-            required
             value={card.prompt}
             onChange={(e) => setCard({...card, prompt: e.target.value})}
           />
@@ -611,7 +614,7 @@ export function CardEditor({
         {card.id && (
           <button type="button" className="danger" onClick={() => onDelete()}>
             <Trash2 size={16} />
-            {t('workspace.delete')}
+            {t(card.linked?.inherited ? 'workspace.variant.hideCard' : 'workspace.delete')}
           </button>
         )}
         <button type="button" disabled={busy} onClick={onCancel}>

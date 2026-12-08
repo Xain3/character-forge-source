@@ -14,6 +14,7 @@ export type CharacterSummary = {
   last_opened_at?: string;
   cover_asset_id?: string | null;
   saved_card_changes?: number;
+  linked_children?: number;
   variant?: {parent_id: string; mode: 'independent' | 'linked'; has_overrides?: boolean};
 };
 export type CoverOptions = {
@@ -22,7 +23,11 @@ export type CoverOptions = {
   selection_unavailable: boolean;
 };
 type Action = 'rename' | 'duplicate' | 'createFrom' | 'delete' | 'variant';
-type VariantOptions = {copy_generated: boolean; copy_finished: boolean};
+type VariantOptions = {
+  mode: 'independent' | 'linked';
+  copy_generated: boolean;
+  copy_finished: boolean;
+};
 type Props = {
   characters: CharacterSummary[];
   activeId?: string;
@@ -91,6 +96,7 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
     const [error, setError] = useState<unknown>(null);
     const [copyGenerated, setCopyGenerated] = useState(false);
     const [copyFinished, setCopyFinished] = useState(false);
+    const [variantMode, setVariantMode] = useState<'independent' | 'linked'>('independent');
     const [query, setQuery] = useState(''),
       [sort, setSort] = useState('opened'),
       [view, setView] = useState<'grid' | 'list'>('grid');
@@ -174,6 +180,7 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
     function showAction(action: Action, character: CharacterSummary) {
       setCopyGenerated(false);
       setCopyFinished(false);
+      setVariantMode('independent');
       returnFocus.current = triggerRef.current;
       setError(null);
       setLoadFailed(false);
@@ -213,6 +220,7 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
       try {
         if (dialog.action === 'variant') {
           await onAction(dialog.action, dialog.character, name.trim(), {
+            mode: variantMode,
             copy_generated: copyGenerated,
             copy_finished: copyFinished,
           });
@@ -686,25 +694,54 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                     </label>
                   )}
                   {dialog.action === 'variant' && (
-                    <fieldset>
-                      <legend>{t('workspace.variant.copyOptions')}</legend>
-                      <p>{t('workspace.variant.independentOnly')}</p>
+                    <fieldset className="variant-options">
+                      <legend>{t('workspace.variant.mode')}</legend>
                       <label>
                         <input
-                          type="checkbox"
-                          checked={copyGenerated}
-                          onChange={(event) => setCopyGenerated(event.target.checked)}
+                          type="radio"
+                          name="variant-mode"
+                          checked={variantMode === 'independent'}
+                          onChange={() => setVariantMode('independent')}
                         />
-                        {t('workspace.variant.copyGenerated')}
+                        {t('workspace.variant.independentChoice')}
                       </label>
                       <label>
                         <input
-                          type="checkbox"
-                          checked={copyFinished}
-                          onChange={(event) => setCopyFinished(event.target.checked)}
+                          type="radio"
+                          name="variant-mode"
+                          checked={variantMode === 'linked'}
+                          onChange={() => setVariantMode('linked')}
                         />
-                        {t('workspace.variant.copyFinished')}
+                        {t('workspace.variant.linkedChoice')}
                       </label>
+                      <p>
+                        {t(
+                          variantMode === 'linked'
+                            ? 'workspace.variant.linkedHelp'
+                            : 'workspace.variant.independentHelp',
+                        )}
+                      </p>
+                      {variantMode === 'independent' && (
+                        <>
+                          <strong>{t('workspace.variant.copyOptions')}</strong>
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={copyGenerated}
+                              onChange={(event) => setCopyGenerated(event.target.checked)}
+                            />
+                            {t('workspace.variant.copyGenerated')}
+                          </label>
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={copyFinished}
+                              onChange={(event) => setCopyFinished(event.target.checked)}
+                            />
+                            {t('workspace.variant.copyFinished')}
+                          </label>
+                        </>
+                      )}
                     </fieldset>
                   )}
                   <div className="form-actions">

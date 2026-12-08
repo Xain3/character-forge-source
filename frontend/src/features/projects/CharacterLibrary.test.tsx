@@ -78,7 +78,11 @@ function setup() {
       } else if (url.endsWith('/name')) {
         const item = characters.find((item) => url.includes('/' + item.id + '/'));
         if (item) item.name = body.name;
-      } else if (url.endsWith('/duplicate') || url.endsWith('/independent-variants')) {
+      } else if (
+        url.endsWith('/duplicate') ||
+        url.endsWith('/independent-variants') ||
+        url.endsWith('/linked-variants')
+      ) {
         data = {id: 'copy', name: body.name};
         characters.push(data);
       } else if (url.endsWith('/restore')) {
@@ -347,6 +351,23 @@ describe('character library actions', () => {
       name: 'Winter',
       copy_generated: true,
       copy_finished: false,
+    });
+  });
+  it('creates a linked variant without copying image options', async () => {
+    const state = setup();
+    render(<App />);
+    await screen.findByRole('heading', {name: 'Alpha'});
+    fireEvent.click(screen.getByRole('button', {name: 'Actions for Beta'}));
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Create variant'}));
+    fireEvent.change(screen.getByLabelText('Character name'), {target: {value: 'Winter'}});
+    fireEvent.click(screen.getByLabelText('Linked variant'));
+    expect(screen.queryByLabelText('Copy generated images')).toBeNull();
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {name: 'Create variant'}),
+    );
+    await screen.findByRole('heading', {name: 'Winter'});
+    expect(state.requests.find((r) => r.url === '/api/projects/b/linked-variants')?.body).toEqual({
+      name: 'Winter',
     });
   });
   it('trashes the active character, clears its remembered id, and restores it without reopening', async () => {

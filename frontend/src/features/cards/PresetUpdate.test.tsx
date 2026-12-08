@@ -286,3 +286,53 @@ it('requires explicit selection and confirmation for a skipped compatibility res
     }),
   );
 });
+
+it('reviews and applies a linked card preset against its project-scoped version', async () => {
+  const preset: PrimitivePreset = {
+    id: 'p',
+    builtin: false,
+    archived: false,
+    revision: 2,
+    preset: {title: 'New', prompt: 'New'},
+    revisions: [],
+  };
+  const api = vi.fn(async (_path: string, method?: string) =>
+    method === 'POST'
+      ? {}
+      : {
+          title: 'Card',
+          source_revision: 1,
+          target_revision: 2,
+          base_version: 'chain-version',
+          preset_version: 'preset-version',
+          changes: [],
+        },
+  );
+  render(
+    <PresetUpdate
+      card={{title: 'Card', preset_source: {preset_id: 'p', revision: 1}}}
+      kind="card"
+      targetId="projected"
+      linkedProjectId="child"
+      presets={[preset]}
+      api={api}
+      onApplied={async () => {}}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', {name: 'Review preset update for Card'}));
+  const dialog = await screen.findByRole('dialog', {name: 'Review preset update: Card'});
+  const apply = await within(dialog).findByRole('button', {name: 'Apply selected changes'});
+  fireEvent.click(apply);
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith(
+      '/projects/child/linked-cards/projected/preset-update',
+      'POST',
+      {
+        base_version: 'chain-version',
+        preset_version: 'preset-version',
+        target_revision: 2,
+        selected: [],
+      },
+    ),
+  );
+});
