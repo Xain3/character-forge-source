@@ -23,7 +23,7 @@ def test_runner_flags_are_forwarded_as_secondary_args(monkeypatch):
 def test_single_vitest_flag_is_forwarded_with_selected_files(monkeypatch):
     steps = []
     monkeypatch.setattr(run_test, "run", lambda planned: steps.extend(planned) or 0)
-    test_file = Path(__file__).resolve().parents[2] / "frontend" / "src" / "SizeControl.test.tsx"
+    test_file = Path(__file__).resolve().parents[2] / "frontend" / "src" / "shared" / "SizeControl.test.tsx"
 
     assert run_test.main([str(test_file), "--vitest-args", "--passWithNoTests"]) == 0
 
