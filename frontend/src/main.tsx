@@ -1,12 +1,12 @@
 import {createRoot} from 'react-dom/client';
 import {useTranslation} from 'react-i18next';
-import {applyFrontendDefault, interfaceError, InterfaceError} from './i18n';
-import diagnosticsI18n from './diagnosticsI18n';
-import {initializeTheme} from './theme';
-import {api, configuredDeveloperMode} from './api';
+import {applyFrontendDefault, interfaceError, InterfaceError} from './i18n/i18n';
+import diagnosticsI18n from './i18n/diagnosticsI18n';
+import {initializeTheme} from './features/settings/theme';
+import {api, configuredDeveloperMode} from './shared/api';
 import {App} from './Workspace';
 
-export {api} from './api';
+export {api} from './shared/api';
 export {App} from './Workspace';
 
 initializeTheme();

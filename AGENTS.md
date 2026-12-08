@@ -10,7 +10,7 @@
 - The application is a local FastAPI/SQLAlchemy backend and a React/TypeScript/Vite frontend.
 - `backend/app/main.py` contains the HTTP API and static frontend serving. `domain.py` defines strict Pydantic request models and graph validation. `service.py` builds immutable run snapshots and submits pipeline runs. `worker.py` is the single polling generation worker. `providers.py` adapts OpenAI Images and imported ComfyUI workflows.
 - `backend/app/db.py` uses one SQLite database and JSON `Record` bodies. `DATA_DIR` controls the database and assets directory; the default is `data/`. Alembic migrations live in `backend/migrations/`.
-- `frontend/src/main.tsx` initializes the frontend. `frontend/src/Workspace.tsx` owns workspace state and coordinates supporting React components in the adjacent `src/*.tsx` files. Vite proxies `/api` to `127.0.0.1:8000` in development.
+- `frontend/src/main.tsx` initializes the frontend. `frontend/src/Workspace.tsx` owns workspace state and coordinates the feature views and workspace modules. Vite proxies `/api` to `127.0.0.1:8000` in development.
 - `common/scripts/studio.py` supervises migration, the API, and optionally the worker. `common/config/config.json` is the backend/frontend language configuration.
 
 ## Setup and running
@@ -78,7 +78,7 @@ One frontend test file:
 
 ```bash
 cd frontend
-npm test -- src/SizeControl.test.tsx
+npm test -- src/shared/SizeControl.test.tsx
 ```
 
 Full backend suite:
@@ -113,7 +113,7 @@ Wrapper for both suites (`common/scripts/run_test.py`): `make test` runs everyth
 
 ```bash
 make test ARGS="--backend"
-make test ARGS="backend/tests/test_studio.py frontend/src/SizeControl.test.tsx"
+make test ARGS="backend/tests/test_studio.py frontend/src/shared/SizeControl.test.tsx"
 make test ARGS='--backend --pytest-args "-k name_fragment -x"'
 ```
 
@@ -138,16 +138,18 @@ docker compose up --build
 
 ## Frontend and localization conventions
 
+- Keep `main.tsx` and `Workspace.tsx` at the source root as application entry and orchestration points. Place feature-specific modules and their tests under `src/features/<area>/`, workspace coordination under `src/workspace/`, reusable components and utilities under `src/shared/`, localization code under `src/i18n/`, catalogs under `src/locales/`, and global styles under `src/styles/`. Group new code by responsibility and area, and keep tests alongside the modules they exercise. See [the frontend structure guide](frontend/src/README.md) for folder purposes and criteria for new boundaries.
+
 - Split growing frontend code by responsibility: keep startup, project lifecycle, feature views, and reusable calculations in focused modules. When extracting a large component, assess the destination as well; moving unrelated responsibilities together does not resolve the complexity.
 - Keep state and side effects with their owner. Pass extracted components the data and actions they need, and keep cross-feature coordination in the workspace or a focused hook. Preserve async safeguards such as the gallery's protection against stale project refreshes after deletion.
 - Treat long files, unrelated state, and growing prop lists as prompts to examine boundaries, not as hard limits. Prefer cohesive responsibilities over splits made solely to reduce line counts.
 - For behavior-preserving frontend refactors, run the build, lint, formatting check, and relevant tests. Pay particular attention to asynchronous navigation, stale responses, saving before navigation, and error handling when affected.
 - Consult [the design report](docs/design-report.md) for visual primitives, theming, shared components and intentional overrides when changing the interface. Keep it current when those patterns change.
-- Use `frontend/src/i18n.ts` for interface text and `frontend/src/diagnosticsI18n.ts` for console/frontend diagnostics. Interface catalogs are in `frontend/src/locales/en/{interface,workspace,components}.json`; diagnostic text is in `diagnostics.json`.
+- Use `frontend/src/i18n/i18n.ts` for interface text and `frontend/src/i18n/diagnosticsI18n.ts` for console/frontend diagnostics. Interface catalogs are in `frontend/src/locales/en/{interface,workspace,components}.json`; diagnostic text is in `diagnostics.json`.
 - Use complete i18next messages with named interpolation and plural forms. Render frontend-generated failures with `InterfaceError(key, values)` and `interfaceError(error)`. Arbitrary backend/provider details remain verbatim; do not interpret them as translation keys.
 - Do not translate user-authored prompts/names, model IDs, saved snapshots, or provider output. Format dates/numbers/lists through the helpers in `i18n.ts`.
 - Frontend tests run under jsdom/Vitest and generally mock `fetch`, `EventSource`, localStorage, and browser APIs. Use `@testing-library/react` queries and keep test cleanup/localStorage isolation in place.
-- The `api()` helper in `frontend/src/api.ts` adds `/api`, serializes JSON/FormData bodies, converts non-OK responses to errors, and returns parsed JSON.
+- The `api()` helper in `frontend/src/shared/api.ts` adds `/api`, serializes JSON/FormData bodies, converts non-OK responses to errors, and returns parsed JSON.
 - Production builds use `frontend/dist/`; restart FastAPI after rebuilding a production frontend if the backend process started before `dist/` existed.
 
 ## Configuration and persistence
