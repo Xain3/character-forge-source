@@ -64,6 +64,7 @@ describe('character workspace', () => {
     render(<App developerMode />);
     fireEvent.click(await screen.findByRole('button', {name: 'Open developer tools'}));
     const seed = await screen.findByRole('button', {name: 'Seed 10 sample characters'});
+    await waitFor(() => expect(seed).toBeEnabled());
     fireEvent.click(seed);
     await screen.findByText('Added 10 sample characters.');
     expect(requests).toContainEqual({
@@ -777,9 +778,9 @@ describe('character workspace', () => {
     await screen.findByRole('heading', {name: 'Thalia'});
     fireEvent.click(screen.getByRole('button', {name: 'Settings'}));
     const settingsDialog = screen.getByRole('dialog', {name: 'Studio settings'});
-    const format = within(settingsDialog).getByLabelText(
+    const format = (await within(settingsDialog).findByLabelText(
       'Default export format',
-    ) as HTMLSelectElement;
+    )) as HTMLSelectElement;
     expect(format.value).toBe('original');
     fireEvent.change(format, {target: {value: 'webp'}});
     fireEvent.submit(settingsDialog.querySelector('form')!);
@@ -1026,7 +1027,7 @@ describe('character workspace', () => {
     fireEvent.click(within(updatedDialog).getByRole('button', {name: 'Cancel'}));
     fireEvent.click(screen.getByRole('button', {name: /Generation cards/}));
     fireEvent.click(screen.getByRole('button', {name: 'View image for Pose'}));
-    const viewer = screen.getByRole('dialog', {name: /Pose/});
+    const viewer = await screen.findByRole('dialog', {name: /Pose/});
     fireEvent.click(within(viewer).getByRole('button', {name: 'Download'}));
     await waitFor(() =>
       expect(
@@ -2595,7 +2596,7 @@ describe('character workspace', () => {
     );
     fireEvent.click(screen.getByRole('button', {name: 'Settings'}));
     fireEvent.click(screen.getByRole('button', {name: 'Manage models'}));
-    expect(screen.getByText('deprecated')).toBeTruthy();
+    expect(await screen.findByText('deprecated')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Search models'), {target: {value: 'legacy'}});
     expect(screen.queryByLabelText('Friendly alias for Flare')).toBeNull();
     fireEvent.change(screen.getByLabelText('Friendly alias for Legacy'), {
