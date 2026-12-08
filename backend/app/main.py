@@ -689,11 +689,19 @@ def projects():
         sources = {row.id: row for row in records(s, 'saved_card')}
         cards = records(s, 'card')
         assets = records(s, 'asset')
+        all_projects = records(s, 'project')
+        linked_children = {}
+        for item in all_projects:
+            variant = item.body.get('variant')
+            if isinstance(variant, dict) and variant.get('mode') == 'linked':
+                parent = variant.get('parent_id')
+                linked_children[parent] = linked_children.get(parent, 0) + 1
         result = []
-        for p in records(s, 'project'):
+        for p in all_projects:
             if p.body.get('trashed_at'): continue
             data = {**serialize(p), 'cover_asset_id': character_cover(p, [a for a in assets if a.project_id == p.id]),
                     'saved_card_changes': library.changed_count([c.body for c in cards if c.project_id == p.id], sources)}
+            if linked_children.get(p.id): data['linked_children'] = linked_children[p.id]
             variant = p.body.get('variant')
             if isinstance(variant, dict) and variant.get('mode') == 'linked':
                 has_overrides = bool(variant.get('fields') or variant.get('cards', {}).get('overrides') or
@@ -1165,7 +1173,10 @@ def edit_linked_local_card(id: str, card_id: str, body: LinkedCardCreateIn):
             origins = {projected: origin for origin, projected in mapping.items()}
             row = s.get(Record, card_id)
             if not row or row.kind != 'card' or row.project_id != id:
-                raise linked_persistence.LinkedConflict('Use field overrides to edit an inherited card.')
+                view = linked_persistence.update_inherited_card(s, id, body.expected_version, card_id,
+                                                                body.model_dump(exclude={'expected_version'}))
+                mark_project_edited(s, id)
+                return {'id': card_id, 'version': view.version}
             data = body.model_dump(exclude={'expected_version'})
             parent = data.get('parent_id')
             if parent is not None:

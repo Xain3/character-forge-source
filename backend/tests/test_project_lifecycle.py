@@ -1881,6 +1881,7 @@ def test_trashed_linked_child_still_protects_source(studio):
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         child = create(s, root, 'Child').id
     assert client.delete(f'/api/projects/{child}').status_code == 200
+    assert next(item for item in client.get('/api/projects').json() if item['id'] == root)['linked_children'] == 1
     assert client.get(f'/api/projects/{root}/linked-dependents').json()['dependents'] == [
         {'id': child, 'name': 'Child', 'trashed': True}]
     assert client.delete(f'/api/projects/{root}').status_code == 409
@@ -2413,3 +2414,18 @@ def test_independent_variant_from_linked_source_copies_resolved_state(studio):
     assert len(copied['assets']) == 1 and (assets / copied['assets'][0]['path']).exists()
     assert client.patch(f'/api/projects/{root}/instructions', json={'instructions': 'Changed'}).status_code == 200
     assert client.get(f'/api/projects/{independent.json()["id"]}').json()['instructions'] == 'Keep markings'
+
+
+def test_linked_inherited_card_editor_saves_atomically_without_freezing_unchanged_fields(studio):
+    client, _, _ = studio
+    root = new_project(client)
+    original = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait', 'prompt': 'Red'}).json()['id']
+    child = client.post(f'/api/projects/{root}/linked-variants', json={'name': 'Child'}).json()['id']
+    before = client.get(f'/api/projects/{child}').json()
+    card = before['cards'][0]
+    result = client.put(f'/api/projects/{child}/linked-cards/{card["id"]}',
+                        json={'title': 'Portrait', 'prompt': '', 'expected_version': before['linked_version']})
+    assert result.status_code == 200, result.text
+    assert client.put(f'/api/cards/{original}', json={'title': 'Changed', 'prompt': 'Blue'}).status_code == 200
+    current = client.get(f'/api/projects/{child}').json()['cards'][0]
+    assert current['title'] == 'Changed' and current['prompt'] == ''

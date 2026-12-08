@@ -275,6 +275,36 @@ def update_card_field(s: DBSession, project_id: str, expected_version: str, card
     return replace_state(s, project_id, expected_version, state)
 
 
+def update_inherited_card(s: DBSession, project_id: str, expected_version: str, card_id: str,
+                          data: dict) -> LinkedView:
+    """Apply changed fields together, preserving unchanged override modes."""
+    view = read(s, project_id)
+    if view.version != expected_version:
+        raise LinkedConflict('Linked character changed. Reload and try again.')
+    _, ids = project_cards(s, project_id, view)
+    origins = {projected: origin for origin, projected in ids.items()}
+    origin = origins.get(card_id)
+    if origin is None or origin == card_id:
+        raise LinkedConflict('Choose an inherited card.')
+    current = CardIn.model_validate({key: view.resolved.cards[origin][key] for key in CARD_FIELDS
+                                     if key in view.resolved.cards[origin]}).model_dump()
+    incoming = deepcopy(data)
+    if incoming.get('parent_id') is not None:
+        if incoming['parent_id'] not in origins:
+            raise LinkedConflict('Choose a card in this character as the parent.')
+        incoming['parent_id'] = origins[incoming['parent_id']]
+    if incoming.get('preset_source') != current.get('preset_source'):
+        raise LinkedConflict('Changing the preset source of an inherited card is not supported.')
+    state = deepcopy(_state(_project(s, project_id)))
+    entries = state['cards']['overrides'].setdefault(origin, {})
+    for field in CARD_FIELDS - {'preset_source'}:
+        if incoming[field] != current[field]:
+            entries[field] = {'mode': 'override', 'value': deepcopy(incoming[field])}
+    if not entries:
+        state['cards']['overrides'].pop(origin)
+    return replace_state(s, project_id, expected_version, state)
+
+
 def set_item_hidden(s: DBSession, project_id: str, expected_version: str, kind: str,
                     origin_id: str, *, hidden: bool) -> LinkedView:
     """Hide or restore an inherited item, retaining its local overrides."""
