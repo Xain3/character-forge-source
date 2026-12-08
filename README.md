@@ -110,8 +110,8 @@ credentials.
 ## Theme colors
 
 Shared theme colors are defined in `:root` in
-[`frontend/src/palette.css`](frontend/src/palette.css), imported by
-[`frontend/src/style.css`](frontend/src/style.css), in two layers:
+[`frontend/src/styles/palette.css`](frontend/src/styles/palette.css), imported by
+[`frontend/src/styles/style.css`](frontend/src/styles/style.css), in two layers:
 
 - `--palette-*` primitives contain literal colors, grouped into charcoal, gold,
   sand, coral, sage, and translucent shades. Shade numbers increase toward darker
@@ -131,17 +131,17 @@ The frontend interface uses i18next. Catalogs are grouped by language under
 catalog files are `interface.json`, `workspace.json`, and `components.json` in
 `frontend/src/locales/en/`;
 components use `useTranslation` with
-the instance in `frontend/src/i18n.ts`. Use complete messages with named
+the instance in `frontend/src/i18n/i18n.ts`. Use complete messages with named
 interpolation and i18next plural forms for new interface text, including
 accessible labels and errors displayed to users. Frontend console and log
-messages use the separate `frontend/src/diagnosticsI18n.ts` instance and
+messages use the separate `frontend/src/i18n/diagnosticsI18n.ts` instance and
 `frontend/src/locales/en/diagnostics.json` catalog. Interface and frontend
 diagnostic languages are stored independently in the browser and take effect
 immediately.
 Backend-generated errors and messages remain in the backend language even when
 displayed by the interface. English is the only shipped interface locale;
 missing interface translations fall back to English. Dates, numbers and lists
-use the selected interface locale through the helpers in `frontend/src/i18n.ts`.
+use the selected interface locale through the helpers in `frontend/src/i18n/i18n.ts`.
 Frontend-generated failures use interface messages; arbitrary backend/provider
 error details are displayed verbatim, never interpreted as translation keys.
 Store frontend failures as `InterfaceError(key, values)` and render them with
@@ -352,7 +352,7 @@ Or use the wrapper: `make test` runs everything, and `ARGS` selects what to run 
 
 ```bash
 make test ARGS="--backend"
-make test ARGS="backend/tests/test_studio.py frontend/src/SizeControl.test.tsx"
+make test ARGS="backend/tests/test_studio.py frontend/src/shared/SizeControl.test.tsx"
 make test ARGS='--backend --pytest-args "-k lifecycle -x"'
 make test ARGS='--frontend --vitest-args "-t size"'
 make test ARGS='--backend --pytest-args "-x"'

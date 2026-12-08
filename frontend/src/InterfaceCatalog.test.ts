@@ -5,7 +5,7 @@ import en from './locales/en/interface.json';
 import workspace from './locales/en/workspace.json';
 import components from './locales/en/components.json';
 
-const sources = import.meta.glob<string>('./*.{ts,tsx}', {
+const sources = import.meta.glob<string>('./**/*.{ts,tsx}', {
   query: '?raw',
   import: 'default',
   eager: true,

@@ -4,7 +4,7 @@ import {describe, it, expect, vi, afterEach} from 'vitest';
 import {render, screen, fireEvent, waitFor, cleanup, act, within} from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import {App} from './main';
-import diagnosticsI18n from './diagnosticsI18n';
+import diagnosticsI18n from './i18n/diagnosticsI18n';
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
