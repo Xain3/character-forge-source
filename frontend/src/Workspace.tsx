@@ -1,6 +1,6 @@
-import {ImageSearchDialog} from './ImageSearchDialog';
+import {ImageSearchDialog} from './features/assets/ImageSearchDialog';
 import {lazy, useEffect, useRef, useState} from 'react';
-import {formatNumber, formatList, interfaceError, InterfaceError} from './i18n';
+import {formatNumber, formatList, interfaceError, InterfaceError} from './i18n/i18n';
 import {Trans, useTranslation} from 'react-i18next';
 import {
   Flame,
@@ -20,40 +20,40 @@ import {
   PanelLeftOpen,
   RefreshCw,
   Wrench,
-} from './icons';
+} from './shared/icons';
 
 // Keep shared styles eager and in their established order while optional views load lazily.
-import './SavedCardEditor';
-import './PresetUpdate';
-import './WorkspaceSearch';
-import './layout-templates.css';
-import './card-options.css';
+import './features/cards/SavedCardEditor';
+import './features/cards/PresetUpdate';
+import './workspace/WorkspaceSearch';
+import './styles/layout-templates.css';
+import './styles/card-options.css';
 // Keep board feature styles in their original cascade positions.
-import './menu.css';
-import './run-all.css';
-import './image-viewer.css';
-import {CardExportOptionsDialog} from './ImageExport';
-import {ProjectExport} from './ProjectExport';
-import {defaultExportOptions, type ImageExportOptions} from './imageExport';
-import './selected-card-actions.css';
-import {SavedCardEditor} from './SavedCardEditor';
-import {cardContent, type SavedCopy} from './savedCards';
-import {ThemeModeButton} from './ThemeModeButton';
-import {cardMainImage, generationSeries, generationVersions} from './versions';
-import {GenerationControls, VersionHistory} from './GenerationControls';
-import {CharacterLibrary, type CharacterLibraryHandle} from './CharacterLibrary';
-import {FolderBrowser} from './FolderBrowser';
-import {assetUsages} from './AssetUsage';
-import type {PrimitivePreset} from './PrimitivePresets';
-import './primitive-presets.css';
-import './primitive-reset.css';
-import './preset-update.css';
+import './styles/menu.css';
+import './styles/run-all.css';
+import './styles/image-viewer.css';
+import {CardExportOptionsDialog} from './features/assets/ImageExport';
+import {ProjectExport} from './features/projects/ProjectExport';
+import {defaultExportOptions, type ImageExportOptions} from './features/assets/imageExport';
+import './styles/selected-card-actions.css';
+import {SavedCardEditor} from './features/cards/SavedCardEditor';
+import {cardContent, type SavedCopy} from './features/cards/savedCards';
+import {ThemeModeButton} from './features/settings/ThemeModeButton';
+import {cardMainImage, generationSeries, generationVersions} from './features/generation/versions';
+import {GenerationControls, VersionHistory} from './features/generation/GenerationControls';
+import {CharacterLibrary, type CharacterLibraryHandle} from './features/projects/CharacterLibrary';
+import {FolderBrowser} from './features/projects/FolderBrowser';
+import {assetUsages} from './features/assets/AssetUsage';
+import type {PrimitivePreset} from './features/cards/PrimitivePresets';
+import './styles/primitive-presets.css';
+import './styles/primitive-reset.css';
+import './styles/preset-update.css';
 
-import {retainCards} from './cardSelection';
-import type {TagRename, TagType} from './ImageTags';
-import {caseFold} from './caseFold';
-import type {Rule} from './tagRules';
-import './image-tags.css';
+import {retainCards} from './features/cards/cardSelection';
+import type {TagRename, TagType} from './features/assets/ImageTags';
+import {caseFold} from './shared/caseFold';
+import type {Rule} from './features/assets/tagRules';
+import './styles/image-tags.css';
 import {
   WorkspaceSearch,
   WorkspaceSearchResult,
@@ -63,36 +63,40 @@ import {
   type WorkspaceSection,
   sectionKeys,
   workspaceSections,
-} from './WorkspaceSearch';
-import './icons.css';
-import {hasTagFilter, initialTagFilter, matchesTagFilter} from './workspaceTagFilterModel';
-import './style.css';
-import './light-theme.css';
-import './home-sidebar.css';
-import './button-interactions.css';
-import './studio-settings.css';
-import './generation-cards.css';
-import './workspace-toolbar.css';
+} from './workspace/WorkspaceSearch';
+import './styles/icons.css';
+import {
+  hasTagFilter,
+  initialTagFilter,
+  matchesTagFilter,
+} from './workspace/workspaceTagFilterModel';
+import './styles/style.css';
+import './styles/light-theme.css';
+import './styles/home-sidebar.css';
+import './styles/button-interactions.css';
+import './styles/studio-settings.css';
+import './styles/generation-cards.css';
+import './styles/workspace-toolbar.css';
 
-import {api, file, configuredDeveloperMode} from './api';
-import diagnosticsI18n from './diagnosticsI18n';
-import {LazyViewBoundary} from './LazyViewBoundary';
-import {WorkflowEditor} from './WorkflowEditor';
-import {TokenEditor} from './TokenEditor';
+import {api, file, configuredDeveloperMode} from './shared/api';
+import diagnosticsI18n from './i18n/diagnosticsI18n';
+import {LazyViewBoundary} from './shared/LazyViewBoundary';
+import {WorkflowEditor} from './features/settings/WorkflowEditor';
+import {TokenEditor} from './features/settings/TokenEditor';
 
-import {GenerationHistory} from './GenerationHistory';
-import {GenerationBoard} from './GenerationBoard';
-import {CardEditor} from './CardEditor';
-import {LinkedDependents, LinkedVariantControls} from './LinkedVariantControls';
-import {ReferencePreservationDialog, type ReferencePreview} from './ReferencePreservationDialog';
-import {removeSourceCard, type CardPreservationPreview} from './sourceCardRemoval';
-import {CardPreservationDialog} from './CardPreservationDialog';
+import {GenerationHistory} from './features/generation/GenerationHistory';
+import {GenerationBoard} from './features/generation/GenerationBoard';
+import {CardEditor} from './features/cards/CardEditor';
+import {LinkedDependents, LinkedVariantControls} from './features/cards/LinkedVariantControls';
+import {ReferencePreservationDialog, type ReferencePreview} from './features/cards/ReferencePreservationDialog';
+import {removeSourceCard, type CardPreservationPreview} from './features/cards/sourceCardRemoval';
+import {CardPreservationDialog} from './features/cards/CardPreservationDialog';
 
-import {workspaceSearchResults} from './workspaceSearchResults';
-import {useProjectLifecycle} from './useProjectLifecycle';
-import {useCardDraft} from './useCardDraft';
-import {downloadSelectedCardImages} from './selectedCardExport';
-import {referenceKeys, statusKeys, catalogKey} from './workspaceCatalog';
+import {workspaceSearchResults} from './workspace/workspaceSearchResults';
+import {useProjectLifecycle} from './features/projects/useProjectLifecycle';
+import {useCardDraft} from './features/cards/useCardDraft';
+import {downloadSelectedCardImages} from './features/cards/selectedCardExport';
+import {referenceKeys, statusKeys, catalogKey} from './workspace/workspaceCatalog';
 import type {
   Card,
   StudioSettings,
@@ -103,42 +107,52 @@ import type {
   Project,
   Run,
   Workflow,
-} from './workspaceTypes';
+} from './workspace/workspaceTypes';
 
-const ImageTags = lazy(() => import('./ImageTags').then((module) => ({default: module.ImageTags})));
+const ImageTags = lazy(() =>
+  import('./features/assets/ImageTags').then((module) => ({default: module.ImageTags})),
+);
 const ManageTagsDialog = lazy(() =>
-  import('./ImageTags').then((module) => ({default: module.ManageTagsDialog})),
+  import('./features/assets/ImageTags').then((module) => ({default: module.ManageTagsDialog})),
 );
 const WorkspaceTagFilter = lazy(() =>
-  import('./WorkspaceTagFilter').then((module) => ({default: module.WorkspaceTagFilter})),
+  import('./workspace/WorkspaceTagFilter').then((module) => ({default: module.WorkspaceTagFilter})),
 );
 
 const ModelManager = lazy(() =>
-  import('./ModelManager').then((module) => ({default: module.ModelManager})),
+  import('./features/settings/ModelManager').then((module) => ({default: module.ModelManager})),
 );
 const LayoutTemplates = lazy(() =>
-  import('./CardLibraries').then((module) => ({default: module.LayoutTemplates})),
+  import('./features/cards/CardLibraries').then((module) => ({default: module.LayoutTemplates})),
 );
 const SavedCards = lazy(() =>
-  import('./CardLibraries').then((module) => ({default: module.SavedCards})),
+  import('./features/cards/CardLibraries').then((module) => ({default: module.SavedCards})),
 );
 const ImageViewer = lazy(() =>
-  import('./ImageViewer').then((module) => ({default: module.ImageViewer})),
+  import('./features/assets/ImageViewer').then((module) => ({default: module.ImageViewer})),
 );
 const PrimitivePresets = lazy(() =>
-  import('./PrimitivePresets').then((module) => ({default: module.PrimitivePresets})),
+  import('./features/cards/PrimitivePresets').then((module) => ({
+    default: module.PrimitivePresets,
+  })),
 );
 const DeveloperSamples = lazy(() =>
-  import('./DeveloperSamples').then((module) => ({default: module.DeveloperSamples})),
+  import('./features/settings/DeveloperSamples').then((module) => ({
+    default: module.DeveloperSamples,
+  })),
 );
 const DeveloperToolsDialog = lazy(() =>
-  import('./DeveloperToolsDialog').then((module) => ({default: module.DeveloperToolsDialog})),
+  import('./features/settings/DeveloperToolsDialog').then((module) => ({
+    default: module.DeveloperToolsDialog,
+  })),
 );
 const StudioSettingsForm = lazy(() =>
-  import('./StudioSettingsForm').then((module) => ({default: module.StudioSettingsForm})),
+  import('./features/settings/StudioSettingsForm').then((module) => ({
+    default: module.StudioSettingsForm,
+  })),
 );
 const WorkspaceGallery = lazy(() =>
-  import('./WorkspaceGallery').then((module) => ({default: module.WorkspaceGallery})),
+  import('./workspace/WorkspaceGallery').then((module) => ({default: module.WorkspaceGallery})),
 );
 
 export function App({developerMode: initialDeveloperMode = false}: {developerMode?: boolean} = {}) {

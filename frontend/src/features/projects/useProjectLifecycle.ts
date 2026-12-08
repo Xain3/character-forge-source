@@ -1,0 +1,352 @@
+import {useRef, type Dispatch, type SetStateAction} from 'react';
+import {api} from '../../shared/api';
+import {startupPage} from '../../workspace/workspaceStartup';
+import type {
+  Project,
+  ProjectSummary,
+  ProviderInfo,
+  StudioSettings,
+  Workflow,
+} from '../../workspace/workspaceTypes';
+
+type Setter<T> = Dispatch<SetStateAction<T>>;
+type Options = {
+  project: Project | null;
+  setProject: Setter<Project | null>;
+  setProjects: Setter<ProjectSummary[]>;
+  setPresets: Setter<Record<string, string>>;
+  setWorkflows: Setter<Workflow[]>;
+  setSettings: Setter<StudioSettings>;
+  setProviders: Setter<ProviderInfo[]>;
+  setLibraryStatus: Setter<'loading' | 'ready' | 'error'>;
+  setLibraryError: Setter<unknown>;
+  setError: Setter<unknown>;
+  setNotice: Setter<unknown>;
+  setShowCharacterLibrary: Setter<boolean>;
+  setViewing: (value: null) => void;
+  setSelected: Setter<string[]>;
+  setSearchQuery: Setter<string>;
+  setSearchAll: Setter<boolean>;
+  setTabState: Setter<string>;
+  leaveLayout: () => boolean;
+  act: (fn: () => Promise<unknown>) => Promise<void>;
+};
+
+const lastCharacterKey = 'character-forge:last-character';
+
+export function useProjectLifecycle({
+  project,
+  setProject,
+  setProjects,
+  setPresets,
+  setWorkflows,
+  setSettings,
+  setProviders,
+  setLibraryStatus,
+  setLibraryError,
+  setError,
+  setNotice,
+  setShowCharacterLibrary,
+  setViewing,
+  setSelected,
+  setSearchQuery,
+  setSearchAll,
+  setTabState,
+  leaveLayout,
+  act,
+}: Options) {
+  const navigation = useRef(0),
+    activeProject = useRef<string | null>(null),
+    projectListRequest = useRef(0),
+    libraryInitRequest = useRef(0),
+    openedTimestamps = useRef<Record<string, string>>({}),
+    instructionDraft = useRef<{id: string; value: string} | null>(null),
+    instructionRevision = useRef(0),
+    instructionSave = useRef<Promise<void> | null>(null),
+    linkedVersions = useRef<Record<string, string>>({}),
+    characterRevision = useRef(0);
+  function clearRemembered(id: string) {
+    if (window.localStorage.getItem(lastCharacterKey) === id)
+      window.localStorage.removeItem(lastCharacterKey);
+  }
+  function goHome(confirmed = false) {
+    if (!confirmed && !leaveLayout()) return;
+    setShowCharacterLibrary(false);
+    navigation.current++;
+    activeProject.current = null;
+    instructionDraft.current = null;
+    instructionRevision.current++;
+    setProject(null);
+    setViewing(null);
+    setSelected([]);
+    setSearchQuery('');
+    setSearchAll(false);
+    setTabState('board');
+    setNotice('');
+  }
+  function mergeOpened(list: ProjectSummary[]) {
+    return list.map((item) => {
+      const openedAt = openedTimestamps.current[item.id];
+      return openedAt && openedAt > (item.last_opened_at || '')
+        ? {...item, last_opened_at: openedAt}
+        : item;
+    });
+  }
+  async function refreshOnce(id = project?.id): Promise<boolean> {
+    const version = navigation.current,
+      revision = instructionRevision.current,
+      characterVersion = characterRevision.current,
+      listRequest = ++projectListRequest.current;
+    const list: ProjectSummary[] = await api('/projects');
+    if (
+      listRequest !== projectListRequest.current ||
+      characterVersion !== characterRevision.current
+    )
+      return false;
+    setProjects(mergeOpened(list));
+    setLibraryStatus('ready');
+    setLibraryError(null);
+    const remembered = window.localStorage.getItem(lastCharacterKey);
+    if (remembered && !list.some((item) => item.id === remembered)) clearRemembered(remembered);
+    if (id && version === navigation.current && activeProject.current === id) {
+      if (!list.some((item) => item.id === id)) {
+        clearRemembered(id);
+        goHome();
+        return true;
+      }
+      try {
+        const updated: Project = await api('/projects/' + id);
+        if (listRequest !== projectListRequest.current) return false;
+        if (updated.linked_version && !instructionSave.current)
+          linkedVersions.current[id] = updated.linked_version;
+        if (version === navigation.current && activeProject.current === id)
+          setProject((current) => ({
+            ...updated,
+            linked_version:
+              instructionSave.current && current?.id === id
+                ? current.linked_version
+                : updated.linked_version,
+            name:
+              characterVersion !== characterRevision.current && current?.id === id
+                ? current.name
+                : updated.name,
+            instructions:
+              instructionDraft.current?.id === id
+                ? instructionDraft.current.value
+                : revision !== instructionRevision.current && current?.id === id
+                  ? current.instructions
+                  : updated.instructions,
+          }));
+      } catch (error) {
+        const latest: ProjectSummary[] = await api('/projects');
+        if (
+          listRequest !== projectListRequest.current ||
+          characterVersion !== characterRevision.current
+        )
+          return false;
+        setProjects(mergeOpened(latest));
+        setLibraryStatus('ready');
+        setLibraryError(null);
+        if (
+          version === navigation.current &&
+          activeProject.current === id &&
+          !latest.some((item) => item.id === id)
+        ) {
+          clearRemembered(id);
+          goHome();
+          return true;
+        }
+        throw error;
+      }
+    }
+    return true;
+  }
+  async function refresh(id = project?.id): Promise<void> {
+    await refreshOnce(id);
+  }
+  async function openProject(id: string, confirmed = false) {
+    if (!confirmed && !leaveLayout()) return;
+    setShowCharacterLibrary(false);
+    const version = ++navigation.current;
+    activeProject.current = id;
+    instructionDraft.current = null;
+    instructionRevision.current++;
+    setViewing(null);
+    setSelected([]);
+    setTabState('board');
+    setSearchQuery('');
+    setSearchAll(false);
+    while (version === navigation.current && activeProject.current === id) {
+      if (await refreshOnce(id)) break;
+    }
+    if (version === navigation.current && activeProject.current === id) {
+      window.localStorage.setItem(lastCharacterKey, id);
+      const opened: ProjectSummary = await api('/projects/' + id + '/open', 'POST');
+      if (opened?.last_opened_at && opened.last_opened_at > (openedTimestamps.current[id] || ''))
+        openedTimestamps.current[id] = opened.last_opened_at;
+      if (version === navigation.current) {
+        setProjects((items) =>
+          items.map((item) =>
+            item.id === id
+              ? {
+                  ...item,
+                  last_opened_at:
+                    (item.last_opened_at || '') > (opened.last_opened_at || '')
+                      ? item.last_opened_at
+                      : opened.last_opened_at,
+                }
+              : item,
+          ),
+        );
+      }
+    }
+  }
+  function saveInstructions(current: Project) {
+    const draft = instructionDraft.current;
+    if (!draft || draft.id !== current.id) return;
+    const value = draft.value,
+      revision = instructionRevision.current,
+      previous = instructionSave.current;
+    const save = (async () => {
+      if (previous) await previous.catch(() => {});
+      if (current.variant?.mode === 'linked') {
+        try {
+          const result: {version: string; provenance: {owner: string; mode: string}} = await api(
+            '/projects/' + current.id + '/linked-fields/instructions',
+            'POST',
+            {
+              expected_version: linkedVersions.current[current.id] || current.linked_version,
+              action: 'override',
+              value,
+            },
+          );
+          linkedVersions.current[current.id] = result.version;
+          setProject((existing) =>
+            existing?.id === current.id
+              ? {
+                  ...existing,
+                  linked_version: result.version,
+                  linked_fields: {...existing.linked_fields, instructions: result.provenance},
+                }
+              : existing,
+          );
+        } catch (error) {
+          try {
+            const updated: Project = await api('/projects/' + current.id);
+            if (updated.linked_version) linkedVersions.current[current.id] = updated.linked_version;
+          } catch {
+            // Keep the draft and the original save error if the refresh also fails.
+          }
+          throw error;
+        }
+      } else {
+        await api('/projects/' + current.id + '/instructions', 'PATCH', {instructions: value});
+      }
+      if (instructionDraft.current?.id === current.id && instructionRevision.current === revision) {
+        instructionDraft.current = null;
+        instructionRevision.current++;
+      }
+    })();
+    instructionSave.current = save;
+    void act(async () => {
+      try {
+        await save;
+      } finally {
+        if (instructionSave.current === save) instructionSave.current = null;
+      }
+    });
+    return save;
+  }
+  async function saveBeforeNavigation() {
+    while (instructionSave.current || (project && instructionDraft.current?.id === project.id)) {
+      if (instructionSave.current) await instructionSave.current;
+      else if (project) await saveInstructions(project);
+    }
+  }
+  async function initializeLibrary(restoreStartup: boolean) {
+    const initRequest = ++libraryInitRequest.current,
+      version = navigation.current;
+    let loaded = false;
+    setLibraryStatus('loading');
+    setLibraryError(null);
+    try {
+      setPresets(await api('/presets'));
+      setWorkflows(await api('/workflows'));
+      const config: StudioSettings = await api('/settings');
+      setSettings(config);
+      setProviders(await api('/providers'));
+      const characterVersion = characterRevision.current,
+        listRequest = ++projectListRequest.current;
+      const p: ProjectSummary[] = await api('/projects');
+      if (initRequest !== libraryInitRequest.current) return;
+      if (
+        listRequest !== projectListRequest.current ||
+        characterVersion !== characterRevision.current
+      ) {
+        if (await refreshOnce(activeProject.current || undefined)) loaded = true;
+        return;
+      }
+      setProjects(mergeOpened(p));
+      setLibraryStatus('ready');
+      setLibraryError(null);
+      loaded = true;
+      const lastId = window.localStorage.getItem(lastCharacterKey);
+      if (lastId && !p.some((item) => item.id === lastId)) clearRemembered(lastId);
+      const page = startupPage(config);
+      if (restoreStartup && p.length && page !== 'home' && version === navigation.current) {
+        const target =
+          page === 'last_edited'
+            ? p.reduce((latest, item) =>
+                (item.last_edited_at || item.created || '') >
+                (latest.last_edited_at || latest.created || '')
+                  ? item
+                  : latest,
+              )
+            : p.find((p) => p.id === lastId) || p[0];
+        await openProject(target.id);
+      }
+    } catch (error) {
+      if (initRequest !== libraryInitRequest.current) return;
+      if (loaded) setError(error);
+      else {
+        setLibraryError(error);
+        setLibraryStatus('error');
+        setError(error);
+      }
+    }
+  }
+  const getActiveProject = () => activeProject.current;
+  const invalidateNavigation = () => {
+    navigation.current++;
+  };
+  const invalidateProjectList = () => {
+    projectListRequest.current++;
+  };
+  const markCharactersChanged = () => {
+    characterRevision.current++;
+  };
+  const forgetOpened = (ids: string[]) => {
+    for (const id of ids) delete openedTimestamps.current[id];
+  };
+  const hasPendingInstructions = () => !!instructionDraft.current || !!instructionSave.current;
+  const updateInstructionDraft = (id: string, value: string) => {
+    instructionDraft.current = {id, value};
+    instructionRevision.current++;
+  };
+  return {
+    clearRemembered,
+    goHome,
+    refresh,
+    openProject,
+    saveInstructions,
+    saveBeforeNavigation,
+    initializeLibrary,
+    getActiveProject,
+    invalidateNavigation,
+    invalidateProjectList,
+    markCharactersChanged,
+    forgetOpened,
+    hasPendingInstructions,
+    updateInstructionDraft,
+  };
+}

@@ -1,0 +1,121 @@
+import type {SavedLink} from '../features/cards/savedCards';
+import type {ImageExportOptions} from '../features/assets/imageExport';
+import type {CharacterSummary} from '../features/projects/CharacterLibrary';
+
+export type Card = SavedLink & {
+  id: string;
+  created?: string;
+  title: string;
+  prompt: string;
+  provider: string;
+  parameters: Record<string, unknown>;
+  workflow_id: string | null;
+  parent_id: string | null;
+  model_override?: string | null;
+  tags?: string[];
+  export_options?: ImageExportOptions | null;
+  preset_source?: {preset_id: string; revision: number} | null;
+  cleared_output_ids?: string[];
+  main_image_id?: string;
+  provenance?: unknown;
+  linked?: {
+    origin_id: string;
+    inherited: boolean;
+    provenance: {
+      owner: string;
+      mode: string;
+      fields?: Record<string, {owner: string; mode: string}>;
+    };
+  };
+};
+export type StartupPage = 'home' | 'last_opened' | 'last_edited';
+export type StudioSettings = {
+  instructions: string;
+  comfyui_url: string;
+  openai_model: string | null;
+  open_character_on_startup: boolean;
+  startup_page?: StartupPage | null;
+  default_export_format?: ImageExportOptions['format'];
+  template_count_placement?: 'right' | 'below';
+};
+export type ModelInfo = {
+  id: string;
+  label: string;
+  alias?: string;
+  catalogued: boolean;
+  status?: 'current' | 'retiring' | 'deprecated';
+  active?: boolean;
+  capabilities: Record<string, unknown>;
+  parameters: Record<
+    string,
+    {
+      type?: string;
+      format?: string;
+      pattern?: string;
+      default?: unknown;
+      minimum?: number;
+      maximum?: number;
+      values?: unknown[];
+      description?: string;
+      target?: string[];
+      requires?: {parameter: string; values: unknown[]};
+    }
+  >;
+};
+export type ProviderInfo = {
+  id: string;
+  name: string;
+  configured: boolean;
+  model?: string;
+  default_model?: string;
+  models?: ModelInfo[];
+  custom_model_parameters?: ModelInfo['parameters'];
+  workflows?: ModelInfo[];
+};
+export type ProjectSummary = CharacterSummary;
+export type Asset = {
+  id: string;
+  role: string;
+  name: string;
+  path: string;
+  run_id?: string;
+  source_id?: string;
+  image_tag_ids?: string[];
+  linked?: {origin_id: string; inherited: boolean};
+};
+export type Run = {
+  id: string;
+  card_id: string;
+  title: string;
+  status: string;
+  message: string;
+  outputs: string[];
+  selected: string | null;
+  snapshot: unknown;
+  created?: string;
+  percent?: number;
+  preview?: string;
+  preview_version?: number;
+  series_id?: string | null;
+  source_asset_id?: string;
+};
+export type Project = {
+  id: string;
+  name: string;
+  linked_children?: number;
+  instructions: string;
+  cards: Card[];
+  archived_cards?: Card[];
+  assets: Asset[];
+  runs: Run[];
+  variant?: {parent_id: string; mode: 'independent' | 'linked'; fields?: Record<string, unknown>};
+  linked_version?: string;
+  linked_fields?: Record<string, {owner: string; mode: string}>;
+};
+export type Workflow = {
+  id: string;
+  name: string;
+  graph: Record<string, {class_type: string; inputs: Record<string, unknown>}>;
+  mappings: Record<string, string[]>;
+  outputs: string[];
+};
