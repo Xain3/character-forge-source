@@ -1,0 +1,120 @@
+# Linked character variants: persistence and resolution design
+
+Status: proposed implementation contract for the follow-up to #78. This document
+is not a claim that linked variants are implemented.
+
+## Identity and storage
+
+An independent variant remains a complete, separately owned copy; its family
+link is informational and never participates in resolution. A linked variant
+has exactly one live source character, which can itself be linked. New links
+may only target an existing, non-trashed character. A traversal must reject a
+cycle or an unavailable source with a recoverable conflict, rather than silently
+using stale material or falling back to defaults. Names, runs, output images,
+cover selection, folder membership and edit/open timestamps remain local.
+
+Store an explicit versioned linked-variant document with the character. It
+contains the source ID, local field entries, inherited-card edits and masks, and
+reference edits and masks. Field entries carry a mode (`override` or `frozen`)
+and a value; membership, not truthiness, determines whether an entry exists.
+Thus empty strings, empty lists, false, zero and null are real values. Freezing
+atomically resolves and records the current value; reset removes the entry.
+Clearing all entries requires an explicit confirmation and a version check.
+
+Cards need stable identity across generations of a variant tree. Each inherited
+card has a stable origin key and a distinct character-local card ID so that
+runs, pipeline edges and card actions cannot accidentally target the source.
+Local cards have their own origin keys. Card field entries and hidden masks are
+keyed by origin, not list position or title. A detached card becomes locally
+owned while retaining its local identity and resolved fields and edges. A hidden
+card is excluded from the effective graph; reject a hide that would leave a
+visible edge pointing to it unless the user also resolves that dependency.
+Local cards and overrides must never be discarded when their origin disappears.
+
+Reference inheritance uses stable origin identity, including role and ordering.
+Active source, character and style references are resolved, subject to existing
+role limits; frame references must also be accounted for where used. A local
+reference or mask is distinct from an inherited reference. Preserving one must
+retain accessible image bytes, not just an ID or a path whose owner may later be
+purged. Files created as part of preservation need rollback cleanup and startup
+recovery consistent with existing project-copy cleanup. Archived and generated
+images are not inherited as active references.
+
+The existing JSON `Record` schema can hold versioned metadata without changing
+columns, but any introduced persistent record kinds or indexes require an
+Alembic migration and an explicit compatibility/backfill plan. Existing projects
+and independent variants must continue to behave unchanged. Persist only local
+intent and stable identity mappings, not a mutable cached effective document as
+source of truth.
+
+## Resolution and writes
+
+Resolve from oldest available ancestor to leaf within a consistent database
+transaction. At each level apply inherited values, then future ordered live patch
+layers, then that character's local entries. The initial implementation has no
+patch layer; keeping it as a distinct precedence slot allows #76 to add one
+without changing the meaning of local overrides. Resolve card membership and
+edges and reference membership before validating the complete effective graph
+and provider/reference limits. Return provenance and mode with effective values
+so the interface can distinguish inherited, overridden and frozen fields.
+
+All mutating routes, including existing card, template, reference upload,
+archive, gallery bulk deletion and project duplication routes, must either use
+the same resolver and local mutation rules or reject operations they cannot
+safely perform. Editing an inherited field creates an explicit local override;
+unchanged fields stay inherited. Optimistic versions must cover both local
+intent and the resolved source chain, so a save based on stale inherited values
+fails with a conflict and leaves the draft available for review. Serialize
+writes with SQLite's existing `BEGIN IMMEDIATE` convention. Re-resolve and
+validate inside the write transaction, not just at preview time. A stale
+confirmation of a destructive operation must fail and require a new preview.
+
+## Removal and detachment
+
+Before a source card or active reference is removed or replaced, enumerate the
+affected descendants and their local dependencies. Offer an explicit choice to
+preserve each affected resolved item as local at the appropriate boundary; do
+not drop overrides, local cards, graph edges or reference files. Perform the
+chosen preservation and removal atomically, and validate every resulting graph.
+Include implicit removals such as replacing a singleton reference and bulk or
+folder deletion. If preservation fails, leave the original state unchanged.
+
+A character with live linked children cannot be trashed or permanently removed.
+Detaching a linked child resolves its complete current state and materializes
+owned cards and references in one transaction, retaining the child's stable
+card identities. Its descendants remain linked to that child and continue to
+resolve through it. A failure to copy an image, validate a graph or commit the
+database must leave the child linked and remove temporary copies. Repeated
+requests should either succeed idempotently or report the current state clearly.
+Trashed or missing ancestors discovered in old or corrupt data are reported as
+conflicts; they are never implicitly detached or repaired by deleting work.
+
+## Runs and interface
+
+Submission resolves settings, the effective card graph and active references
+under the same write transaction as run creation. Each run stores a deep,
+immutable snapshot of the resolved values and reference paths, including the
+relevant graph and provenance. Retain the referenced bytes for the lifetime of
+the run even after a source reference is removed or its owner is purged. The
+worker reads the snapshot, never the current inheritance tree. Pipeline outputs
+may replace the designated source reference as already supported, without
+re-resolving other fields.
+
+The character library offers independent and linked creation explicitly and
+shows the family and direct dependents. Editing controls identify inheritance
+and field provenance, offer override, freeze and reset, and confirm clearing all
+overrides. Card and reference removal dialogs identify affected descendants and
+preservation choices. Detachment explains the result and failures remain visible
+without discarding drafts. All controls use existing localization, keyboard and
+responsive design conventions.
+
+## Verification
+
+Exercise multi-level propagation and independent isolation; empty overrides,
+freeze, reset and confirmed clearing; graph and reference masks, local work,
+replacement and removal; detachment with descendants; cycles, missing and
+trashed sources; stale writes and failed file copies; reload and migrations;
+and immutable submitted snapshots. Test API transactions and failure rollback,
+frontend accessible controls and errors, and desktop/mobile flows. Run the
+backend and frontend suites, build, lint and formatting checks, and capture the
+repository-required PR screenshots.
