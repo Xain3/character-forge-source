@@ -334,7 +334,7 @@ function GalleryBulkActions({
   );
 }
 export type TagType = 'images' | 'cards';
-export type TagRename = {oldName: string; newName: string};
+export type TagRename = {oldName: string; newName: string; oldId?: string; newId?: string};
 
 export function ManageTagsDialog({
   request,
@@ -553,6 +553,8 @@ function ImageTagManager({
                 void act(() => request('/image-tags/' + x.id, 'PATCH', {name: n, merge: !!other}), {
                   oldName: x.name,
                   newName: other?.name ?? n.trim().toLowerCase(),
+                  oldId: x.id,
+                  newId: other?.id ?? x.id,
                 });
               }}
             >
@@ -563,7 +565,11 @@ function ImageTagManager({
               disabled={busy}
               onClick={() => {
                 if (window.confirm(t('imageTags.deleteConfirm', {name: x.name, count: x.count})))
-                  void act(() => request('/image-tags/' + x.id, 'DELETE'));
+                  void act(() => request('/image-tags/' + x.id, 'DELETE'), {
+                    oldName: x.name,
+                    newName: '',
+                    oldId: x.id,
+                  });
               }}
             >
               {t('imageTags.delete')}
@@ -653,6 +659,22 @@ export function ImageTags({
       return changed ? next : current;
     });
   }, [projectAssets, assets]);
+  function reconcile(catalog: Tag[], change?: TagRename) {
+    const valid = new Set(catalog.map((item) => item.id));
+    const map = (id: string) => (id === change?.oldId ? change.newId || '' : id);
+    const rewrite = (value: Rule): Rule | null => {
+      if (value.op === 'tag' && value.tag) {
+        const id = map(value.tag);
+        return valid.has(id) ? {...value, tag: id} : null;
+      }
+      if (!value.children.length) return value;
+      const children = value.children.map(rewrite).filter((child): child is Rule => child !== null);
+      return children.length ? {...value, children} : null;
+    };
+    setFilter((current) => [...new Set(current.map(map).filter((id) => valid.has(id)))]);
+    setTag((current) => (valid.has(map(current)) ? map(current) : ''));
+    setExpr((current) => rewrite(current) ?? rule('and'));
+  }
   async function load() {
     const version = ++loadVersion.current;
     let a: Tag[], b: unknown;
@@ -669,6 +691,7 @@ export function ImageTags({
     }
     if (version !== loadVersion.current) return;
     if (!Array.isArray(b)) throw new InterfaceError('imageTags.loadError');
+    reconcile(a);
     setTags(a);
     setAssets(projectId ? b.filter((x: Asset) => x.project_id === projectId) : b);
   }
@@ -783,6 +806,8 @@ export function ImageTags({
             initialTab="images"
             onClose={() => setDialog(null)}
             onImagesChanged={async (rename) => {
+              const catalog = await fetchImageTags(request);
+              reconcile(catalog, rename);
               await onAssetsChanged?.(rename);
               await load();
             }}

@@ -1,3 +1,4 @@
+import {ImageSearchDialog} from './ImageSearchDialog';
 import {lazy, useEffect, useRef, useState} from 'react';
 import {formatNumber, formatList, interfaceError, InterfaceError} from './i18n';
 import {Trans, useTranslation} from 'react-i18next';
@@ -761,7 +762,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   const tagFilterEnabled = searchAll || ['board', 'saved-cards', 'gallery'].includes(tab);
   const activeTagFilter = tagFilterEnabled && hasTagFilter(tagFilter);
   function reconcileImageTagRename(rename?: TagRename) {
-    if (!rename) return;
+    if (!rename?.newName) return;
     const oldName = caseFold(rename.oldName),
       newName = caseFold(rename.newName);
     if (oldName === newName) return;
@@ -774,10 +775,14 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     });
     setTagFilter((current) => ({
       ...current,
-      selected: [...new Set(current.selected.map((name) => (name === oldName ? newName : name)))],
+      selected: [
+        ...new Set(
+          current.selected.map((name) => (name === oldName ? newName : name)).filter(Boolean),
+        ),
+      ],
       expression: rewrite(current.expression),
     }));
-    if (wasFiltered)
+    if (wasFiltered && newName)
       setTagRenames((current) => [
         ...current.map((item) => (caseFold(item.newName) === oldName ? {...item, newName} : item)),
         {oldName, newName},
@@ -1087,31 +1092,18 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
         </aside>
         <main>
           {modal === 'image-tags' && (
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-label={t('imageTags.open')}
-              className="overlay"
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') setModal(null);
-              }}
-            >
-              <div className="modal wide">
-                <button type="button" autoFocus onClick={() => setModal(null)}>
-                  {t('imageTags.close')}
-                </button>
-                <LazyViewBoundary onDismiss={() => setModal(null)}>
-                  <ImageTags
-                    request={api}
-                    onAssetsChanged={async (rename) => {
-                      reconcileImageTagRename(rename);
-                      setImageTagRevision((revision) => revision + 1);
-                      await refresh();
-                    }}
-                  />
-                </LazyViewBoundary>
-              </div>
-            </div>
+            <ImageSearchDialog onClose={() => setModal(null)}>
+              <LazyViewBoundary onDismiss={() => setModal(null)}>
+                <ImageTags
+                  request={api}
+                  onAssetsChanged={async (rename) => {
+                    reconcileImageTagRename(rename);
+                    setImageTagRevision((revision) => revision + 1);
+                    await refresh();
+                  }}
+                />
+              </LazyViewBoundary>
+            </ImageSearchDialog>
           )}
           {!!error &&
             modal !== 'models' &&

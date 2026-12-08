@@ -74,3 +74,17 @@ def test_batch_tag_updates_only_changed_projects_including_trash(studio):
     assert client.post('/api/image-tags/batch', json=request).status_code == 200
     with session() as s:
         assert {id: s.get(Record, id).body['last_edited_at'] for id in ('p', 'q')} == first
+
+def test_merge_and_delete_clean_archived_assets_before_finishing(studio):
+    client, session = studio
+    old = client.post('/api/image-tags', json={'name': 'old'}).json()['id']
+    target = client.post('/api/image-tags', json={'name': 'target'}).json()['id']
+    with session.begin() as s:
+        asset = s.get(Record, 'a')
+        asset.body = {**asset.body, 'role': 'archived', 'image_tag_ids': [old, target]}
+    assert client.patch('/api/image-tags/' + old, json={'name': 'target', 'merge': True}).status_code == 200
+    with session() as s: assert s.get(Record, 'a').body['image_tag_ids'] == [target]
+    assert client.post('/api/assets/a/finish', json={'size': 256}).json()['image_tag_ids'] == [target]
+    assert client.delete('/api/image-tags/' + target).status_code == 200
+    with session() as s: assert s.get(Record, 'a').body['image_tag_ids'] == []
+    assert client.post('/api/assets/a/finish', json={'size': 256}).json()['image_tag_ids'] == []

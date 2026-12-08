@@ -522,10 +522,16 @@ it('opens and closes the global search without a second modal covering it', asyn
     }),
   );
   render(<App />);
-  fireEvent.click(await screen.findByRole('button', {name: 'Search all images'}));
+  const trigger = await screen.findByRole('button', {name: 'Search all images'});
+  trigger.focus();
+  fireEvent.click(trigger);
   expect(screen.getAllByRole('dialog')).toHaveLength(1);
-  fireEvent.click(screen.getByRole('button', {name: 'Close image search'}));
+  expect(document.activeElement).toBe(screen.getByRole('button', {name: 'Close image search'}));
+  fireEvent.keyDown(document, {key: 'Tab', shiftKey: true});
+  expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
+  fireEvent.keyDown(document, {key: 'Escape'});
   expect(screen.queryByRole('dialog')).toBeNull();
+  expect(document.activeElement).toBe(trigger);
   vi.unstubAllGlobals();
 });
 it('filters and selects the existing gallery cards without rendering a second grid', async () => {
@@ -619,4 +625,55 @@ it('keeps project gallery assets visible if the tag catalog cannot be loaded', a
   expect(screen.getByText('Gallery portrait')).toBeTruthy();
   await screen.findByRole('alert');
   expect(screen.getByText('Gallery portrait')).toBeTruthy();
+});
+
+it('retains a selected filter when its image tag is merged, and clears it on deletion', async () => {
+  let tags = [
+    {id: 'a', name: 'alpha', count: 1},
+    {id: 'b', name: 'beta', count: 0},
+  ];
+  let ids = ['a'];
+  const request = vi.fn(async (path: string, method?: string) => {
+    if (method === 'PATCH') {
+      tags = [tags[1]];
+      ids = ['b'];
+      return {};
+    }
+    if (method === 'DELETE') {
+      tags = [];
+      ids = [];
+      return {};
+    }
+    if (path === '/image-tags') return tags;
+    return [{id: 'one', name: 'One', project_id: 'p', role: 'output', image_tag_ids: ids}];
+  });
+  vi.spyOn(window, 'prompt').mockReturnValue('beta');
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  render(<ImageTags request={request} projectId="p" />);
+  await screen.findByText('One');
+  fireEvent.click(screen.getByText('Filter images', {selector: 'summary'}));
+  fireEvent.click(screen.getByLabelText('alpha'));
+  fireEvent.click(screen.getByRole('button', {name: 'Manage tags'}));
+  const manager = screen.getByRole('dialog', {name: 'Manage tags'});
+  await within(manager).findByText(/alpha \(1\)/);
+  fireEvent.click(
+    within(
+      within(manager)
+        .getByText(/alpha \(1\)/)
+        .closest('li')!,
+    ).getByRole('button', {name: 'Rename'}),
+  );
+  await waitFor(() =>
+    expect((screen.getByLabelText('beta') as HTMLInputElement).checked).toBe(true),
+  );
+  expect(screen.getByText('One')).toBeTruthy();
+  fireEvent.click(
+    within(
+      within(manager)
+        .getByText(/beta \(0\)/)
+        .closest('li')!,
+    ).getByRole('button', {name: 'Delete'}),
+  );
+  await waitFor(() => expect(screen.queryByLabelText('beta')).toBeNull());
+  expect(screen.getByText('One')).toBeTruthy();
 });
