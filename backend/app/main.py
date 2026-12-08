@@ -38,6 +38,8 @@ from .domain import (
     DeveloperSamplesToggleIn,
     DuplicateProjectIn,
     IndependentVariantIn,
+    LinkedDetachIn,
+    LinkedItemVisibilityIn,
     FinishIn,
     FolderDeleteIn,
     FolderMembershipIn,
@@ -74,7 +76,7 @@ from .domain import (
     validate_graph,
 )
 from .service import ACTIVE, get, settings, submit, mark_project_edited, managed_models, effective_openai_default, is_hidden_model, model_preferences
-from . import providers, saved_cards as library, preset_updates, builtin_presets, character_variants
+from . import providers, saved_cards as library, preset_updates, builtin_presets, character_variants, linked_lifecycle, linked_persistence
 from .model_catalog import get_catalog, parameter_definitions
 from .config import developer_mode_enabled, load_config
 
@@ -535,6 +537,26 @@ def delete_folder(scope: str, folder_id: str):
         s.delete(folder_by_id(s, kind, project_id, folder_id))
     return {'ok': True}
 
+def linked_dependents(s, project_id, item_id=None, kind=None):
+    try:
+        affected = []
+        for child_id in linked_persistence.descendants(s, project_id):
+            if item_id is not None:
+                # Even a hidden item can be named by a mask in the chain. Its
+                # removal would make that persisted intent impossible to resolve.
+                linked_persistence.read(s, child_id)
+            child = get(s, child_id, 'project')
+            affected.append({'id': child.id, 'name': child.body['name']})
+        return affected
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+def require_no_linked_dependents(s, project_id, item_id=None, kind=None):
+    affected = linked_dependents(s, project_id, item_id, kind)
+    if affected:
+        names = ', '.join(item['name'] for item in affected)
+        raise HTTPException(409, f'Linked characters depend on this item: {names}. Detach them first.')
+
 def delete_gallery_assets(s, project_id, items):
     deleting = {item.id for item in items}
     runs = records(s, 'run', project_id)
@@ -543,6 +565,8 @@ def delete_gallery_assets(s, project_id, items):
     for item in items:
         if item.project_id != project_id or item.body.get('role') not in ('source', 'output', 'finished'):
             raise HTTPException(409, 'An image is no longer available in this gallery. Review your choices again.')
+        if item.body.get('role') == 'source':
+            require_no_linked_dependents(s, project_id, item.id, 'reference')
         path = item.body['path']
         if any(any(ref.get('id') == item.id or ref.get('path') == path for ref in run.body.get('snapshot', {}).get('references', [])) for run in all_runs):
             raise ValueError('This image is used by a saved generation and cannot be deleted.')
@@ -580,6 +604,7 @@ def delete_folder_contents(scope: str, folder_id: str, body: FolderDeleteIn):
         items = [get(s, item_id, 'project' if kind == 'character_folder' else 'asset') for item_id in deleting]
         if kind == 'character_folder':
             for item in items:
+                require_no_linked_dependents(s, item.id)
                 if any(run.body.get('status') in ACTIVE or run.body.get('worker_in_flight') for run in records(s, 'run', item.id)):
                     raise HTTPException(409, 'Cancel or finish active runs before moving this project to trash.')
             for item in items:
@@ -704,6 +729,8 @@ def duplicate_project(id: str, body: DuplicateProjectIn):
         with Session.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
             source = get(s, id, 'project')
+            if source.body.get('variant', {}).get('mode') == 'linked':
+                raise HTTPException(409, 'Detach this linked character before duplicating it.')
             project_body = deepcopy(source.body)
             project_body.pop('trashed_at', None)
             project_body.pop('last_edited_at', None)
@@ -747,11 +774,66 @@ def duplicate_project(id: str, body: DuplicateProjectIn):
 def create_independent_variant(id: str, body: IndependentVariantIn):
     return character_variants.create_independent_variant(id, body, session_factory=Session, data_dir=DATA)
 
+@app.get('/api/projects/{id}/linked-dependents')
+def project_linked_dependents(id: str):
+    with Session() as s:
+        s.connection().exec_driver_sql('BEGIN')
+        get(s, id, 'project')
+        return {'dependents': linked_dependents(s, id)}
+
+@app.get('/api/projects/{id}/linked-state')
+def project_linked_state(id: str):
+    with Session() as s:
+        s.connection().exec_driver_sql('BEGIN')
+        project = get(s, id, 'project')
+        if project.body.get('variant', {}).get('mode') != 'linked':
+            raise HTTPException(409, 'Character is not linked.')
+        try:
+            view = linked_persistence.read(s, id)
+            projected, card_ids = linked_persistence.project_cards(s, id, view)
+            return {'version': view.version, 'dependents': linked_dependents(s, id),
+                    'cards': [{'id': key, **body} for key, body in projected.resolved.cards.items()],
+                    'card_ids': card_ids}
+        except linked_persistence.LinkedConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+@app.get('/api/cards/{id}/linked-dependents')
+def card_linked_dependents(id: str):
+    with Session() as s:
+        s.connection().exec_driver_sql('BEGIN')
+        card = get(s, id, 'card')
+        return {'dependents': linked_dependents(s, card.project_id, id, 'card')}
+
+@app.get('/api/assets/{id}/linked-dependents')
+def reference_linked_dependents(id: str):
+    with Session() as s:
+        s.connection().exec_driver_sql('BEGIN')
+        asset = get(s, id, 'asset')
+        return {'dependents': linked_dependents(s, asset.project_id, id, 'reference')}
+
+@app.post('/api/projects/{id}/detach-linked')
+def detach_linked_project(id: str, body: LinkedDetachIn):
+    try:
+        return linked_lifecycle.detach(id, body.expected_version, session_factory=Session, data_dir=DATA)
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+@app.post('/api/projects/{id}/linked-items/{kind}/visibility')
+def set_linked_item_visibility(id: str, kind: Literal['cards', 'references'], body: LinkedItemVisibilityIn):
+    try:
+        with Session.begin() as s:
+            s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+            result = linked_persistence.set_item_hidden(s, id, body.expected_version, kind, body.origin_id, hidden=body.hidden)
+            return {'version': result.version}
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+
 @app.delete('/api/projects/{id}')
 def trash_project(id: str):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         project = get(s, id, 'project')
+        require_no_linked_dependents(s, id)
         if any(run.body.get('status') in ACTIVE or run.body.get('worker_in_flight') for run in records(s, 'run', id)):
             raise HTTPException(409, 'Cancel or finish active runs before moving this project to trash.')
         project.body = {**project.body, 'trashed_at': datetime.now(timezone.utc).isoformat()}
@@ -920,6 +1002,7 @@ def delete_card(id: str):
     return {'ok': True}
 
 def archive_card(s, card):
+    require_no_linked_dependents(s, card.project_id, card.id, 'card')
     s.add(Record(kind='archived_card', project_id=card.project_id,
                  body={**card.body, 'archived_card_id': card.id,
                        'archived_card_created': card.created.isoformat(),
@@ -1546,6 +1629,7 @@ async def upload(id: str, file: UploadFile = File(...), role: str = Form(...)):
         get(s,id,'project'); existing = [a for a in records(s,'asset',id) if a.body['role']==role]
         if role == 'character' and len(existing)>=3: raise ValueError('At most three character references are allowed')
         if role in ['source','style']:
+            for a in existing: require_no_linked_dependents(s, id, a.id, 'reference')
             for a in existing: a.body = {**a.body, 'role': 'archived'}
         aid = uuid4().hex; path=aid+'.png'; image.save(DATA/'assets'/path)
         mark_project_edited(s, id)
@@ -1555,6 +1639,8 @@ def detach(id: str):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         a=get(s,id,'asset')
+        if a.body.get('role') in linked_persistence.REFERENCE_ROLES:
+            require_no_linked_dependents(s, a.project_id, a.id, 'reference')
         if a.body['role'] != 'archived': mark_project_edited(s, a.project_id)
         a.body={**a.body,'role':'archived'}
     return {'ok': True}

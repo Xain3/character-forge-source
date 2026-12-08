@@ -22,6 +22,8 @@ def create_independent_variant(id: str, body: IndependentVariantIn, *, session_f
         with session_factory.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
             source = get(s, id, 'project')
+            if source.body.get('variant', {}).get('mode') == 'linked':
+                raise HTTPException(409, 'Detach this linked character before making an independent variant.')
             data = deepcopy(source.body)
             for key in ('trashed_at', 'last_edited_at', 'last_opened_at', 'cover_asset_id'):
                 data.pop(key, None)

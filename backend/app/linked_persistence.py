@@ -8,7 +8,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 import hashlib
 import json
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from sqlalchemy.orm import Session as DBSession
 
@@ -126,6 +126,31 @@ def read(s: DBSession, project_id: str) -> LinkedView:
     return LinkedView(result, token)
 
 
+def projected_card_id(project_id: str, origin_id: str) -> str:
+    """Stable per-character identity for an inherited card."""
+    return uuid5(NAMESPACE_URL, f'character-forge:linked-card:{project_id}:{origin_id}').hex
+
+
+def project_cards(s: DBSession, project_id: str, view: LinkedView) -> tuple[LinkedView, dict[str, str]]:
+    """Translate origin IDs into globally distinct IDs for one character."""
+    local = {card.id for card in records(s, 'card', project_id)}
+    ids = {key: key if key in local else projected_card_id(project_id, key) for key in view.resolved.cards}
+    if len(set(ids.values())) != len(ids):
+        raise LinkedConflict('Linked card identity collision.')
+    for origin, target in ids.items():
+        if origin != target and s.get(Record, target) is not None:
+            raise LinkedConflict('Linked card identity collision.')
+    cards = {}
+    for origin, body in view.resolved.cards.items():
+        body = deepcopy(body)
+        if body.get('parent_id'):
+            body['parent_id'] = ids[body['parent_id']]
+        cards[ids[origin]] = body
+    result = view.resolved
+    return LinkedView(Resolved(deepcopy(result.fields), cards, deepcopy(result.references),
+                               deepcopy(result.provenance)), view.version), ids
+
+
 def empty_state(parent_id: str) -> dict:
     return {'mode': 'linked', 'parent_id': parent_id, 'schema': SCHEMA_VERSION, 'fields': {},
             'cards': {'hidden': [], 'overrides': {}}, 'references': {'hidden': [], 'overrides': {}}}
@@ -207,6 +232,27 @@ def update_field(s: DBSession, project_id: str, expected_version: str, field: st
         state['fields'][field] = freeze(view.resolved.fields[field])
     else:
         state['fields'][field] = {'mode': 'override', 'value': deepcopy(value)}
+    return replace_state(s, project_id, expected_version, state)
+
+
+def set_item_hidden(s: DBSession, project_id: str, expected_version: str, kind: str,
+                    origin_id: str, *, hidden: bool) -> LinkedView:
+    """Hide or restore an inherited item, retaining its local overrides."""
+    if kind not in ('cards', 'references') or not isinstance(hidden, bool):
+        raise LinkedConflict('Invalid linked item operation.')
+    row = _project(s, project_id)
+    state = deepcopy(_state(row))
+    if state is None:
+        raise LinkedConflict('Character is not linked.')
+    parent = read(s, state['parent_id']).resolved
+    items = parent.cards if kind == 'cards' else parent.references
+    if origin_id not in items:
+        raise LinkedConflict('Inherited item is unavailable.')
+    masks = state[kind]['hidden']
+    if hidden and origin_id not in masks:
+        masks.append(origin_id)
+    if not hidden and origin_id in masks:
+        masks.remove(origin_id)
     return replace_state(s, project_id, expected_version, state)
 
 

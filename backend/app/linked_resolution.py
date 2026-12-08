@@ -41,6 +41,10 @@ def _apply_items(target, layer, owner, provenance):
         target[key] = deepcopy(value)
         provenance[key] = {'owner': owner, 'mode': 'local'}
     for key, entries in layer.get('overrides', {}).items():
+        # Keep local edits while the same layer hides an inherited item; they
+        # become effective again if the item is unhidden.
+        if key in layer.get('hidden', []):
+            continue
         if key not in target:
             raise ResolutionError(f'Cannot override missing item: {key}')
         item_provenance = provenance.setdefault(key, {})

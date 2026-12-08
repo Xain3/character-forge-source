@@ -138,3 +138,32 @@ In particular, distinct character-local IDs for inherited cards, asset file
 ownership and preservation, reference limits, source lifecycle enforcement,
 generation snapshots and UI operations remain to be implemented. Existing
 routes must not expose linked creation until they enforce those invariants.
+
+## Lifecycle and snapshots implemented so far
+
+Linked project, card and reference dependency endpoints report descendants.
+Removal paths reject changes while linked descendants depend on the source,
+including masks for hidden items; detaching a child is the current preservation
+path. Item visibility operations retain overridden values while hidden and use
+the chain version to reject stale requests. Source card and reference removals
+are conservatively blocked for all linked descendants, even when an item is
+hidden in one of them.
+
+Detachment resolves the child inside an immediate transaction, copies inherited
+reference bytes, materializes cards and rewrites descendant layer identities and
+edges. Inherited card IDs are projected deterministically per character, and the
+detached character keeps those IDs. A failed operation rolls back the database
+and removes copied files. Detachment currently rejects hidden items with retained
+overrides and descendant inherited-card history or preview records that would
+need their identities migrated. These cases require a separate preservation
+workflow before detachment is complete.
+
+Project-level run submission now resolves linked fields, the card graph and
+active references in the same transaction, saving the resolved graph and values
+in the run snapshot. Per-character projected card IDs keep generated runs from
+being attributed to the source. Direct card-ID generation and other card editing
+routes still require linked-aware integration. Existing run snapshots keep their
+reference paths, and gallery deletion checks all saved snapshots before removing
+an image file. Linked creation and the frontend remain unavailable; inherited
+single-card detachment, removal without detaching an entire child, reference
+limits, and complete linked editing/source mutation integration remain open.

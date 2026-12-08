@@ -205,3 +205,107 @@ def test_local_cards_and_reference_masks_are_persisted(database):
         result = read(s, child).resolved
         assert result.cards['local']['parent_id'] == 'card'
         assert result.references == {}
+
+
+def test_detach_materializes_and_remaps_descendants(database, tmp_path):
+    from app.linked_lifecycle import detach
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'image')
+    child = linked(database, 'root', 'Child')
+    grandchild = linked(database, child, 'Grandchild')
+    with database.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        s.add(Record(id='pose', kind='card', project_id=grandchild,
+                     body={'title': 'Pose', 'parent_id': 'card'}))
+        s.flush()
+        state = deepcopy(s.get(Record, grandchild).body['variant'])
+        state['cards']['overrides']['card'] = {'prompt': {'mode': 'override', 'value': 'Blue'}}
+        replace_state(s, grandchild, read(s, grandchild).version, state)
+        version = read(s, child).version
+    result = detach(child, version, session_factory=database, data_dir=tmp_path)
+    card_id, ref_id = result['cards']['card'], result['references']['ref']
+    assert card_id != 'card' and ref_id != 'ref'
+    with database() as s:
+        assert s.get(Record, child).body['variant']['mode'] == 'independent'
+        assert read(s, child).resolved.cards[card_id]['prompt'] == 'Red'
+        view = read(s, grandchild)
+        assert view.resolved.cards[card_id]['prompt'] == 'Blue'
+        assert view.resolved.cards['pose']['parent_id'] == card_id
+        assert (assets / view.resolved.references[ref_id]['path']).read_bytes() == b'image'
+        assert not descendants(s, 'root')
+    with database.begin() as s:
+        root_card = s.get(Record, 'card')
+        root_card.body = {**root_card.body, 'prompt': 'Changed'}
+    with database() as s:
+        assert read(s, child).resolved.cards[card_id]['prompt'] == 'Red'
+
+
+def test_detach_missing_reference_rolls_back_and_cleans_files(database, tmp_path):
+    from app.linked_lifecycle import detach
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'image')
+    with database.begin() as s:
+        s.add(Record(id='missing', kind='asset', project_id='root',
+                     body={'role': 'style', 'path': 'missing.png'}))
+    child = linked(database, 'root', 'Child')
+    with database() as s:
+        version = read(s, child).version
+    with pytest.raises(LinkedConflict, match='preserve'):
+        detach(child, version, session_factory=database, data_dir=tmp_path)
+    assert sorted(p.name for p in assets.iterdir()) == ['ref.png']
+    with database() as s:
+        assert s.get(Record, child).body['variant']['mode'] == 'linked'
+        assert read(s, child).version == version
+
+
+def test_detach_rejects_stale_version_and_inherited_history(database, tmp_path):
+    from app.linked_lifecycle import detach
+
+    (tmp_path / 'assets').mkdir()
+    child = linked(database, 'root', 'Child')
+    with database() as s:
+        version = read(s, child).version
+    with pytest.raises(LinkedConflict, match='changed'):
+        detach(child, 'stale', session_factory=database, data_dir=tmp_path)
+    with database.begin() as s:
+        s.add(Record(id='run', kind='run', project_id=child, body={'card_id': 'card'}))
+    with pytest.raises(LinkedConflict, match='history'):
+        detach(child, version, session_factory=database, data_dir=tmp_path)
+
+
+def test_hide_and_restore_inherited_item_keeps_overrides(database):
+    from app.linked_persistence import set_item_hidden
+
+    child = linked(database, 'root', 'Child')
+    with database.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        state = deepcopy(s.get(Record, child).body['variant'])
+        state['cards']['overrides']['card'] = {'prompt': {'mode': 'override', 'value': ''}}
+        version = replace_state(s, child, read(s, child).version, state).version
+        version = set_item_hidden(s, child, version, 'cards', 'card', hidden=True).version
+        assert 'card' not in read(s, child).resolved.cards
+        set_item_hidden(s, child, version, 'cards', 'card', hidden=False)
+    with database() as s:
+        assert read(s, child).resolved.cards['card']['prompt'] == ''
+
+
+def test_detach_preserves_hidden_override_by_refusing_to_discard_it(database, tmp_path):
+    from app.linked_lifecycle import detach
+    from app.linked_persistence import set_item_hidden
+
+    (tmp_path / 'assets').mkdir()
+    child = linked(database, 'root', 'Child')
+    with database.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        state = deepcopy(s.get(Record, child).body['variant'])
+        state['cards']['overrides']['card'] = {'prompt': {'mode': 'override', 'value': 'Mine'}}
+        version = replace_state(s, child, read(s, child).version, state).version
+        version = set_item_hidden(s, child, version, 'cards', 'card', hidden=True).version
+    with pytest.raises(LinkedConflict, match='hidden items'):
+        detach(child, version, session_factory=database, data_dir=tmp_path)
+    with database() as s:
+        assert s.get(Record, child).body['variant']['cards']['overrides']['card']['prompt']['value'] == 'Mine'

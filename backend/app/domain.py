@@ -163,6 +163,11 @@ class IndependentVariantIn(ProjectNameIn):
     copy_finished: StrictBool = False
 class ProjectInstructionsIn(Strict):
     instructions: str
+class LinkedDetachIn(Strict):
+    expected_version: str = Field(min_length=1)
+class LinkedItemVisibilityIn(LinkedDetachIn):
+    origin_id: str = Field(min_length=1)
+    hidden: StrictBool
 class PresetSource(Strict):
     preset_id: str = Field(min_length=1, max_length=200)
     revision: int = Field(ge=1, strict=True)
