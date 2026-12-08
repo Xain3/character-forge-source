@@ -138,7 +138,7 @@ docker compose up --build
 
 ## Frontend and localization conventions
 
-- Keep `main.tsx` and `Workspace.tsx` at the source root as application entry and orchestration points. Place feature-specific modules and their tests under `src/features/<area>/`, workspace coordination under `src/workspace/`, reusable components and utilities under `src/shared/`, localization code under `src/i18n/`, catalogs under `src/locales/`, and global styles under `src/styles/`. Group new code by responsibility and area, and keep tests alongside the modules they exercise.
+- Keep `main.tsx` and `Workspace.tsx` at the source root as application entry and orchestration points. Place feature-specific modules and their tests under `src/features/<area>/`, workspace coordination under `src/workspace/`, reusable components and utilities under `src/shared/`, localization code under `src/i18n/`, catalogs under `src/locales/`, and global styles under `src/styles/`. Group new code by responsibility and area, and keep tests alongside the modules they exercise. See [the frontend structure guide](frontend/src/README.md) for folder purposes and criteria for new boundaries.
 
 - Split growing frontend code by responsibility: keep startup, project lifecycle, feature views, and reusable calculations in focused modules. When extracting a large component, assess the destination as well; moving unrelated responsibilities together does not resolve the complexity.
 - Keep state and side effects with their owner. Pass extracted components the data and actions they need, and keep cross-feature coordination in the workspace or a focused hook. Preserve async safeguards such as the gallery's protection against stale project refreshes after deletion.
