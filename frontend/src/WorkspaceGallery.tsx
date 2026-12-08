@@ -74,51 +74,97 @@ export function WorkspaceGallery({
         project.assets.map((a) => a.id + ':' + (a.image_tag_ids || []).join(',')).join('|')
       }
     >
-      {(visibleIds, selection, clearSelection, tagAction, bulkActions) => (
+      {(
+        visibleIds,
+        selection,
+        _clearSelection,
+        tagAction,
+        bulkActions,
+        toggleSelection,
+        selectionState,
+        selectedAssetIds,
+      ) => (
         <FolderBrowser
           key={project.id}
           scope={project.id}
           items={[...outputs, ...project.assets.filter((a) => a.role === 'source')]}
           request={api}
           onContentsChanged={() => refresh(project.id)}
-          onViewChanged={clearSelection}
-        >
-          {(galleryItems, membership, _view, reloadFolders) => (
-            <>
-              <div className="toolbar">
+          renderHeader={(reloadFolders, folderItems) => {
+            const selectableAssetIds = folderItems
+              .filter((asset) => visibleIds.has(asset.id))
+              .map((asset) => asset.id);
+            const hiddenSelectedCount = folderItems.filter(
+              (asset) => !visibleIds.has(asset.id) && selectedAssetIds.includes(asset.id),
+            ).length;
+            return (
+              <div className="toolbar gallery-toolbar">
                 <div>
                   <h2>{t('workspace.characterReimagined')}</h2>
                   <p className="muted">{t('workspace.galleryHelp')}</p>
                 </div>
-                {bulkActions((ids) => afterBulkDelete(ids, reloadFolders))}
-                <button
-                  type="button"
-                  className="secondary"
-                  aria-label={t('manageTags.title')}
-                  onClick={openTags}
-                >
-                  <Tag size={16} aria-hidden="true" />
-                  {t('manageTags.short')}
-                </button>
-                <label className="button secondary">
-                  <Upload size={16} />
-                  {t('workspace.importArtwork')}
-                  <input
-                    aria-label={t('workspace.importArtwork')}
-                    type="file"
-                    accept="image/*"
-                    hidden
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f)
-                        void act(async () => {
-                          await upload('source', f);
-                          setNotice(new InterfaceError('workspace.artworkAdded'));
-                        });
-                    }}
-                  />
-                </label>
+                <div className="gallery-toolbar-actions">
+                  <button
+                    type="button"
+                    className="select-all-cards"
+                    disabled={!selectableAssetIds.length}
+                    onClick={() => toggleSelection(selectableAssetIds)}
+                  >
+                    {t(
+                      selectionState(selectableAssetIds)
+                        ? 'imageTags.deselectAll'
+                        : 'imageTags.selectAll',
+                    )}
+                  </button>
+                  {hiddenSelectedCount > 0 && (
+                    <div className="gallery-hidden-selection" role="status">
+                      <span>{t('imageTags.hiddenSelected', {count: hiddenSelectedCount})}</span>
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() =>
+                          toggleSelection(selectedAssetIds.filter((id) => !visibleIds.has(id)))
+                        }
+                      >
+                        {t('imageTags.clearHiddenSelection')}
+                      </button>
+                    </div>
+                  )}
+                  {bulkActions((ids) => afterBulkDelete(ids, reloadFolders))}
+                  <button
+                    type="button"
+                    className="secondary"
+                    aria-label={t('manageTags.title')}
+                    onClick={openTags}
+                  >
+                    <Tag size={16} aria-hidden="true" />
+                    {t('manageTags.short')}
+                  </button>
+                  <label className="button secondary">
+                    <Upload size={16} />
+                    {t('workspace.importArtwork')}
+                    <input
+                      aria-label={t('workspace.importArtwork')}
+                      type="file"
+                      accept="image/*"
+                      hidden
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f)
+                          void act(async () => {
+                            await upload('source', f);
+                            setNotice(new InterfaceError('workspace.artworkAdded'));
+                          });
+                      }}
+                    />
+                  </label>
+                </div>
               </div>
+            );
+          }}
+        >
+          {(galleryItems, membership, _view, reloadFolders) => (
+            <>
               {!outputs.length && !project.assets.some((a) => a.role === 'source') ? (
                 <div className="empty">
                   <ImageIcon size={38} />
@@ -126,7 +172,7 @@ export function WorkspaceGallery({
                   <p>{t('workspace.galleryEmptyHelp')}</p>
                 </div>
               ) : null}
-              <div className="gallery">
+              <div className="gallery project-gallery">
                 {!galleryItems.some((a) => visibleIds.has(a.id)) && galleryItems.length > 0 && (
                   <p className="muted">{t('imageTags.noResults')}</p>
                 )}
