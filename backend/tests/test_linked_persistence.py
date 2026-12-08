@@ -309,3 +309,26 @@ def test_detach_preserves_hidden_override_by_refusing_to_discard_it(database, tm
         detach(child, version, session_factory=database, data_dir=tmp_path)
     with database() as s:
         assert s.get(Record, child).body['variant']['cards']['overrides']['card']['prompt']['value'] == 'Mine'
+
+
+def test_restoring_inherited_reference_rejects_effective_limit_overflow(database):
+    from app.linked_persistence import set_item_hidden
+
+    with database.begin() as s:
+        for index in range(2):
+            s.add(Record(id=f'root-ref-{index}', kind='asset', project_id='root',
+                         body={'role': 'character', 'path': f'root-{index}.png'}))
+    child = linked(database, 'root', 'Child')
+    with database.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        set_item_hidden(s, child, read(s, child).version, 'references', 'ref', hidden=True)
+        s.add(Record(id='child-ref', kind='asset', project_id=child,
+                     body={'role': 'character', 'path': 'child.png'}))
+    with database.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        version = read(s, child).version
+        with pytest.raises(LinkedConflict, match='reference limits'):
+            set_item_hidden(s, child, version, 'references', 'ref', hidden=False)
+    with database() as s:
+        assert len(read(s, child).resolved.references) == 3
+        assert s.get(Record, child).body['variant']['references']['hidden'] == ['ref']

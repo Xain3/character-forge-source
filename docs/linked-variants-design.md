@@ -135,7 +135,7 @@ items. Existing databases need no migration for this additive JSON document.
 
 This adapter is internal and is **not yet integrated with the HTTP routes**.
 In particular, distinct character-local IDs for inherited cards, asset file
-ownership and preservation, reference limits, source lifecycle enforcement,
+ownership and preservation, source lifecycle enforcement,
 generation snapshots and UI operations remain to be implemented. Existing
 routes must not expose linked creation until they enforce those invariants.
 
@@ -165,5 +165,27 @@ being attributed to the source. Direct card-ID generation and other card editing
 routes still require linked-aware integration. Existing run snapshots keep their
 reference paths, and gallery deletion checks all saved snapshots before removing
 an image file. Linked creation and the frontend remain unavailable; inherited
-single-card detachment, removal without detaching an entire child, reference
-limits, and complete linked editing/source mutation integration remain open.
+single-card detachment and complete linked editing/source mutation integration
+remain open.
+
+## Source and reference safeguards
+
+Trashed linked children still block removal or trashing of their source. Restore
+the child before detaching it; restoration fails if the chain is unavailable or
+invalid. Uploads and reference unmasking validate effective singleton and
+character-reference limits across descendants in the write transaction, and a
+failed upload removes its newly written file. Developer-sample removal checks
+linked dependencies and retains files referenced by surviving assets or run
+snapshots. Direct source card edits and saved-card draft edits are checked against
+descendant graphs. Legacy project-instruction edits on linked characters are
+rejected until linked field controls are integrated.
+
+Reference preservation can also copy the removed reference into each direct
+linked child, remap descendants and keep the links. A preview supplies versions
+for the source and every descendant; explicit confirmation and matching versions
+are required, and file-copy failure rolls back the operation. Trashed descendants
+must be restored before this operation. Selecting individual descendants and exposing these controls in the UI remain
+unimplemented. Inherited frames can be used by the finishing API and are remapped
+in image metadata during preservation or detachment. Detachment
+can still require restoring hidden overrides or resolving descendant history
+first. Linked creation and the application UI are not exposed yet.

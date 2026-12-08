@@ -168,6 +168,9 @@ class LinkedDetachIn(Strict):
 class LinkedItemVisibilityIn(LinkedDetachIn):
     origin_id: str = Field(min_length=1)
     hidden: StrictBool
+class PreserveReferenceIn(Strict):
+    expected_versions: dict[str, str]
+    confirmed: StrictBool
 class PresetSource(Strict):
     preset_id: str = Field(min_length=1, max_length=200)
     revision: int = Field(ge=1, strict=True)

@@ -53,6 +53,16 @@ def detach(project_id, expected_version, *, session_factory, data_dir):
             local_refs = {row.id: row for row in records(s, 'asset', project_id)}
             _, card_map = project_cards(s, project_id, view)
             ref_map = {key: (key if key in local_refs else uuid4().hex) for key in view.resolved.references}
+            family = {project_id, *children}
+            for owner in family:
+                for existing in records(s, 'asset', owner):
+                    finish = existing.body.get('finish')
+                    frame_id = finish.get('frame_id') if isinstance(finish, dict) else None
+                    frame = s.get(Record, frame_id) if frame_id else None
+                    if frame_id and (frame is None or frame.kind != 'asset'):
+                        raise LinkedConflict('An image references a missing frame. Restore it before detaching.')
+                    if frame and frame.project_id not in family and frame_id not in ref_map:
+                        raise LinkedConflict('Restore the inherited frame used by an image before detaching.')
             inherited = {key for key, value in card_map.items() if key != value}
             if any(run.body.get('card_id') in inherited for run in records(s, 'run', project_id)):
                 raise LinkedConflict('Detach is unavailable while inherited card history requires its original identity.')
@@ -103,6 +113,12 @@ def detach(project_id, expected_version, *, session_factory, data_dir):
                     parent = card.body.get('parent_id')
                     if parent in card_map and card_map[parent] != parent:
                         card.body = {**card.body, 'parent_id': card_map[parent]}
+            for owner in family:
+                for existing in records(s, 'asset', owner):
+                    finish = existing.body.get('finish')
+                    frame_id = finish.get('frame_id') if isinstance(finish, dict) else None
+                    if frame_id in ref_map and ref_map[frame_id] != frame_id:
+                        existing.body = {**existing.body, 'finish': {**finish, 'frame_id': ref_map[frame_id]}}
             project.body = {**project.body, 'instructions': view.resolved.fields['instructions'],
                             'variant': {'mode': 'independent', 'parent_id': state['parent_id']}}
             s.flush()
@@ -110,6 +126,85 @@ def detach(project_id, expected_version, *, session_factory, data_dir):
             for child in children:
                 read(s, child)
             return {'id': project_id, 'cards': card_map, 'references': ref_map}
+    except Exception:
+        for path in copied:
+            path.unlink(missing_ok=True)
+        raise
+
+
+def preserve_and_remove_reference(asset_id, expected_versions, *, session_factory, data_dir):
+    """Archive an active reference, preserving it in each direct linked child.
+
+    Callers supply versions for the source and every descendant seen in a
+    preview. All mutations and remappings share one write transaction.
+    """
+    from .linked_persistence import REFERENCE_ROLES
+    from .service import mark_project_edited
+
+    copied = []
+    try:
+        with session_factory.begin() as s:
+            s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+            asset = s.get(Record, asset_id, populate_existing=True)
+            if asset is None or asset.kind != 'asset' or asset.body.get('role') not in REFERENCE_ROLES:
+                raise LinkedConflict('The active reference is no longer available.')
+            source_id = asset.project_id
+            _project(s, source_id)
+            child_ids = descendants(s, source_id)
+            owners = [source_id, *child_ids]
+            if not isinstance(expected_versions, dict) or set(expected_versions) != set(owners):
+                raise LinkedConflict('Linked dependencies changed. Review them again.')
+            views = {owner: read(s, owner) for owner in owners}
+            if any(views[owner].version != expected_versions[owner] for owner in owners):
+                raise LinkedConflict('Linked dependencies changed. Review them again.')
+            projects = {owner: _project(s, owner) for owner in child_ids}
+            direct = [owner for owner in child_ids if _state(projects[owner])['parent_id'] == source_id]
+            branches = {child: [child, *descendants(s, child)] for child in direct}
+            preserved = []
+            asset_dir = Path(data_dir) / 'assets'
+            path = asset.body.get('path')
+            if not isinstance(path, str) or not path or (asset_dir / path).resolve().parent != asset_dir.resolve():
+                raise LinkedConflict('Invalid reference path.')
+            for child in direct:
+                if asset_id not in views[child].resolved.references:
+                    for owner in branches[child]:
+                        if any(isinstance(row.body.get('finish'), dict) and row.body['finish'].get('frame_id') == asset_id
+                               for row in records(s, 'asset', owner)):
+                            raise LinkedConflict('Restore the hidden frame used by an image before removing it.')
+                    state = deepcopy(_state(projects[child]))
+                    state['references']['hidden'].remove(asset_id)
+                    projects[child].body = {**projects[child].body, 'variant': state}
+                    continue
+                new_id = uuid4().hex
+                destination = asset_dir / ('project-copy-' + new_id + Path(path).suffix)
+                try:
+                    with (asset_dir / path).open('rb') as src, destination.open('xb') as dst:
+                        copied.append(destination)
+                        shutil.copyfileobj(src, dst)
+                except OSError as exc:
+                    raise LinkedConflict('Could not preserve a reference file.') from exc
+                data = deepcopy(asset.body)
+                data.update(path=destination.name)
+                data.pop('run_id', None)
+                data.pop('source_id', None)
+                s.add(Record(id=new_id, kind='asset', project_id=child, body=data))
+                preserved.append(child)
+                for owner in branches[child]:
+                    project = projects[owner]
+                    state = deepcopy(_state(project))
+                    _remap_layer(state['references'], {asset_id: new_id})
+                    project.body = {**project.body, 'variant': state}
+                    for row in records(s, 'asset', owner):
+                        finish = row.body.get('finish')
+                        if isinstance(finish, dict) and finish.get('frame_id') == asset_id:
+                            row.body = {**row.body, 'finish': {**finish, 'frame_id': new_id}}
+            asset.body = {**asset.body, 'role': 'archived'}
+            s.flush()
+            for owner in owners:
+                read(s, owner)
+            for owner in [source_id, *direct]:
+                mark_project_edited(s, owner)
+            return {'id': asset_id, 'preserved_children': preserved}
     except Exception:
         for path in copied:
             path.unlink(missing_ok=True)

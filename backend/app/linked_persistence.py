@@ -115,6 +115,10 @@ def read(s: DBSession, project_id: str) -> LinkedView:
         validate_graph([{**value, 'id': key} for key, value in result.cards.items()])
         for value in result.cards.values():
             CardIn.model_validate({key: value[key] for key in CARD_FIELDS if key in value})
+        counts = {role: sum(ref.get('role') == role for ref in result.references.values())
+                  for role in ('source', 'style', 'character')}
+        if counts['source'] > 1 or counts['style'] > 1 or counts['character'] > 3:
+            raise LinkedConflict('Effective references exceed the character reference limits.')
     except (ResolutionError, ValueError) as exc:
         raise LinkedConflict(str(exc)) from exc
     # Item order affects the effective card and reference order. JSON key sorting
@@ -173,7 +177,7 @@ def descendants(s: DBSession, project_id: str) -> list[str]:
     children = {}
     for project in records(s, 'project'):
         state = _state(project)
-        if state is not None and not project.body.get('trashed_at'):
+        if state is not None:
             children.setdefault(state['parent_id'], []).append(project.id)
     found = []
     pending = list(children.get(project_id, []))

@@ -51,6 +51,7 @@ from .domain import (
     PresetArchiveIn,
     PresetCleanupIn,
     PresetUpdateIn,
+    PreserveReferenceIn,
     PrimitivePresetIn,
     PrimitivePresetRevisionIn,
     ProjectExportIn,
@@ -178,15 +179,25 @@ def toggle_developer_samples(request: Request, body: DeveloperSamplesToggleIn):
             raise HTTPException(409, 'Sample characters changed. Close and reopen Developer tools, then try again.')
         if body.action == 'remove':
             project_ids = {row.id for row in projects}
+            for project in projects:
+                require_no_linked_dependents(s, project.id)
             children = s.query(Record).filter(Record.project_id.in_(project_ids)).all()
             runs = [row for row in children if row.kind == 'run']
             if any(run.body.get('status') in ACTIVE or run.body.get('worker_in_flight') for run in runs):
                 raise HTTPException(409, 'Cancel or finish active runs before removing developer sample characters.')
+            remaining_assets = [row for row in records(s, 'asset') if row.project_id not in project_ids]
+            remaining_runs = [row for row in records(s, 'run') if row.project_id not in project_ids]
+            retained_paths = {row.body.get('path') for row in remaining_assets}
+            for run in remaining_runs:
+                retained_paths.update(ref.get('path') for ref in run.body.get('snapshot', {}).get('references', []))
+                retained_paths.add(run.body.get('preview'))
             for row in children:
                 if row.kind == 'asset' and row.body.get('path'):
-                    files.add(developer_sample_asset_path(row.body['path']))
+                    if row.body['path'] not in retained_paths:
+                        files.add(developer_sample_asset_path(row.body['path']))
                 elif row.kind == 'run' and row.body.get('preview'):
-                    files.add(developer_sample_asset_path(row.body['preview']))
+                    if row.body['preview'] not in retained_paths:
+                        files.add(developer_sample_asset_path(row.body['preview']))
                 s.delete(row)
             for folder in scoped_folders(s, 'character_folder', None):
                 folder.body = {**folder.body, 'item_ids': [item_id for item_id in folder.body.get('item_ids', []) if item_id not in project_ids]}
@@ -541,12 +552,15 @@ def linked_dependents(s, project_id, item_id=None, kind=None):
     try:
         affected = []
         for child_id in linked_persistence.descendants(s, project_id):
-            if item_id is not None:
+            child = s.get(Record, child_id)
+            if item_id is not None and not child.body.get('trashed_at'):
                 # Even a hidden item can be named by a mask in the chain. Its
                 # removal would make that persisted intent impossible to resolve.
                 linked_persistence.read(s, child_id)
-            child = get(s, child_id, 'project')
-            affected.append({'id': child.id, 'name': child.body['name']})
+            item = {'id': child.id, 'name': child.body['name']}
+            if child.body.get('trashed_at'):
+                item['trashed'] = True
+            affected.append(item)
         return affected
     except linked_persistence.LinkedConflict as exc:
         raise HTTPException(409, str(exc)) from exc
@@ -556,6 +570,17 @@ def require_no_linked_dependents(s, project_id, item_id=None, kind=None):
     if affected:
         names = ', '.join(item['name'] for item in affected)
         raise HTTPException(409, f'Linked characters depend on this item: {names}. Detach them first.')
+
+def validate_linked_descendants(s, project_id):
+    try:
+        s.flush()
+        project = get(s, project_id, 'project')
+        if linked_persistence._state(project) is not None:
+            linked_persistence.read(s, project_id)
+        for child_id in linked_persistence.descendants(s, project_id):
+            linked_persistence.read(s, child_id)
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, f'This change would invalidate a linked character: {exc}') from exc
 
 def delete_gallery_assets(s, project_id, items):
     deleting = {item.id for item in items}
@@ -700,6 +725,8 @@ def edit_project(id: str, body: ProjectIn):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         r = get(s,id,'project')
+        if linked_persistence._state(r) is not None:
+            raise HTTPException(409, 'Use linked field controls to edit this character.')
         if any(r.body.get(k) != v for k, v in body.model_dump().items()):
             r.body = {**r.body, **body.model_dump()}
             mark_project_edited(s, id)
@@ -718,6 +745,8 @@ def edit_project_instructions(id: str, body: ProjectInstructionsIn):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         project = get(s, id, 'project')
+        if linked_persistence._state(project) is not None:
+            raise HTTPException(409, 'Use linked field controls to edit this character.')
         if project.body.get('instructions') != body.instructions:
             project.body = {**project.body, 'instructions': body.instructions}
             mark_project_edited(s, id)
@@ -811,6 +840,29 @@ def reference_linked_dependents(id: str):
         asset = get(s, id, 'asset')
         return {'dependents': linked_dependents(s, asset.project_id, id, 'reference')}
 
+@app.get('/api/assets/{id}/reference/preservation')
+def reference_preservation_preview(id: str):
+    with Session() as s:
+        s.connection().exec_driver_sql('BEGIN')
+        asset = get(s, id, 'asset')
+        if asset.body.get('role') not in linked_persistence.REFERENCE_ROLES:
+            raise HTTPException(409, 'The active reference is no longer available.')
+        try:
+            ids = [asset.project_id, *linked_persistence.descendants(s, asset.project_id)]
+            versions = {project_id: linked_persistence.read(s, project_id).version for project_id in ids}
+            return {'dependents': linked_dependents(s, asset.project_id, id, 'reference'), 'versions': versions}
+        except linked_persistence.LinkedConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+@app.post('/api/assets/{id}/reference/preserve-and-remove')
+def preserve_and_remove_reference(id: str, body: PreserveReferenceIn):
+    if not body.confirmed:
+        raise HTTPException(400, 'Confirm preserving and removing this reference first.')
+    try:
+        return linked_lifecycle.preserve_and_remove_reference(id, body.expected_versions, session_factory=Session, data_dir=DATA)
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+
 @app.post('/api/projects/{id}/detach-linked')
 def detach_linked_project(id: str, body: LinkedDetachIn):
     try:
@@ -846,6 +898,12 @@ def restore_project(id: str):
         if not project or project.kind != 'project' or not project.body.get('trashed_at'):
             raise HTTPException(404, 'project not found')
         project.body = {k: v for k, v in project.body.items() if k != 'trashed_at'}
+        s.flush()
+        try:
+            if linked_persistence._state(project) is not None:
+                linked_persistence.read(s, id)
+        except linked_persistence.LinkedConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
         return serialize(project)
 @app.post('/api/projects/{id}/open')
 def record_project_open(id: str):
@@ -909,7 +967,9 @@ def create_card(id: str, body: CardIn):
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         get(s,id,'project'); data = body.model_dump(); validate_preset_source(s, data.get('preset_source'))
         r = Record(id=uuid4().hex,kind='card',project_id=id,body=data)
-        validate_graph([serialize(c) for c in records(s,'card',id)] + [{'id': r.id, **r.body}]); mark_project_edited(s, id); s.add(r); s.flush(); return serialize(r)
+        validate_graph([serialize(c) for c in records(s,'card',id)] + [{'id': r.id, **r.body}]); mark_project_edited(s, id); s.add(r); s.flush()
+        validate_linked_descendants(s, id)
+        return serialize(r)
 @app.put('/api/cards/{id}')
 def edit_card(id: str, body: CardEditIn):
     with Session.begin() as s:
@@ -936,7 +996,9 @@ def edit_card(id: str, body: CardEditIn):
             data['provenance'] = r.body['provenance']
         validate_graph([{'id': c.id, **(data if c.id == id else c.body)} for c in records(s,'card',r.project_id)])
         if r.body != data: mark_project_edited(s, r.project_id)
-        r.body = data; return serialize(r)
+        r.body = data
+        validate_linked_descendants(s, r.project_id)
+        return serialize(r)
 @app.put('/api/cards/{id}/export-options')
 def edit_card_export_options(id: str, body: CardExportOptionsIn):
     with Session.begin() as s:
@@ -1039,6 +1101,7 @@ def restore_archived_card(id: str, card_id: str):
         s.add(Record(id=card_id, kind='card', project_id=id, body=body, created=created))
         s.delete(archived)
         mark_project_edited(s, id)
+        validate_linked_descendants(s, id)
     return {'ok': True}
 
 @app.delete('/api/projects/{id}/archived-cards/{card_id}')
@@ -1275,6 +1338,7 @@ def link_saved_draft(s, card, body, saved, number, trusted=None):
         validate_graph([{'id': c.id, **(data if c.id == card.id else c.body)} for c in records(s, 'card', card.project_id)])
         card.body = data
         mark_project_edited(s, card.project_id)
+        validate_linked_descendants(s, card.project_id)
 
 
 @app.post('/api/saved-cards/drafts', status_code=201)
@@ -1360,6 +1424,7 @@ def add_saved_card(id: str, saved_id: str, body: SavedAddIn = Body(default_facto
         validate_graph([serialize(c) for c in records(s, 'card', id)] + [{'id': card.id, **data}])
         mark_project_edited(s, id)
         s.add(card); s.flush()
+        validate_linked_descendants(s, id)
         return serialize(card)
 @app.get('/api/card-templates')
 def card_templates():
@@ -1454,6 +1519,7 @@ def apply_preset_update(kind: str, id: str, body: PresetUpdateIn, card_id: str |
             if kind == 'card':
                 row.body = updated
                 mark_project_edited(s, row.project_id)
+                validate_linked_descendants(s, row.project_id)
                 result = serialize(row)
             elif kind == 'saved':
                 library.append(row, updated, row.body.get('connection_metadata'))
@@ -1614,6 +1680,7 @@ def apply_card_template(id: str, template_id: str, body: TemplateApplyIn | None 
         validate_graph([serialize(c) for c in records(s, 'card', id)] + [{'id': c.id, **c.body} for c in new_cards])
         if new_cards: mark_project_edited(s, id)
         s.add_all(new_cards); s.flush()
+        validate_linked_descendants(s, id)
         return [serialize(c) for c in new_cards]
 @app.post('/api/projects/{id}/assets', status_code=201)
 async def upload(id: str, file: UploadFile = File(...), role: str = Form(...)):
@@ -1624,16 +1691,32 @@ async def upload(id: str, file: UploadFile = File(...), role: str = Form(...)):
         image = Image.open(io.BytesIO(data)); image.load(); image = ImageOps.exif_transpose(image).convert('RGBA')
     except Exception: raise ValueError('Upload a valid image.')
     if max(image.size)>8192: raise ValueError('Image dimensions exceed 8192 pixels')
-    with Session.begin() as s:
-        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        get(s,id,'project'); existing = [a for a in records(s,'asset',id) if a.body['role']==role]
-        if role == 'character' and len(existing)>=3: raise ValueError('At most three character references are allowed')
-        if role in ['source','style']:
-            for a in existing: require_no_linked_dependents(s, id, a.id, 'reference')
-            for a in existing: a.body = {**a.body, 'role': 'archived'}
-        aid = uuid4().hex; path=aid+'.png'; image.save(DATA/'assets'/path)
-        mark_project_edited(s, id)
-        r=Record(id=aid,kind='asset',project_id=id,body={'role':role,'path':path,'name':file.filename or role}); s.add(r); s.flush(); return serialize(r)
+    destination = None
+    try:
+        with Session.begin() as s:
+            s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+            project = get(s,id,'project'); existing = [a for a in records(s,'asset',id) if a.body['role']==role]
+            if role == 'character' and len(existing)>=3: raise ValueError('At most three character references are allowed')
+            if role in ['source','style']:
+                for a in existing: require_no_linked_dependents(s, id, a.id, 'reference')
+                for a in existing: a.body = {**a.body, 'role': 'archived'}
+            aid = uuid4().hex; path=aid+'.png'; destination = DATA/'assets'/path
+            image.save(destination)
+            mark_project_edited(s, id)
+            r=Record(id=aid,kind='asset',project_id=id,body={'role':role,'path':path,'name':file.filename or role}); s.add(r); s.flush()
+            try:
+                if linked_persistence._state(project) is not None:
+                    linked_persistence.read(s, id)
+                for child in linked_persistence.descendants(s, id):
+                    linked_persistence.read(s, child)
+            except linked_persistence.LinkedConflict as exc:
+                raise HTTPException(409, str(exc)) from exc
+            result = serialize(r)
+        return result
+    except Exception:
+        if destination is not None:
+            destination.unlink(missing_ok=True)
+        raise
 @app.delete('/api/assets/{id}/reference')
 def detach(id: str):
     with Session.begin() as s:
@@ -2037,7 +2120,15 @@ def finish(id: str, body: FinishIn):
             else: draw.rectangle((0,0,body.size-1,body.size-1),outline=color,width=w)
         if body.frame_id:
             frame=get(s,body.frame_id,'asset')
-            if frame.project_id!=a.project_id or frame.body['role']!='frame': raise ValueError('Choose a frame from this project')
+            allowed = frame.project_id == a.project_id
+            if not allowed:
+                try:
+                    project = get(s, a.project_id, 'project')
+                    if linked_persistence._state(project) is not None:
+                        allowed = body.frame_id in linked_persistence.read(s, a.project_id).resolved.references
+                except linked_persistence.LinkedConflict as exc:
+                    raise HTTPException(409, str(exc)) from exc
+            if not allowed or frame.body['role']!='frame': raise ValueError('Choose a frame from this project')
             im=Image.alpha_composite(im,Image.open(DATA/'assets'/frame.body['path']).convert('RGBA').resize(im.size))
         aid=uuid4().hex; path=aid+'.'+body.format; im.save(DATA/'assets'/path)
         mark_project_edited(s, a.project_id)
