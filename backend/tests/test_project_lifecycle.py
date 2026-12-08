@@ -1833,7 +1833,7 @@ def test_linked_source_guards_bulk_and_implicit_reference_removal(studio):
         read(s, child)
 
 
-def test_detach_rejects_descendant_inherited_history_without_changes(studio):
+def test_detach_migrates_descendant_history_without_changing_snapshots(studio):
     from app.linked_persistence import create
 
     client, session, _ = studio
@@ -1848,9 +1848,10 @@ def test_detach_rejects_descendant_inherited_history_without_changes(studio):
     assert run.status_code == 201, run.text
     version = client.get(f'/api/projects/{child}/linked-state').json()['version']
     result = client.post(f'/api/projects/{child}/detach-linked', json={'expected_version': version})
-    assert result.status_code == 409
-    assert client.get(f'/api/projects/{child}/linked-state').json()['version'] == version
-    assert client.get(f'/api/projects/{grandchild}/linked-state').json()['card_ids'][card] == projected
+    assert result.status_code == 200, result.text
+    after = client.get(f'/api/projects/{grandchild}').json()
+    assert after['runs'][0]['card_id'] == after['cards'][0]['id']
+    assert after['runs'][0]['snapshot'] == run.json()[0]['snapshot']
 
 
 def test_linked_item_visibility_api_checks_versions(studio):
@@ -2347,22 +2348,24 @@ def test_linked_api_detach_single_card_preserves_descendants_and_local_edges(stu
     assert next(c for c in client.get(f'/api/projects/{grandchild}').json()['cards'] if c['title'] == 'Portrait')['prompt'] == 'Red'
 
 
-def test_single_card_detach_refuses_to_orphan_descendant_history(studio):
+def test_single_card_detach_migrates_descendant_history(studio):
     client, _, _ = studio
     root = new_project(client)
     source = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait', 'prompt': 'Red'}).json()['id']
     child = client.post(f'/api/projects/{root}/linked-variants', json={'name': 'Child'}).json()['id']
     grandchild = client.post(f'/api/projects/{child}/linked-variants', json={'name': 'Grandchild'}).json()['id']
     projected = client.get(f'/api/projects/{child}').json()['cards'][0]['id']
+    assert projected != source
     descendant_card = client.get(f'/api/projects/{grandchild}').json()['cards'][0]['id']
     assert client.post(f'/api/projects/{grandchild}/cards/{descendant_card}/generate').status_code == 201
     detail = client.get(f'/api/projects/{child}').json()
     endpoint = f'/api/projects/{child}/linked-cards/{projected}/detach'
     assert client.post(endpoint, json={'expected_version': 'stale'}).status_code == 409
-    assert client.post(endpoint, json={'expected_version': detail['linked_version']}).status_code == 409
+    assert client.post(endpoint, json={'expected_version': detail['linked_version']}).status_code == 200
     after = client.get(f'/api/projects/{child}').json()
-    assert after['cards'][0]['linked']['inherited']
-    assert after['cards'][0]['linked']['origin_id'] == source
+    assert not after['cards'][0]['linked']['inherited']
+    descendant = client.get(f'/api/projects/{grandchild}').json()
+    assert descendant['runs'][0]['card_id'] == descendant['cards'][0]['id']
 
 
 def test_linked_project_export_accepts_inherited_card_ids(studio):

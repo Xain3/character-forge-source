@@ -152,10 +152,9 @@ Detachment resolves the child inside an immediate transaction, copies inherited
 reference bytes, materializes cards and rewrites descendant layer identities and
 edges. Inherited card IDs are projected deterministically per character, and the
 detached character keeps those IDs. A failed operation rolls back the database
-and removes copied files. Detachment currently rejects hidden items with retained
-overrides and descendant inherited-card history or preview records that would
-need their identities migrated. These cases require a separate preservation
-workflow before detachment is complete.
+and removes copied files. Detachment migrates descendant run and preview associations while leaving
+submitted snapshots unchanged. Hidden items with retained overrides still
+require a separate preservation workflow before detachment.
 
 Project-level run submission now resolves linked fields, the card graph and
 active references in the same transaction, saving the resolved graph and values
@@ -213,7 +212,6 @@ reference origins and hidden items. Linked edits use the returned version:
 
 Legacy mutations that cannot safely operate on linked cards reject them with a
 conflict. Standard duplication from a linked source, linked card library and
-batch actions remain to be integrated. Single-card
-and character detachment still reject descendant history that needs identity
-migration, and preserved-reference selection currently applies to all affected
+batch actions remain to be integrated. Single-card and character detachment migrate descendant run and preview
+associations. Preserved-reference selection currently applies to all affected
 direct children.

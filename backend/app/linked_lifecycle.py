@@ -8,7 +8,27 @@ import shutil
 from uuid import uuid4
 
 from .db import Record, records
-from .linked_persistence import LinkedConflict, _project, _state, descendants, project_cards, read
+from .linked_persistence import LinkedConflict, _project, _state, descendants, project_cards, projected_card_id, read
+
+
+def _migrate_card_history(s, owner, mapping):
+    """Move history associations while leaving submitted snapshots immutable."""
+    mapping = {old: new for old, new in mapping.items() if old != new}
+    for row in records(s, 'run', owner):
+        old = row.body.get('card_id')
+        if old in mapping:
+            row.body = {**row.body, 'card_id': mapping[old]}
+    for kind, prefix in (('card_preview', 'card-preview-'), ('cleared_preview', 'cleared-preview-')):
+        for row in records(s, kind, owner):
+            old = row.body.get('card_id')
+            if old not in mapping:
+                continue
+            target = prefix + mapping[old]
+            if s.get(Record, target) is not None:
+                raise LinkedConflict('Card history identity collision during detachment.')
+            s.add(Record(id=target, kind=kind, project_id=owner,
+                         body={**row.body, 'card_id': mapping[old]}, created=row.created))
+            s.delete(row)
 
 
 def _remap_layer(layer, mapping, *, cards=False):
@@ -30,8 +50,8 @@ def detach(project_id, expected_version, *, session_factory, data_dir):
     """Materialize one child and remap descendants; clean copies on failure.
 
     This function owns the transaction and must not be called from another one.
-    Existing run card IDs that would change are rejected, pending stable per-
-    character IDs for inherited cards and their history.
+    Run and preview associations are migrated in the same transaction;
+    previously submitted snapshots are not changed.
     """
     copied = []
     try:
@@ -64,16 +84,11 @@ def detach(project_id, expected_version, *, session_factory, data_dir):
                     if frame and frame.project_id not in family and frame_id not in ref_map:
                         raise LinkedConflict('Restore the inherited frame used by an image before detaching.')
             inherited = {key for key, value in card_map.items() if key != value}
-            if any(run.body.get('card_id') in inherited for run in records(s, 'run', project_id)):
-                raise LinkedConflict('Detach is unavailable while inherited card history requires its original identity.')
+            _migrate_card_history(s, project_id, {key: card_map[key] for key in inherited})
             for owner in children:
                 _, projected = project_cards(s, owner, read(s, owner))
-                changing = inherited | {projected[key] for key in inherited if key in projected}
-                if any(run.body.get('card_id') in changing for run in records(s, 'run', owner)):
-                    raise LinkedConflict('Detach is unavailable while descendant card history requires its original identity.')
-                if any(row.body.get('card_id') in changing for kind in ('card_preview', 'cleared_preview')
-                       for row in records(s, kind, owner)):
-                    raise LinkedConflict('Detach is unavailable while descendant card previews require their original identity.')
+                _migrate_card_history(s, owner, {projected[key]: projected_card_id(owner, card_map[key])
+                                                for key in inherited if key in projected})
             for key, body in view.resolved.cards.items():
                 data = deepcopy(body)
                 parent = data.get('parent_id')
@@ -214,8 +229,8 @@ def preserve_and_remove_reference(asset_id, expected_versions, *, session_factor
 def detach_card(s, project_id, card_id, expected_version):
     """Materialize one inherited card while retaining its projected identity.
 
-    Caller must hold a write transaction. Descendant history that would change
-    identity is rejected instead of silently orphaning existing runs.
+    Caller must hold a write transaction. Descendant run and preview
+    associations are migrated without changing submitted snapshots.
     """
     from .service import mark_project_edited
 
@@ -233,11 +248,8 @@ def detach_card(s, project_id, card_id, expected_version):
     children = descendants(s, project_id)
     for child in children:
         _, projected = project_cards(s, child, read(s, child))
-        changing = {origin}
-        if origin in projected: changing.add(projected[origin])
-        if any(row.body.get('card_id') in changing for kind in ('run', 'card_preview', 'cleared_preview')
-               for row in records(s, kind, child)):
-            raise LinkedConflict('Detach is unavailable while descendant card history requires its original identity.')
+        if origin in projected:
+            _migrate_card_history(s, child, {projected[origin]: projected_card_id(child, card_id)})
     mapping = {origin: card_id}
     data = deepcopy(view.resolved.cards[origin])
     if data.get('parent_id') in mapping:

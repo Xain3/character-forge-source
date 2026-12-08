@@ -262,7 +262,7 @@ def test_detach_missing_reference_rolls_back_and_cleans_files(database, tmp_path
         assert read(s, child).version == version
 
 
-def test_detach_rejects_stale_version_and_inherited_history(database, tmp_path):
+def test_detach_rejects_stale_version_and_migrates_inherited_history(database, tmp_path):
     from app.linked_lifecycle import detach
 
     (tmp_path / 'assets').mkdir()
@@ -273,8 +273,10 @@ def test_detach_rejects_stale_version_and_inherited_history(database, tmp_path):
         detach(child, 'stale', session_factory=database, data_dir=tmp_path)
     with database.begin() as s:
         s.add(Record(id='run', kind='run', project_id=child, body={'card_id': 'card'}))
-    with pytest.raises(LinkedConflict, match='history'):
-        detach(child, version, session_factory=database, data_dir=tmp_path)
+    (tmp_path / 'assets' / 'ref.png').write_bytes(b'reference')
+    result = detach(child, version, session_factory=database, data_dir=tmp_path)
+    with database() as s:
+        assert s.get(Record, 'run').body['card_id'] == result['cards']['card']
 
 
 def test_hide_and_restore_inherited_item_keeps_overrides(database):
@@ -332,3 +334,40 @@ def test_restoring_inherited_reference_rejects_effective_limit_overflow(database
     with database() as s:
         assert len(read(s, child).resolved.references) == 3
         assert s.get(Record, child).body['variant']['references']['hidden'] == ['ref']
+
+
+def test_history_migration_moves_previews_and_keeps_snapshot(database):
+    from app.linked_lifecycle import _migrate_card_history
+
+    with database.begin() as s:
+        s.add_all([
+            Record(id='history', kind='run', project_id='root', body={'card_id': 'old', 'snapshot': {'card_id': 'old'}}),
+            Record(id='card-preview-old', kind='card_preview', project_id='root', body={'card_id': 'old', 'asset_id': 'image'}),
+            Record(id='cleared-preview-old', kind='cleared_preview', project_id='root', body={'card_id': 'old', 'output_ids': ['image']}),
+        ])
+    with database.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        _migrate_card_history(s, 'root', {'old': 'new'})
+    with database() as s:
+        assert s.get(Record, 'history').body == {'card_id': 'new', 'snapshot': {'card_id': 'old'}}
+        assert s.get(Record, 'card-preview-new').body['asset_id'] == 'image'
+        assert s.get(Record, 'cleared-preview-new').body['output_ids'] == ['image']
+        assert s.get(Record, 'card-preview-old') is None
+
+
+def test_history_collision_rolls_back_migration(database):
+    from app.linked_lifecycle import _migrate_card_history
+
+    with database.begin() as s:
+        s.add_all([
+            Record(id='history', kind='run', project_id='root', body={'card_id': 'old'}),
+            Record(id='card-preview-old', kind='card_preview', project_id='root', body={'card_id': 'old'}),
+            Record(id='card-preview-new', kind='card_preview', project_id='other', body={'card_id': 'new'}),
+        ])
+    with pytest.raises(LinkedConflict, match='collision'):
+        with database.begin() as s:
+            s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+            _migrate_card_history(s, 'root', {'old': 'new'})
+    with database() as s:
+        assert s.get(Record, 'history').body['card_id'] == 'old'
+        assert s.get(Record, 'card-preview-old') is not None
