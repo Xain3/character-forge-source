@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import {afterEach, expect, it, vi} from 'vitest';
 import {cleanup, fireEvent, render, screen} from '@testing-library/react';
-import './i18n';
+import '../../i18n/i18n';
 import {ArchivedCards} from './ArchivedCards';
 
 afterEach(() => cleanup());
