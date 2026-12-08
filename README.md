@@ -304,6 +304,13 @@ original formats, corrupt/missing images, resource limits, and encoder failures
 are reported without replacing the original download or modifying source data.
 The options remain available to correct settings and retry.
 
+`backend/app/main.py` assembles the application, middleware, startup cleanup, and
+shared dependencies. Feature HTTP boundaries live in `backend/app/routes/`, with
+application and persistence operations grouped by function in
+`backend/app/services/`. Routers resolve session, asset-directory, and shared
+operation providers at request time so isolated test configuration continues to
+apply. `backend/app/service.py` continues to own run submission and snapshots.
+
 The reusable conversion service is `backend/app/image_export.py`; the single-image
 HTTP entry point is `POST /api/assets/{id}/export`, with JSON fields `format`,
 `max_width`, `max_height`, `quality`, `lossless`, and `background`. Omitted bounds

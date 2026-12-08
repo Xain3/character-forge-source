@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from app.main import app
 from app.db import Base, engine, Session, Record, DATA
-from app.main import developer_sample_definitions, developer_sample_ids
+from app.services.developer_samples import developer_sample_definitions, developer_sample_ids
 
 @pytest.fixture
 def client():
