@@ -6,6 +6,9 @@ import {
   Plus,
   Settings,
   Layers,
+  Grid2X2,
+  Bookmark,
+  History,
   Image as ImageIcon,
   X,
   WandSparkles,
@@ -1253,21 +1256,29 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     className={!searchAll && tab === 'board' ? 'active' : ''}
                     onClick={() => setTab('board')}
                   >
-                    <Layers size={17} />
-                    {t('workspace.generationCards')}{' '}
-                    <span>{formatNumber(project.cards.length)}</span>
+                    <Layers size={17} aria-hidden="true" />
+                    <span className="workspace-tab-label">{t('workspace.generationCards')}</span>
+                    <span className="workspace-tab-count">
+                      {formatNumber(project.cards.length)}
+                    </span>
                   </button>
                   <button
+                    aria-label={t('workspace.layoutTemplates')}
+                    title={t('workspace.layoutTemplates')}
                     className={!searchAll && tab === 'templates' ? 'active' : ''}
                     onClick={() => setTab('templates')}
                   >
-                    {t('workspace.layoutTemplates')}
+                    <Grid2X2 size={17} aria-hidden="true" />
+                    <span className="workspace-tab-label">{t('workspace.layoutTemplates')}</span>
                   </button>
                   <button
+                    aria-label={t('workspace.savedCards')}
+                    title={t('workspace.savedCards')}
                     className={!searchAll && tab === 'saved-cards' ? 'active' : ''}
                     onClick={() => setTab('saved-cards')}
                   >
-                    {t('workspace.savedCards')}
+                    <Bookmark size={17} aria-hidden="true" />
+                    <span className="workspace-tab-label">{t('workspace.savedCards')}</span>
                   </button>
                   <button
                     aria-label={t('workspace.assetGalleryCount', {
@@ -1277,8 +1288,9 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     className={!searchAll && tab === 'gallery' ? 'active' : ''}
                     onClick={() => setTab('gallery')}
                   >
-                    <ImageIcon size={17} />
-                    {t('workspace.assetGallery')} <span>{formatNumber(outputs.length)}</span>
+                    <ImageIcon size={17} aria-hidden="true" />
+                    <span className="workspace-tab-label">{t('workspace.assetGallery')}</span>{' '}
+                    <span className="workspace-tab-count">{formatNumber(outputs.length)}</span>
                   </button>
                   <button
                     aria-label={t('workspace.runHistoryCount', {
@@ -1288,7 +1300,9 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     className={!searchAll && tab === 'history' ? 'active' : ''}
                     onClick={() => setTab('history')}
                   >
-                    {t('workspace.runHistory')} <span>{formatNumber(project.runs.length)}</span>
+                    <History size={17} aria-hidden="true" />
+                    <span className="workspace-tab-label">{t('workspace.runHistory')}</span>{' '}
+                    <span className="workspace-tab-count">{formatNumber(project.runs.length)}</span>
                   </button>
                 </nav>
                 <WorkspaceSearch
