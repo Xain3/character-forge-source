@@ -74,23 +74,62 @@ export function WorkspaceGallery({
         project.assets.map((a) => a.id + ':' + (a.image_tag_ids || []).join(',')).join('|')
       }
     >
-      {(visibleIds, selection, clearSelection, tagAction, bulkActions) => (
+      {(
+        visibleIds,
+        selection,
+        _clearSelection,
+        tagAction,
+        bulkActions,
+        toggleSelection,
+        selectionState,
+        selectedAssetIds,
+      ) => (
         <FolderBrowser
           key={project.id}
           scope={project.id}
           items={[...outputs, ...project.assets.filter((a) => a.role === 'source')]}
           request={api}
           onContentsChanged={() => refresh(project.id)}
-          onViewChanged={clearSelection}
-        >
-          {(galleryItems, membership, _view, reloadFolders) => (
-            <>
+          renderHeader={(reloadFolders, folderItems) => {
+            const selectableAssetIds = folderItems
+              .filter((asset) => visibleIds.has(asset.id))
+              .map((asset) => asset.id);
+            const hiddenSelectedCount = folderItems.filter(
+              (asset) => !visibleIds.has(asset.id) && selectedAssetIds.includes(asset.id),
+            ).length;
+            return (
               <div className="toolbar gallery-toolbar">
                 <div>
                   <h2>{t('workspace.characterReimagined')}</h2>
                   <p className="muted">{t('workspace.galleryHelp')}</p>
                 </div>
                 <div className="gallery-toolbar-actions">
+                  <button
+                    type="button"
+                    className="select-all-cards"
+                    disabled={!selectableAssetIds.length}
+                    onClick={() => toggleSelection(selectableAssetIds)}
+                  >
+                    {t(
+                      selectionState(selectableAssetIds)
+                        ? 'imageTags.deselectAll'
+                        : 'imageTags.selectAll',
+                    )}
+                  </button>
+                  {hiddenSelectedCount > 0 && (
+                    <div className="gallery-hidden-selection" role="status">
+                      <span>{t('imageTags.hiddenSelected', {count: hiddenSelectedCount})}</span>
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() =>
+                          toggleSelection(selectedAssetIds.filter((id) => !visibleIds.has(id)))
+                        }
+                      >
+                        {t('imageTags.clearHiddenSelection')}
+                      </button>
+                    </div>
+                  )}
                   {bulkActions((ids) => afterBulkDelete(ids, reloadFolders))}
                   <button
                     type="button"
@@ -121,6 +160,11 @@ export function WorkspaceGallery({
                   </label>
                 </div>
               </div>
+            );
+          }}
+        >
+          {(galleryItems, membership, _view, reloadFolders) => (
+            <>
               {!outputs.length && !project.assets.some((a) => a.role === 'source') ? (
                 <div className="empty">
                   <ImageIcon size={38} />
