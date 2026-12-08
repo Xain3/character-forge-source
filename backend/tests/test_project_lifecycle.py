@@ -1763,6 +1763,63 @@ def test_linked_dependents_guard_removal_and_detach_preserves_work(studio):
     assert client.delete(f'/api/projects/{root}').status_code == 200
 
 
+def test_linked_library_insertion_checks_version_and_preserves_inherited_graph(studio):
+    from app.linked_persistence import create
+
+    client, session, _ = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Source'}).json()
+    saved = client.post('/api/saved-cards', json={'card_id': card['id'], 'include_connection': False}).json()
+    template = client.post('/api/card-templates', json={'project_id': root, 'name': 'Layout'}).json()
+    detail = client.get(f"/api/card-templates/{template['id']}").json()
+    with session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        child = create(s, root, 'Child').id
+    state = client.get(f'/api/projects/{child}/linked-state').json()
+    local = client.post(f'/api/projects/{child}/linked-cards', json={
+        'title': 'Local', 'parent_id': state['card_ids'][card['id']], 'expected_version': state['version'],
+    })
+    assert local.status_code == 201, local.text
+    saved_url = f"/api/projects/{child}/saved-cards/{saved['id']}"
+    assert client.post(saved_url, json={'expected_version': state['version']}).status_code == 409
+    state = client.get(f'/api/projects/{child}/linked-state').json()
+    added = client.post(saved_url, json={'expected_version': state['version']})
+    assert added.status_code == 201, added.text
+    template_url = f"/api/projects/{child}/card-templates/{template['id']}"
+    payload = {'revision': detail['revision'], 'card_ids': [detail['cards'][0]['id']], 'expected_version': state['version']}
+    assert client.post(template_url, json=payload).status_code == 409
+    payload['expected_version'] = client.get(f'/api/projects/{child}/linked-state').json()['version']
+    applied = client.post(template_url, json=payload)
+    assert applied.status_code == 201, applied.text
+    cards = client.get(f'/api/projects/{child}').json()['cards']
+    assert len(cards) == 4
+    assert next(item for item in cards if item['id'] == local.json()['id'])['parent_id'] == state['card_ids'][card['id']]
+
+
+def test_linked_batch_tags_are_local_atomic_and_versioned(studio):
+    from app.linked_persistence import create
+
+    client, session, _ = studio
+    root = new_project(client)
+    source = client.post(f'/api/projects/{root}/cards', json={'title': 'Source', 'tags': ['original']}).json()['id']
+    with session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        child = create(s, root, 'Child').id
+        grandchild = create(s, child, 'Grandchild').id
+    state = client.get(f'/api/projects/{child}/linked-state').json()
+    local = client.post(f'/api/projects/{child}/linked-cards', json={'title': 'Local', 'expected_version': state['version']}).json()['id']
+    state = client.get(f'/api/projects/{child}/linked-state').json()
+    projected = state['card_ids'][source]
+    url = f'/api/projects/{child}/cards/batch-tags'
+    assert client.post(url, json={'card_ids': [projected, 'missing'], 'tag': 'new', 'expected_version': state['version']}).status_code == 400
+    assert client.post(url, json={'card_ids': [projected, local], 'tag': 'new', 'expected_version': 'stale'}).status_code == 409
+    result = client.post(url, json={'card_ids': [projected, local], 'tag': 'new', 'expected_version': state['version']})
+    assert result.status_code == 200, result.text
+    assert client.get(f'/api/projects/{root}').json()['cards'][0]['tags'] == ['original']
+    assert [card['tags'] for card in client.get(f'/api/projects/{child}').json()['cards']] == [['original', 'new'], ['new']]
+    assert [card['tags'] for card in client.get(f'/api/projects/{grandchild}').json()['cards']] == [['original', 'new'], ['new']]
+
+
 def test_linked_generation_snapshots_resolved_values_for_local_card(studio):
     from app.linked_persistence import create
 
@@ -2185,7 +2242,7 @@ def test_inherited_frame_is_usable_and_remapped_when_character_detaches(studio):
     assert client.delete(f'/api/projects/{root}').status_code == 200
 
 
-def test_hidden_inherited_frame_with_image_history_blocks_removal(studio):
+def test_hidden_inherited_frame_with_image_history_survives_removal(studio):
     from app.linked_persistence import create, read, set_item_hidden
 
     client, session, assets = studio
@@ -2209,12 +2266,15 @@ def test_hidden_inherited_frame_with_image_history_blocks_removal(studio):
     preview = client.get('/api/assets/historic-frame/reference/preservation').json()
     response = client.post('/api/assets/historic-frame/reference/preserve-and-remove',
                            json={'expected_versions': preview['versions'], 'confirmed': True})
-    assert response.status_code == 409
-    state = client.get(f'/api/projects/{child}/linked-state').json()
-    assert client.post(f'/api/projects/{child}/detach-linked', json={'expected_version': state['version']}).status_code == 409
+    assert response.status_code == 200, response.text
     with session() as s:
-        assert s.get(Record, 'historic-frame').body['role'] == 'frame'
-        assert s.get(Record, child).body['variant']['mode'] == 'linked'
+        assert s.get(Record, 'historic-frame').body['role'] == 'archived'
+        finished = next(a for a in records(s, 'asset', child) if a.body.get('role') == 'finished')
+        frame = s.get(Record, finished.body['finish']['frame_id'])
+        assert frame.project_id == child and frame.body['role'] == 'archived'
+        assert (assets / frame.body['path']).read_bytes() == (assets / 'historic-frame.png').read_bytes()
+    state = client.get(f'/api/projects/{child}/linked-state').json()
+    assert client.post(f'/api/projects/{child}/detach-linked', json={'expected_version': state['version']}).status_code == 200
 
 
 def test_linked_api_creation_resolution_field_overrides_and_snapshots(studio):
@@ -2506,3 +2566,108 @@ def test_source_card_preservation_rolls_back_if_hidden_overrides_cannot_be_prese
     assert result['cards'][0]['linked']['inherited']
     with session() as s:
         assert s.get(Record, hidden).body['variant']['cards']['overrides'][source]['prompt']['value'] == 'Mine'
+
+
+def test_duplicate_linked_character_copies_resolved_state_and_optional_references(studio):
+    client, _, assets = studio
+    root = new_project(client)
+    client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait', 'prompt': 'Red'})
+    image = io.BytesIO()
+    Image.new('RGB', (2, 2), 'red').save(image, format='PNG')
+    assert client.post(f'/api/projects/{root}/assets', data={'role': 'character'},
+                       files={'file': ('ref.png', image.getvalue(), 'image/png')}).status_code == 201
+    child = client.post(f'/api/projects/{root}/linked-variants', json={'name': 'Child'}).json()['id']
+    detail = client.get(f'/api/projects/{child}').json()
+    projected = detail['cards'][0]['id']
+    assert client.post(f'/api/projects/{child}/linked-cards/{projected}/fields/prompt',
+                       json={'action': 'override', 'value': '', 'expected_version': detail['linked_version']}).status_code == 200
+    for include in (False, True):
+        response = client.post(f'/api/projects/{child}/duplicate', json={'name': f'Copy {include}', 'include_references': include})
+        assert response.status_code == 201, response.text
+        copy = client.get(f'/api/projects/{response.json()["id"]}').json()
+        assert 'variant' not in copy and copy['instructions'] == 'Keep markings'
+        assert copy['cards'][0]['prompt'] == '' and copy['cards'][0]['id'] != projected
+        assert len(copy['assets']) == int(include)
+        if include: assert (assets / copy['assets'][0]['path']).exists()
+    assert client.patch(f'/api/projects/{root}/instructions', json={'instructions': 'Changed'}).status_code == 200
+    assert client.get(f'/api/projects/{response.json()["id"]}').json()['instructions'] == 'Keep markings'
+
+
+def test_detach_preserves_hidden_inherited_frame_history(studio):
+    from app.linked_persistence import read, set_item_hidden
+
+    client, session, assets = studio
+    root = new_project(client)
+    Image.new('RGBA', (8, 8), (0, 0, 0, 0)).save(assets / 'hidden-frame.png')
+    with session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        s.add(Record(id='hidden-frame', kind='asset', project_id=root,
+                     body={'role': 'frame', 'path': 'hidden-frame.png', 'name': 'Frame'}))
+    child = client.post(f'/api/projects/{root}/linked-variants', json={'name': 'Child'}).json()['id']
+    with session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        set_item_hidden(s, child, read(s, child).version, 'references', 'hidden-frame', hidden=True)
+        s.add(Record(id='finished-history', kind='asset', project_id=child,
+                     body={'role': 'finished', 'path': 'unused.png', 'name': 'Token', 'finish': {'frame_id': 'hidden-frame'}}))
+    version = client.get(f'/api/projects/{child}/linked-state').json()['version']
+    result = client.post(f'/api/projects/{child}/detach-linked', json={'expected_version': version})
+    assert result.status_code == 200, result.text
+    with session() as s:
+        mapped = s.get(Record, 'finished-history').body['finish']['frame_id']
+        frame = s.get(Record, mapped)
+        assert mapped != 'hidden-frame' and frame.project_id == child and frame.body['role'] == 'archived'
+        assert (assets / frame.body['path']).read_bytes() == (assets / 'hidden-frame.png').read_bytes()
+
+
+def test_reference_removal_supports_per_branch_preserve_or_remove(studio):
+    from app.linked_persistence import read, set_item_hidden
+
+    client, session, assets = studio
+    root = new_project(client)
+    (assets / 'choice.png').write_bytes(b'reference')
+    with session.begin() as s:
+        s.add(Record(id='choice-ref', kind='asset', project_id=root,
+                     body={'role': 'character', 'path': 'choice.png', 'name': 'Reference'}))
+    keep = client.post(f'/api/projects/{root}/linked-variants', json={'name': 'Keep'}).json()['id']
+    remove = client.post(f'/api/projects/{root}/linked-variants', json={'name': 'Remove'}).json()['id']
+    grandchild = client.post(f'/api/projects/{remove}/linked-variants', json={'name': 'Hidden'}).json()['id']
+    with session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        set_item_hidden(s, grandchild, read(s, grandchild).version, 'references', 'choice-ref', hidden=True)
+    preview = client.get('/api/assets/choice-ref/reference/preservation').json()
+    assert {item['id'] for item in preview['branches']} == {keep, remove}
+    endpoint = '/api/assets/choice-ref/reference/preserve-and-remove'
+    assert client.post(endpoint, json={'expected_versions': preview['versions'], 'confirmed': True,
+                                     'choices': {keep: 'preserve'}}).status_code == 409
+    result = client.post(endpoint, json={'expected_versions': preview['versions'], 'confirmed': True,
+                                         'choices': {keep: 'preserve', remove: 'remove'}})
+    assert result.status_code == 200, result.text
+    with session() as s:
+        assert len(read(s, keep).resolved.references) == 1
+        assert not read(s, remove).resolved.references
+        assert not read(s, grandchild).resolved.references
+        assert s.get(Record, grandchild).body['variant']['references']['hidden'] == []
+
+
+def test_hidden_frame_detachment_failure_leaves_linked_character_unchanged(studio):
+    from app.linked_persistence import read, set_item_hidden
+
+    client, session, assets = studio
+    root = new_project(client)
+    with session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        s.add(Record(id='missing-hidden-frame', kind='asset', project_id=root,
+                     body={'role': 'frame', 'path': 'missing.png', 'name': 'Frame'}))
+    child = client.post(f'/api/projects/{root}/linked-variants', json={'name': 'Child'}).json()['id']
+    with session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        set_item_hidden(s, child, read(s, child).version, 'references', 'missing-hidden-frame', hidden=True)
+        s.add(Record(id='history-image', kind='asset', project_id=child,
+                     body={'role': 'finished', 'path': 'output.png', 'name': 'Token', 'finish': {'frame_id': 'missing-hidden-frame'}}))
+    version = client.get(f'/api/projects/{child}/linked-state').json()['version']
+    result = client.post(f'/api/projects/{child}/detach-linked', json={'expected_version': version})
+    assert result.status_code == 409
+    assert not list(assets.iterdir())
+    with session() as s:
+        assert s.get(Record, child).body['variant']['mode'] == 'linked'
+        assert s.get(Record, 'history-image').body['finish']['frame_id'] == 'missing-hidden-frame'

@@ -55,6 +55,7 @@ from .domain import (
     PresetCleanupIn,
     PresetUpdateIn,
     PreserveReferenceIn,
+    PreserveReferenceChoiceIn,
     PrimitivePresetIn,
     PrimitivePresetRevisionIn,
     ProjectExportIn,
@@ -787,9 +788,15 @@ def duplicate_project(id: str, body: DuplicateProjectIn):
         with Session.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
             source = get(s, id, 'project')
+            resolved = None
             if source.body.get('variant', {}).get('mode') == 'linked':
-                raise HTTPException(409, 'Detach this linked character before duplicating it.')
+                try:
+                    resolved = linked_persistence.read(s, id).resolved
+                except linked_persistence.LinkedConflict as exc:
+                    raise HTTPException(409, str(exc)) from exc
             project_body = deepcopy(source.body)
+            if resolved is not None:
+                project_body['instructions'] = resolved.fields['instructions']
             project_body.pop('trashed_at', None)
             project_body.pop('last_edited_at', None)
             project_body.pop('last_opened_at', None)
@@ -798,7 +805,12 @@ def duplicate_project(id: str, body: DuplicateProjectIn):
             project_body['name'] = body.name
             project = Record(id=uuid4().hex, kind='project', body=project_body)
             s.add(project)
-            cards = records(s, 'card', id)
+            if resolved is None:
+                cards = records(s, 'card', id)
+            else:
+                from types import SimpleNamespace
+                cards = [SimpleNamespace(id=key, body=value, created=s.get(Record, key).created)
+                         for key, value in resolved.cards.items()]
             validate_graph([serialize(card) for card in cards])
             ids = {card.id: uuid4().hex for card in cards}
             for card in cards:
@@ -806,7 +818,9 @@ def duplicate_project(id: str, body: DuplicateProjectIn):
                 if data.get('parent_id'): data['parent_id'] = ids[data['parent_id']]
                 s.add(Record(id=ids[card.id], kind='card', project_id=project.id, body=data))
             if body.include_references:
-                for asset in records(s, 'asset', id):
+                assets = (records(s, 'asset', id) if resolved is None else
+                          [s.get(Record, key) for key in resolved.references])
+                for asset in assets:
                     if asset.body.get('role') not in ('source', 'character', 'style', 'frame'): continue
                     aid = uuid4().hex
                     path = 'project-copy-' + aid + Path(asset.body['path']).suffix
@@ -970,16 +984,21 @@ def reference_preservation_preview(id: str):
         try:
             ids = [asset.project_id, *linked_persistence.descendants(s, asset.project_id)]
             versions = {project_id: linked_persistence.read(s, project_id).version for project_id in ids}
-            return {'dependents': linked_dependents(s, asset.project_id, id, 'reference'), 'versions': versions}
+            direct = [project_id for project_id in ids[1:]
+                      if linked_persistence._state(get(s, project_id, 'project'))['parent_id'] == asset.project_id]
+            return {'dependents': linked_dependents(s, asset.project_id, id, 'reference'), 'versions': versions,
+                    'branches': [{'id': project_id, 'name': get(s, project_id, 'project').body['name'],
+                                  'visible': id in linked_persistence.read(s, project_id).resolved.references}
+                                 for project_id in direct]}
         except linked_persistence.LinkedConflict as exc:
             raise HTTPException(409, str(exc)) from exc
 
 @app.post('/api/assets/{id}/reference/preserve-and-remove')
-def preserve_and_remove_reference(id: str, body: PreserveReferenceIn):
+def preserve_and_remove_reference(id: str, body: PreserveReferenceChoiceIn):
     if not body.confirmed:
         raise HTTPException(400, 'Confirm preserving and removing this reference first.')
     try:
-        return linked_lifecycle.preserve_and_remove_reference(id, body.expected_versions, session_factory=Session, data_dir=DATA)
+        return linked_lifecycle.preserve_and_remove_reference(id, body.expected_versions, choices=body.choices, session_factory=Session, data_dir=DATA)
     except linked_persistence.LinkedConflict as exc:
         raise HTTPException(409, str(exc)) from exc
 
@@ -1437,6 +1456,43 @@ def selected_cards(s, project_id, ids):
 def batch_tag_cards(id: str, body: BatchTagIn):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        project = get(s, id, 'project')
+        if linked_persistence._state(project) is not None:
+            try:
+                view = linked_persistence.read(s, id)
+                if body.expected_version != view.version:
+                    raise linked_persistence.LinkedConflict('Linked character changed. Reload and try again.')
+                projected, identities = linked_persistence.project_cards(s, id, view)
+                selected = set(body.card_ids)
+                if not selected.issubset(projected.resolved.cards):
+                    raise ValueError('All selected cards must belong to this character.')
+                origins = {value: key for key, value in identities.items()}
+                state = deepcopy(project.body['variant'])
+                changed = False
+                for card_id in selected:
+                    tags = projected.resolved.cards[card_id].get('tags', [])
+                    matches = [tag for tag in tags if tag.casefold() == body.tag.casefold()]
+                    updated = tags + [body.tag] if body.action == 'add' and not matches else [tag for tag in tags if tag.casefold() != body.tag.casefold()] if body.action == 'remove' else tags
+                    if len(updated) > 50: raise ValueError('A card cannot have more than 50 tags.')
+                    if updated == tags: continue
+                    origin = origins[card_id]
+                    if origin == card_id:
+                        card = get(s, origin, 'card')
+                        card.body = {**card.body, 'tags': updated}
+                    else:
+                        entries = state['cards']['overrides'].setdefault(origin, {})
+                        entries['tags'] = {'mode': 'override', 'value': updated}
+                    changed = True
+                if changed:
+                    # Check the token before flushing local changes, then validate the entire family.
+                    project.body = {**project.body, 'variant': state}
+                    s.flush()
+                    linked_persistence.read(s, id)
+                    validate_linked_descendants(s, id)
+                    mark_project_edited(s, id)
+                return {'ok': True}
+            except linked_persistence.LinkedConflict as exc:
+                raise HTTPException(409, str(exc)) from exc
         cards, selected = selected_cards(s, id, body.card_ids)
         changed = False
         for card in cards:
@@ -1717,14 +1773,24 @@ def restore_saved_card(id: str):
 def add_saved_card(id: str, saved_id: str, body: SavedAddIn = Body(default_factory=SavedAddIn)):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        require_unlinked_card_operation(s, id)
+        project = get(s, id, 'project')
+        linked_view = None
+        if linked_persistence._state(project) is not None:
+            try:
+                linked_view = linked_persistence.read(s, id)
+                if body.expected_version != linked_view.version:
+                    raise linked_persistence.LinkedConflict('Linked character changed. Reload and try again.')
+            except linked_persistence.LinkedConflict as exc:
+                raise HTTPException(409, str(exc)) from exc
         saved = get(s, saved_id, 'saved_card')
         if saved.body.get('archived_at'): raise HTTPException(404, 'Restore the archived saved card before adding copies.')
         number = body.revision or library.revisions(saved)[-1]['revision']
         data = library.content(library.revision(saved, number)['card'])
         data['saved_source'] = {'saved_card_id': saved.id, 'revision': number}
         card = Record(id=uuid4().hex, kind='card', project_id=id, body=data)
-        validate_graph([serialize(c) for c in records(s, 'card', id)] + [{'id': card.id, **data}])
+        existing = ([{'id': key, **value} for key, value in linked_view.resolved.cards.items()] if linked_view is not None
+                    else [serialize(c) for c in records(s, 'card', id)])
+        validate_graph(existing + [{'id': card.id, **data}])
         mark_project_edited(s, id)
         s.add(card); s.flush()
         validate_linked_descendants(s, id)
@@ -1960,7 +2026,15 @@ def delete_card_template(id: str):
 def apply_card_template(id: str, template_id: str, body: TemplateApplyIn | None = None):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        require_unlinked_card_operation(s, id)
+        project = get(s, id, 'project')
+        linked_view = None
+        if linked_persistence._state(project) is not None:
+            try:
+                linked_view = linked_persistence.read(s, id)
+                if body is None or body.expected_version != linked_view.version:
+                    raise linked_persistence.LinkedConflict('Linked character changed. Reload and try again.')
+            except linked_persistence.LinkedConflict as exc:
+                raise HTTPException(409, str(exc)) from exc
         if template_id == 'basic':
             detail = template_detail(None)
         else:
@@ -1981,7 +2055,9 @@ def apply_card_template(id: str, template_id: str, body: TemplateApplyIn | None 
             if data['parent_id']: data['parent_id'] = ids.get(data['parent_id'])
             data['provenance'] = {'template_id': template_id, 'revision': revision}
             new_cards.append(Record(id=ids[card['id']], kind='card', project_id=id, body=data))
-        validate_graph([serialize(c) for c in records(s, 'card', id)] + [{'id': c.id, **c.body} for c in new_cards])
+        existing = ([{'id': key, **value} for key, value in linked_view.resolved.cards.items()] if linked_view is not None
+                    else [serialize(c) for c in records(s, 'card', id)])
+        validate_graph(existing + [{'id': c.id, **c.body} for c in new_cards])
         if new_cards: mark_project_edited(s, id)
         s.add_all(new_cards); s.flush()
         validate_linked_descendants(s, id)

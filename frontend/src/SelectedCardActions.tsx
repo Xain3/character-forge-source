@@ -20,6 +20,7 @@ type Props = {
   selected: string[];
   cards: ({id: string; title: string; parent_id: string | null} & SavedLink)[];
   busy: boolean;
+  tagOnly?: boolean;
   onTag: (tag: string) => Promise<void>;
   onDelete: () => Promise<void>;
   onSaveCards: (includeConnection: boolean, decisions: SaveDecision[]) => Promise<void>;
@@ -48,6 +49,7 @@ export function SelectedCardActions({
   selected,
   cards,
   busy,
+  tagOnly = false,
   onTag,
   onDelete,
   onSaveCards,
@@ -218,75 +220,79 @@ export function SelectedCardActions({
               <Tag size={15} />
               {t('selectedActions.addTag')}
             </button>
-            <button type="button" role="menuitem" onClick={() => showDialog('template')}>
-              <Layers size={15} />
-              {t('selectedActions.templateTitle')}
-            </button>
-            <button type="button" role="menuitem" onClick={() => showDialog('save')}>
-              <Bookmark size={15} />
-              {t('selectedActions.save')}
-            </button>
-            {onDownload && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpen(false);
-                  onDownload(() => trigger.current?.focus());
-                }}
-              >
-                <Download size={15} />
-                {t('selectedActions.downloadSelected')}
-              </button>
+            {!tagOnly && (
+              <>
+                <button type="button" role="menuitem" onClick={() => showDialog('template')}>
+                  <Layers size={15} />
+                  {t('selectedActions.templateTitle')}
+                </button>
+                <button type="button" role="menuitem" onClick={() => showDialog('save')}>
+                  <Bookmark size={15} />
+                  {t('selectedActions.save')}
+                </button>
+                {onDownload && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpen(false);
+                      onDownload(() => trigger.current?.focus());
+                    }}
+                  >
+                    <Download size={15} />
+                    {t('selectedActions.downloadSelected')}
+                  </button>
+                )}
+                {onDownloadAs && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpen(false);
+                      onDownloadAs(() => trigger.current?.focus());
+                    }}
+                  >
+                    <Download size={15} />
+                    {t('selectedActions.downloadAs')}
+                  </button>
+                )}
+                {onEditExportOptions && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpen(false);
+                      onEditExportOptions(() => trigger.current?.focus());
+                    }}
+                  >
+                    <SlidersHorizontal size={15} />
+                    {t('selectedActions.setExportOptions')}
+                  </button>
+                )}
+                {onResetExportOptions && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpen(false);
+                      onResetExportOptions(() => trigger.current?.focus());
+                    }}
+                  >
+                    <RotateCcw size={15} />
+                    {t('selectedActions.resetExportOptions')}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="menu-danger"
+                  role="menuitem"
+                  onClick={() => showDialog('delete')}
+                >
+                  <Trash2 size={15} />
+                  {t('selectedActions.deleteSelected')}
+                </button>
+              </>
             )}
-            {onDownloadAs && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpen(false);
-                  onDownloadAs(() => trigger.current?.focus());
-                }}
-              >
-                <Download size={15} />
-                {t('selectedActions.downloadAs')}
-              </button>
-            )}
-            {onEditExportOptions && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpen(false);
-                  onEditExportOptions(() => trigger.current?.focus());
-                }}
-              >
-                <SlidersHorizontal size={15} />
-                {t('selectedActions.setExportOptions')}
-              </button>
-            )}
-            {onResetExportOptions && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpen(false);
-                  onResetExportOptions(() => trigger.current?.focus());
-                }}
-              >
-                <RotateCcw size={15} />
-                {t('selectedActions.resetExportOptions')}
-              </button>
-            )}
-            <button
-              type="button"
-              className="menu-danger"
-              role="menuitem"
-              onClick={() => showDialog('delete')}
-            >
-              <Trash2 size={15} />
-              {t('selectedActions.deleteSelected')}
-            </button>
           </div>
         )}
       </div>

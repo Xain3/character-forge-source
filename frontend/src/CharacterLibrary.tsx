@@ -528,12 +528,6 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                           type="button"
                           role="menuitem"
                           key={action}
-                          disabled={character.variant?.mode === 'linked' && action !== 'rename'}
-                          title={
-                            character.variant?.mode === 'linked' && action !== 'rename'
-                              ? t('workspace.variant.duplicateUnavailable')
-                              : undefined
-                          }
                           onClick={() => showAction(action, character)}
                         >
                           {t(`workspace.characterActions.${action}`)}

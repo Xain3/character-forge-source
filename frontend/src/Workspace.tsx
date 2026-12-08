@@ -83,6 +83,7 @@ import {GenerationHistory} from './GenerationHistory';
 import {GenerationBoard} from './GenerationBoard';
 import {CardEditor} from './CardEditor';
 import {LinkedDependents, LinkedVariantControls} from './LinkedVariantControls';
+import {ReferencePreservationDialog, type ReferencePreview} from './ReferencePreservationDialog';
 import {removeSourceCard} from './sourceCardRemoval';
 
 import {workspaceSearchResults} from './workspaceSearchResults';
@@ -242,6 +243,11 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       open_character_on_startup: true,
     }),
     [name, setName] = useState('');
+  const [referenceReview, setReferenceReview] = useState<{
+    asset: Asset;
+    preview: ReferencePreview;
+    projectId: string;
+  } | null>(null);
   const [cardExportEditor, setCardExportEditor] = useState<{
     cardId: string | null;
     title: string;
@@ -681,22 +687,11 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           (item.variant?.mode === 'linked' && item.variant.parent_id === project.id),
       )
     ) {
-      const preview: {dependents: {name: string}[]; versions: Record<string, string>} = await api(
+      const preview: ReferencePreview = await api(
         '/assets/' + asset.id + '/reference/preservation',
       );
-      if (
-        !window.confirm(
-          t('workspace.variant.preserveReferenceConfirm', {
-            name: asset.name,
-            names: formatList(preview.dependents.map((item) => item.name)),
-          }),
-        )
-      )
-        return;
-      await api('/assets/' + asset.id + '/reference/preserve-and-remove', 'POST', {
-        expected_versions: preview.versions,
-        confirmed: true,
-      });
+      setReferenceReview({asset, preview, projectId: project.id});
+      return;
     } else if (linked) {
       const current: {version: string} = await api('/projects/' + project.id + '/linked-state');
       await api('/projects/' + project.id + '/linked-references/' + asset.id + '/remove', 'POST', {
@@ -2255,6 +2250,22 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
             setSelectedExportEditor(null);
           }}
           onClose={() => setSelectedExportEditor(null)}
+        />
+      )}
+      {referenceReview && (
+        <ReferencePreservationDialog
+          name={referenceReview.asset.name}
+          preview={referenceReview.preview}
+          onClose={() => setReferenceReview(null)}
+          onConfirm={async (choices) => {
+            await api(
+              '/assets/' + referenceReview.asset.id + '/reference/preserve-and-remove',
+              'POST',
+              {expected_versions: referenceReview.preview.versions, confirmed: true, choices},
+            );
+            await refresh(referenceReview.projectId);
+            setReferenceReview(null);
+          }}
         />
       )}
       {cardExportEditor && (

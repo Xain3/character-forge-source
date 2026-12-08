@@ -181,11 +181,13 @@ Reference preservation can also copy the removed reference into each direct
 linked child, remap descendants and keep the links. A preview supplies versions
 for the source and every descendant; explicit confirmation and matching versions
 are required, and file-copy failure rolls back the operation. Trashed descendants
-must be restored before this operation. Selecting individual descendants remains
-unimplemented; the workspace offers preservation for all affected descendants. Inherited frames can be used by the finishing API and are remapped
-in image metadata during preservation or detachment. Detachment
-can still require restoring hidden overrides or resolving descendant history
-first. Linked creation and core workspace controls are available.
+must be restored before this operation. The user chooses whether to preserve or
+remove the reference separately for each direct child branch. Inherited frames
+used by image history are copied as archived assets when necessary, including
+when they are hidden or the branch removes the active reference. Image metadata
+is remapped during preservation or detachment. Hidden card overrides can still
+require attention before detachment. Linked creation and core workspace controls
+are available.
 
 ## Linked HTTP API
 
@@ -210,11 +212,13 @@ reference origins and hidden items. Linked edits use the returned version:
   projected card IDs. Project export uses the effective card graph. Independent
   variant creation copies a linked source's resolved state and remains separate.
 
-Legacy mutations that cannot safely operate on linked cards reject them with a
-conflict. Standard duplication from a linked source, linked card library and
-batch actions remain to be integrated. Single-card and character detachment migrate descendant run and preview
-associations. Preserved-reference selection currently applies to all affected
-direct children.
+Standard duplication copies the resolved cards and optionally the active
+references into an independent character. Saved cards and card sets can be
+added as local cards to a linked character, and batch tagging writes local
+overrides for inherited cards. These operations check the linked version.
+Other legacy batch and library mutations that cannot safely operate on linked
+cards reject them with a conflict. Single-card and character detachment migrate
+descendant run and preview associations.
 
 ## Source-card preservation
 

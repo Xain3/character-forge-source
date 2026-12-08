@@ -74,6 +74,7 @@ def detach(project_id, expected_version, *, session_factory, data_dir):
             _, card_map = project_cards(s, project_id, view)
             ref_map = {key: (key if key in local_refs else uuid4().hex) for key in view.resolved.references}
             family = {project_id, *children}
+            hidden_frames = {}
             for owner in family:
                 for existing in records(s, 'asset', owner):
                     finish = existing.body.get('finish')
@@ -82,7 +83,10 @@ def detach(project_id, expected_version, *, session_factory, data_dir):
                     if frame_id and (frame is None or frame.kind != 'asset'):
                         raise LinkedConflict('An image references a missing frame. Restore it before detaching.')
                     if frame and frame.project_id not in family and frame_id not in ref_map:
-                        raise LinkedConflict('Restore the inherited frame used by an image before detaching.')
+                        if frame.body.get('role') not in ('frame', 'archived'):
+                            raise LinkedConflict('An image references an invalid frame.')
+                        ref_map[frame_id] = uuid4().hex
+                        hidden_frames[frame_id] = frame
             inherited = {key for key, value in card_map.items() if key != value}
             _migrate_card_history(s, project_id, {key: card_map[key] for key in inherited})
             for owner in children:
@@ -118,6 +122,21 @@ def detach(project_id, expected_version, *, session_factory, data_dir):
                 data.pop('run_id', None)
                 data.pop('source_id', None)
                 s.add(Record(id=ref_map[key], kind='asset', project_id=project_id, body=data))
+            for key, frame in hidden_frames.items():
+                path = frame.body.get('path')
+                if not isinstance(path, str) or not path or (asset_dir / path).resolve().parent != asset_dir.resolve():
+                    raise LinkedConflict('Invalid reference path.')
+                destination = asset_dir / ('project-copy-' + ref_map[key] + Path(path).suffix)
+                try:
+                    with (asset_dir / path).open('rb') as src, destination.open('xb') as dst:
+                        copied.append(destination)
+                        shutil.copyfileobj(src, dst)
+                except OSError as exc:
+                    raise LinkedConflict('Could not preserve a reference file.') from exc
+                data = {**deepcopy(frame.body), 'path': destination.name, 'role': 'archived'}
+                data.pop('run_id', None)
+                data.pop('source_id', None)
+                s.add(Record(id=ref_map[key], kind='asset', project_id=project_id, body=data))
             for child_id in children:
                 child = _project(s, child_id)
                 child_state = deepcopy(_state(child))
@@ -147,7 +166,7 @@ def detach(project_id, expected_version, *, session_factory, data_dir):
         raise
 
 
-def preserve_and_remove_reference(asset_id, expected_versions, *, session_factory, data_dir):
+def preserve_and_remove_reference(asset_id, expected_versions, *, choices=None, session_factory, data_dir):
     """Archive an active reference, preserving it in each direct linked child.
 
     Callers supply versions for the source and every descendant seen in a
@@ -174,6 +193,8 @@ def preserve_and_remove_reference(asset_id, expected_versions, *, session_factor
                 raise LinkedConflict('Linked dependencies changed. Review them again.')
             projects = {owner: _project(s, owner) for owner in child_ids}
             direct = [owner for owner in child_ids if _state(projects[owner])['parent_id'] == source_id]
+            if choices is not None and (set(choices) != set(direct) or any(value not in ('preserve', 'remove') for value in choices.values())):
+                raise LinkedConflict('Linked dependencies changed. Review them again.')
             branches = {child: [child, *descendants(s, child)] for child in direct}
             preserved = []
             asset_dir = Path(data_dir) / 'assets'
@@ -181,15 +202,19 @@ def preserve_and_remove_reference(asset_id, expected_versions, *, session_factor
             if not isinstance(path, str) or not path or (asset_dir / path).resolve().parent != asset_dir.resolve():
                 raise LinkedConflict('Invalid reference path.')
             for child in direct:
-                if asset_id not in views[child].resolved.references:
+                hidden = asset_id not in views[child].resolved.references
+                remove = choices is not None and choices[child] == 'remove'
+                if hidden or remove:
+                    used = any(isinstance(row.body.get('finish'), dict) and row.body['finish'].get('frame_id') == asset_id
+                               for owner in branches[child] for row in records(s, 'asset', owner))
                     for owner in branches[child]:
-                        if any(isinstance(row.body.get('finish'), dict) and row.body['finish'].get('frame_id') == asset_id
-                               for row in records(s, 'asset', owner)):
-                            raise LinkedConflict('Restore the hidden frame used by an image before removing it.')
-                    state = deepcopy(_state(projects[child]))
-                    state['references']['hidden'].remove(asset_id)
-                    projects[child].body = {**projects[child].body, 'variant': state}
-                    continue
+                        project = projects[owner]
+                        state = deepcopy(_state(project))
+                        state['references']['hidden'] = [key for key in state['references']['hidden'] if key != asset_id]
+                        state['references']['overrides'].pop(asset_id, None)
+                        project.body = {**project.body, 'variant': state}
+                    if not used:
+                        continue
                 new_id = uuid4().hex
                 destination = asset_dir / ('project-copy-' + new_id + Path(path).suffix)
                 try:
@@ -200,15 +225,17 @@ def preserve_and_remove_reference(asset_id, expected_versions, *, session_factor
                     raise LinkedConflict('Could not preserve a reference file.') from exc
                 data = deepcopy(asset.body)
                 data.update(path=destination.name)
+                if hidden or remove: data['role'] = 'archived'
                 data.pop('run_id', None)
                 data.pop('source_id', None)
                 s.add(Record(id=new_id, kind='asset', project_id=child, body=data))
                 preserved.append(child)
                 for owner in branches[child]:
                     project = projects[owner]
-                    state = deepcopy(_state(project))
-                    _remap_layer(state['references'], {asset_id: new_id})
-                    project.body = {**project.body, 'variant': state}
+                    if not hidden and not remove:
+                        state = deepcopy(_state(project))
+                        _remap_layer(state['references'], {asset_id: new_id})
+                        project.body = {**project.body, 'variant': state}
                     for row in records(s, 'asset', owner):
                         finish = row.body.get('finish')
                         if isinstance(finish, dict) and finish.get('frame_id') == asset_id:

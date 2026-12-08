@@ -6,6 +6,8 @@
 .linked-card-controls label { display: block; margin-top: .5rem; }
 .linked-variant-controls ul { padding-left: 1.2rem; }
 .linked-reference-label { position: absolute; left: .2rem; bottom: .2rem; padding: 0 .25rem; border-radius: .2rem; background: var(--color-surface-raised); color: var(--color-text-primary); font-size: .65rem; }
+.reference-preservation fieldset { border: 1px solid var(--color-border); border-radius: var(--radius-input); margin: .75rem 0; }
+.reference-preservation label input[type='radio'] { display: inline-block; width: auto; margin: 0; padding: 0; accent-color: var(--color-focus); }
 @media (max-width: 720px) {
   aside.linked-character .refs-heading { display: flex; }
   aside.linked-character .reference-group, aside.linked-character .shared { display: block; }

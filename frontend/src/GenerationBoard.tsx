@@ -181,120 +181,122 @@ export function GenerationBoard({
                     number: formatNumber(selected.length),
                   })}
                 </button>
-                {project.variant?.mode !== 'linked' && (
-                  <SelectedCardActions
-                    key={'selected-' + project.id}
-                    selected={selected}
-                    cards={project.cards}
-                    busy={busy}
-                    onDownload={(restoreFocus) =>
-                      void act(async () => {
-                        try {
-                          await downloadSelectedCards();
-                        } finally {
-                          restoreFocus();
-                        }
-                      })
-                    }
-                    onDownloadAs={(restoreFocus) =>
-                      setSelectedExport({
-                        projectId: project.id,
-                        ids: [...selected],
-                        restoreFocus,
-                      })
-                    }
-                    onEditExportOptions={(restoreFocus) => {
-                      const ids = [...selected];
-                      const baseVersions = Object.fromEntries(
-                        project.cards
-                          .filter((item) => ids.includes(item.id))
-                          .map((item) => [item.id, item.edit_version || '']),
-                      );
-                      setSelectedExportEditor({
-                        projectId: project.id,
-                        ids,
-                        baseVersions,
-                        restoreFocus,
-                        options: selectedBatchExportOptions(),
+                <SelectedCardActions
+                  tagOnly={project.variant?.mode === 'linked'}
+                  key={'selected-' + project.id}
+                  selected={selected}
+                  cards={project.cards}
+                  busy={busy}
+                  onDownload={(restoreFocus) =>
+                    void act(async () => {
+                      try {
+                        await downloadSelectedCards();
+                      } finally {
+                        restoreFocus();
+                      }
+                    })
+                  }
+                  onDownloadAs={(restoreFocus) =>
+                    setSelectedExport({
+                      projectId: project.id,
+                      ids: [...selected],
+                      restoreFocus,
+                    })
+                  }
+                  onEditExportOptions={(restoreFocus) => {
+                    const ids = [...selected];
+                    const baseVersions = Object.fromEntries(
+                      project.cards
+                        .filter((item) => ids.includes(item.id))
+                        .map((item) => [item.id, item.edit_version || '']),
+                    );
+                    setSelectedExportEditor({
+                      projectId: project.id,
+                      ids,
+                      baseVersions,
+                      restoreFocus,
+                      options: selectedBatchExportOptions(),
+                    });
+                  }}
+                  onResetExportOptions={(restoreFocus) =>
+                    void act(async () => {
+                      try {
+                        await applySelectedExportOptions(null);
+                      } finally {
+                        window.setTimeout(restoreFocus, 0);
+                      }
+                    })
+                  }
+                  onTag={async (tag) => {
+                    setBusy(true);
+                    try {
+                      await api('/projects/' + project.id + '/cards/batch-tags', 'POST', {
+                        card_ids: selected,
+                        tag,
+                        ...(project.variant?.mode === 'linked'
+                          ? {expected_version: project.linked_version}
+                          : {}),
                       });
-                    }}
-                    onResetExportOptions={(restoreFocus) =>
-                      void act(async () => {
-                        try {
-                          await applySelectedExportOptions(null);
-                        } finally {
-                          window.setTimeout(restoreFocus, 0);
-                        }
-                      })
+                      await refresh(project.id);
+                      setNotice(new InterfaceError('workspace.tagAdded'));
+                    } finally {
+                      setBusy(false);
                     }
-                    onTag={async (tag) => {
-                      setBusy(true);
+                  }}
+                  onDelete={async () => {
+                    setBusy(true);
+                    try {
+                      await api('/projects/' + project.id + '/cards/batch-delete', 'POST', {
+                        card_ids: selected,
+                      });
+                      if (getActiveProject() === project.id) setSelected([]);
+                      await refresh(project.id);
+                      setNotice(new InterfaceError('workspace.selectedDeleted'));
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  onSaveCards={async (include_connection, decisions) => {
+                    setBusy(true);
+                    try {
+                      let counts: {new: number; revision: number; skip: number};
                       try {
-                        await api('/projects/' + project.id + '/cards/batch-tags', 'POST', {
-                          card_ids: selected,
-                          tag,
-                        });
-                        await refresh(project.id);
-                        setNotice(new InterfaceError('workspace.tagAdded'));
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
-                    onDelete={async () => {
-                      setBusy(true);
-                      try {
-                        await api('/projects/' + project.id + '/cards/batch-delete', 'POST', {
-                          card_ids: selected,
-                        });
-                        if (getActiveProject() === project.id) setSelected([]);
-                        await refresh(project.id);
-                        setNotice(new InterfaceError('workspace.selectedDeleted'));
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
-                    onSaveCards={async (include_connection, decisions) => {
-                      setBusy(true);
-                      try {
-                        let counts: {new: number; revision: number; skip: number};
-                        try {
-                          counts = await api(
-                            '/projects/' + project.id + '/cards/batch-save-review',
-                            'POST',
-                            {decisions, include_connection},
-                          );
-                        } catch (error) {
-                          await refresh(project.id);
-                          throw error;
-                        }
-                        await refresh(project.id);
-                        setNotice(
-                          new InterfaceError(
-                            counts.new + counts.revision
-                              ? 'workspace.selectedSaved'
-                              : 'workspace.selectedSaveSkipped',
-                          ),
+                        counts = await api(
+                          '/projects/' + project.id + '/cards/batch-save-review',
+                          'POST',
+                          {decisions, include_connection},
                         );
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
-                    onSaveTemplate={async (name, parent_policy) => {
-                      setBusy(true);
-                      try {
-                        await api('/projects/' + project.id + '/cards/batch-template', 'POST', {
-                          card_ids: selected,
-                          name,
-                          parent_policy,
-                        });
+                      } catch (error) {
                         await refresh(project.id);
-                        setNotice(new InterfaceError('workspace.templateSaved'));
-                      } finally {
-                        setBusy(false);
+                        throw error;
                       }
-                    }}
-                  />
-                )}
+                      await refresh(project.id);
+                      setNotice(
+                        new InterfaceError(
+                          counts.new + counts.revision
+                            ? 'workspace.selectedSaved'
+                            : 'workspace.selectedSaveSkipped',
+                        ),
+                      );
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  onSaveTemplate={async (name, parent_policy) => {
+                    setBusy(true);
+                    try {
+                      await api('/projects/' + project.id + '/cards/batch-template', 'POST', {
+                        card_ids: selected,
+                        name,
+                        parent_policy,
+                      });
+                      await refresh(project.id);
+                      setNotice(new InterfaceError('workspace.templateSaved'));
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                />
               </div>
               {selectedExport?.projectId === project.id && (
                 <ProjectExportDialog

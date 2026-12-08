@@ -183,6 +183,8 @@ class LinkedClearIn(LinkedDetachIn):
 class PreserveReferenceIn(Strict):
     expected_versions: dict[str, str]
     confirmed: StrictBool
+class PreserveReferenceChoiceIn(PreserveReferenceIn):
+    choices: dict[str, Literal['preserve', 'remove']] | None = None
 class PresetSource(Strict):
     preset_id: str = Field(min_length=1, max_length=200)
     revision: int = Field(ge=1, strict=True)
@@ -291,8 +293,10 @@ class SavedRestoreIn(Strict):
     base_revision: int = Field(ge=1, strict=True)
 class SavedAddIn(Strict):
     revision: int | None = Field(default=None, ge=1, strict=True)
+    expected_version: str | None = None
 class BatchCardsIn(Strict):
     card_ids: list[str] = Field(min_length=1)
+    expected_version: str | None = None
 class BatchSaveCardsIn(BatchCardsIn):
     include_connection: StrictBool
 class BatchSaveDecision(Strict):
