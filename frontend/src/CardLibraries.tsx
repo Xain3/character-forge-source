@@ -7,7 +7,7 @@ import type {SavedCopy, SavedDetail} from './savedCards';
 import type {CardSettingsContext} from './SavedCardSettings';
 import {PresetUpdate} from './PresetUpdate';
 import type {PrimitivePreset} from './PrimitivePresets';
-import {matchesName} from './WorkspaceSearch';
+import {matchesSearch, type WorkspaceSearchFields} from './WorkspaceSearch';
 export {LayoutTemplates} from './LayoutTemplates';
 
 type Card = {id: string; title: string; parent_id: string | null};
@@ -15,6 +15,8 @@ type Project = {id: string; cards: Card[]};
 type SavedCard = SavedDetail;
 type Props = {
   searchQuery?: string;
+  searchFields?: WorkspaceSearchFields;
+  filterTags?: (tags: string[]) => boolean;
   project: Project;
   busy: boolean;
   api: (path: string, method?: string, body?: unknown) => Promise<any>;
@@ -30,6 +32,8 @@ type Props = {
 
 export function SavedCards({
   searchQuery = '',
+  searchFields = 'name',
+  filterTags = () => true,
   project,
   busy,
   api,
@@ -50,7 +54,11 @@ export function SavedCards({
     [revisions, setRevisions] = useState<Record<string, number>>({});
   const providerLabel = (provider: string) =>
     provider === 'openai' ? 'OpenAI Images' : provider === 'comfyui' ? 'ComfyUI' : provider;
-  const visibleSaved = saved.filter((item) => matchesName(item.card.title, searchQuery));
+  const visibleSaved = saved.filter(
+    (item) =>
+      matchesSearch(item.card.title, item.card.tags || [], searchQuery, searchFields) &&
+      filterTags(item.card.tags || []),
+  );
   async function load() {
     const items: SavedCard[] = await api(
       includeArchived ? '/saved-cards?include_archived=true' : '/saved-cards',
@@ -90,7 +98,7 @@ export function SavedCards({
           {t('components.savedCards.createNew')}
         </button>
       </div>
-      {loaded && searchQuery.trim() && !visibleSaved.length && (
+      {loaded && (searchQuery.trim() || saved.length > 0) && !visibleSaved.length && (
         <p className="muted">{t('workspace.search.noResults')}</p>
       )}
       {loaded &&

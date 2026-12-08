@@ -1,15 +1,17 @@
 import {useTranslation} from 'react-i18next';
-import {matchesName} from './WorkspaceSearch';
+import {matchesSearch, type WorkspaceSearchFields} from './WorkspaceSearch';
 import type {Run} from './workspaceTypes';
 
 export function GenerationHistory({
   runs,
   searchQuery,
+  searchFields,
   statusLabel,
   onRunAction,
 }: {
   runs: Run[];
   searchQuery: string;
+  searchFields: WorkspaceSearchFields;
   statusLabel: (status: string) => string;
   onRunAction: (id: string, action: 'retry' | 'cancel') => void;
 }) {
@@ -17,12 +19,13 @@ export function GenerationHistory({
   return (
     <div className="history">
       {!runs.length && <div className="empty">{t('workspace.noGenerations')}</div>}
-      {searchQuery.trim() && !runs.some((r) => matchesName(r.title, searchQuery)) && (
-        <p className="muted">{t('workspace.search.noResults')}</p>
-      )}
+      {searchQuery.trim() &&
+        !runs.some((r) => matchesSearch(r.title, [], searchQuery, searchFields)) && (
+          <p className="muted">{t('workspace.search.noResults')}</p>
+        )}
       {[...runs]
         .reverse()
-        .filter((r) => matchesName(r.title, searchQuery))
+        .filter((r) => matchesSearch(r.title, [], searchQuery, searchFields))
         .map((r) => (
           <article key={r.id}>
             <div>

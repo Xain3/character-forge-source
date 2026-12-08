@@ -1,7 +1,7 @@
 import type {ComponentProps, Dispatch, SetStateAction} from 'react';
 import {Trans, useTranslation} from 'react-i18next';
 import {formatNumber, InterfaceError} from './i18n';
-import {Play, Settings, WandSparkles, Plus, X} from './icons';
+import {Play, Settings, WandSparkles, Plus, X, Tag} from './icons';
 import {api, file} from './api';
 import {RunAllButton} from './RunAllButton';
 import {ProjectExportDialog} from './ProjectExport';
@@ -12,7 +12,7 @@ import {GenerationControls, PromptPreview, VersionHistory} from './GenerationCon
 import {PresetUpdate} from './PresetUpdate';
 import {ArchivedCards} from './ArchivedCards';
 import {selectAllCards, selectCard, selectionState} from './cardSelection';
-import {matchesName} from './WorkspaceSearch';
+import {matchesSearch, type WorkspaceSearchFields} from './WorkspaceSearch';
 import {cardMainImage, cardShowsLivePreview} from './versions';
 import type {ImageExportOptions} from './imageExport';
 import type {PrimitivePreset} from './PrimitivePresets';
@@ -27,6 +27,9 @@ type Viewing = {id: string; title: string; cardId: string; projectId: string; ou
 type Props = {
   project: Project;
   searchQuery: string;
+  searchFields: WorkspaceSearchFields;
+  filterTags: (tags: string[]) => boolean;
+  openTags: () => void;
   selected: string[];
   setSelected: Dispatch<SetStateAction<string[]>>;
   busy: boolean;
@@ -59,6 +62,9 @@ type Props = {
 export function GenerationBoard({
   project,
   searchQuery,
+  searchFields,
+  filterTags,
+  openTags,
   selected,
   setSelected,
   busy,
@@ -88,11 +94,20 @@ export function GenerationBoard({
   statusLabel,
 }: Props) {
   const {t} = useTranslation();
-  const visibleCards = project.cards.filter((item) => matchesName(item.title, searchQuery));
-  const cardIds = visibleCards.map((card) => card.id);
-  const archivedCards = (project.archived_cards || []).filter((item) =>
-    matchesName(item.title, searchQuery),
+  const visibleCards = project.cards.filter(
+    (item) =>
+      matchesSearch(item.title, item.tags || [], searchQuery, searchFields) &&
+      filterTags(item.tags || []),
   );
+  const cardIds = visibleCards.map((card) => card.id);
+  const archivedCards = (project.archived_cards || []).filter(
+    (item) =>
+      matchesSearch(item.title, item.tags || [], searchQuery, searchFields) &&
+      filterTags(item.tags || []),
+  );
+  const hiddenSelectedCount = project.cards.filter(
+    (card) => selected.includes(card.id) && !cardIds.includes(card.id),
+  ).length;
   const allCardsSelected = selectionState(cardIds, selected).all;
   return (
     <>
@@ -103,6 +118,15 @@ export function GenerationBoard({
             <p className="muted">{t('workspace.variationDirection')}</p>
           </div>
           <div className="actions">
+            <button
+              type="button"
+              className="secondary"
+              aria-label={t('manageTags.title')}
+              onClick={openTags}
+            >
+              <Tag size={16} aria-hidden="true" />
+              {t('manageTags.short')}
+            </button>
             <button
               type="button"
               className="select-all-cards"
@@ -277,9 +301,17 @@ export function GenerationBoard({
             )}
           </div>
         </div>
-        {searchQuery.trim() && !visibleCards.length && !archivedCards.length && (
-          <p className="muted">{t('workspace.search.noResults')}</p>
+        {hiddenSelectedCount > 0 && (
+          <p role="status">
+            {t('workspace.hiddenSelected', {
+              count: hiddenSelectedCount,
+              number: formatNumber(hiddenSelectedCount),
+            })}
+          </p>
         )}
+        {(searchQuery.trim() || !filterTags([])) &&
+          !visibleCards.length &&
+          !archivedCards.length && <p className="muted">{t('workspace.search.noResults')}</p>}
         <div className="card-grid">
           {visibleCards.map((c, i) => {
             const runs = [...project.runs].reverse();

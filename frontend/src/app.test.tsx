@@ -652,6 +652,13 @@ describe('character workspace', () => {
       'fetch',
       vi.fn(async (url: string, options: any = {}) => {
         requests.push({url, options});
+        if (url === '/api/image-tags/assets?include_trashed=false')
+          return {
+            ok: true,
+            json: async () => [
+              {id: 'source', name: 'Artwork.png', role: 'source', project_id: 'p'},
+            ],
+          };
         if (url === '/api/assets/source/export')
           return {
             ok: false,
@@ -736,6 +743,13 @@ describe('character workspace', () => {
       'fetch',
       vi.fn(async (url: string, options: any = {}) => {
         requests.push({url, options});
+        if (url === '/api/image-tags/assets?include_trashed=false')
+          return {
+            ok: true,
+            json: async () => [
+              {id: 'source', name: 'Artwork.png', role: 'source', project_id: 'p'},
+            ],
+          };
         if (url === '/api/settings' && options.method === 'PUT')
           settings = JSON.parse(options.body);
         if (url === '/api/assets/source/export')
@@ -773,7 +787,7 @@ describe('character workspace', () => {
     await waitFor(() => expect(settings.default_export_format).toBe('webp'));
     await waitFor(() => expect(screen.queryByRole('dialog', {name: 'Studio settings'})).toBeNull());
     fireEvent.click(screen.getByRole('button', {name: /Asset gallery/}));
-    fireEvent.click(screen.getByRole('button', {name: 'Download Artwork.png'}));
+    fireEvent.click(await screen.findByRole('button', {name: 'Download Artwork.png'}));
     await screen.findByText('Export busy');
     expect(
       JSON.parse(
@@ -929,6 +943,11 @@ describe('character workspace', () => {
         if (url === '/api/projects')
           return {ok: true, json: async () => [{id: 'p', name: 'Thalia'}]};
         if (url === '/api/projects/p') return {ok: true, json: async () => projectData()};
+        if (url === '/api/image-tags/assets?include_trashed=false')
+          return {
+            ok: true,
+            json: async () => projectData().assets.map((asset) => ({...asset, project_id: 'p'})),
+          };
         if (url === '/api/providers') return {ok: true, json: async () => []};
         if (url === '/api/assets/output/export')
           return {ok: false, status: 503, json: async () => ({detail: 'Export busy'})};
@@ -942,7 +961,7 @@ describe('character workspace', () => {
     render(<App />);
     await screen.findByRole('heading', {name: 'Thalia'});
     fireEvent.click(screen.getByRole('button', {name: /Asset gallery/}));
-    fireEvent.click(screen.getByRole('button', {name: 'Export options'}));
+    fireEvent.click(await screen.findByRole('button', {name: 'Export options'}));
     fireEvent.click(screen.getByRole('menuitem', {name: 'Download as…'}));
     const oneTimeDialog = screen.getByRole('dialog', {name: 'Download as…'});
     fireEvent.change(within(oneTimeDialog).getByLabelText('Format'), {target: {value: 'jpeg'}});
@@ -2031,6 +2050,9 @@ describe('character workspace', () => {
             open_character_on_startup: true,
           };
         else if (url === '/api/projects') data = [{id: 'p', name: 'Thalia'}];
+        else if (url === '/api/image-tags') data = [];
+        else if (url === '/api/image-tags/assets?include_trashed=false')
+          data = assets.map((asset) => ({...asset, project_id: 'p'}));
         else if (url === '/api/projects/p')
           data = {id: 'p', name: 'Thalia', instructions: '', cards, assets, runs};
         return {ok: true, json: async () => data};
@@ -2051,7 +2073,7 @@ describe('character workspace', () => {
       within(portrait).getByRole('button', {name: 'Version history for Portrait'}).textContent,
     ).toBe('v1');
     fireEvent.click(screen.getByRole('button', {name: /Asset gallery/}));
-    expect(screen.getAllByText('v1')).toHaveLength(3);
+    expect(await screen.findAllByText('v1')).toHaveLength(3);
     expect(screen.getAllByText('v2')).toHaveLength(1);
   });
   it('opens the card image and clears its preview without removing gallery images', async () => {
@@ -2098,6 +2120,9 @@ describe('character workspace', () => {
             open_character_on_startup: true,
           };
         else if (url === '/api/projects') data = [{id: 'p', name: 'Thalia'}];
+        else if (url === '/api/image-tags') data = [];
+        else if (url === '/api/image-tags/assets?include_trashed=false')
+          data = assets.map((asset) => ({...asset, project_id: 'p'}));
         else if (url === '/api/projects/p')
           data = {id: 'p', name: 'Thalia', instructions: '', cards, assets, runs};
         else if (url === '/api/cards/a/preview/clear')
@@ -2112,7 +2137,9 @@ describe('character workspace', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', {name: 'Image: Pose'})).toBeNull());
     expect(screen.queryByRole('button', {name: 'View image for Pose'})).toBeNull();
     fireEvent.click(screen.getByRole('button', {name: /Asset gallery/}));
-    expect(screen.getByRole('img', {name: 'Pose'}).getAttribute('src')).toBe('/api/assets/i/file');
+    expect((await screen.findByRole('img', {name: 'Pose'})).getAttribute('src')).toBe(
+      '/api/assets/i/file',
+    );
   });
   it('shows a failed initial request as an actionable error', async () => {
     vi.stubGlobal(

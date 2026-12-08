@@ -71,6 +71,7 @@ export type Asset = {
   path: string;
   run_id?: string;
   source_id?: string;
+  image_tag_ids?: string[];
 };
 export type Run = {
   id: string;

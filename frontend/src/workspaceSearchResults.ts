@@ -12,6 +12,7 @@ export function workspaceSearchResults({
   project,
   searchLibraries,
   statusLabel,
+  imageSearchTags,
   t,
 }: {
   searchAll: boolean;
@@ -22,6 +23,7 @@ export function workspaceSearchResults({
     saved: SavedCopy[];
   };
   statusLabel: (status: string) => string;
+  imageSearchTags: {id: string; name: string}[];
   t: TFunction;
 }): Record<WorkspaceSection, WorkspaceSearchItem[]> {
   return searchAll && hasSearchQuery
@@ -31,6 +33,7 @@ export function workspaceSearchResults({
           return {
             id: item.id,
             name: item.title,
+            tags: item.tags,
             preview: {
               description: item.prompt,
               metadata: item.provider,
@@ -67,6 +70,7 @@ export function workspaceSearchResults({
         'saved-cards': searchLibraries.saved.map((item) => ({
           id: item.id,
           name: item.title,
+          tags: item.tags,
           preview: {description: item.prompt, metadata: item.provider},
         })),
         gallery: (project?.assets || [])
@@ -74,6 +78,12 @@ export function workspaceSearchResults({
           .map((item) => ({
             id: item.id,
             name: item.name,
+            tagsKnown: (item.image_tag_ids || []).every((id) =>
+              imageSearchTags.some((tag) => tag.id === id),
+            ),
+            tags: imageSearchTags
+              .filter((tag) => item.image_tag_ids?.includes(tag.id))
+              .map((tag) => tag.name),
             preview: {imageUrl: file(item.id), metadata: item.role},
           })),
         history: (project?.runs || []).map((item) => {

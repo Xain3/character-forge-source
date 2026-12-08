@@ -113,6 +113,9 @@ function workspace(modelAlias?: string, customPresets: unknown[] = []) {
       else if (url === '/api/projects') data = [{id: project.id, name: project.name}];
       else if (url === '/api/projects/p') data = project;
       else if (url === '/api/projects/p/runs') data = [project.runs[0]];
+      else if (url === '/api/image-tags') data = [];
+      else if (url === '/api/image-tags/assets?include_trashed=false')
+        data = project.assets.map((asset) => ({...asset, project_id: project.id}));
       return {ok: true, json: async () => data};
     }),
   );

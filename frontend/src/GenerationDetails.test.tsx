@@ -141,6 +141,8 @@ describe('saved generation details', () => {
         let data: unknown = [];
         if (url === '/api/settings') data = {instructions: '', comfyui_url: '', openai_model: null};
         else if (url === '/api/projects') data = [{id: 'p', name: 'Hero'}];
+        else if (url === '/api/image-tags/assets?include_trashed=false')
+          data = [asset, token].map((item) => ({...item, project_id: 'p'}));
         else if (url === '/api/projects/p')
           data = {
             id: 'p',
@@ -189,6 +191,8 @@ describe('saved generation details', () => {
       } else if (url === '/api/settings')
         data = {instructions: '', comfyui_url: '', openai_model: null};
       else if (url === '/api/projects') data = [{id: 'p', name: 'Hero'}];
+      else if (url === '/api/image-tags/assets?include_trashed=false')
+        data = present ? [{id: 'imported', name: 'Imported', role: 'source', project_id: 'p'}] : [];
       else if (url === '/api/projects/p')
         data = {
           id: 'p',
@@ -205,6 +209,7 @@ describe('saved generation details', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<App />);
     fireEvent.click(await screen.findByRole('button', {name: /Asset gallery/}));
+    await screen.findByRole('button', {name: 'Generation details for Imported'});
     const openMenu = () =>
       fireEvent.click(screen.getByRole('button', {name: 'Generation details for Imported'}));
     openMenu();
@@ -253,6 +258,10 @@ describe('saved generation details', () => {
         let data: unknown = [];
         if (url === '/api/settings') data = {instructions: '', comfyui_url: '', openai_model: null};
         else if (url === '/api/projects') data = [{id: 'p', name: 'Hero'}];
+        else if (url === '/api/image-tags/assets?include_trashed=false')
+          data = deleted
+            ? []
+            : [{id: 'imported', name: 'Imported', role: 'source', project_id: 'p'}];
         else if (url === '/api/projects/p')
           data = {
             id: 'p',
@@ -269,7 +278,7 @@ describe('saved generation details', () => {
       vi.stubGlobal('fetch', fetchMock);
       render(<App />);
       fireEvent.click(await screen.findByRole('button', {name: /Asset gallery/}));
-      fireEvent.click(screen.getByRole('button', {name: 'Generation details for Imported'}));
+      fireEvent.click(await screen.findByRole('button', {name: 'Generation details for Imported'}));
       fireEvent.click(screen.getByRole('menuitem', {name: 'Delete image'}));
       expect(await screen.findByText('Refresh failed')).toBeTruthy();
       expect(screen.queryByRole('heading', {name: 'Imported'})).toBeNull();
@@ -307,6 +316,10 @@ describe('saved generation details', () => {
       let data: unknown = [];
       if (url === '/api/settings') data = {instructions: '', comfyui_url: '', openai_model: null};
       else if (url === '/api/projects') data = [{id: 'p', name: 'Hero'}];
+      else if (url === '/api/image-tags/assets?include_trashed=false')
+        data = remoteDeleted
+          ? []
+          : [{id: 'imported', name: 'Imported', role: 'source', project_id: 'p'}];
       else if (url === '/api/projects/p')
         data = {
           id: 'p',
@@ -323,7 +336,7 @@ describe('saved generation details', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<App />);
     fireEvent.click(await screen.findByRole('button', {name: /Asset gallery/}));
-    fireEvent.click(screen.getByRole('button', {name: 'Generation details for Imported'}));
+    fireEvent.click(await screen.findByRole('button', {name: 'Generation details for Imported'}));
     fireEvent.click(screen.getByRole('menuitem', {name: 'Delete image'}));
     expect(await screen.findByText('Only gallery images can be deleted here.')).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('heading', {name: 'Imported'})).toBeNull());
@@ -358,6 +371,8 @@ describe('saved generation details', () => {
       let data: unknown = [];
       if (url === '/api/settings') data = {instructions: '', comfyui_url: '', openai_model: null};
       else if (url === '/api/projects') data = [{id: 'p', name: 'Hero'}];
+      else if (url === '/api/image-tags/assets?include_trashed=false')
+        data = deleted ? [] : [{...image, project_id: 'p'}];
       else if (url === '/api/projects/p')
         data = {id: 'p', name: 'Hero', instructions: '', cards: [], runs: [], assets: [image]};
       return {ok: true, json: async () => data};
@@ -365,7 +380,7 @@ describe('saved generation details', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<App />);
     fireEvent.click(await screen.findByRole('button', {name: /Asset gallery/}));
-    expect(screen.getByRole('heading', {name: 'Imported'})).toBeTruthy();
+    expect(await screen.findByRole('heading', {name: 'Imported'})).toBeTruthy();
     const projectRequests = fetchMock.mock.calls.filter(
       ([url]) => url === '/api/projects/p',
     ).length;

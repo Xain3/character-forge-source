@@ -45,14 +45,22 @@ import './primitive-reset.css';
 import './preset-update.css';
 
 import {retainCards} from './cardSelection';
+import type {TagRename, TagType} from './ImageTags';
+import {caseFold} from './caseFold';
+import type {Rule} from './tagRules';
+import './image-tags.css';
 import {
   WorkspaceSearch,
   WorkspaceSearchResult,
-  matchesName,
+  matchesSearch,
+  type WorkspaceSearchItem,
+  type WorkspaceSearchFields,
+  type WorkspaceSection,
   sectionKeys,
   workspaceSections,
 } from './WorkspaceSearch';
 import './icons.css';
+import {hasTagFilter, initialTagFilter, matchesTagFilter} from './workspaceTagFilterModel';
 import './style.css';
 import './light-theme.css';
 import './home-sidebar.css';
@@ -87,6 +95,14 @@ import type {
   Run,
   Workflow,
 } from './workspaceTypes';
+
+const ImageTags = lazy(() => import('./ImageTags').then((module) => ({default: module.ImageTags})));
+const ManageTagsDialog = lazy(() =>
+  import('./ImageTags').then((module) => ({default: module.ManageTagsDialog})),
+);
+const WorkspaceTagFilter = lazy(() =>
+  import('./WorkspaceTagFilter').then((module) => ({default: module.WorkspaceTagFilter})),
+);
 
 const ModelManager = lazy(() =>
   import('./ModelManager').then((module) => ({default: module.ModelManager})),
@@ -139,17 +155,63 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     [finishing, setFinishing] = useState<Asset | null>(null),
     [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchFields, setSearchFields] = useState<WorkspaceSearchFields>('name');
+  const [tagFilter, setTagFilter] = useState(initialTagFilter);
+  const [tagRenames, setTagRenames] = useState<TagRename[]>([]);
+  const [filterPanelOpen, setFilterPanelOpen] = useState(false);
+  const [catalogRevision, setCatalogRevision] = useState(0);
+  const [imageTagRevision, setImageTagRevision] = useState(0);
+  const imageCatalogProject = useRef<string | undefined>(undefined);
+  const libraryCatalogProject = useRef<string | undefined>(undefined);
+  const [manageTags, setManageTags] = useState<{projectId: string; tab: TagType} | null>(null);
+  const [imageSearchTags, setImageSearchTags] = useState<{id: string; name: string}[]>([]);
+  const [imageSearchTagsStatus, setImageSearchTagsStatus] = useState<'loading' | 'ready' | 'error'>(
+    'ready',
+  );
   const [searchAll, setSearchAll] = useState(false);
   const [initialTemplateId, setInitialTemplateId] = useState<string | undefined>();
   const [searchLibraries, setSearchLibraries] = useState<{
     templates: {id: string; name: string; builtin: boolean; card_count: number}[];
     saved: SavedCopy[];
-  }>({templates: [], saved: []});
+    archivedTags: string[];
+  }>({templates: [], saved: [], archivedTags: []});
   const [searchLibraryStatus, setSearchLibraryStatus] = useState<'loading' | 'ready' | 'error'>(
     'loading',
   );
   const searchProjectId = project?.id;
   const hasSearchQuery = !!searchQuery.trim();
+  const needsImageSearchTags =
+    searchFields !== 'name' || filterPanelOpen || (searchAll && hasTagFilter(tagFilter));
+  useEffect(() => {
+    if (!searchProjectId || !needsImageSearchTags) return;
+    let active = true;
+    if (imageCatalogProject.current !== searchProjectId) {
+      setImageSearchTags([]);
+      setImageSearchTagsStatus('loading');
+      imageCatalogProject.current = searchProjectId;
+    }
+    void api('/image-tags')
+      .then((tags) => {
+        if (
+          !Array.isArray(tags) ||
+          !tags.every((tag) => tag && typeof tag.id === 'string' && typeof tag.name === 'string')
+        )
+          throw new Error('Invalid image tags');
+        if (active) {
+          setImageSearchTags(tags);
+          setImageSearchTagsStatus('ready');
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setImageSearchTags([]);
+          setImageSearchTagsStatus('error');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [searchProjectId, catalogRevision, needsImageSearchTags]);
   const [savedEditing, setSavedEditing] = useState<Card | null>(null);
   const [librarySelection, setLibrarySelection] = useState<'character' | 'template' | null>(null);
   const [templateSelection, setTemplateSelection] = useState<{
@@ -255,7 +317,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   const {
     clearRemembered,
     goHome,
-    refresh,
+    refresh: refreshLifecycle,
     openProject,
     saveInstructions,
     saveBeforeNavigation,
@@ -288,31 +350,76 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     leaveLayout,
     act,
   });
+  async function refresh(id?: string) {
+    setCatalogRevision((revision) => revision + 1);
+    await refreshLifecycle(id);
+  }
   useEffect(() => {
-    if (!searchProjectId || !searchAll || !hasSearchQuery) return;
+    setTagFilter(initialTagFilter());
+    setTagRenames([]);
+    setFilterPanelOpen(false);
+    setManageTags(null);
+  }, [searchProjectId]);
+  useEffect(() => {
+    if (!searchProjectId || (!searchAll && !filterPanelOpen && tab !== 'saved-cards')) return;
     let active = true;
-    setSearchLibraryStatus('loading');
-    setSearchLibraries({templates: [], saved: []});
-    void Promise.all([api('/card-templates'), api('/saved-cards')])
-      .then(([templates, saved]) => {
-        if (active) {
-          setSearchLibraries({
-            templates,
-            saved: saved.map((item: {id: string; card: SavedCopy}) => ({
+    if (libraryCatalogProject.current !== searchProjectId) {
+      setSearchLibraryStatus('loading');
+      setSearchLibraries({templates: [], saved: [], archivedTags: []});
+      libraryCatalogProject.current = searchProjectId;
+    }
+    void Promise.allSettled([
+      api('/card-templates'),
+      api('/saved-cards'),
+      filterPanelOpen || tab === 'saved-cards'
+        ? api('/saved-cards?include_archived=true')
+        : Promise.resolve([]),
+    ]).then(([templates, saved, archived]) => {
+      if (!active) return;
+      const validCards = (value: unknown) =>
+        Array.isArray(value) &&
+        value.every(
+          (item) =>
+            item &&
+            typeof item.id === 'string' &&
+            item.card &&
+            typeof item.card.title === 'string' &&
+            (item.card.tags == null ||
+              (Array.isArray(item.card.tags) &&
+                item.card.tags.every((tag: unknown) => typeof tag === 'string'))),
+        );
+      const validTemplates =
+        templates.status === 'fulfilled' &&
+        Array.isArray(templates.value) &&
+        templates.value.every(
+          (item: unknown) =>
+            !!item &&
+            typeof item === 'object' &&
+            'id' in item &&
+            typeof item.id === 'string' &&
+            'name' in item &&
+            typeof item.name === 'string',
+        );
+      const validSaved = saved.status === 'fulfilled' && validCards(saved.value);
+      const validArchived = archived.status === 'fulfilled' && validCards(archived.value);
+      setSearchLibraries({
+        templates: validTemplates ? templates.value : [],
+        saved: validSaved
+          ? saved.value.map((item: {id: string; card: SavedCopy}) => ({
               ...item.card,
               id: item.id,
-            })),
-          });
-          setSearchLibraryStatus('ready');
-        }
-      })
-      .catch(() => {
-        if (active) setSearchLibraryStatus('error');
+            }))
+          : [],
+        archivedTags: validArchived
+          ? archived.value.flatMap((item: {card?: SavedCopy}) => item.card?.tags || [])
+          : [],
       });
+      setSearchLibraryStatus(validTemplates && validSaved && validArchived ? 'ready' : 'error');
+    });
     return () => {
       active = false;
     };
-  }, [searchProjectId, searchAll, hasSearchQuery]);
+  }, [searchProjectId, catalogRevision, searchAll, filterPanelOpen, tab]);
   useEffect(() => {
     if (!layoutDirty) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -388,7 +495,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     };
     es.onmessage = () => {
       if (getActiveProject() === project.id)
-        void refresh(project.id).catch((error) =>
+        void refreshLifecycle(project.id).catch((error) =>
           console.error(diagnosticsI18n.t('projectRefreshFailed'), error),
         );
     };
@@ -644,11 +751,63 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     }
   }
   const viewingCard = project?.cards.find((card) => card.id === viewing?.cardId);
+  const tagFilterEnabled = searchAll || ['board', 'saved-cards', 'gallery'].includes(tab);
+  const activeTagFilter = tagFilterEnabled && hasTagFilter(tagFilter);
+  function reconcileImageTagRename(rename?: TagRename) {
+    if (!rename) return;
+    const oldName = caseFold(rename.oldName),
+      newName = caseFold(rename.newName);
+    if (oldName === newName) return;
+    const containsRule = (r: Rule): boolean => r.tag === oldName || r.children.some(containsRule);
+    const wasFiltered = tagFilter.selected.includes(oldName) || containsRule(tagFilter.expression);
+    const rewrite = (r: Rule): Rule => ({
+      ...r,
+      tag: r.tag === oldName ? newName : r.tag,
+      children: r.children.map(rewrite),
+    });
+    setTagFilter((current) => ({
+      ...current,
+      selected: [...new Set(current.selected.map((name) => (name === oldName ? newName : name)))],
+      expression: rewrite(current.expression),
+    }));
+    if (wasFiltered)
+      setTagRenames((current) => [
+        ...current.map((item) => (caseFold(item.newName) === oldName ? {...item, newName} : item)),
+        {oldName, newName},
+      ]);
+  }
+  const filterTags = (tags: string[], tagsKnown = true, isImage = false) => {
+    const names = isImage
+      ? tags
+      : [
+          ...tags,
+          ...tagRenames
+            .filter((rename) => tags.some((tag) => caseFold(tag) === caseFold(rename.oldName)))
+            .map((rename) => rename.newName),
+        ];
+    return (
+      !activeTagFilter ||
+      (tagsKnown && matchesTagFilter(names, tagFilter, searchQuery, searchFields))
+    );
+  };
+  const catalogTags = [
+    ...imageSearchTags.map((tag) => tag.name),
+    ...(project?.cards || []).flatMap((card) => card.tags || []),
+    ...(project?.archived_cards || []).flatMap((card) => card.tags || []),
+    ...searchLibraries.saved.flatMap((card) => card.tags || []),
+    ...searchLibraries.archivedTags,
+  ];
+  const matchesResult = (item: WorkspaceSearchItem, section: WorkspaceSection) =>
+    matchesSearch(item.name, item.tags || [], searchQuery, searchFields) &&
+    (!activeTagFilter ||
+      (['board', 'saved-cards', 'gallery'].includes(section) &&
+        filterTags(item.tags || [], item.tagsKnown, section === 'gallery')));
   const searchResults = workspaceSearchResults({
     searchAll,
-    hasSearchQuery,
+    hasSearchQuery: hasSearchQuery || activeTagFilter,
     project,
     searchLibraries,
+    imageSearchTags,
     statusLabel,
     t,
   });
@@ -899,6 +1058,9 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
             </>
           )}
           <div className="side-bottom">
+            <button type="button" onClick={() => setModal('image-tags')}>
+              {t('imageTags.open')}
+            </button>
             {!showCharacterLibrary && (
               <button
                 type="button"
@@ -917,6 +1079,33 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           </div>
         </aside>
         <main>
+          {modal === 'image-tags' && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={t('imageTags.open')}
+              className="overlay"
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setModal(null);
+              }}
+            >
+              <div className="modal wide">
+                <button type="button" autoFocus onClick={() => setModal(null)}>
+                  {t('imageTags.close')}
+                </button>
+                <LazyViewBoundary onDismiss={() => setModal(null)}>
+                  <ImageTags
+                    request={api}
+                    onAssetsChanged={async (rename) => {
+                      reconcileImageTagRename(rename);
+                      setImageTagRevision((revision) => revision + 1);
+                      await refresh();
+                    }}
+                  />
+                </LazyViewBoundary>
+              </div>
+            </div>
+          )}
           {!!error &&
             modal !== 'models' &&
             !(showCharacterLibrary && libraryStatus === 'error') && (
@@ -1102,6 +1291,45 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   value={searchQuery}
                   onChange={setSearchQuery}
                   scope={searchAll ? 'all' : 'current'}
+                  fields={searchFields}
+                  onFieldsChange={setSearchFields}
+                  filterActive={activeTagFilter}
+                  onFilterOpenChange={setFilterPanelOpen}
+                  filterContent={
+                    <>
+                      {!searchAll && searchLibraryStatus === 'error' && (
+                        <p role="alert">{t('workspace.search.loadError')}</p>
+                      )}
+                      {!searchAll && imageSearchTagsStatus === 'error' && (
+                        <p role="alert">{t('imageTags.loadError')}</p>
+                      )}
+                      <WorkspaceTagFilter
+                        tags={catalogTags}
+                        value={tagFilter}
+                        onChange={(next) => {
+                          const ruleContains = (rule: Rule, name: string): boolean =>
+                            rule.tag === name ||
+                            rule.children.some((child) => ruleContains(child, name));
+                          setTagRenames((current) =>
+                            current.filter(
+                              (rename) =>
+                                next.selected.includes(rename.newName) ||
+                                ruleContains(next.expression, rename.newName),
+                            ),
+                          );
+                          setTagFilter(next);
+                        }}
+                        enabled={tagFilterEnabled}
+                        query={searchQuery}
+                        fields={searchFields}
+                        onAdvancedEnable={() => {
+                          if (tab === 'templates' && !leaveLayout()) return false;
+                          setSearchAll(true);
+                          return true;
+                        }}
+                      />
+                    </>
+                  }
                   onScopeChange={(mode) => {
                     if (mode === 'all') {
                       if (tab !== 'templates' || leaveLayout()) setSearchAll(true);
@@ -1111,19 +1339,25 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               </div>
               {searchAll && (
                 <div className="workspace-search-results" aria-live="polite">
-                  {!searchQuery.trim() ? (
+                  {!searchQuery.trim() && !activeTagFilter ? (
                     <p className="muted">{t('workspace.search.enterName')}</p>
                   ) : (
                     <>
-                      {searchLibraryStatus === 'loading' && (
+                      {(searchLibraryStatus === 'loading' ||
+                        ((searchFields !== 'name' || activeTagFilter) &&
+                          imageSearchTagsStatus === 'loading')) && (
                         <p className="muted">{t('workspace.search.loading')}</p>
                       )}
                       {searchLibraryStatus === 'error' && (
                         <p role="alert">{t('workspace.search.loadError')}</p>
                       )}
+                      {imageSearchTagsStatus === 'error' &&
+                        (searchFields !== 'name' || activeTagFilter) && (
+                          <p role="alert">{t('imageTags.loadError')}</p>
+                        )}
                       {workspaceSections.map((section) => {
                         const matches = searchResults[section].filter((item) =>
-                          matchesName(item.name, searchQuery),
+                          matchesResult(item, section),
                         );
                         return (
                           matches.length > 0 && (
@@ -1147,10 +1381,10 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                         );
                       })}
                       {searchLibraryStatus === 'ready' &&
+                        ((searchFields === 'name' && !activeTagFilter) ||
+                          imageSearchTagsStatus === 'ready') &&
                         !workspaceSections.some((section) =>
-                          searchResults[section].some((item) =>
-                            matchesName(item.name, searchQuery),
-                          ),
+                          searchResults[section].some((item) => matchesResult(item, section)),
                         ) && <p className="muted">{t('workspace.search.noResults')}</p>}
                     </>
                   )}
@@ -1246,6 +1480,9 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 <GenerationBoard
                   project={project}
                   searchQuery={searchQuery}
+                  searchFields={searchFields}
+                  filterTags={filterTags}
+                  openTags={() => setManageTags({projectId: project.id, tab: 'cards'})}
                   selected={selected}
                   setSelected={setSelected}
                   busy={busy}
@@ -1281,6 +1518,10 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     project={project}
                     outputs={outputs}
                     searchQuery={searchQuery}
+                    searchFields={searchFields}
+                    filterTags={(tags, known) => filterTags(tags, known, true)}
+                    imageTagRevision={imageTagRevision}
+                    openTags={() => setManageTags({projectId: project.id, tab: 'images'})}
                     versions={versions}
                     series={series}
                     inputUsages={inputUsages}
@@ -1318,10 +1559,30 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   />
                 </LazyViewBoundary>
               )}
+              {manageTags?.projectId === project.id && (
+                <LazyViewBoundary onDismiss={() => setManageTags(null)}>
+                  <ManageTagsDialog
+                    request={api}
+                    initialTab={manageTags.tab}
+                    onClose={() => setManageTags(null)}
+                    onImagesChanged={async (rename) => {
+                      reconcileImageTagRename(rename);
+                      setImageTagRevision((revision) => revision + 1);
+                      await refresh(project.id);
+                    }}
+                    cardScope={{
+                      id: project.id,
+                      cards: project.cards,
+                      onChanged: () => refresh(project.id),
+                    }}
+                  />
+                </LazyViewBoundary>
+              )}
               {!searchAll && tab === 'history' && (
                 <GenerationHistory
                   runs={project.runs}
                   searchQuery={searchQuery}
+                  searchFields={searchFields}
                   statusLabel={statusLabel}
                   onRunAction={(id, action) =>
                     void act(async () => {
@@ -1338,6 +1599,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               <LayoutTemplates
                 initialTemplateId={initialTemplateId}
                 searchQuery={searchQuery}
+                searchFields={searchFields}
                 project={project}
                 busy={busy}
                 api={api}
@@ -1366,6 +1628,8 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
             <LazyViewBoundary onDismiss={() => setTab('board')}>
               <SavedCards
                 searchQuery={searchQuery}
+                searchFields={searchFields}
+                filterTags={filterTags}
                 project={project}
                 busy={busy}
                 api={api}
@@ -1479,7 +1743,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           </footer>
         </main>
       </div>
-      {modal && (
+      {modal && modal !== 'image-tags' && (
         <div className="overlay">
           <section
             className={

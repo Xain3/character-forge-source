@@ -11,6 +11,101 @@ afterEach(() => {
 });
 
 describe('select all cards', () => {
+  it('filters tag searches across cards and images and keeps advanced filtering available on untagged sections', async () => {
+    const cards = [
+      {
+        id: 'c1',
+        title: 'Card red',
+        tags: ['red'],
+        prompt: '',
+        provider: 'openai',
+        parameters: {},
+        workflow_id: null,
+        parent_id: null,
+      },
+      {
+        id: 'c2',
+        title: 'Card mixed',
+        tags: ['red', 'blue'],
+        prompt: '',
+        provider: 'openai',
+        parameters: {},
+        workflow_id: null,
+        parent_id: null,
+      },
+    ];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const data =
+          url === '/api/settings'
+            ? {open_character_on_startup: true}
+            : url === '/api/projects'
+              ? [{id: 'p', name: 'Thalia'}]
+              : url === '/api/projects/p'
+                ? {
+                    id: 'p',
+                    name: 'Thalia',
+                    instructions: '',
+                    cards,
+                    assets: [
+                      {
+                        id: 'a',
+                        name: 'Image red',
+                        role: 'output',
+                        path: '',
+                        image_tag_ids: ['red-id'],
+                      },
+                      {
+                        id: 'b',
+                        name: 'Image mixed',
+                        role: 'output',
+                        path: '',
+                        image_tag_ids: ['red-id', 'blue-id'],
+                      },
+                    ],
+                    runs: [],
+                  }
+                : url === '/api/image-tags'
+                  ? [
+                      {id: 'red-id', name: 'red', count: 2},
+                      {id: 'blue-id', name: 'blue', count: 1},
+                    ]
+                  : url === '/api/presets'
+                    ? {}
+                    : [];
+        return {ok: true, json: async () => data};
+      }),
+    );
+    vi.stubGlobal(
+      'EventSource',
+      class {
+        close() {}
+        onmessage: unknown;
+      },
+    );
+    render(<App />);
+    await screen.findByRole('heading', {name: 'Thalia'});
+    fireEvent.click(screen.getByRole('button', {name: 'Searching names only; switch to tags'}));
+    fireEvent.change(screen.getByRole('searchbox', {name: 'Search workspace by tag'}), {
+      target: {value: 'red'},
+    });
+    fireEvent.click(screen.getByRole('button', {name: 'Search all sections'}));
+    await screen.findByRole('button', {name: 'Image mixed'});
+    fireEvent.click(screen.getByRole('button', {name: 'Filter search results'}));
+    fireEvent.click(await screen.findByLabelText('No other tags'));
+    expect(screen.getByRole('button', {name: 'Card red'})).toBeTruthy();
+    expect(screen.getByRole('button', {name: 'Image red'})).toBeTruthy();
+    expect(screen.queryByRole('button', {name: 'Card mixed'})).toBeNull();
+    expect(screen.queryByRole('button', {name: 'Image mixed'})).toBeNull();
+    fireEvent.click(screen.getByRole('button', {name: 'Clear filters'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Search all sections'}));
+    fireEvent.click(screen.getByRole('button', {name: /Run history/}));
+    expect(screen.getByLabelText('No other tags').matches(':disabled')).toBe(true);
+    fireEvent.click(screen.getByRole('button', {name: 'Advanced'}));
+    fireEvent.click(screen.getByLabelText('Enable advanced search'));
+    expect(await screen.findByRole('button', {name: 'Image red'})).toBeTruthy();
+  });
   it('filters names, preserves hidden selections and searches across sections', async () => {
     const cards = ['Pose', 'Portrait'].map((title, index) => ({
       id: String(index),
@@ -67,6 +162,9 @@ describe('select all cards', () => {
     expect(screen.queryByRole('heading', {name: 'Portrait'})).toBeNull();
     fireEvent.click(screen.getByRole('button', {name: 'Select all'}));
     expect(screen.getByRole('button', {name: 'Run selected (2)'})).toBeTruthy();
+    expect(
+      screen.getByText('1 selected card is hidden by the current search or filters.'),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole('button', {name: 'Search all sections'}));
     expect(await screen.findByRole('button', {name: 'Pose set'})).toBeTruthy();
     expect(screen.getByRole('button', {name: 'Pose saved'})).toBeTruthy();

@@ -200,6 +200,8 @@ describe('asset usage', () => {
       if (url === '/api/settings') data = {instructions: '', comfyui_url: '', openai_model: null};
       else if (url === '/api/projects') data = [{id: 'p', name: 'Hero'}];
       else if (url === '/api/projects/p') data = project;
+      else if (url === '/api/image-tags/assets?include_trashed=false')
+        data = project.assets.map((asset) => ({...asset, project_id: project.id}));
       else if (url === '/api/runs/generation/select/second' && options?.method === 'POST') {
         generated.selected = 'second';
         data = {ok: true};
