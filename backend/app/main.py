@@ -2623,6 +2623,7 @@ def validate_reference_asset_deletion(s, project_id, items, deleting_ids):
     deleting = set(deleting_ids)
     all_assets = records(s, 'asset')
     all_runs = records(s, 'run')
+    runs = records(s, 'run', project_id)
     asset_dir = DATA / 'assets'
     for item in items:
         if item.project_id != project_id:
@@ -2633,6 +2634,12 @@ def validate_reference_asset_deletion(s, project_id, items, deleting_ids):
         if any(any(ref.get('id') == item.id or ref.get('path') == path
                    for ref in run.body.get('snapshot', {}).get('references', [])) for run in all_runs):
             raise ValueError('This image is used by a saved generation and cannot be deleted.')
+        if any(run.body.get('selected') == item.id and any(
+            child.body.get('parent_run_id') == run.id
+            and (child.body.get('status') in ACTIVE or child.body.get('worker_in_flight'))
+            for child in runs
+        ) for run in runs):
+            raise ValueError('This image is needed by a pending dependent generation.')
         if any(other.id not in deleting and other.body.get('role') != 'deleted' and other.body.get('path') == path
                for other in all_assets):
             raise ValueError('This image file is used by another asset and cannot be deleted.')
