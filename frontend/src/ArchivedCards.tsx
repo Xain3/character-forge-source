@@ -8,6 +8,8 @@ type ArchivedCard = {
   title: string;
   prompt: string;
   parameters: Record<string, unknown>;
+  edit_version?: string;
+  parent_unavailable?: boolean;
 };
 
 type Props = {
@@ -76,6 +78,7 @@ export function ArchivedCards({
                 <div className="archived-card-heading">
                   <strong>{card.title}</strong>
                   <p>{card.prompt}</p>
+                  {card.parent_unavailable && <p>{t('workspace.archivedParentUnavailable')}</p>}
                 </div>
                 <details className="archived-card-details">
                   <summary>{t('workspace.archivedCardDetails')}</summary>

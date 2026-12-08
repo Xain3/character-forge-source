@@ -148,6 +148,13 @@ def detach(project_id, expected_version, *, session_factory, data_dir):
                     if parent in card_map and card_map[parent] != parent:
                         card.body = {**card.body, 'parent_id': card_map[parent]}
             for owner in family:
+                for card in records(s, 'archived_card', owner):
+                    parent = card.body.get('parent_id')
+                    if owner == project_id and parent:
+                        card.body = {**card.body, 'archived_linked_parent': True}
+                    if parent in card_map and card_map[parent] != parent:
+                        card.body = {**card.body, 'parent_id': card_map[parent]}
+            for owner in family:
                 for existing in records(s, 'asset', owner):
                     finish = existing.body.get('finish')
                     frame_id = finish.get('frame_id') if isinstance(finish, dict) else None
@@ -295,6 +302,9 @@ def detach_card(s, project_id, card_id, expected_version):
         for local in records(s, 'card', owner):
             if local.body.get('parent_id') == origin:
                 local.body = {**local.body, 'parent_id': card_id}
+        for archived in records(s, 'archived_card', owner):
+            if archived.body.get('parent_id') == origin:
+                archived.body = {**archived.body, 'parent_id': card_id}
     s.flush()
     result = read(s, project_id)
     for child in children:
@@ -345,6 +355,8 @@ def preserve_and_remove_card(s, card_id, expected_versions):
     s.add(Record(kind='archived_card', project_id=source_id,
                  body={**card.body, 'archived_card_id': card.id,
                        'archived_card_created': card.created.isoformat(),
+                       **({'archived_linked_parent': True}
+                          if card.body.get('parent_id') and _state(_project(s, source_id)) is not None else {}),
                        'archived_at': datetime.now(timezone.utc).isoformat()}))
     s.delete(card)
     s.flush()

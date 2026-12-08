@@ -121,9 +121,6 @@ export function GenerationBoard({
             <div>
               <h2>{t('workspace.creativeToolkit')}</h2>
               <p className="muted">{t('workspace.variationDirection')}</p>
-              {project.variant?.mode === 'linked' && (
-                <p className="muted">{t('workspace.variant.batchUnavailable')}</p>
-              )}
             </div>
             <div className="actions board-toolbar-actions">
               <button
@@ -634,14 +631,40 @@ export function GenerationBoard({
           formatNumber={formatNumber}
           onRestore={(c) =>
             void act(async () => {
-              await api('/projects/' + project.id + '/archived-cards/' + c.id + '/restore', 'POST');
+              if (
+                c.parent_unavailable &&
+                !window.confirm(t('workspace.restoreWithoutParent', {title: c.title}))
+              )
+                return;
+              await api(
+                '/projects/' + project.id + '/archived-cards/' + c.id + '/restore',
+                'POST',
+                project.variant?.mode === 'linked'
+                  ? {
+                      expected_version: project.linked_version,
+                      base_version: c.edit_version,
+                      disconnect_missing_parent: !!c.parent_unavailable,
+                    }
+                  : c.parent_unavailable
+                    ? {disconnect_missing_parent: true}
+                    : undefined,
+              );
               await refresh(project.id);
               setNotice(new InterfaceError('workspace.cardRestored'));
             })
           }
           onSave={(c) =>
             void act(async () => {
-              await api('/projects/' + project.id + '/archived-cards/' + c.id + '/save', 'POST');
+              await api(
+                '/projects/' + project.id + '/archived-cards/' + c.id + '/save',
+                'POST',
+                project.variant?.mode === 'linked'
+                  ? {
+                      expected_version: project.linked_version,
+                      base_version: c.edit_version,
+                    }
+                  : undefined,
+              );
               await refresh(project.id);
               setNotice(new InterfaceError('workspace.cardSaved'));
             })

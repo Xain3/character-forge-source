@@ -165,6 +165,10 @@ class ProjectInstructionsIn(Strict):
     instructions: str
 class LinkedDetachIn(Strict):
     expected_version: str = Field(min_length=1)
+class ArchivedCardActionIn(Strict):
+    expected_version: str | None = None
+    base_version: str | None = None
+    disconnect_missing_parent: StrictBool = False
 class LinkedItemVisibilityIn(LinkedDetachIn):
     origin_id: str = Field(min_length=1)
     hidden: StrictBool

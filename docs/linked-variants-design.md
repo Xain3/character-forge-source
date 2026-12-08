@@ -233,6 +233,15 @@ field entries without mutating the source. Duplicates are local cards. Applying
 a saved revision verifies both its library revision and the card draft version.
 Unscoped legacy endpoints continue to reject linked-card writes.
 
+Archived local cards retain their original ID, settings and parent origin. A
+linked restore checks both the chain version and the archived record version
+under the write lock. It reconnects an available effective parent, while a
+missing or hidden parent requires explicit confirmation to restore disconnected.
+The resulting graph and every descendant are validated before commit. Saving an
+archived card creates a library entry without restoring it, using the same two
+versions. Character and card detachment remap archived parent origins alongside
+active-card edges, so a later restore can retain its connection.
+
 ## Source-card preservation
 
 A source-card preservation preview returns affected descendants and a version

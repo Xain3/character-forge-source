@@ -41,6 +41,7 @@ from .domain import (
     DuplicateProjectIn,
     IndependentVariantIn,
     LinkedDetachIn,
+    ArchivedCardActionIn,
     LinkedItemVisibilityIn,
     LinkedFieldOperationIn,
     LinkedClearIn,
@@ -1094,6 +1095,9 @@ def project(id: str):
                     'created': row.body.get('archived_card_created', row.created.isoformat())}
             card['edit_version'] = library.version(row.body)
             card['saved_status'] = library.status(row.body, sources)
+            parent = card.get('parent_id')
+            if card.get('archived_linked_parent'):
+                card['parent_unavailable'] = bool(parent and parent not in {item['id'] for item in data['cards']})
             data['archived_cards'].append(card)
         cleared = {r.body['card_id']: r.body['output_ids'] for r in records(s, 'cleared_preview', id)}
         for card in data['cards']:
@@ -1117,6 +1121,9 @@ def project(id: str):
             result['instructions'] = view.resolved.fields['instructions']
             result['linked_version'] = view.version
             result['linked_fields'] = view.resolved.provenance['fields']
+            for card in data['archived_cards']:
+                parent = card.get('parent_id')
+                card['parent_unavailable'] = bool(parent and parent not in view.resolved.cards)
             result['cards'] = []
             for origin, projected_id in card_ids.items():
                 row = s.get(Record, origin)
@@ -1404,36 +1411,64 @@ def remove_linked_local_card(id: str, card_id: str, body: LinkedDetachIn):
 
 def archive_card(s, card):
     require_no_linked_dependents(s, card.project_id, card.id, 'card')
+    linked_parent = bool(card.body.get('parent_id') and linked_persistence._state(get(s, card.project_id, 'project')) is not None)
     s.add(Record(kind='archived_card', project_id=card.project_id,
                  body={**card.body, 'archived_card_id': card.id,
                        'archived_card_created': card.created.isoformat(),
+                       **({'archived_linked_parent': True} if linked_parent else {}),
                        'archived_at': datetime.now(timezone.utc).isoformat()}))
     s.delete(card)
 
 @app.post('/api/projects/{id}/archived-cards/{card_id}/save', status_code=201)
-def save_archived_card(id: str, card_id: str):
+def save_archived_card(id: str, card_id: str, body: ArchivedCardActionIn | None = None):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         project = get(s, id, 'project')
         archived = next((row for row in records(s, 'archived_card', id)
                          if row.body.get('archived_card_id') == card_id), None)
         if archived is None: raise HTTPException(404, 'archived card not found')
+        if linked_persistence._state(project) is not None:
+            check_linked_archived_card(s, project, archived, body)
+            data = card_data(archived)
+            data['parent_id'] = None
+            saved = Record(kind='saved_card', body={'card': data, 'connection_metadata': None})
+            s.add(saved); s.flush()
+            archived.body = {**archived.body, 'saved_source': {'saved_card_id': saved.id, 'revision': 1}}
+            mark_project_edited(s, id)
+            return library.detail(saved)
         saved = save_card_record(s, project, archived, False)
         s.flush()
         return library.detail(saved)
 
 @app.post('/api/projects/{id}/archived-cards/{card_id}/restore')
-def restore_archived_card(id: str, card_id: str):
+def restore_archived_card(id: str, card_id: str, request: ArchivedCardActionIn | None = None):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        require_unlinked_card_operation(s, id)
+        project = get(s, id, 'project')
         archived = next((row for row in records(s, 'archived_card', id)
                          if row.body.get('archived_card_id') == card_id), None)
         if archived is None: raise HTTPException(404, 'archived card not found')
         body = {key: value for key, value in archived.body.items()
-                if key not in ('archived_card_id', 'archived_card_created', 'archived_at')}
+                if key not in ('archived_card_id', 'archived_card_created', 'archived_at', 'archived_linked_parent')}
+        if linked_persistence._state(project) is not None:
+            view = check_linked_archived_card(s, project, archived, request)
+            if body.get('parent_id') and body['parent_id'] not in view.resolved.cards:
+                if not request.disconnect_missing_parent:
+                    raise HTTPException(409, 'The original parent is unavailable. Restore it first or confirm restoring without the connection.')
+                body['parent_id'] = None
+            if s.get(Record, card_id) is not None:
+                raise HTTPException(409, 'This card identity is already in use.')
+            created = datetime.fromisoformat(archived.body['archived_card_created'])
+            s.add(Record(id=card_id, kind='card', project_id=id, body=body, created=created))
+            s.delete(archived)
+            s.flush()
+            validate_linked_descendants(s, id)
+            mark_project_edited(s, id)
+            return {'ok': True}
         active = records(s, 'card', id)
         if body.get('parent_id') and not any(card.id == body['parent_id'] for card in active):
+            if archived.body.get('archived_linked_parent') and (request is None or not request.disconnect_missing_parent):
+                raise HTTPException(409, 'The original parent is unavailable. Restore it first or confirm restoring without the connection.')
             body['parent_id'] = None
         validate_graph([serialize(card) for card in active] + [{'id': card_id, **body}])
         created = datetime.fromisoformat(archived.body['archived_card_created'])
@@ -1442,6 +1477,17 @@ def restore_archived_card(id: str, card_id: str):
         mark_project_edited(s, id)
         validate_linked_descendants(s, id)
     return {'ok': True}
+
+def check_linked_archived_card(s, project, archived, request):
+    if request is None: raise HTTPException(409, 'Reload the linked character before updating this archived card.')
+    try:
+        view = linked_persistence.read(s, project.id)
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if request.expected_version != view.version:
+        raise HTTPException(409, 'Linked character changed. Reload and try again.')
+    library.check_card(archived, request.base_version)
+    return view
 
 @app.delete('/api/projects/{id}/archived-cards/{card_id}')
 def permanently_delete_archived_card(id: str, card_id: str):
