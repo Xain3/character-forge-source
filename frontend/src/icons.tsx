@@ -8,6 +8,7 @@ export {
   Download,
   Eraser,
   FileText,
+  Filter,
   Flame,
   Folder,
   GitBranch,

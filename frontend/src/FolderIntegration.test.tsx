@@ -46,6 +46,9 @@ it('connects the character library and gallery to their own folder scopes', asyn
         data = [{id: 'characters-folder', name: 'Heroes', item_ids: ['p']}];
       else if (url === '/api/folders/p')
         data = [{id: 'gallery-folder', name: 'Artwork', item_ids: ['i']}];
+      else if (url === '/api/image-tags') data = [];
+      else if (url === '/api/image-tags/assets?include_trashed=false')
+        data = [{id: 'i', name: 'Imported', project_id: 'p', role: 'source'}];
       return {ok: true, json: async () => data};
     }),
   );
@@ -59,7 +62,7 @@ it('connects the character library and gallery to their own folder scopes', asyn
   fireEvent.click(screen.getByRole('button', {name: /Asset gallery/i}));
   await screen.findByRole('option', {name: 'Artwork'});
   fireEvent.change(screen.getByLabelText('Folder view'), {target: {value: 'gallery-folder'}});
-  expect(screen.getByRole('heading', {name: 'Imported'})).toBeTruthy();
+  expect(await screen.findByRole('heading', {name: 'Imported'})).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Folder view'), {target: {value: 'unfiled'}});
   expect(screen.queryByRole('heading', {name: 'Imported'})).toBeNull();
   await waitFor(() => expect(calls).toContain('/api/folders/characters'));

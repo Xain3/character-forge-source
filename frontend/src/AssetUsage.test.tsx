@@ -200,6 +200,8 @@ describe('asset usage', () => {
       if (url === '/api/settings') data = {instructions: '', comfyui_url: '', openai_model: null};
       else if (url === '/api/projects') data = [{id: 'p', name: 'Hero'}];
       else if (url === '/api/projects/p') data = project;
+      else if (url === '/api/image-tags/assets?include_trashed=false')
+        data = project.assets.map((asset) => ({...asset, project_id: project.id}));
       else if (url === '/api/runs/generation/select/second' && options?.method === 'POST') {
         generated.selected = 'second';
         data = {ok: true};
@@ -209,7 +211,7 @@ describe('asset usage', () => {
     vi.stubGlobal('fetch', request);
     render(<App />);
     fireEvent.click(await screen.findByRole('button', {name: /Asset gallery/}));
-    const first = screen.getByRole('heading', {name: /First/}).closest('article')!;
+    const first = (await screen.findByRole('heading', {name: /First/})).closest('article')!;
     const second = screen.getByRole('heading', {name: /Second/}).closest('article')!;
     expect(within(first).getByText('Used in')).toBeTruthy();
     expect(within(first).getByText('As reference')).toBeTruthy();

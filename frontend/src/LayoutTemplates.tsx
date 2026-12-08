@@ -19,7 +19,7 @@ import {cardContent, copyStatus, type SavedCopy, type SavedDetail} from './saved
 import type {CardSettingsContext} from './SavedCardSettings';
 import {PresetUpdate} from './PresetUpdate';
 import type {PrimitivePreset} from './PrimitivePresets';
-import {matchesName} from './WorkspaceSearch';
+import {matchesSearch, type WorkspaceSearchFields} from './WorkspaceSearch';
 
 type Card = SavedCopy;
 type Template = {
@@ -50,6 +50,7 @@ type Draft = {
 };
 type Props = {
   searchQuery?: string;
+  searchFields?: WorkspaceSearchFields;
   initialTemplateId?: string;
   project: {id: string; cards: {id: string; title: string; parent_id: string | null}[]};
   busy: boolean;
@@ -129,6 +130,7 @@ function possibleParent(cards: DraftCard[], child: string, parent: string) {
 
 export function LayoutTemplates({
   searchQuery = '',
+  searchFields = 'name',
   initialTemplateId = 'basic',
   project,
   busy,
@@ -245,7 +247,7 @@ export function LayoutTemplates({
         template.id !== 'basic' &&
         templateName(template).toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()),
     ),
-  ].filter((template) => matchesName(templateName(template), searchQuery));
+  ].filter((template) => matchesSearch(templateName(template), [], searchQuery, searchFields));
   const viewed =
     detail &&
     (revision === detail.revision

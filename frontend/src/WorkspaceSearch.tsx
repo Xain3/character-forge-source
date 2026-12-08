@@ -1,10 +1,13 @@
+import {LazyViewBoundary} from './LazyViewBoundary';
 import React, {useEffect, useId, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
-import {Layers, Search, X} from './icons';
+import {Filter, Layers, Plus, Search, Tag, X} from './icons';
+import {caseFold} from './caseFold';
 import './workspace-search.css';
 
 export type WorkspaceSection = 'board' | 'templates' | 'saved-cards' | 'gallery' | 'history';
 export type WorkspaceSearchMode = 'current' | 'all';
+export type WorkspaceSearchFields = 'name' | 'tag' | 'both';
 export type WorkspaceSearchPreview = {
   description?: string;
   imageUrl?: string;
@@ -13,6 +16,8 @@ export type WorkspaceSearchPreview = {
 export type WorkspaceSearchItem = {
   id: string;
   name: string;
+  tags?: string[];
+  tagsKnown?: boolean;
   preview?: WorkspaceSearchPreview;
   loadPreview?: () => Promise<WorkspaceSearchPreview>;
 };
@@ -32,6 +37,17 @@ export const sectionKeys: Record<WorkspaceSection, string> = {
 };
 export const matchesName = (name: string, query: string) =>
   name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
+export const matchesTag = (tag: string, query: string) =>
+  caseFold(tag).includes(caseFold(query.trim()));
+export const matchesSearch = (
+  name: string,
+  tags: string[],
+  query: string,
+  fields: WorkspaceSearchFields,
+) =>
+  !query.trim() ||
+  (fields !== 'tag' && matchesName(name, query)) ||
+  (fields !== 'name' && tags.some((tag) => matchesTag(tag, query)));
 
 export function WorkspaceSearchResult({
   item,
@@ -155,12 +171,22 @@ export function WorkspaceSearch({
   onChange,
   scope,
   onScopeChange,
+  fields = 'name',
+  onFieldsChange,
+  filterContent,
+  filterActive = false,
+  onFilterOpenChange,
   collapsible = false,
 }: {
   value: string;
   onChange: (value: string) => void;
   scope: WorkspaceSearchMode;
   onScopeChange: (scope: WorkspaceSearchMode) => void;
+  fields?: WorkspaceSearchFields;
+  onFieldsChange?: (fields: WorkspaceSearchFields) => void;
+  filterContent?: React.ReactNode;
+  filterActive?: boolean;
+  onFilterOpenChange?: (open: boolean) => void;
   collapsible?: boolean;
 }) {
   const {t} = useTranslation();
@@ -168,6 +194,20 @@ export function WorkspaceSearch({
   const input = useRef<HTMLInputElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
+  const filterGroup = useRef<HTMLDivElement>(null);
+  const filterButton = useRef<HTMLButtonElement>(null);
+  const [filterOpen, setFilterOpen] = useState(false);
+  useEffect(() => {
+    onFilterOpenChange?.(filterOpen);
+  }, [filterOpen, onFilterOpenChange]);
+  useEffect(() => {
+    if (!filterOpen) return;
+    const dismiss = (event: PointerEvent) => {
+      if (!filterGroup.current?.contains(event.target as Node)) setFilterOpen(false);
+    };
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, [filterOpen]);
   useEffect(() => {
     if (collapsible && expanded) input.current?.focus();
     if (collapsible && !expanded && returnFocus.current) {
@@ -189,64 +229,127 @@ export function WorkspaceSearch({
     );
   }
   return (
-    <div className="workspace-search" role="search">
-      {collapsible && !value ? (
-        <button
-          type="button"
-          className="icon workspace-search-clear"
-          aria-label={t('workspace.search.close')}
-          onClick={() => {
-            returnFocus.current = true;
-            setExpanded(false);
-          }}
-        >
-          <Search size={17} aria-hidden="true" />
-        </button>
-      ) : (
-        <Search size={17} aria-hidden="true" />
-      )}
-      <input
-        ref={input}
-        type="search"
-        aria-label={t('workspace.search.label')}
-        placeholder={t('workspace.search.placeholder')}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            if (value) onChange('');
-            else if (collapsible) {
+    <div
+      className="workspace-search-group"
+      ref={filterGroup}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && filterOpen && !event.defaultPrevented) {
+          event.stopPropagation();
+          setFilterOpen(false);
+          filterButton.current?.focus();
+        }
+      }}
+    >
+      <div className="workspace-search" role="search">
+        {collapsible && !value ? (
+          <button
+            type="button"
+            className="icon workspace-search-clear"
+            aria-label={t('workspace.search.close')}
+            onClick={() => {
               returnFocus.current = true;
               setExpanded(false);
+            }}
+          >
+            <Search size={17} aria-hidden="true" />
+          </button>
+        ) : (
+          <Search size={17} aria-hidden="true" />
+        )}
+        <input
+          ref={input}
+          type="search"
+          aria-label={t(`workspace.search.fieldLabel.${fields}`)}
+          placeholder={t(`workspace.search.fieldPlaceholder.${fields}`)}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              if (value) onChange('');
+              else if (collapsible) {
+                returnFocus.current = true;
+                setExpanded(false);
+              }
             }
-          }
-        }}
-      />
-      {value && (
+          }}
+        />
+        {value && (
+          <button
+            type="button"
+            className="icon workspace-search-clear"
+            aria-label={t('workspace.search.clear')}
+            onClick={() => {
+              onChange('');
+              input.current?.focus();
+            }}
+          >
+            <X size={15} />
+          </button>
+        )}
+        {onFieldsChange && (
+          <button
+            type="button"
+            className="workspace-search-scope-toggle workspace-search-tag-toggle"
+            aria-label={t(`workspace.search.fieldMode.${fields}`)}
+            title={t(`workspace.search.fieldMode.${fields}`)}
+            onClick={() =>
+              onFieldsChange(fields === 'name' ? 'tag' : fields === 'tag' ? 'both' : 'name')
+            }
+          >
+            <Tag size={16} aria-hidden="true" />
+            {fields === 'name' && (
+              <span className="workspace-search-tag-slash" aria-hidden="true" />
+            )}
+            {fields === 'both' && (
+              <Plus size={10} className="workspace-search-tag-plus" aria-hidden="true" />
+            )}
+          </button>
+        )}
         <button
           type="button"
-          className="icon workspace-search-clear"
-          aria-label={t('workspace.search.clear')}
-          onClick={() => {
-            onChange('');
-            input.current?.focus();
-          }}
+          className="workspace-search-scope-toggle"
+          aria-label={t('workspace.search.searchAll')}
+          aria-pressed={scope === 'all'}
+          title={t(
+            scope === 'all' ? 'workspace.search.switchToCurrent' : 'workspace.search.switchToAll',
+          )}
+          onClick={() => onScopeChange(scope === 'all' ? 'current' : 'all')}
         >
-          <X size={15} />
+          <Layers size={16} aria-hidden="true" />
         </button>
-      )}
+      </div>
       <button
+        ref={filterButton}
         type="button"
-        className="workspace-search-scope-toggle"
-        aria-label={t('workspace.search.searchAll')}
-        aria-pressed={scope === 'all'}
-        title={t(
-          scope === 'all' ? 'workspace.search.switchToCurrent' : 'workspace.search.switchToAll',
-        )}
-        onClick={() => onScopeChange(scope === 'all' ? 'current' : 'all')}
+        className="icon workspace-search-filter"
+        aria-label={t('workspace.search.filters')}
+        title={t('workspace.search.filters')}
+        aria-expanded={filterOpen}
+        data-active={filterActive || undefined}
+        aria-controls={filterOpen ? 'workspace-filter-panel' : undefined}
+        disabled={!filterContent}
+        onClick={() => setFilterOpen((open) => !open)}
       >
-        <Layers size={16} aria-hidden="true" />
+        <Filter size={17} aria-hidden="true" />
       </button>
+      {filterOpen && (
+        <div
+          id="workspace-filter-panel"
+          className="workspace-filter-panel"
+          role="region"
+          aria-label={t('workspace.search.filterTitle')}
+        >
+          <h2>{t('workspace.search.filterTitle')}</h2>
+          <LazyViewBoundary
+            onDismiss={() => {
+              setFilterOpen(false);
+              filterButton.current?.focus();
+            }}
+          >
+            {filterContent}
+          </LazyViewBoundary>
+        </div>
+      )}
     </div>
   );
 }

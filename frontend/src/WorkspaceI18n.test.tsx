@@ -113,6 +113,9 @@ function workspace(modelAlias?: string, customPresets: unknown[] = []) {
       else if (url === '/api/projects') data = [{id: project.id, name: project.name}];
       else if (url === '/api/projects/p') data = project;
       else if (url === '/api/projects/p/runs') data = [project.runs[0]];
+      else if (url === '/api/image-tags') data = [];
+      else if (url === '/api/image-tags/assets?include_trashed=false')
+        data = project.assets.map((asset) => ({...asset, project_id: project.id}));
       return {ok: true, json: async () => data};
     }),
   );
@@ -290,12 +293,12 @@ describe('workspace interface localization', () => {
     await screen.findByRole('heading', {name: 'User {{character}}'});
     fireEvent.click(screen.getByRole('button', {name: 'Settings'}));
     fireEvent.click(
-      within(screen.getByRole('dialog', {name: 'Studio settings'})).getByRole('button', {
+      await within(screen.getByRole('dialog', {name: 'Studio settings'})).findByRole('button', {
         name: 'Manage card presets',
       }),
     );
     const manager = screen.getByRole('dialog', {name: 'Manage card presets'});
-    fireEvent.click(within(manager).getByRole('button', {name: 'Create preset'}));
+    fireEvent.click(await within(manager).findByRole('button', {name: 'Create preset'}));
     fireEvent.change(within(manager).getByLabelText('Preset title'), {target: {value: 'My draft'}});
     fireEvent.click(within(manager).getByRole('button', {name: 'Close dialog'}));
     expect(confirm).toHaveBeenCalled();
@@ -471,6 +474,7 @@ describe('workspace interface localization', () => {
     );
     render(<App />);
     await screen.findByRole('heading', {name: 'User {{character}}'});
+    expect(screen.getByRole('img', {name: 'completed'})).toHaveAttribute('title', 'completed');
     fireEvent.click(screen.getByRole('checkbox', {name: 'Select User {{title}}'}));
     fireEvent.click(screen.getByRole('button', {name: 'Run selected (1)'}));
     await waitFor(() =>
@@ -480,14 +484,35 @@ describe('workspace interface localization', () => {
     );
     await french();
     expect(screen.getByText('Génération en attente.')).toBeInTheDocument();
-    expect(screen.getByText('terminée')).toBeInTheDocument();
-    expect(screen.getByText('Complete')).toBeInTheDocument();
+    expect(screen.getByRole('img', {name: 'terminée'})).toHaveAttribute('title', 'terminée');
+    expect(screen.queryByText('Complete')).not.toBeInTheDocument();
     expect(screen.getByRole('button', {name: '1 cartes de génération'})).toBeInTheDocument();
     expect(screen.getByRole('button', {name: '0 images'})).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', {name: '1 exécutions'}));
     expect(screen.getByText('Complete')).toBeInTheDocument();
     const saved = screen.getByText('Saved request snapshot').parentElement!.querySelector('pre');
     expect(saved?.textContent).toBe(JSON.stringify(project.runs[0].snapshot, null, 2));
+  });
+
+  it.each([
+    ['completed', 'Complete', undefined, false],
+    ['completed', 'Complete', 100, false],
+    ['queued', 'Queued', undefined, false],
+    ['cancelled', 'Cancelled', undefined, false],
+    ['completed', 'Choose a result to continue', undefined, true],
+    ['failed', 'Provider failed', undefined, true],
+    ['running', 'Rendering', 40, true],
+  ])('shows useful card run details for %s / %s', async (status, message, percent, visible) => {
+    const {project} = workspace();
+    Object.assign(project.runs[0], {status, message, percent});
+    render(<App />);
+    await screen.findByRole('heading', {name: 'User {{character}}'});
+    const card = screen.getByRole('heading', {name: 'User {{title}}'}).closest('article')!;
+    const detail = card.querySelector('.run-message');
+    if (visible) {
+      expect(detail).toHaveTextContent(message);
+      if (percent !== undefined) expect(detail).toHaveTextContent('40%');
+    } else expect(detail).toBeNull();
   });
 
   it('retranslates invalid parameter and workflow JSON errors without leaking parser diagnostics', async () => {
@@ -553,7 +578,7 @@ describe('workspace interface localization', () => {
     render(<App />);
     await screen.findByRole('heading', {name: 'User {{character}}'});
     fireEvent.click(screen.getByRole('button', {name: 'Asset gallery 0'}));
-    fireEvent.click(screen.getByRole('button', {name: 'Token tools'}));
+    fireEvent.click(await screen.findByRole('button', {name: 'Token tools'}));
     await french();
     const dialog = screen.getByRole('dialog', {name: 'Outils de jeton'});
     expect(within(dialog).getByLabelText('Aperçu User {{asset}}')).toBeInTheDocument();

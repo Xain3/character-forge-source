@@ -34,12 +34,14 @@ it('filters gallery names and hides the gallery while searching all sections', a
                   runs: [],
                   assets: [
                     {id: 'a', name: 'Portrait', role: 'source', image_tag_ids: []},
-                    {id: 'b', name: 'Sketch', role: 'source', image_tag_ids: []},
+                    {id: 'b', name: 'Sketch', role: 'source', image_tag_ids: ['tag']},
                   ],
                 }
-              : url === '/api/presets'
-                ? {}
-                : [];
+              : url === '/api/image-tags'
+                ? [{id: 'tag', name: 'portrait', count: 1}]
+                : url === '/api/presets'
+                  ? {}
+                  : [];
       return {ok: true, json: async () => data};
     }),
   );
@@ -53,7 +55,16 @@ it('filters gallery names and hides the gallery while searching all sections', a
   expect(screen.queryByRole('heading', {name: 'Sketch'})).toBeNull();
   fireEvent.change(search, {target: {value: 'missing'}});
   expect(screen.queryByRole('heading', {name: 'Portrait'})).toBeNull();
-  expect(screen.getByText('No names match your search.')).toBeTruthy();
+  expect(screen.getByText('No images match these filters.')).toBeTruthy();
+  fireEvent.change(search, {target: {value: 'portrait'}});
+  fireEvent.click(screen.getByRole('button', {name: 'Searching names only; switch to tags'}));
+  expect(await screen.findByRole('heading', {name: 'Sketch'})).toBeTruthy();
+  expect(screen.queryByRole('heading', {name: 'Portrait'})).toBeNull();
+  fireEvent.click(
+    screen.getByRole('button', {name: 'Searching tags only; switch to names and tags'}),
+  );
+  expect(screen.getByRole('heading', {name: 'Portrait'})).toBeTruthy();
+  expect(screen.getByRole('heading', {name: 'Sketch'})).toBeTruthy();
   fireEvent.click(screen.getByRole('button', {name: 'Search all sections'}));
   expect(screen.queryByRole('heading', {name: 'Your character, reimagined'})).toBeNull();
 });
