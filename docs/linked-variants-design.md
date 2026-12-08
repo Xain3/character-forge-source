@@ -1,7 +1,9 @@
 # Linked character variants: persistence and resolution design
 
-Status: implementation contract for the follow-up to #78. Core linked-variant
-API and workspace controls are implemented; limitations are listed below.
+Status: implementation contract for the follow-up to #78. Linked-variant
+resolution, lifecycle controls, and per-item preservation are implemented on
+PR #110. Bulk and folder reference preservation remains planned; current
+limitations are listed below.
 
 ## Identity and storage
 
@@ -138,15 +140,19 @@ overrides, local card and reference operations, visibility, detachment, and
 project-scoped generation. The workspace uses these routes for linked editing,
 generation, and inheritance controls.
 
-## Lifecycle and snapshots implemented so far
+## Lifecycle and snapshots implemented
 
 Linked project, card and reference dependency endpoints report descendants.
-Removal paths reject changes while linked descendants depend on the source,
-including masks for hidden items; detaching a child is the current preservation
-path. Item visibility operations retain overridden values while hidden and use
-the chain version to reject stale requests. Source card and reference removals
-are conservatively blocked for all linked descendants, even when an item is
-hidden in one of them.
+Trashing a source character with linked children is blocked until each child is
+detached. Item visibility operations retain overridden values while hidden and
+use the chain version to reject stale requests. Source-card removal and active
+reference removal have reviewed preserve-or-remove choices per direct child
+branch; preserved content is materialized locally and descendants remain linked.
+Reference replacement uses the same branch review, with role-limit blockers and
+atomic replacement. Source-card removal blocks a branch when local edits, frozen
+fields, or active or archived card connections would be lost. Bulk gallery and
+folder deletion that affects linked source references remains blocked and is not
+yet connected to the single-reference preservation review.
 
 Detachment resolves the child inside an immediate transaction, copies inherited
 reference bytes, materializes cards and rewrites descendant layer identities and
@@ -164,10 +170,11 @@ Project-level run submission now resolves linked fields, the card graph and
 active references in the same transaction, saving the resolved graph and values
 in the run snapshot. Per-character projected card IDs keep generated runs from
 being attributed to the source. Project-scoped card generation and linked card editing routes use projected IDs.
-Legacy unscoped card routes still require linked-aware integration. Existing run snapshots keep their
-reference paths, and gallery deletion checks all saved snapshots before removing
-an image file. Single-card detachment is available through the linked API. The
-remaining legacy card operations still require integration.
+Legacy unscoped card routes that cannot safely resolve linked card identities
+continue to reject linked writes; project-scoped linked routes cover the current
+workspace workflows. Existing run snapshots keep their reference paths, and
+gallery deletion checks all saved snapshots before removing an image file.
+Single-card detachment is available through the linked API.
 
 ## Source and reference safeguards
 
@@ -178,11 +185,11 @@ character-reference limits across descendants in the write transaction, and a
 failed upload removes its newly written file. Developer-sample removal checks
 linked dependencies and retains files referenced by surviving assets or run
 snapshots. Direct source card edits and saved-card draft edits are checked against
-descendant graphs. Legacy project-instruction edits on linked characters are
-rejected until linked field controls are integrated.
+descendant graphs. Linked instruction edits use versioned field controls; legacy
+unscoped mutations that bypass inheritance are rejected.
 
-Reference preservation can also copy the removed reference into each direct
-linked child, remap descendants and keep the links. A preview supplies versions
+Reference preservation copies the removed reference into selected direct linked
+children, remaps descendants and keeps the links. A preview supplies versions
 for the source and every descendant; explicit confirmation and matching versions
 are required, and file-copy failure rolls back the operation. Trashed descendants
 must be restored before this operation. The user chooses whether to preserve or
@@ -194,8 +201,10 @@ in the archive during detachment. Linked creation and core workspace controls
 are available.
 
 Replacing an active reference is a single reviewed operation, including when
-the reference is inherited. The preview captures chain versions and identifies
-each direct branch. A branch can retain its current reference or inherit the
+the reference is inherited. A concurrent replacement review is covered by a
+two-request test: only one submission may commit; the stale contender conflicts
+without leaving an extra replacement file. The preview captures chain
+versions and identifies each direct branch. A branch can retain its current reference or inherit the
 replacement; retaining it copies visible bytes locally and masks the new item,
 while a branch that already hides the reference stays hidden. A branch cannot
 inherit the replacement if doing so would exceed its effective reference limits;
@@ -280,3 +289,14 @@ conditions and all reviewed chain versions before changing any branch. A removed
 branch has its inherited card and obsolete hidden masks removed, while snapshots
 and existing run history remain untouched. Preserve remains the default and
 continues to archive hidden local work.
+
+## Remaining lifecycle work
+
+The per-reference preservation and replacement flow applies to one active
+reference at a time. Gallery multi-select deletion and gallery-folder deletion
+that include linked source references are still rejected by dependency guards.
+A planned follow-up should provide one preview for all selected references,
+collect independent per-reference/per-branch choices, and apply preservation,
+reference removal, and folder membership changes in one transaction. See
+`linked-bulk-preservation-plan.md` on the stacked planning PR. Trashing multiple
+characters with linked descendants remains a separate lifecycle operation.
