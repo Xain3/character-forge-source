@@ -727,13 +727,15 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     setModal('settings');
   }
   async function characterAction(
-    action: 'rename' | 'duplicate' | 'createFrom' | 'delete',
+    action: 'rename' | 'duplicate' | 'createFrom' | 'delete' | 'variant',
     character: ProjectSummary,
     newName: string,
+    variant?: {copy_generated: boolean; copy_finished: boolean},
   ) {
     const leaves =
       action === 'duplicate' ||
       action === 'createFrom' ||
+      action === 'variant' ||
       (action === 'delete' && getActiveProject() === character.id);
     if (leaves && !leaveLayout()) return;
     await saveBeforeNavigation();
@@ -764,6 +766,17 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       clearRemembered(character.id);
       if (getActiveProject() === character.id) goHome(true);
       await refresh(getActiveProject() || undefined);
+    } else if (action === 'variant') {
+      const copy: ProjectSummary = await api(
+        '/projects/' + character.id + '/independent-variants',
+        'POST',
+        {
+          name: newName,
+          copy_generated: variant?.copy_generated ?? false,
+          copy_finished: variant?.copy_finished ?? false,
+        },
+      );
+      await openProject(copy.id, true);
     } else {
       const copy: ProjectSummary = await api('/projects/' + character.id + '/duplicate', 'POST', {
         name: newName,

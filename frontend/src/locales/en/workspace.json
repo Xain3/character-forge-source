@@ -120,7 +120,20 @@
       "rename": "Rename {{name}} without changing its instructions or cards.",
       "duplicate": "Copy {{name}} with its instructions, card settings, connections, active reference images, and frames. Archived references, generated images, previews, and run history are not copied.",
       "createFrom": "Start from {{name}} with its instructions, card settings, and connections. No images, frames, previews, or run history are copied.",
-      "delete": "Move {{name}} to trash? You can restore it later. Stop any active or queued work first."
+      "delete": "Move {{name}} to trash? You can restore it later. Stop any active or queued work first.",
+      "variant": "Create a variant of {{name}}, copying its instructions, cards, and active references."
+    },
+    "variant": {
+      "copyOptions": "Images to copy",
+      "independentOnly": "The new variant is independent. Linked inheritance is not yet available.",
+      "copyGenerated": "Copy generated images",
+      "copyFinished": "Copy finished images",
+      "families": "Character families",
+      "connectionsHelp": "Independent branches do not inherit later changes.",
+      "independent": "— independent branch",
+      "linked": "— linked variant",
+      "overridden": "(has overrides)",
+      "sourceUnavailable": "Source unavailable in this view"
     },
     "trash": "Trash",
     "trashHelp": "Characters in trash can be restored to your library.",

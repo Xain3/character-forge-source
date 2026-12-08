@@ -37,6 +37,7 @@ from .domain import (
     ClearPreviewIn,
     DeveloperSamplesToggleIn,
     DuplicateProjectIn,
+    IndependentVariantIn,
     FinishIn,
     FolderDeleteIn,
     FolderMembershipIn,
@@ -73,7 +74,7 @@ from .domain import (
     validate_graph,
 )
 from .service import ACTIVE, get, settings, submit, mark_project_edited, managed_models, effective_openai_default, is_hidden_model, model_preferences
-from . import providers, saved_cards as library, preset_updates, builtin_presets
+from . import providers, saved_cards as library, preset_updates, builtin_presets, character_variants
 from .model_catalog import get_catalog, parameter_definitions
 from .config import developer_mode_enabled, load_config
 
@@ -708,6 +709,7 @@ def duplicate_project(id: str, body: DuplicateProjectIn):
             project_body.pop('last_edited_at', None)
             project_body.pop('last_opened_at', None)
             project_body.pop('cover_asset_id', None)
+            project_body.pop('variant', None)
             project_body['name'] = body.name
             project = Record(id=uuid4().hex, kind='project', body=project_body)
             s.add(project)
@@ -740,6 +742,11 @@ def duplicate_project(id: str, body: DuplicateProjectIn):
     except Exception:
         for path in copied: path.unlink(missing_ok=True)
         raise
+
+@app.post('/api/projects/{id}/independent-variants', status_code=201)
+def create_independent_variant(id: str, body: IndependentVariantIn):
+    return character_variants.create_independent_variant(id, body, session_factory=Session, data_dir=DATA)
+
 @app.delete('/api/projects/{id}')
 def trash_project(id: str):
     with Session.begin() as s:
