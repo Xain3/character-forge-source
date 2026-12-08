@@ -3,7 +3,11 @@ import {Folder as FolderIcon} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
 import {InterfaceError, interfaceError} from '../../i18n/i18n';
 import '../../styles/folder-browser.css';
-import {BulkReferencePreservationDialog, type BulkReferenceReview, type ReferenceChoices} from '../cards/BulkReferencePreservationDialog';
+import {
+  BulkReferencePreservationDialog,
+  type BulkReferenceReview,
+  type ReferenceChoices,
+} from '../cards/BulkReferencePreservationDialog';
 
 export type Folder = {id: string; name: string; item_ids: string[]};
 type Item = {id: string; name: string};
@@ -315,9 +319,17 @@ export function FolderBrowser<T extends Item>({
               folder_review: folderReview,
             });
             const references = (preview.references || []) as BulkReferenceReview;
-            const reviewedFolder = {...folderReview, expected_version: preview.folder_version as string};
+            const reviewedFolder = {
+              ...folderReview,
+              expected_version: preview.folder_version as string,
+            };
             if (references.some((reference) => reference.branches.length > 0)) {
-              setBulkReview({assetIds: deletions, references, versions: preview.versions, folderReview: reviewedFolder});
+              setBulkReview({
+                assetIds: deletions,
+                references,
+                versions: preview.versions,
+                folderReview: reviewedFolder,
+              });
               return;
             }
             await request(batch + '/apply', 'POST', {

@@ -34,7 +34,9 @@ export function BulkReferencePreservationDialog({
   const dialog = useRef<HTMLElement>(null);
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    dialog.current?.querySelector<HTMLElement>('input:not(:disabled),button:not(:disabled)')?.focus();
+    dialog.current
+      ?.querySelector<HTMLElement>('input:not(:disabled),button:not(:disabled)')
+      ?.focus();
     return () => previous?.focus();
   }, []);
   return createPortal(
@@ -132,7 +134,9 @@ export function BulkReferencePreservationDialog({
             onClick={() => {
               setPending(true);
               setError(null);
-              void onConfirm(choices).catch(setError).finally(() => setPending(false));
+              void onConfirm(choices)
+                .catch(setError)
+                .finally(() => setPending(false));
             }}
           >
             {t('workspace.variant.bulkReferenceConfirm')}

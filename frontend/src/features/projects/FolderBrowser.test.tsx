@@ -153,7 +153,7 @@ describe('folder browser', () => {
     fireEvent.click(within(folderDialog).getByRole('button', {name: 'Delete folder'}));
 
     const heading = await screen.findByRole('heading', {name: 'Review linked references'});
-    const bulkDialog = heading.closest('[role="dialog"]')!;
+    const bulkDialog = heading.closest<HTMLElement>('[role="dialog"]')!;
     const radios = within(bulkDialog).getAllByRole('radio');
     const confirm = within(bulkDialog).getByRole('button', {
       name: 'Apply choices and delete selected images',
@@ -164,7 +164,9 @@ describe('folder browser', () => {
 
     fireEvent.keyDown(radios[0], {key: 'Escape'});
     await waitFor(() =>
-      expect(screen.queryByRole('heading', {name: 'Review linked references'})).not.toBeInTheDocument(),
+      expect(
+        screen.queryByRole('heading', {name: 'Review linked references'}),
+      ).not.toBeInTheDocument(),
     );
     expect(screen.getByRole('dialog', {name: 'Delete folder: Gallery folder'})).toBeInTheDocument();
     expect(within(folderDialog).getByLabelText('Delete selected contents as well')).toBeChecked();

@@ -6,7 +6,11 @@ import {ChevronDown, Download, Layers, Tag as TagIcon, Trash2, X} from '../../sh
 import {BatchImageExportDialog} from './ImageExport';
 import {downloadGalleryExport} from './imageExport';
 import {Editor, TagDialog} from './TagControls';
-import {BulkReferencePreservationDialog, type BulkReferenceReview, type ReferenceChoices} from '../cards/BulkReferencePreservationDialog';
+import {
+  BulkReferencePreservationDialog,
+  type BulkReferenceReview,
+  type ReferenceChoices,
+} from '../cards/BulkReferencePreservationDialog';
 export {Editor, TagDialog} from './TagControls';
 import {matchesSearch, type WorkspaceSearchFields} from '../../workspace/WorkspaceSearch';
 import '../../styles/selected-card-actions.css';
@@ -209,12 +213,16 @@ function GalleryBulkActions({
     setPending(true);
     setError(null);
     try {
-      await request('/projects/' + encodeURIComponent(projectId) + '/assets/batch-delete/apply', 'POST', {
-        asset_ids: bulkReview.ids,
-        expected_versions: bulkReview.versions,
-        choices,
-        confirmed: true,
-      });
+      await request(
+        '/projects/' + encodeURIComponent(projectId) + '/assets/batch-delete/apply',
+        'POST',
+        {
+          asset_ids: bulkReview.ids,
+          expected_versions: bulkReview.versions,
+          choices,
+          confirmed: true,
+        },
+      );
       const ids = bulkReview.ids;
       setBulkReview(null);
       clearSelection();

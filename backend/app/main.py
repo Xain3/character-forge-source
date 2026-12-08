@@ -533,11 +533,14 @@ def set_folder_memberships(scope: str, item_id: str, body: FolderMembershipIn):
         kind, project_id = folder_scope(s, scope)
         item = get(s, item_id, 'project' if kind == 'character_folder' else 'asset')
         if kind == 'gallery_folder':
-            local_gallery_item = item.project_id == project_id and item.body.get('role') in ('output', 'finished')
-            try:
-                linked_reference = item_id in linked_persistence.read(s, project_id).resolved.references
-            except linked_persistence.LinkedConflict as exc:
-                raise HTTPException(409, str(exc)) from exc
+            local_gallery_item = item.project_id == project_id and item.body.get('role') in ('source', 'output', 'finished')
+            linked_reference = False
+            project = get(s, project_id, 'project')
+            if item.project_id != project_id and linked_persistence._state(project) is not None:
+                try:
+                    linked_reference = item_id in linked_persistence.read(s, project_id).resolved.references
+                except linked_persistence.LinkedConflict as exc:
+                    raise HTTPException(409, str(exc)) from exc
             if not local_gallery_item and not linked_reference:
                 raise ValueError('Choose an image from this character’s gallery.')
         folders = scoped_folders(s, kind, project_id)
