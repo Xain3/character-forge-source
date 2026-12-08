@@ -1,0 +1,207 @@
+from copy import deepcopy
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.db import Base, Record
+from app.linked_persistence import LinkedConflict, create, descendants, read, replace_state
+
+
+@pytest.fixture
+def database(tmp_path):
+    engine = create_engine(f'sqlite:///{tmp_path}/studio.db')
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(engine, expire_on_commit=False)
+    with factory.begin() as s:
+        s.add_all([
+            Record(id='root', kind='project', body={'name': 'Root', 'instructions': 'Root text'}),
+            Record(id='card', kind='card', project_id='root', body={'title': 'Portrait', 'prompt': 'Red'}),
+            Record(id='ref', kind='asset', project_id='root', body={'role': 'character', 'path': 'ref.png'}),
+        ])
+    yield factory
+    engine.dispose()
+
+
+def linked(factory, parent, name):
+    with factory.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        return create(s, parent, name).id
+
+
+def test_reload_multilevel_overrides_and_live_source_changes(database):
+    child = linked(database, 'root', 'Child')
+    grandchild = linked(database, child, 'Grandchild')
+    with database.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        state = deepcopy(s.get(Record, child).body['variant'])
+        state['fields']['instructions'] = {'mode': 'override', 'value': ''}
+        state['cards']['overrides']['card'] = {'prompt': {'mode': 'frozen', 'value': 'Red'}}
+        replace_state(s, child, read(s, child).version, state)
+    with database.begin() as s:
+        card = s.get(Record, 'card')
+        card.body = {**card.body, 'prompt': 'Blue', 'title': 'Changed'}
+    with database() as s:
+        view = read(s, grandchild)
+        assert view.resolved.fields['instructions'] == ''
+        assert view.resolved.cards['card']['prompt'] == 'Red'
+        assert view.resolved.cards['card']['title'] == 'Changed'
+        assert view.resolved.references['ref']['path'] == 'ref.png'
+        assert set(descendants(s, 'root')) == {child, grandchild}
+
+
+def test_stale_source_update_rejected_without_changing_saved_intent(database):
+    child = linked(database, 'root', 'Child')
+    with database() as s:
+        version = read(s, child).version
+        state = deepcopy(s.get(Record, child).body['variant'])
+    with database.begin() as s:
+        root = s.get(Record, 'root')
+        root.body = {**root.body, 'instructions': 'Updated'}
+    state['fields']['instructions'] = {'mode': 'override', 'value': 'Draft'}
+    with database.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        with pytest.raises(LinkedConflict, match='changed'):
+            replace_state(s, child, version, state)
+    with database() as s:
+        assert read(s, child).resolved.fields['instructions'] == 'Updated'
+        assert s.get(Record, child).body['variant']['fields'] == {}
+
+
+def test_failed_descendant_validation_rolls_back_even_when_caught(database):
+    child = linked(database, 'root', 'Child')
+    grandchild = linked(database, child, 'Grandchild')
+    with database.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        state = deepcopy(s.get(Record, grandchild).body['variant'])
+        state['cards']['overrides']['card'] = {'prompt': {'mode': 'override', 'value': 'Mine'}}
+        replace_state(s, grandchild, read(s, grandchild).version, state)
+    with database.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        state = deepcopy(s.get(Record, child).body['variant'])
+        state['cards']['hidden'] = ['card']
+        with pytest.raises(LinkedConflict, match='missing item'):
+            replace_state(s, child, read(s, child).version, state)
+    with database() as s:
+        assert s.get(Record, child).body['variant']['cards']['hidden'] == []
+        assert read(s, grandchild).resolved.cards['card']['prompt'] == 'Mine'
+
+
+def test_independent_family_is_a_root_and_unavailable_sources_fail(database):
+    with database.begin() as s:
+        s.add(Record(id='independent', kind='project', body={'name': 'Copy', 'instructions': 'Mine',
+              'variant': {'mode': 'independent', 'parent_id': 'missing'}}))
+    child = linked(database, 'independent', 'Child')
+    with database() as s:
+        assert read(s, child).resolved.fields['instructions'] == 'Mine'
+    with database.begin() as s:
+        source = s.get(Record, 'independent')
+        source.body = {**source.body, 'trashed_at': 'now'}
+    with database() as s, pytest.raises(LinkedConflict, match='unavailable'):
+        read(s, child)
+
+
+def test_reparent_and_cycle_fail(database):
+    child = linked(database, 'root', 'Child')
+    with database.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        state = deepcopy(s.get(Record, child).body['variant'])
+        state['parent_id'] = child
+        with pytest.raises(LinkedConflict, match='source'):
+            replace_state(s, child, read(s, child).version, state)
+    with database.begin() as s:
+        row = s.get(Record, child)
+        state = deepcopy(row.body['variant'])
+        state['parent_id'] = child
+        row.body = {**row.body, 'variant': state}
+    with database() as s, pytest.raises(LinkedConflict, match='cycle'):
+        read(s, child)
+
+
+def test_field_freeze_reset_and_confirmed_clear_survive_reload(database):
+    from app.linked_persistence import clear_overrides, update_field
+
+    child = linked(database, 'root', 'Child')
+    with database.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        version = read(s, child).version
+        version = update_field(s, child, version, 'instructions', 'override', '').version
+        assert read(s, child).resolved.fields['instructions'] == ''
+        version = update_field(s, child, version, 'instructions', 'freeze').version
+        with pytest.raises(LinkedConflict, match='Confirm'):
+            clear_overrides(s, child, version, confirmed=False)
+    with database.begin() as s:
+        root = s.get(Record, 'root')
+        root.body = {**root.body, 'instructions': 'Changed'}
+    with database.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        assert read(s, child).resolved.fields['instructions'] == ''
+        version = read(s, child).version
+        version = update_field(s, child, version, 'instructions', 'reset').version
+        assert read(s, child).resolved.fields['instructions'] == 'Changed'
+        version = update_field(s, child, version, 'instructions', 'override', '').version
+        clear_overrides(s, child, version, confirmed=True)
+    with database() as s:
+        assert read(s, child).resolved.fields['instructions'] == 'Changed'
+        assert s.get(Record, child).body['variant']['fields'] == {}
+
+
+def test_invalid_card_override_and_wrong_field_type_leave_state_unchanged(database):
+    child = linked(database, 'root', 'Child')
+    with database.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        state = deepcopy(s.get(Record, child).body['variant'])
+        state['cards']['overrides']['card'] = {'provider': {'mode': 'override', 'value': 'invalid'}}
+        with pytest.raises(LinkedConflict):
+            replace_state(s, child, read(s, child).version, state)
+        state['cards']['overrides'] = {}
+        state['fields']['instructions'] = {'mode': 'override', 'value': None}
+        with pytest.raises(LinkedConflict):
+            replace_state(s, child, read(s, child).version, state)
+    with database() as s:
+        assert s.get(Record, child).body['variant']['fields'] == {}
+        assert read(s, child).resolved.cards['card']['prompt'] == 'Red'
+
+
+def test_two_concurrent_edits_with_same_version_do_not_overwrite(database):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from app.linked_persistence import update_field
+
+    child = linked(database, 'root', 'Child')
+    with database() as s:
+        version = read(s, child).version
+    barrier = Barrier(2)
+
+    def edit(value):
+        barrier.wait()
+        try:
+            with database.begin() as s:
+                s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+                update_field(s, child, version, 'instructions', 'override', value)
+            return 'saved'
+        except LinkedConflict:
+            return 'conflict'
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(edit, ['first', 'second']))
+    assert sorted(results) == ['conflict', 'saved']
+    with database() as s:
+        assert read(s, child).resolved.fields['instructions'] in ('first', 'second')
+
+
+def test_local_cards_and_reference_masks_are_persisted(database):
+    child = linked(database, 'root', 'Child')
+    with database.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        s.add(Record(id='local', kind='card', project_id=child,
+                     body={'title': 'Pose', 'parent_id': 'card'}))
+        s.flush()
+        state = deepcopy(s.get(Record, child).body['variant'])
+        state['references']['hidden'] = ['ref']
+        replace_state(s, child, read(s, child).version, state)
+    with database() as s:
+        result = read(s, child).resolved
+        assert result.cards['local']['parent_id'] == 'card'
+        assert result.references == {}

@@ -118,3 +118,23 @@ and immutable submitted snapshots. Test API transactions and failure rollback,
 frontend accessible controls and errors, and desktop/mobile flows. Run the
 backend and frontend suites, build, lint and formatting checks, and capture the
 repository-required PR screenshots.
+
+## Persistence adapter implemented so far
+
+The internal `linked_persistence` adapter stores schema version 1 inside the
+project's `variant` JSON object. Its sparse `fields`, `cards` and `references`
+entries hold local field intent and item masks; locally owned cards and active
+reference assets remain ordinary project records. Origin keys currently use the
+owning record IDs. The adapter loads the chain from SQLite and hashes its
+relevant records for optimistic concurrency. Mutation callers must hold a
+`BEGIN IMMEDIATE` transaction. Replacement validates the effective card graph
+and all linked descendants in a savepoint, so an invalid edit rolls back even if
+the caller catches the error. The dedicated clear operation requires explicit
+confirmation and clears field entries while retaining item masks and local
+items. Existing databases need no migration for this additive JSON document.
+
+This adapter is internal and is **not yet integrated with the HTTP routes**.
+In particular, distinct character-local IDs for inherited cards, asset file
+ownership and preservation, reference limits, source lifecycle enforcement,
+generation snapshots and UI operations remain to be implemented. Existing
+routes must not expose linked creation until they enforce those invariants.
