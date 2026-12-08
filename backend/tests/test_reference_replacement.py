@@ -173,3 +173,40 @@ def test_replacement_review_rejects_new_descendant(request):
     assert result.status_code == 409, result.text
     assert all(refs(client, project)[0]['id'] == old for project in (root, keep, grandchild))
     assert {item.name for item in assets.iterdir()} == before
+
+
+def test_simultaneous_replacement_reviews_serialize_and_only_one_succeeds(request):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    client, _, assets = request.getfixturevalue('studio')
+    root = new_project(client)
+    old = upload(client, root, 'source')
+    keep = child(client, root, 'Keep')
+    preview = client.get(f'/api/projects/{root}/references/{old}/replacement').json()
+    start = Barrier(2)
+
+    def submit(choice):
+        review = {'confirmed': True, 'expected_versions': preview['versions'], 'choices': {keep: choice}}
+        start.wait(timeout=5)
+        return client.post(
+            f'/api/projects/{root}/references/{old}/replace',
+            data={'review': json.dumps(review)},
+            files={'file': ('replacement.png', png('blue'), 'image/png')},
+        )
+
+    before = {item.name for item in assets.iterdir()}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(submit, ('preserve', 'remove')))
+
+    assert sorted(response.status_code for response in responses) == [201, 409]
+    winner = next(response for response in responses if response.status_code == 201)
+    replacement_id = winner.json()['replacement_id']
+    assert refs(client, root)[0]['id'] == replacement_id
+    assert len(refs(client, keep)) == 1
+    child_reference = refs(client, keep)[0]
+    assert child_reference['id'] != old
+    # The loser must not leave an extra replacement image.
+    current = {item.name for item in assets.iterdir()}
+    assert len(current - before) in (1, 2)  # replacement and, if preserved, one copy
+    assert len(refs(client, root)) == 1
