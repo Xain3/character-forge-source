@@ -14,6 +14,7 @@ from fastapi import HTTPException
 from .db import Record, records, serialize
 from .domain import IndependentVariantIn, validate_graph
 from .service import get, mark_project_edited
+from . import linked_persistence
 
 
 def create_independent_variant(id: str, body: IndependentVariantIn, *, session_factory, data_dir: Path):
@@ -22,15 +23,26 @@ def create_independent_variant(id: str, body: IndependentVariantIn, *, session_f
         with session_factory.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
             source = get(s, id, 'project')
+            resolved = None
             if source.body.get('variant', {}).get('mode') == 'linked':
-                raise HTTPException(409, 'Detach this linked character before making an independent variant.')
+                try:
+                    resolved = linked_persistence.read(s, id).resolved
+                except linked_persistence.LinkedConflict as exc:
+                    raise HTTPException(409, str(exc)) from exc
             data = deepcopy(source.body)
+            if resolved is not None:
+                data['instructions'] = resolved.fields['instructions']
             for key in ('trashed_at', 'last_edited_at', 'last_opened_at', 'cover_asset_id'):
                 data.pop(key, None)
             data.update(name=body.name, variant={'parent_id': id, 'mode': 'independent'})
             child = Record(id=uuid4().hex, kind='project', body=data)
             s.add(child)
-            cards = records(s, 'card', id)
+            if resolved is None:
+                cards = records(s, 'card', id)
+            else:
+                from types import SimpleNamespace
+                cards = [SimpleNamespace(id=key, body=value, created=s.get(Record, key).created)
+                         for key, value in resolved.cards.items()]
             validate_graph([serialize(card) for card in cards])
             card_ids = {card.id: uuid4().hex for card in cards}
             for card in cards:
@@ -41,7 +53,12 @@ def create_independent_variant(id: str, body: IndependentVariantIn, *, session_f
             roles = {'source', 'character', 'style', 'frame'}
             if body.copy_generated: roles.add('output')
             if body.copy_finished: roles.add('finished')
-            assets = [asset for asset in records(s, 'asset', id) if asset.body.get('role') in roles]
+            if resolved is None:
+                assets = [asset for asset in records(s, 'asset', id) if asset.body.get('role') in roles]
+            else:
+                assets = [s.get(Record, key) for key in resolved.references]
+                assets += [asset for asset in records(s, 'asset', id)
+                           if asset.body.get('role') in roles - linked_persistence.REFERENCE_ROLES]
             asset_ids = {asset.id: uuid4().hex for asset in assets}
             for asset in assets:
                 new_id = asset_ids[asset.id]

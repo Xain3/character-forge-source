@@ -33,6 +33,7 @@ from .domain import (
     CardEditIn,
     CardExportOptionsIn,
     CardIn,
+    LinkedCardCreateIn,
     CharacterCoverIn,
     ClearPreviewIn,
     DeveloperSamplesToggleIn,
@@ -40,6 +41,8 @@ from .domain import (
     IndependentVariantIn,
     LinkedDetachIn,
     LinkedItemVisibilityIn,
+    LinkedFieldOperationIn,
+    LinkedClearIn,
     FinishIn,
     FolderDeleteIn,
     FolderMembershipIn,
@@ -571,6 +574,11 @@ def require_no_linked_dependents(s, project_id, item_id=None, kind=None):
         names = ', '.join(item['name'] for item in affected)
         raise HTTPException(409, f'Linked characters depend on this item: {names}. Detach them first.')
 
+def require_unlinked_card_operation(s, project_id):
+    project = get(s, project_id, 'project')
+    if linked_persistence._state(project) is not None:
+        raise HTTPException(409, 'Use the linked card endpoints for this character.')
+
 def validate_linked_descendants(s, project_id):
     try:
         s.flush()
@@ -591,6 +599,8 @@ def delete_gallery_assets(s, project_id, items):
         if item.project_id != project_id or item.body.get('role') not in ('source', 'output', 'finished'):
             raise HTTPException(409, 'An image is no longer available in this gallery. Review your choices again.')
         if item.body.get('role') == 'source':
+            if linked_persistence._state(get(s, project_id, 'project')) is not None:
+                raise HTTPException(409, 'Use the linked reference endpoint for this character.')
             require_no_linked_dependents(s, project_id, item.id, 'reference')
         path = item.body['path']
         if any(any(ref.get('id') == item.id or ref.get('path') == path for ref in run.body.get('snapshot', {}).get('references', [])) for run in all_runs):
@@ -679,8 +689,19 @@ def projects():
         sources = {row.id: row for row in records(s, 'saved_card')}
         cards = records(s, 'card')
         assets = records(s, 'asset')
-        return [{**serialize(p), 'cover_asset_id': character_cover(p, [a for a in assets if a.project_id == p.id]), 'saved_card_changes': library.changed_count([c.body for c in cards if c.project_id == p.id], sources)}
-                for p in records(s, 'project') if not p.body.get('trashed_at')]
+        result = []
+        for p in records(s, 'project'):
+            if p.body.get('trashed_at'): continue
+            data = {**serialize(p), 'cover_asset_id': character_cover(p, [a for a in assets if a.project_id == p.id]),
+                    'saved_card_changes': library.changed_count([c.body for c in cards if c.project_id == p.id], sources)}
+            variant = p.body.get('variant')
+            if isinstance(variant, dict) and variant.get('mode') == 'linked':
+                has_overrides = bool(variant.get('fields') or variant.get('cards', {}).get('overrides') or
+                                     variant.get('references', {}).get('overrides') or
+                                     variant.get('cards', {}).get('hidden') or variant.get('references', {}).get('hidden'))
+                data['variant'] = {**variant, 'has_overrides': has_overrides}
+            result.append(data)
+        return result
 
 COVER_ASSET_ROLES = ('source', 'character', 'style', 'frame', 'output', 'finished')
 
@@ -803,6 +824,69 @@ def duplicate_project(id: str, body: DuplicateProjectIn):
 def create_independent_variant(id: str, body: IndependentVariantIn):
     return character_variants.create_independent_variant(id, body, session_factory=Session, data_dir=DATA)
 
+@app.post('/api/projects/{id}/linked-variants', status_code=201)
+def create_linked_variant(id: str, body: ProjectNameIn):
+    try:
+        with Session.begin() as s:
+            s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+            get(s, id, 'project')
+            child = linked_persistence.create(s, id, body.name)
+            mark_project_edited(s, child.id)
+            return serialize(child)
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+@app.post('/api/projects/{id}/linked-fields/{field}')
+def edit_linked_field(id: str, field: Literal['instructions'], body: LinkedFieldOperationIn):
+    try:
+        with Session.begin() as s:
+            s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+            get(s, id, 'project')
+            view = linked_persistence.update_field(s, id, body.expected_version, field, body.action, body.value)
+            mark_project_edited(s, id)
+            return {'version': view.version, 'value': view.resolved.fields[field],
+                    'provenance': view.resolved.provenance['fields'][field]}
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+@app.post('/api/projects/{id}/linked-overrides/clear')
+def clear_linked_overrides(id: str, body: LinkedClearIn):
+    if not body.confirmed:
+        raise HTTPException(400, 'Confirm clearing overrides first.')
+    try:
+        with Session.begin() as s:
+            s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+            get(s, id, 'project')
+            view = linked_persistence.clear_overrides(s, id, body.expected_version, confirmed=True)
+            mark_project_edited(s, id)
+            return {'version': view.version}
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+@app.post('/api/projects/{id}/linked-cards/{card_id}/fields/{field}')
+def edit_linked_card_field(id: str, card_id: str, field: str, body: LinkedFieldOperationIn):
+    try:
+        with Session.begin() as s:
+            s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+            get(s, id, 'project')
+            view = linked_persistence.update_card_field(s, id, body.expected_version, card_id,
+                                                        field, body.action, body.value)
+            mark_project_edited(s, id)
+            return {'version': view.version}
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+@app.post('/api/projects/{id}/linked-cards/{card_id}/detach')
+def detach_linked_card(id: str, card_id: str, body: LinkedDetachIn):
+    try:
+        with Session.begin() as s:
+            s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+            get(s, id, 'project')
+            view = linked_lifecycle.detach_card(s, id, card_id, body.expected_version)
+            return {'version': view.version, 'card_id': card_id}
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+
 @app.get('/api/projects/{id}/linked-dependents')
 def project_linked_dependents(id: str):
     with Session() as s:
@@ -822,7 +906,11 @@ def project_linked_state(id: str):
             projected, card_ids = linked_persistence.project_cards(s, id, view)
             return {'version': view.version, 'dependents': linked_dependents(s, id),
                     'cards': [{'id': key, **body} for key, body in projected.resolved.cards.items()],
-                    'card_ids': card_ids}
+                    'card_ids': card_ids, 'fields': view.resolved.fields,
+                    'references': [{'id': key, **body} for key, body in view.resolved.references.items()],
+                    'provenance': view.resolved.provenance,
+                    'hidden': {'cards': project.body['variant']['cards']['hidden'],
+                               'references': project.body['variant']['references']['hidden']}}
         except linked_persistence.LinkedConflict as exc:
             raise HTTPException(409, str(exc)) from exc
 
@@ -940,6 +1028,7 @@ def character_cover_options(id: str):
 @app.get('/api/projects/{id}')
 def project(id: str):
     with Session() as s:
+        s.connection().exec_driver_sql('BEGIN')
         p = get(s,id,'project')
         data = {kind+'s': [serialize(r) for r in records(s, kind, id)] for kind in ['card','asset','run']}
         archived_cards = records(s, 'archived_card', id)
@@ -960,21 +1049,82 @@ def project(id: str):
         main_images = {r.body['card_id']: r.body['asset_id'] for r in records(s, 'card_preview', id)}
         for card in data['cards']:
             if card['id'] in main_images: card['main_image_id'] = main_images[card['id']]
-        return {**serialize(p), **data}
+        result = {**serialize(p), **data}
+        if isinstance(p.body.get('variant'), dict) and p.body['variant'].get('mode') == 'linked':
+            try:
+                view = linked_persistence.read(s, id)
+                projected, card_ids = linked_persistence.project_cards(s, id, view)
+            except linked_persistence.LinkedConflict as exc:
+                raise HTTPException(409, str(exc)) from exc
+            local_ids = {row.id for row in records(s, 'card', id)}
+            result['instructions'] = view.resolved.fields['instructions']
+            result['linked_version'] = view.version
+            result['linked_fields'] = view.resolved.provenance['fields']
+            result['cards'] = []
+            for origin, projected_id in card_ids.items():
+                row = s.get(Record, origin)
+                content = projected.resolved.cards[projected_id]
+                card = {'id': projected_id, 'created': row.created.isoformat(), **content,
+                        'edit_version': library.version(content), 'saved_status': library.status(content, sources),
+                        'linked': {'origin_id': origin, 'inherited': origin not in local_ids,
+                                   'provenance': view.resolved.provenance['cards'][origin]}}
+                if projected_id in cleared: card['cleared_output_ids'] = cleared[projected_id]
+                if projected_id in main_images: card['main_image_id'] = main_images[projected_id]
+                result['cards'].append(card)
+            local_assets = [asset for asset in data['assets'] if asset.get('role') not in linked_persistence.REFERENCE_ROLES]
+            for origin, content in view.resolved.references.items():
+                row = s.get(Record, origin)
+                local_assets.append({'id': origin, 'created': row.created.isoformat(), **content,
+                                     'linked': {'inherited': row.project_id != id, 'origin_id': origin}})
+            result['assets'] = local_assets
+        return result
 @app.post('/api/projects/{id}/cards', status_code=201)
 def create_card(id: str, body: CardIn):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        get(s,id,'project'); data = body.model_dump(); validate_preset_source(s, data.get('preset_source'))
+        project = get(s,id,'project')
+        if linked_persistence._state(project) is not None:
+            raise HTTPException(409, 'Use the linked card endpoint for this character.')
+        data = body.model_dump(); validate_preset_source(s, data.get('preset_source'))
         r = Record(id=uuid4().hex,kind='card',project_id=id,body=data)
         validate_graph([serialize(c) for c in records(s,'card',id)] + [{'id': r.id, **r.body}]); mark_project_edited(s, id); s.add(r); s.flush()
         validate_linked_descendants(s, id)
         return serialize(r)
+
+@app.post('/api/projects/{id}/linked-cards', status_code=201)
+def create_linked_card(id: str, body: LinkedCardCreateIn):
+    try:
+        with Session.begin() as s:
+            s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+            project = get(s, id, 'project')
+            if linked_persistence._state(project) is None:
+                raise linked_persistence.LinkedConflict('Character is not linked.')
+            view = linked_persistence.read(s, id)
+            if view.version != body.expected_version:
+                raise linked_persistence.LinkedConflict('Linked character changed. Reload and try again.')
+            _, mapping = linked_persistence.project_cards(s, id, view)
+            origins = {projected: origin for origin, projected in mapping.items()}
+            data = body.model_dump(exclude={'expected_version'})
+            validate_preset_source(s, data.get('preset_source'))
+            parent = data.get('parent_id')
+            if parent is not None:
+                if parent not in origins:
+                    raise linked_persistence.LinkedConflict('Choose a card in this character as the parent.')
+                data['parent_id'] = origins[parent]
+            card = Record(id=uuid4().hex, kind='card', project_id=id, body=data)
+            s.add(card); s.flush()
+            validate_linked_descendants(s, id)
+            mark_project_edited(s, id)
+            return {**serialize(card), 'parent_id': parent}
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
 @app.put('/api/cards/{id}')
 def edit_card(id: str, body: CardEditIn):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         r = get(s,id,'card')
+        if linked_persistence._state(get(s, r.project_id, 'project')) is not None:
+            raise HTTPException(409, 'Use the linked card endpoint for this character.')
         if body.base_version is not None: library.check_card(r, body.base_version)
         data = body.model_dump(exclude={'base_version', 'saved_revision'})
         trusted = None
@@ -999,11 +1149,44 @@ def edit_card(id: str, body: CardEditIn):
         r.body = data
         validate_linked_descendants(s, r.project_id)
         return serialize(r)
+
+@app.put('/api/projects/{id}/linked-cards/{card_id}')
+def edit_linked_local_card(id: str, card_id: str, body: LinkedCardCreateIn):
+    try:
+        with Session.begin() as s:
+            s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+            project = get(s, id, 'project')
+            if linked_persistence._state(project) is None:
+                raise linked_persistence.LinkedConflict('Character is not linked.')
+            view = linked_persistence.read(s, id)
+            if view.version != body.expected_version:
+                raise linked_persistence.LinkedConflict('Linked character changed. Reload and try again.')
+            _, mapping = linked_persistence.project_cards(s, id, view)
+            origins = {projected: origin for origin, projected in mapping.items()}
+            row = s.get(Record, card_id)
+            if not row or row.kind != 'card' or row.project_id != id:
+                raise linked_persistence.LinkedConflict('Use field overrides to edit an inherited card.')
+            data = body.model_dump(exclude={'expected_version'})
+            parent = data.get('parent_id')
+            if parent is not None:
+                if parent not in origins:
+                    raise linked_persistence.LinkedConflict('Choose a card in this character as the parent.')
+                data['parent_id'] = origins[parent]
+            retain_preset_source(data, row.body)
+            for key in ('saved_source', 'provenance'):
+                if key in row.body: data[key] = deepcopy(row.body[key])
+            row.body = data
+            validate_linked_descendants(s, id)
+            mark_project_edited(s, id)
+            return {**serialize(row), 'parent_id': parent, 'version': linked_persistence.read(s, id).version}
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
 @app.put('/api/cards/{id}/export-options')
 def edit_card_export_options(id: str, body: CardExportOptionsIn):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         card = get(s, id, 'card')
+        require_unlinked_card_operation(s, card.project_id)
         if body.base_version is not None: library.check_card(card, body.base_version)
         options = body.model_dump(exclude={'base_version'})
         if card.body.get('export_options') != options:
@@ -1027,6 +1210,57 @@ def clear_card_preview(id: str, body: ClearPreviewIn):
         main = s.get(Record, 'card-preview-' + id)
         if main: s.delete(main)
         mark_project_edited(s, card.project_id)
+    return {'ok': True}
+
+def require_project_card(s, project_id, card_id):
+    project = get(s, project_id, 'project')
+    if linked_persistence._state(project) is None:
+        card = get(s, card_id, 'card')
+        if card.project_id != project_id: raise HTTPException(404, 'card not found')
+        return
+    try:
+        view, _ = linked_persistence.project_cards(s, project_id, linked_persistence.read(s, project_id))
+        if card_id not in view.resolved.cards: raise HTTPException(404, 'card not found')
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+@app.post('/api/projects/{id}/cards/{card_id}/preview/clear')
+def clear_project_card_preview(id: str, card_id: str, body: ClearPreviewIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        require_project_card(s, id, card_id)
+        outputs = {output for run in records(s, 'run', id) if run.body['card_id'] == card_id
+                   for output in run.body.get('outputs', [])}
+        if not set(body.output_ids).issubset(outputs):
+            raise ValueError('The card images have changed. Reopen the image and try again.')
+        row = s.get(Record, 'cleared-preview-' + card_id)
+        hidden = set(row.body['output_ids']) if row else set()
+        data = {'card_id': card_id, 'output_ids': sorted(hidden | set(body.output_ids))}
+        if row: row.body = data
+        else: s.add(Record(id='cleared-preview-' + card_id, kind='cleared_preview', project_id=id, body=data))
+        main = s.get(Record, 'card-preview-' + card_id)
+        if main: s.delete(main)
+        mark_project_edited(s, id)
+    return {'ok': True}
+
+@app.post('/api/projects/{id}/cards/{card_id}/main-image')
+def set_project_card_main_image(id: str, card_id: str, body: MainImageIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        require_project_card(s, id, card_id)
+        asset = get(s, body.asset_id, 'asset')
+        if not asset.body.get('run_id'):
+            raise ValueError('Choose an available image from this card.')
+        run = get(s, asset.body['run_id'], 'run')
+        if asset.project_id != id or run.body['card_id'] != card_id or asset.id not in run.body['outputs']:
+            raise ValueError('Choose an available image from this card.')
+        if asset.body['role'] != 'output' or not (DATA / 'assets' / asset.body['path']).is_file():
+            raise ValueError('This image is no longer available.')
+        row = s.get(Record, 'card-preview-' + card_id)
+        data = {'card_id': card_id, 'asset_id': asset.id}
+        if row: row.body = data
+        else: s.add(Record(id='card-preview-' + card_id, kind='card_preview', project_id=id, body=data))
+        mark_project_edited(s, id)
     return {'ok': True}
 @app.post('/api/cards/{id}/main-image')
 def set_card_main_image(id: str, body: MainImageIn):
@@ -1053,15 +1287,42 @@ def generate_card_from_scratch(id: str):
     with Session() as s:
         card = get(s, id, 'card')
         return submit(s, card.project_id, [id], new_series=True)
+@app.post('/api/projects/{id}/cards/{card_id}/generate', status_code=201)
+def generate_project_card_from_scratch(id: str, card_id: str):
+    with Session() as s:
+        return submit(s, id, [card_id], new_series=True)
 @app.delete('/api/cards/{id}')
 def delete_card(id: str):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         r = get(s,id,'card')
+        if linked_persistence._state(get(s, r.project_id, 'project')) is not None:
+            raise HTTPException(409, 'Use the linked card endpoint for this character.')
         if any(c.body.get('parent_id') == id for c in records(s,'card',r.project_id)): raise ValueError('Disconnect dependent cards first.')
         mark_project_edited(s, r.project_id)
         archive_card(s, r)
     return {'ok': True}
+
+@app.post('/api/projects/{id}/linked-cards/{card_id}/remove')
+def remove_linked_local_card(id: str, card_id: str, body: LinkedDetachIn):
+    try:
+        with Session.begin() as s:
+            s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+            project = get(s, id, 'project')
+            if linked_persistence._state(project) is None:
+                raise linked_persistence.LinkedConflict('Character is not linked.')
+            if linked_persistence.read(s, id).version != body.expected_version:
+                raise linked_persistence.LinkedConflict('Linked character changed. Reload and try again.')
+            card = s.get(Record, card_id)
+            if card is None or card.kind != 'card' or card.project_id != id:
+                raise linked_persistence.LinkedConflict('Hide inherited cards instead of deleting them.')
+            archive_card(s, card)
+            s.flush()
+            validate_linked_descendants(s, id)
+            mark_project_edited(s, id)
+            return {'version': linked_persistence.read(s, id).version}
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 def archive_card(s, card):
     require_no_linked_dependents(s, card.project_id, card.id, 'card')
@@ -1087,7 +1348,7 @@ def save_archived_card(id: str, card_id: str):
 def restore_archived_card(id: str, card_id: str):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        get(s, id, 'project')
+        require_unlinked_card_operation(s, id)
         archived = next((row for row in records(s, 'archived_card', id)
                          if row.body.get('archived_card_id') == card_id), None)
         if archived is None: raise HTTPException(404, 'archived card not found')
@@ -1125,7 +1386,7 @@ def permanently_delete_archived_card(id: str, card_id: str):
     return {'ok': True}
 
 def selected_cards(s, project_id, ids):
-    get(s, project_id, 'project')
+    require_unlinked_card_operation(s, project_id)
     cards = records(s, 'card', project_id)
     selected = set(ids)
     if not selected.issubset({card.id for card in cards}):
@@ -1206,6 +1467,7 @@ def card_data(card):
     return CardIn.model_validate({k: v for k, v in card.body.items() if k in CardIn.model_fields}).model_dump()
 
 def save_card_record(s, project, card, include_connection, title=None):
+    require_unlinked_card_operation(s, project.id)
     data = card_data(card)
     if title is not None: data['title'] = title
     connection = None
@@ -1312,6 +1574,7 @@ def batch_save_template(id: str, body: BatchTemplateIn):
 def saved_draft_card(s, body):
     if not body.card_id: return None
     card = get(s, body.card_id, 'card')
+    require_unlinked_card_operation(s, card.project_id)
     library.check_card(card, body.base_card_version)
     if body.card.parent_id != card.body.get('parent_id'):
         raise ValueError('Saved-card editing must preserve the card connection.')
@@ -1414,7 +1677,7 @@ def restore_saved_card(id: str):
 def add_saved_card(id: str, saved_id: str, body: SavedAddIn = Body(default_factory=SavedAddIn)):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        get(s, id, 'project')
+        require_unlinked_card_operation(s, id)
         saved = get(s, saved_id, 'saved_card')
         if saved.body.get('archived_at'): raise HTTPException(404, 'Restore the archived saved card before adding copies.')
         number = body.revision or library.revisions(saved)[-1]['revision']
@@ -1517,6 +1780,7 @@ def apply_preset_update(kind: str, id: str, body: PresetUpdateIn, card_id: str |
         with guard:
             updated = preset_updates.apply(s, card, body.target_revision, body.selected, body.confirm_resets, body.preset_version)
             if kind == 'card':
+                require_unlinked_card_operation(s, row.project_id)
                 row.body = updated
                 mark_project_edited(s, row.project_id)
                 validate_linked_descendants(s, row.project_id)
@@ -1640,7 +1904,7 @@ def restore_card_template_revision(id: str, revision: int):
 def create_card_template(body: TemplateIn):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        get(s, body.project_id, 'project')
+        require_unlinked_card_operation(s, body.project_id)
         cards = [serialize(c) for c in records(s, 'card', body.project_id)]
         if not cards: raise ValueError('Add at least one card before saving a card set.')
         validate_graph(cards)
@@ -1656,7 +1920,7 @@ def delete_card_template(id: str):
 def apply_card_template(id: str, template_id: str, body: TemplateApplyIn | None = None):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        get(s, id, 'project')
+        require_unlinked_card_operation(s, id)
         if template_id == 'basic':
             detail = template_detail(None)
         else:
@@ -1683,7 +1947,7 @@ def apply_card_template(id: str, template_id: str, body: TemplateApplyIn | None 
         validate_linked_descendants(s, id)
         return [serialize(c) for c in new_cards]
 @app.post('/api/projects/{id}/assets', status_code=201)
-async def upload(id: str, file: UploadFile = File(...), role: str = Form(...)):
+async def upload(id: str, file: UploadFile = File(...), role: str = Form(...), expected_version: str | None = Form(None)):
     if role not in ['source','character','style','frame']: raise ValueError('Unknown image role')
     data = await file.read(20*1024*1024+1)
     if len(data)>20*1024*1024: raise ValueError('Image exceeds 20 MB')
@@ -1696,6 +1960,12 @@ async def upload(id: str, file: UploadFile = File(...), role: str = Form(...)):
         with Session.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
             project = get(s,id,'project'); existing = [a for a in records(s,'asset',id) if a.body['role']==role]
+            if linked_persistence._state(project) is not None:
+                try:
+                    if not expected_version or linked_persistence.read(s, id).version != expected_version:
+                        raise HTTPException(409, 'Linked character changed. Reload and try again.')
+                except linked_persistence.LinkedConflict as exc:
+                    raise HTTPException(409, str(exc)) from exc
             if role == 'character' and len(existing)>=3: raise ValueError('At most three character references are allowed')
             if role in ['source','style']:
                 for a in existing: require_no_linked_dependents(s, id, a.id, 'reference')
@@ -1722,11 +1992,35 @@ def detach(id: str):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         a=get(s,id,'asset')
+        if linked_persistence._state(get(s, a.project_id, 'project')) is not None:
+            raise HTTPException(409, 'Use the linked reference endpoint for this character.')
         if a.body.get('role') in linked_persistence.REFERENCE_ROLES:
             require_no_linked_dependents(s, a.project_id, a.id, 'reference')
         if a.body['role'] != 'archived': mark_project_edited(s, a.project_id)
         a.body={**a.body,'role':'archived'}
     return {'ok': True}
+
+@app.post('/api/projects/{id}/linked-references/{asset_id}/remove')
+def remove_linked_local_reference(id: str, asset_id: str, body: LinkedDetachIn):
+    try:
+        with Session.begin() as s:
+            s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+            project = get(s, id, 'project')
+            if linked_persistence._state(project) is None:
+                raise linked_persistence.LinkedConflict('Character is not linked.')
+            if linked_persistence.read(s, id).version != body.expected_version:
+                raise linked_persistence.LinkedConflict('Linked character changed. Reload and try again.')
+            asset = s.get(Record, asset_id)
+            if asset is None or asset.kind != 'asset' or asset.project_id != id or asset.body.get('role') not in linked_persistence.REFERENCE_ROLES:
+                raise linked_persistence.LinkedConflict('Hide inherited references instead of removing them.')
+            require_no_linked_dependents(s, id, asset_id, 'reference')
+            asset.body = {**asset.body, 'role': 'archived'}
+            s.flush()
+            linked_persistence.read(s, id)
+            mark_project_edited(s, id)
+            return {'version': linked_persistence.read(s, id).version}
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
 @app.get('/api/assets/{id}/file')
 def asset_file(id: str, download: bool = False):
     with Session() as s:
@@ -2025,6 +2319,16 @@ def project_export_disposition(name: str, card_count: int) -> str:
     filename = f'{character}_{timestamp}_{card_count}-{label}.zip'
     return f"attachment; filename*=UTF-8''{quote(filename, safe='')}"
 
+def project_export_cards(s, project):
+    if linked_persistence._state(project) is None:
+        return records(s, 'card', project.id)
+    from types import SimpleNamespace
+    try:
+        projected, _ = linked_persistence.project_cards(s, project.id, linked_persistence.read(s, project.id))
+        return [SimpleNamespace(id=card_id, body=body) for card_id, body in projected.resolved.cards.items()]
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+
 @app.get('/api/projects/{id}/export')
 def export(id: str):
     with Session() as s:
@@ -2033,7 +2337,7 @@ def export(id: str):
         assets_by_id = {asset.id: asset for asset in assets}
         run_records = records(s, 'run', id)
         runs = {run.id: run.body['card_id'] for run in run_records}
-        labels = export_labels_for_project(s, id, records(s, 'card', id), assets, run_records)
+        labels = export_labels_for_project(s, id, project_export_cards(s, p), assets, run_records)
         exported_cards = set()
         with zipfile.ZipFile(buf,'w',zipfile.ZIP_DEFLATED) as z:
             for a in assets:
@@ -2048,7 +2352,7 @@ def export(id: str):
 def export_with_options(id: str, body: ProjectExportIn):
     with Session() as s:
         p = get(s, id, 'project')
-        cards = records(s, 'card', id)
+        cards = project_export_cards(s, p)
         card_ids = {card.id for card in cards}
         excluded_card_ids = set(body.excluded_card_ids)
         if not excluded_card_ids <= card_ids:

@@ -168,6 +168,18 @@ class LinkedDetachIn(Strict):
 class LinkedItemVisibilityIn(LinkedDetachIn):
     origin_id: str = Field(min_length=1)
     hidden: StrictBool
+class LinkedFieldOperationIn(LinkedDetachIn):
+    action: Literal['override', 'freeze', 'reset']
+    value: Any = None
+    @model_validator(mode='after')
+    def validate_value_presence(self):
+        if self.action == 'override' and 'value' not in self.model_fields_set:
+            raise ValueError('An override requires a value.')
+        if self.action != 'override' and 'value' in self.model_fields_set:
+            raise ValueError('Freeze and reset do not take a value.')
+        return self
+class LinkedClearIn(LinkedDetachIn):
+    confirmed: StrictBool
 class PreserveReferenceIn(Strict):
     expected_versions: dict[str, str]
     confirmed: StrictBool
@@ -232,6 +244,8 @@ class SavedSource(Strict):
 class CardEditIn(CardIn):
     base_version: str | None = None
     saved_revision: int | None = Field(default=None, ge=1, strict=True)
+class LinkedCardCreateIn(CardIn):
+    expected_version: str = Field(min_length=1)
 class CardExportOptionsIn(ExportSettings):
     base_version: str | None = None
 class TemplateCardIn(CardIn):

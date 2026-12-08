@@ -1,8 +1,7 @@
 """Transactional storage adapter for the linked-variant resolution model.
 
-This is an internal API, not an HTTP endpoint. Callers must acquire a SQLite
-write lock before using mutation functions. Existing routes do not yet use this
-adapter and must not create linked projects until lifecycle integration exists.
+HTTP routes use this adapter for linked reads and mutations. Callers must
+acquire a SQLite write lock before using mutation functions.
 """
 from copy import deepcopy
 from dataclasses import dataclass
@@ -236,6 +235,43 @@ def update_field(s: DBSession, project_id: str, expected_version: str, field: st
         state['fields'][field] = freeze(view.resolved.fields[field])
     else:
         state['fields'][field] = {'mode': 'override', 'value': deepcopy(value)}
+    return replace_state(s, project_id, expected_version, state)
+
+
+def update_card_field(s: DBSession, project_id: str, expected_version: str, card_id: str,
+                      field: str, action: str, value=None) -> LinkedView:
+    """Change one field of an inherited card using its projected ID."""
+    if field not in CARD_FIELDS - {'preset_source'} or action not in ('override', 'freeze', 'reset'):
+        raise LinkedConflict('Invalid linked card field operation.')
+    view = read(s, project_id)
+    if view.version != expected_version:
+        raise LinkedConflict('Linked character changed. Reload and try again.')
+    _, ids = project_cards(s, project_id, view)
+    origins = {projected: origin for origin, projected in ids.items()}
+    if card_id not in origins:
+        raise LinkedConflict('Inherited card is unavailable.')
+    origin = origins[card_id]
+    if s.get(Record, origin) is not None and s.get(Record, origin).project_id == project_id:
+        raise LinkedConflict('Use the local card editor for locally owned cards.')
+    row = _project(s, project_id)
+    state = deepcopy(_state(row))
+    if state is None:
+        raise LinkedConflict('Character is not linked.')
+    entries = state['cards']['overrides'].setdefault(origin, {})
+    if action == 'reset':
+        entries.pop(field, None)
+        if not entries:
+            state['cards']['overrides'].pop(origin)
+    elif action == 'freeze':
+        data = CardIn.model_validate({key: view.resolved.cards[origin][key] for key in CARD_FIELDS
+                                      if key in view.resolved.cards[origin]}).model_dump()
+        entries[field] = freeze(data[field])
+    else:
+        if field == 'parent_id' and value is not None:
+            if not isinstance(value, str) or value not in origins:
+                raise LinkedConflict('Choose a card in this character as the parent.')
+            value = origins[value]
+        entries[field] = {'mode': 'override', 'value': deepcopy(value)}
     return replace_state(s, project_id, expected_version, state)
 
 

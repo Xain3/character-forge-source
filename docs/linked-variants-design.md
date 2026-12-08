@@ -1,7 +1,7 @@
 # Linked character variants: persistence and resolution design
 
-Status: proposed implementation contract for the follow-up to #78. This document
-is not a claim that linked variants are implemented.
+Status: implementation contract for the follow-up to #78. Backend API work is
+partially implemented; linked-variant UI integration remains outstanding.
 
 ## Identity and storage
 
@@ -133,11 +133,9 @@ the caller catches the error. The dedicated clear operation requires explicit
 confirmation and clears field entries while retaining item masks and local
 items. Existing databases need no migration for this additive JSON document.
 
-This adapter is internal and is **not yet integrated with the HTTP routes**.
-In particular, distinct character-local IDs for inherited cards, asset file
-ownership and preservation, source lifecycle enforcement,
-generation snapshots and UI operations remain to be implemented. Existing
-routes must not expose linked creation until they enforce those invariants.
+The HTTP API exposes linked creation, resolved project reads, versioned field
+overrides, local card and reference operations, visibility, detachment, and
+project-scoped generation. The frontend is not yet integrated with these routes.
 
 ## Lifecycle and snapshots implemented so far
 
@@ -161,12 +159,11 @@ workflow before detachment is complete.
 Project-level run submission now resolves linked fields, the card graph and
 active references in the same transaction, saving the resolved graph and values
 in the run snapshot. Per-character projected card IDs keep generated runs from
-being attributed to the source. Direct card-ID generation and other card editing
-routes still require linked-aware integration. Existing run snapshots keep their
+being attributed to the source. Project-scoped card generation and linked card editing routes use projected IDs.
+Legacy unscoped card routes still require linked-aware integration. Existing run snapshots keep their
 reference paths, and gallery deletion checks all saved snapshots before removing
-an image file. Linked creation and the frontend remain unavailable; inherited
-single-card detachment and complete linked editing/source mutation integration
-remain open.
+an image file. Single-card detachment is available through the linked API. The
+frontend and the remaining legacy card operations still require integration.
 
 ## Source and reference safeguards
 
@@ -188,4 +185,34 @@ must be restored before this operation. Selecting individual descendants and exp
 unimplemented. Inherited frames can be used by the finishing API and are remapped
 in image metadata during preservation or detachment. Detachment
 can still require restoring hidden overrides or resolving descendant history
-first. Linked creation and the application UI are not exposed yet.
+first. Linked API creation is available; application UI controls remain open.
+
+## Linked HTTP API
+
+`POST /api/projects/{id}/linked-variants` creates a linked child. The normal
+project detail response resolves linked instructions, projected cards and active
+references and includes `linked_version`, field provenance and card origins.
+`GET /api/projects/{id}/linked-state` also reports the effective graph,
+reference origins and hidden items. Linked edits use the returned version:
+
+- `POST .../linked-fields/{field}` and `POST .../linked-cards/{card}/fields/{field}`
+  take an `action` of `override`, `freeze` or `reset`; override requires `value`,
+  which may be empty when valid for that field.
+- `POST .../linked-overrides/clear` requires `confirmed: true`.
+- `POST .../linked-cards` creates a local card; `PUT .../linked-cards/{card}`
+  edits one; `POST .../linked-cards/{card}/remove` archives one. A projected
+  inherited card can instead be detached at `POST .../linked-cards/{card}/detach`.
+- `POST .../linked-items/{cards|references}/visibility` hides or restores an
+  inherited origin. Linked reference uploads include `expected_version` as a
+  multipart field; local references are removed with `POST
+  .../linked-references/{asset}/remove`.
+- Project-scoped generation, preview clearing and main-image routes accept
+  projected card IDs. Project export uses the effective card graph. Independent
+  variant creation copies a linked source's resolved state and remains separate.
+
+Legacy mutations that cannot safely operate on linked cards reject them with a
+conflict. Standard duplication from a linked source, linked card library and
+batch actions, and the frontend controls remain to be integrated. Single-card
+and character detachment still reject descendant history that needs identity
+migration, and preserved-reference selection currently applies to all affected
+direct children.

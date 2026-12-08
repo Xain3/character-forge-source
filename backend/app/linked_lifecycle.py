@@ -209,3 +209,56 @@ def preserve_and_remove_reference(asset_id, expected_versions, *, session_factor
         for path in copied:
             path.unlink(missing_ok=True)
         raise
+
+
+def detach_card(s, project_id, card_id, expected_version):
+    """Materialize one inherited card while retaining its projected identity.
+
+    Caller must hold a write transaction. Descendant history that would change
+    identity is rejected instead of silently orphaning existing runs.
+    """
+    from .service import mark_project_edited
+
+    project = _project(s, project_id)
+    state = deepcopy(_state(project))
+    if state is None:
+        raise LinkedConflict('Character is not linked.')
+    view = read(s, project_id)
+    if view.version != expected_version:
+        raise LinkedConflict('Linked character changed. Reload and try again.')
+    _, ids = project_cards(s, project_id, view)
+    origin = next((key for key, value in ids.items() if value == card_id), None)
+    if origin is None or origin == card_id:
+        raise LinkedConflict('Choose an inherited card to detach.')
+    children = descendants(s, project_id)
+    for child in children:
+        _, projected = project_cards(s, child, read(s, child))
+        changing = {origin}
+        if origin in projected: changing.add(projected[origin])
+        if any(row.body.get('card_id') in changing for kind in ('run', 'card_preview', 'cleared_preview')
+               for row in records(s, kind, child)):
+            raise LinkedConflict('Detach is unavailable while descendant card history requires its original identity.')
+    mapping = {origin: card_id}
+    data = deepcopy(view.resolved.cards[origin])
+    if data.get('parent_id') in mapping:
+        data['parent_id'] = mapping[data['parent_id']]
+    _remap_layer(state['cards'], mapping, cards=True)
+    state['cards']['overrides'].pop(card_id, None)
+    state['cards']['hidden'].append(origin)
+    project.body = {**project.body, 'variant': state}
+    s.add(Record(id=card_id, kind='card', project_id=project_id, body=data))
+    for owner in [project_id, *children]:
+        if owner != project_id:
+            child = _project(s, owner)
+            child_state = deepcopy(_state(child))
+            _remap_layer(child_state['cards'], mapping, cards=True)
+            child.body = {**child.body, 'variant': child_state}
+        for local in records(s, 'card', owner):
+            if local.body.get('parent_id') == origin:
+                local.body = {**local.body, 'parent_id': card_id}
+    s.flush()
+    result = read(s, project_id)
+    for child in children:
+        read(s, child)
+    mark_project_edited(s, project_id)
+    return result
