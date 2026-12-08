@@ -8,6 +8,7 @@ import {ProjectExportDialog} from './ProjectExport';
 import {SelectedCardActions} from './SelectedCardActions';
 import {CardOptions} from './CardOptions';
 import {SavedIndicators} from './SavedCardEditor';
+import {cardContent} from './savedCards';
 import {GenerationControls, PromptPreview, VersionHistory} from './GenerationControls';
 import {PresetUpdate} from './PresetUpdate';
 import {ArchivedCards} from './ArchivedCards';
@@ -437,58 +438,81 @@ export function GenerationBoard({
                       >
                         <Settings size={16} />
                       </button>
-                      {project.variant?.mode !== 'linked' && (
-                        <CardOptions
-                          onDuplicate={presetCatalogReady ? () => duplicateCard(c) : undefined}
-                          onManage={() => setSavedEditing(c)}
-                          onSaveRevision={() => setSavedEditing(c)}
-                          canRevise={
-                            !!c.saved_source &&
-                            !c.saved_status?.archived &&
-                            !!(c.saved_status?.overridden || c.saved_status?.outdated)
+                      <CardOptions
+                        inherited={!!c.linked?.inherited}
+                        onDuplicate={presetCatalogReady ? () => duplicateCard(c) : undefined}
+                        onManage={() => setSavedEditing(c)}
+                        onSaveRevision={() => setSavedEditing(c)}
+                        canRevise={
+                          !!c.saved_source &&
+                          !c.saved_status?.archived &&
+                          !!(c.saved_status?.overridden || c.saved_status?.outdated)
+                        }
+                        title={c.title}
+                        hasParent={!!c.parent_id}
+                        busy={busy}
+                        onDelete={async () => {
+                          setBusy(true);
+                          try {
+                            if (project.variant?.mode === 'linked') {
+                              if (!c.linked?.inherited && project.linked_children) {
+                                if (!(await removeSourceCard(project, c, t))) return;
+                              } else {
+                                await api(
+                                  '/projects/' + project.id + '/cards/batch-delete',
+                                  'POST',
+                                  {
+                                    card_ids: [c.id],
+                                    expected_version: project.linked_version,
+                                  },
+                                );
+                              }
+                            } else if (!(await removeSourceCard(project, c, t))) return;
+                            await refresh(project.id);
+                            setNotice(new InterfaceError('workspace.cardDeleted'));
+                          } finally {
+                            setBusy(false);
                           }
-                          title={c.title}
-                          hasParent={!!c.parent_id}
-                          busy={busy}
-                          onDelete={async () => {
-                            setBusy(true);
-                            try {
-                              if (!(await removeSourceCard(project, c, t))) return;
-                              await refresh(project.id);
-                              setNotice(new InterfaceError('workspace.cardDeleted'));
-                            } finally {
-                              setBusy(false);
-                            }
-                          }}
-                          onSave={async (include_connection, savedTitle) => {
-                            setBusy(true);
-                            try {
+                        }}
+                        onSave={async (include_connection, savedTitle) => {
+                          setBusy(true);
+                          try {
+                            if (project.variant?.mode === 'linked') {
+                              await api('/saved-cards/drafts', 'POST', {
+                                project_id: project.id,
+                                expected_version: project.linked_version,
+                                card_id: c.id,
+                                base_card_version: c.edit_version,
+                                card: cardContent(c),
+                                saved_title: savedTitle,
+                                include_connection,
+                              });
+                            } else {
                               await api('/saved-cards', 'POST', {
                                 card_id: c.id,
                                 include_connection,
                                 ...(savedTitle !== c.title ? {title: savedTitle} : {}),
                               });
-                              await refresh(project.id);
-                              setNotice(new InterfaceError('workspace.cardSaved'));
-                            } finally {
-                              setBusy(false);
                             }
-                          }}
-                        />
-                      )}
+                            await refresh(project.id);
+                            setNotice(new InterfaceError('workspace.cardSaved'));
+                          } finally {
+                            setBusy(false);
+                          }
+                        }}
+                      />
                     </div>
                   </div>
-                  {project.variant?.mode !== 'linked' && (
-                    <PresetUpdate
-                      card={c}
-                      kind="card"
-                      targetId={c.id}
-                      presets={customPresets}
-                      api={api}
-                      disabled={busy}
-                      onApplied={() => refresh(project.id)}
-                    />
-                  )}
+                  <PresetUpdate
+                    card={c}
+                    kind="card"
+                    targetId={c.id}
+                    presets={customPresets}
+                    api={api}
+                    disabled={busy}
+                    linkedProjectId={project.variant?.mode === 'linked' ? project.id : undefined}
+                    onApplied={() => refresh(project.id)}
+                  />
                   {project.variant?.mode === 'linked' && (
                     <LinkedCardControls
                       project={project}

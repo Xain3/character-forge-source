@@ -10,6 +10,7 @@ type Props = {
   title: string;
   hasParent: boolean;
   busy: boolean;
+  inherited?: boolean;
   onManage?: () => void;
   onSaveRevision?: () => void;
   onDuplicate?: () => void;
@@ -22,6 +23,7 @@ export function CardOptions({
   title,
   hasParent,
   busy,
+  inherited = false,
   onDelete,
   onSave,
   onManage,
@@ -182,7 +184,9 @@ export function CardOptions({
               <p>
                 {t(
                   dialog === 'delete'
-                    ? 'cardOptions.deleteDescription'
+                    ? inherited
+                      ? 'cardOptions.hideInheritedDescription'
+                      : 'cardOptions.deleteDescription'
                     : 'cardOptions.saveDescription',
                   {title},
                 )}

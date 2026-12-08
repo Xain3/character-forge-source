@@ -101,6 +101,7 @@
     "delete": "Delete card",
     "deleteTitle": "Delete card?",
     "deleteDescription": "Delete {{title}}? Generated images and run history will remain.",
+    "hideInheritedDescription": "Hide {{title}} in this linked character? Generated images and run history will remain. Descendants must remain valid.",
     "saveDescription": "Save {{title}} to Saved cards.",
     "saveConnection": "Save connection",
     "chooseSave": "Choose how to save",

@@ -220,6 +220,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     };
   }, [searchProjectId, project?.assets, catalogRevision, needsImageSearchTags, imageTagRevision]);
   const [savedEditing, setSavedEditing] = useState<Card | null>(null);
+  const savedEditingVersion = useRef<string | undefined>(undefined);
   const [librarySelection, setLibrarySelection] = useState<'character' | 'template' | null>(null);
   const librarySelectionVersion = useRef<string | undefined>(undefined);
   const [templateSelection, setTemplateSelection] = useState<{
@@ -1661,7 +1662,10 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   customPresets={customPresets}
                   editCard={(item) => openCardDraft('edit', item)}
                   duplicateCard={(item) => openCardDraft('duplicate', item)}
-                  setSavedEditing={setSavedEditing}
+                  setSavedEditing={(item) => {
+                    savedEditingVersion.current = project.linked_version;
+                    setSavedEditing(item);
+                  }}
                   newCard={() => openCardDraft('new')}
                   savedCardSettings={savedCardSettings}
                   statusLabel={statusLabel}
@@ -1827,13 +1831,23 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               api={api}
               settingsContext={savedCardSettings}
               boardCardId={savedEditing.id}
+              boardProjectId={project?.variant?.mode === 'linked' ? project.id : undefined}
+              linkedVersion={savedEditingVersion.current}
               onClose={() => setSavedEditing(null)}
               onApply={async (draft: SavedCopy) => {
-                await api('/cards/' + savedEditing.id, 'PUT', {
-                  ...cardContent(draft),
-                  base_version: savedEditing.edit_version,
-                  ...(draft.saved_source ? {saved_revision: draft.saved_source.revision} : {}),
-                });
+                const linked = project?.variant?.mode === 'linked';
+                await api(
+                  linked
+                    ? '/projects/' + project.id + '/linked-cards/' + savedEditing.id
+                    : '/cards/' + savedEditing.id,
+                  'PUT',
+                  {
+                    ...cardContent(draft),
+                    base_version: savedEditing.edit_version,
+                    ...(linked ? {expected_version: savedEditingVersion.current} : {}),
+                    ...(draft.saved_source ? {saved_revision: draft.saved_source.revision} : {}),
+                  },
+                );
                 await refresh();
               }}
               onSaved={async () => {

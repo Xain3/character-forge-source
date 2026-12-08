@@ -226,6 +226,13 @@ unscoped card mutations that cannot safely operate on linked cards still reject
 them with a conflict. Single-card and character detachment migrate descendant
 run and preview associations.
 
+Linked individual cards expose duplication, saving and editing saved-card
+history, and preset revision review. These use project-scoped resolved card IDs
+and chain versions; verified saved or preset revisions are applied as local
+field entries without mutating the source. Duplicates are local cards. Applying
+a saved revision verifies both its library revision and the card draft version.
+Unscoped legacy endpoints continue to reject linked-card writes.
+
 ## Source-card preservation
 
 A source-card preservation preview returns affected descendants and a version

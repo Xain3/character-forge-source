@@ -41,6 +41,7 @@ export function PresetUpdate({
   api,
   onApplied,
   disabled = false,
+  linkedProjectId,
 }: {
   card: Pick<SavedCopy, 'title' | 'preset_source'>;
   kind: 'card' | 'saved' | 'template';
@@ -50,6 +51,7 @@ export function PresetUpdate({
   api: LibraryApi;
   onApplied: () => Promise<void>;
   disabled?: boolean;
+  linkedProjectId?: string;
 }) {
   const {t} = useTranslation();
   const [open, setOpen] = useState(false),
@@ -73,12 +75,17 @@ export function PresetUpdate({
   const source = card.preset_source,
     preset = presets.find((item) => item.id === source?.preset_id);
   if (!source || !preset || preset.revision <= source.revision) return null;
-  const path =
-    '/preset-updates/' +
-    kind +
-    '/' +
-    encodeURIComponent(targetId) +
-    (cardId ? '?card_id=' + encodeURIComponent(cardId) : '');
+  const path = linkedProjectId
+    ? '/projects/' +
+      encodeURIComponent(linkedProjectId) +
+      '/linked-cards/' +
+      encodeURIComponent(targetId) +
+      '/preset-update'
+    : '/preset-updates/' +
+      kind +
+      '/' +
+      encodeURIComponent(targetId) +
+      (cardId ? '?card_id=' + encodeURIComponent(cardId) : '');
   async function inspect() {
     setOpen(true);
     setReview(null);

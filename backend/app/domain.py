@@ -248,6 +248,9 @@ class CardEditIn(CardIn):
     saved_revision: int | None = Field(default=None, ge=1, strict=True)
 class LinkedCardCreateIn(CardIn):
     expected_version: str = Field(min_length=1)
+class LinkedCardEditIn(LinkedCardCreateIn):
+    base_version: str | None = None
+    saved_revision: int | None = Field(default=None, ge=1, strict=True)
 class CardExportOptionsIn(ExportSettings):
     base_version: str | None = None
 class TemplateCardIn(CardIn):
@@ -285,6 +288,13 @@ class SavedDraftIn(Strict):
     base_card_version: str | None = None
     include_connection: StrictBool = False
     parent_title: str | None = Field(default=None, max_length=120)
+    project_id: str | None = None
+    expected_version: str | None = None
+    saved_title: str | None = Field(default=None, min_length=1, max_length=120)
+    @field_validator('saved_title', mode='before')
+    @classmethod
+    def normalize_saved_title(cls, value):
+        return value.strip() if isinstance(value, str) else value
 class SavedRevisionIn(SavedDraftIn):
     base_revision: int = Field(ge=1, strict=True)
     source_revision: int = Field(ge=1, strict=True)

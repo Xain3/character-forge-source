@@ -34,6 +34,7 @@ from .domain import (
     CardExportOptionsIn,
     CardIn,
     LinkedCardCreateIn,
+    LinkedCardEditIn,
     CharacterCoverIn,
     ClearPreviewIn,
     DeveloperSamplesToggleIn,
@@ -1207,13 +1208,31 @@ def edit_card(id: str, body: CardEditIn):
         return serialize(r)
 
 @app.put('/api/projects/{id}/linked-cards/{card_id}')
-def edit_linked_local_card(id: str, card_id: str, body: LinkedCardCreateIn):
+def edit_linked_local_card(id: str, card_id: str, body: LinkedCardEditIn):
     try:
         with Session.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
             project = get(s, id, 'project')
             if linked_persistence._state(project) is None:
                 raise linked_persistence.LinkedConflict('Character is not linked.')
+            if body.saved_revision is not None or body.base_version is not None:
+                cards, _, origins, state = linked_batch_selection(s, project, [card_id], body.expected_version)
+                current = next(card for card in cards if card.id == card_id)
+                if body.base_version is not None: library.check_card(current, body.base_version)
+                data = body.model_dump(exclude={'expected_version', 'base_version', 'saved_revision'})
+                source = deepcopy(current.body.get('saved_source'))
+                trusted = None
+                if body.saved_revision is not None:
+                    if not source: raise ValueError('This card has no saved source.')
+                    saved = get(s, source['saved_card_id'], 'saved_card')
+                    trusted = library.revision(saved, body.saved_revision)['card']
+                    source['revision'] = body.saved_revision
+                retain_preset_source(data, current.body, trusted)
+                linked_apply_content(s, project, state, origins, current, data)
+                if source != current.body.get('saved_source'):
+                    linked_batch_set(s, project, state, origins, current, 'saved_source', source)
+                linked_batch_finish(s, project, state)
+                return {'id': card_id, 'version': linked_persistence.read(s, id).version}
             view = linked_persistence.read(s, id)
             if view.version != body.expected_version:
                 raise linked_persistence.LinkedConflict('Linked character changed. Reload and try again.')
@@ -1222,10 +1241,10 @@ def edit_linked_local_card(id: str, card_id: str, body: LinkedCardCreateIn):
             row = s.get(Record, card_id)
             if not row or row.kind != 'card' or row.project_id != id:
                 view = linked_persistence.update_inherited_card(s, id, body.expected_version, card_id,
-                                                                body.model_dump(exclude={'expected_version'}))
+                                                                body.model_dump(exclude={'expected_version', 'base_version', 'saved_revision'}))
                 mark_project_edited(s, id)
                 return {'id': card_id, 'version': view.version}
-            data = body.model_dump(exclude={'expected_version'})
+            data = body.model_dump(exclude={'expected_version', 'base_version', 'saved_revision'})
             parent = data.get('parent_id')
             if parent is not None:
                 if parent not in origins:
@@ -1485,6 +1504,17 @@ def linked_batch_finish(s, project, state):
     s.flush()
     validate_linked_descendants(s, project.id)
     mark_project_edited(s, project.id)
+
+def linked_apply_content(s, project, state, origins, card, data):
+    """Apply verified effective fields locally while retaining unchanged modes."""
+    current = CardIn.model_validate({key: card.body[key] for key in CardIn.model_fields if key in card.body}).model_dump()
+    for field in CardIn.model_fields:
+        value = data[field]
+        if value == current[field]: continue
+        if field == 'parent_id' and value is not None:
+            if value not in origins: raise ValueError('Choose a card in this character as the parent.')
+            value = origins[value]
+        linked_batch_set(s, project, state, origins, card, field, value)
 
 def batch_connection(project, card, by_id, include_connection):
     parent = by_id.get(card.body.get('parent_id')) if include_connection else None
@@ -1816,6 +1846,25 @@ def link_saved_draft(s, card, body, saved, number, trusted=None):
 def save_card_draft(body: SavedDraftIn):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        if body.project_id is not None:
+            if not body.card_id: raise ValueError('Choose a card in this character.')
+            project = get(s, body.project_id, 'project')
+            if linked_persistence._state(project) is None: raise HTTPException(409, 'Character is not linked.')
+            cards, _, origins, state = linked_batch_selection(s, project, [body.card_id], body.expected_version)
+            card = next(card for card in cards if card.id == body.card_id)
+            library.check_card(card, body.base_card_version)
+            data = body.card.model_dump()
+            if data['parent_id'] != card.body.get('parent_id'):
+                raise ValueError('Saved-card editing must preserve the card connection.')
+            retain_preset_source(data, card.body)
+            saved_data = {**data, 'title': body.saved_title or data['title']}
+            saved = Record(kind='saved_card', body={'card': library.content(saved_data),
+                           'connection_metadata': batch_connection(project, card, {item.id: item for item in cards}, body.include_connection)})
+            s.add(saved); s.flush()
+            linked_apply_content(s, project, state, origins, card, data)
+            linked_batch_set(s, project, state, origins, card, 'saved_source', {'saved_card_id': saved.id, 'revision': 1})
+            linked_batch_finish(s, project, state)
+            return library.detail(saved)
         card = saved_draft_card(s, body)
         data = body.card.model_dump()
         if card: retain_preset_source(data, card.body)
@@ -1835,6 +1884,29 @@ def save_card_revision(id: str, body: SavedRevisionIn):
         if saved.body.get('archived_at'): raise HTTPException(409, 'Restore the archived saved card before saving a revision.')
         library.check_base(saved, body.base_revision)
         original = library.revision(saved, body.source_revision)
+        if body.project_id is not None:
+            if not body.card_id: raise ValueError('Choose a card in this character.')
+            project = get(s, body.project_id, 'project')
+            if linked_persistence._state(project) is None: raise HTTPException(409, 'Character is not linked.')
+            cards, _, origins, state = linked_batch_selection(s, project, [body.card_id], body.expected_version)
+            card = next(card for card in cards if card.id == body.card_id)
+            library.check_card(card, body.base_card_version)
+            source = card.body.get('saved_source') or {}
+            if source.get('saved_card_id') != id: raise HTTPException(409, 'The card source has changed. Reopen it before saving.')
+            stale = body.source_revision != body.base_revision or source.get('revision') != body.base_revision
+            if stale and not body.allow_stale: raise HTTPException(409, 'Confirm saving an older copy as the latest revision.')
+            data = body.card.model_dump()
+            if data['parent_id'] != card.body.get('parent_id'):
+                raise ValueError('Saved-card editing must preserve the card connection.')
+            retain_preset_source(data, original['card'], card.body)
+            if not stale and library.content(data) == library.content(saved.body['card']):
+                raise ValueError('This copy already matches the latest saved revision.')
+            connection = batch_connection(project, card, {item.id: item for item in cards}, body.include_connection)
+            number = library.append(saved, data, connection)
+            linked_apply_content(s, project, state, origins, card, data)
+            linked_batch_set(s, project, state, origins, card, 'saved_source', {'saved_card_id': id, 'revision': number})
+            linked_batch_finish(s, project, state)
+            return library.detail(saved)
         card = saved_draft_card(s, body)
         if card and card.body.get('saved_source', {}).get('saved_card_id') != id:
             raise HTTPException(409, 'The card source has changed. Reopen it before saving.')
@@ -1979,6 +2051,40 @@ def preset_update_target(s, kind, id, card_id):
         if card is None: raise HTTPException(404, 'Card set card not found.')
         return row, card
     raise HTTPException(404, 'Preset update target not found.')
+
+@app.get('/api/projects/{id}/linked-cards/{card_id}/preset-update')
+def preview_linked_preset_update(id: str, card_id: str):
+    with Session() as s:
+        s.connection().exec_driver_sql('BEGIN')
+        project = get(s, id, 'project')
+        if linked_persistence._state(project) is None: raise HTTPException(409, 'Character is not linked.')
+        try:
+            view = linked_persistence.read(s, id)
+            projected, _ = linked_persistence.project_cards(s, id, view)
+        except linked_persistence.LinkedConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+        card = projected.resolved.cards.get(card_id)
+        if card is None: raise HTTPException(404, 'Card not found in this character.')
+        return {**preset_updates.review(s, card), 'base_version': view.version, 'title': card['title']}
+
+@app.post('/api/projects/{id}/linked-cards/{card_id}/preset-update')
+def apply_linked_preset_update(id: str, card_id: str, body: PresetUpdateIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        project = get(s, id, 'project')
+        if linked_persistence._state(project) is None: raise HTTPException(409, 'Character is not linked.')
+        cards, _, origins, state = linked_batch_selection(s, project, [card_id], body.base_version)
+        card = next(card for card in cards if card.id == card_id)
+        source = card.body.get('preset_source') or {}
+        guard = builtin_presets.read_guard() if source.get('preset_id', '').startswith('builtin:') else nullcontext()
+        with guard:
+            updated = preset_updates.apply(s, card.body, body.target_revision, body.selected, body.confirm_resets, body.preset_version)
+            data = CardIn.model_validate({key: updated[key] for key in CardIn.model_fields if key in updated}).model_dump()
+            linked_apply_content(s, project, state, origins, card, data)
+            linked_batch_finish(s, project, state)
+            version = linked_persistence.read(s, id).version
+            s.commit()
+            return {'id': card_id, 'version': version}
 
 @app.get('/api/preset-updates/{kind}/{id}')
 def preview_preset_update(kind: str, id: str, card_id: str | None = None):
