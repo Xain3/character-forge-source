@@ -56,7 +56,6 @@ from .domain import (
     PresetArchiveIn,
     PresetCleanupIn,
     PresetUpdateIn,
-    PreserveReferenceIn,
     PreserveReferenceChoiceIn,
     PrimitivePresetIn,
     PrimitivePresetRevisionIn,
@@ -952,20 +951,30 @@ def card_preservation_preview(id: str):
         card = get(s, id, 'card')
         try:
             ids = [card.project_id, *linked_persistence.descendants(s, card.project_id)]
-            versions = {project_id: linked_persistence.read(s, project_id).version for project_id in ids}
-            return {'dependents': linked_dependents(s, card.project_id, id, 'card'), 'versions': versions}
+            views = {project_id: linked_persistence.read(s, project_id) for project_id in ids}
+            versions = {project_id: views[project_id].version for project_id in ids}
+            direct = [project_id for project_id in ids[1:]
+                      if linked_persistence._state(get(s, project_id, 'project'))['parent_id'] == card.project_id]
+            branches = []
+            for child in direct:
+                owners = [child, *linked_persistence.descendants(s, child)]
+                branches.append({'id': child, 'name': get(s, child, 'project').body['name'],
+                                 'visible': id in views[child].resolved.cards,
+                                 'blockers': linked_lifecycle.card_branch_removal_blockers(s, id, owners, views)})
+            return {'dependents': linked_dependents(s, card.project_id, id, 'card'), 'versions': versions,
+                    'branches': branches}
         except linked_persistence.LinkedConflict as exc:
             raise HTTPException(409, str(exc)) from exc
 
 @app.post('/api/cards/{id}/preserve-and-remove')
-def preserve_and_remove_card(id: str, body: PreserveReferenceIn):
+def preserve_and_remove_card(id: str, body: PreserveReferenceChoiceIn):
     if not body.confirmed:
         raise HTTPException(400, 'Confirm preserving and removing this card first.')
     try:
         with Session.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
             get(s, id, 'card')
-            return linked_lifecycle.preserve_and_remove_card(s, id, body.expected_versions)
+            return linked_lifecycle.preserve_and_remove_card(s, id, body.expected_versions, choices=body.choices)
     except linked_persistence.LinkedConflict as exc:
         raise HTTPException(409, str(exc)) from exc
 

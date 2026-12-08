@@ -19,7 +19,7 @@ import type {ImageExportOptions} from './imageExport';
 import type {PrimitivePreset} from './PrimitivePresets';
 import type {Card, Project} from './workspaceTypes';
 import {LinkedCardControls} from './LinkedVariantControls';
-import {removeSourceCard} from './sourceCardRemoval';
+import {removeSourceCard, type ReviewCardRemoval} from './sourceCardRemoval';
 
 type SelectedExport = {projectId: string; ids: string[]; restoreFocus: () => void};
 type ExportEditor = SelectedExport & {
@@ -57,6 +57,7 @@ type Props = {
   customPresets: PrimitivePreset[];
   editCard: (card: Card) => void;
   duplicateCard: (card: Card) => void;
+  reviewCardRemoval: ReviewCardRemoval;
   setSavedEditing: (card: Card | null) => void;
   newCard: () => void;
   savedCardSettings: ComponentProps<typeof GenerationControls>['availability'];
@@ -92,6 +93,7 @@ export function GenerationBoard({
   customPresets,
   editCard,
   duplicateCard,
+  reviewCardRemoval,
   setSavedEditing,
   newCard,
   savedCardSettings,
@@ -453,7 +455,8 @@ export function GenerationBoard({
                           try {
                             if (project.variant?.mode === 'linked') {
                               if (!c.linked?.inherited && project.linked_children) {
-                                if (!(await removeSourceCard(project, c, t))) return;
+                                if (!(await removeSourceCard(project, c, t, reviewCardRemoval)))
+                                  return;
                               } else {
                                 await api(
                                   '/projects/' + project.id + '/cards/batch-delete',
@@ -464,7 +467,8 @@ export function GenerationBoard({
                                   },
                                 );
                               }
-                            } else if (!(await removeSourceCard(project, c, t))) return;
+                            } else if (!(await removeSourceCard(project, c, t, reviewCardRemoval)))
+                              return;
                             await refresh(project.id);
                             setNotice(new InterfaceError('workspace.cardDeleted'));
                           } finally {

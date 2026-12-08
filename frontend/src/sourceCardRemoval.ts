@@ -3,18 +3,34 @@ import {api} from './api';
 import {formatList} from './i18n';
 import type {Card, Project} from './workspaceTypes';
 
+export type CardPreservationPreview = {
+  dependents: {id: string; name: string}[];
+  versions: Record<string, string>;
+  branches: {
+    id: string;
+    name: string;
+    visible: boolean;
+    blockers: {
+      id: string;
+      name: string;
+      reasons: ('local_changes' | 'active_connections' | 'archived_connections')[];
+    }[];
+  }[];
+};
+export type ReviewCardRemoval = (card: Card, preview: CardPreservationPreview) => Promise<boolean>;
+
 export async function removeSourceCard(
   project: Project,
   card: Card,
   t: TFunction,
+  review?: ReviewCardRemoval,
 ): Promise<boolean> {
   if (!project.linked_children) {
     await api('/cards/' + card.id, 'DELETE');
     return true;
   }
-  const preview: {dependents: {name: string}[]; versions: Record<string, string>} = await api(
-    '/cards/' + card.id + '/preservation',
-  );
+  const preview: CardPreservationPreview = await api('/cards/' + card.id + '/preservation');
+  if (review) return review(card, preview);
   if (
     !window.confirm(
       t('workspace.variant.preserveCardConfirm', {

@@ -357,7 +357,24 @@ def detach_card(s, project_id, card_id, expected_version):
     return result
 
 
-def preserve_and_remove_card(s, card_id, expected_versions):
+def card_branch_removal_blockers(s, card_id, owners, views):
+    """List local work that would be orphaned by removing a branch's card."""
+    blockers = []
+    for owner in owners:
+        project = _project(s, owner)
+        state = _state(project)
+        reasons = []
+        if state['cards']['overrides'].get(card_id):
+            reasons.append('local_changes')
+        if any(value.get('parent_id') == card_id for value in views[owner].resolved.cards.values()):
+            reasons.append('active_connections')
+        if any(row.body.get('parent_id') == card_id for row in records(s, 'archived_card', owner)):
+            reasons.append('archived_connections')
+        if reasons:
+            blockers.append({'id': owner, 'name': project.body['name'], 'reasons': reasons})
+    return blockers
+
+def preserve_and_remove_card(s, card_id, expected_versions, choices=None):
     """Archive a source card after preserving its resolved form in linked children.
 
     Call under BEGIN IMMEDIATE; the caller owns transaction commit and rollback.
@@ -381,7 +398,25 @@ def preserve_and_remove_card(s, card_id, expected_versions):
     if any(views[owner].version != expected_versions[owner] for owner in owners):
         raise LinkedConflict('Linked dependencies changed. Review them again.')
     direct = [owner for owner in children if _state(_project(s, owner))['parent_id'] == source_id]
+    if choices is not None and (set(choices) != set(direct) or any(value not in ('preserve', 'remove') for value in choices.values())):
+        raise LinkedConflict('Linked dependencies changed. Review them again.')
+    branches = {child: [child, *descendants(s, child)] for child in direct}
     for child in direct:
+        if choices is not None and choices[child] == 'remove':
+            blockers = card_branch_removal_blockers(s, card_id, branches[child], views)
+            if blockers:
+                names = ', '.join(item['name'] for item in blockers)
+                raise LinkedConflict(f'Preserve this branch or resolve its card edits and connections first: {names}.')
+    preserved = []
+    for child in direct:
+        if choices is not None and choices[child] == 'remove':
+            for owner in branches[child]:
+                project = _project(s, owner)
+                state = deepcopy(_state(project))
+                state['cards']['hidden'] = [key for key in state['cards']['hidden'] if key != card_id]
+                state['cards']['overrides'].pop(card_id, None)
+                project.body = {**project.body, 'variant': state}
+            continue
         state = _state(_project(s, child))
         if card_id not in views[child].resolved.cards:
             entries = state['cards']['overrides'].get(card_id)
@@ -389,12 +424,15 @@ def preserve_and_remove_card(s, card_id, expected_versions):
                 new_id = projected_card_id(child, card_id)
                 _archive_hidden_card(s, child, card_id, views[source_id], entries, {card_id: new_id})
                 _remap_hidden_card_history(s, child, descendants(s, child), card_id, new_id)
+                preserved.append(child)
             continue
         _, ids = project_cards(s, child, views[child])
         detach_card(s, child, ids[card_id], views[child].version)
+        preserved.append(child)
     # The source card must remain available until every direct child has been
     # materialized. Remove their masks and the source in the same transaction.
     for child in direct:
+        if choices is not None and choices[child] == 'remove': continue
         project = _project(s, child)
         state = deepcopy(_state(project))
         state['cards']['hidden'].remove(card_id)
@@ -411,4 +449,4 @@ def preserve_and_remove_card(s, card_id, expected_versions):
     for owner in owners:
         read(s, owner)
     mark_project_edited(s, source_id)
-    return {'id': card_id, 'preserved_children': direct}
+    return {'id': card_id, 'preserved_children': preserved}

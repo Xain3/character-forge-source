@@ -259,5 +259,12 @@ child that hides the source while retaining overrides receives an archived local
 copy with its effective values and stable projected identity; descendant history
 and archived parent connections are remapped. Hidden cards without local edits
 remain hidden and are not materialized.
-The current operation preserves all affected direct children; per-branch
-preserve/remove choices remain outstanding.
+The preview identifies each direct branch, its descendants and any removal
+blockers. The user chooses preservation or removal for each branch. Removal is
+available only when no character in that branch has a local override, frozen
+value, active card edge or archived-card connection to the source card; this
+prevents losing local work or connections. The transaction rechecks those
+conditions and all reviewed chain versions before changing any branch. A removed
+branch has its inherited card and obsolete hidden masks removed, while snapshots
+and existing run history remain untouched. Preserve remains the default and
+continues to archive hidden local work.

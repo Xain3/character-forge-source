@@ -84,7 +84,8 @@ import {GenerationBoard} from './GenerationBoard';
 import {CardEditor} from './CardEditor';
 import {LinkedDependents, LinkedVariantControls} from './LinkedVariantControls';
 import {ReferencePreservationDialog, type ReferencePreview} from './ReferencePreservationDialog';
-import {removeSourceCard} from './sourceCardRemoval';
+import {removeSourceCard, type CardPreservationPreview} from './sourceCardRemoval';
+import {CardPreservationDialog} from './CardPreservationDialog';
 
 import {workspaceSearchResults} from './workspaceSearchResults';
 import {useProjectLifecycle} from './useProjectLifecycle';
@@ -250,6 +251,14 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     preview: ReferencePreview;
     projectId: string;
   } | null>(null);
+  const [cardReview, setCardReview] = useState<{
+    card: Card;
+    preview: CardPreservationPreview;
+    resolve: (accepted: boolean) => void;
+  } | null>(null);
+  function reviewCardRemoval(card: Card, preview: CardPreservationPreview): Promise<boolean> {
+    return new Promise((resolve) => setCardReview({card, preview, resolve}));
+  }
   const [cardExportEditor, setCardExportEditor] = useState<{
     cardId: string | null;
     title: string;
@@ -1662,6 +1671,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   customPresets={customPresets}
                   editCard={(item) => openCardDraft('edit', item)}
                   duplicateCard={(item) => openCardDraft('duplicate', item)}
+                  reviewCardRemoval={reviewCardRemoval}
                   setSavedEditing={(item) => {
                     savedEditingVersion.current = project.linked_version;
                     setSavedEditing(item);
@@ -2149,7 +2159,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   void act(async () => {
                     if (project?.variant?.mode === 'linked') {
                       if (!card.linked?.inherited && project.linked_children) {
-                        if (!(await removeSourceCard(project, card, t))) return;
+                        if (!(await removeSourceCard(project, card, t, reviewCardRemoval))) return;
                         await refresh();
                         setModal(null);
                         return;
@@ -2168,7 +2178,11 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                             }
                           : {expected_version: linkedCardVersion.current},
                       );
-                    } else if (project && !(await removeSourceCard(project, card, t))) return;
+                    } else if (
+                      project &&
+                      !(await removeSourceCard(project, card, t, reviewCardRemoval))
+                    )
+                      return;
                     await refresh();
                     setModal(null);
                   })
@@ -2288,6 +2302,25 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
             );
             await refresh(referenceReview.projectId);
             setReferenceReview(null);
+          }}
+        />
+      )}
+      {cardReview && (
+        <CardPreservationDialog
+          name={cardReview.card.title}
+          preview={cardReview.preview}
+          onClose={() => {
+            cardReview.resolve(false);
+            setCardReview(null);
+          }}
+          onConfirm={async (choices) => {
+            await api('/cards/' + cardReview.card.id + '/preserve-and-remove', 'POST', {
+              expected_versions: cardReview.preview.versions,
+              confirmed: true,
+              choices,
+            });
+            cardReview.resolve(true);
+            setCardReview(null);
           }}
         />
       )}
