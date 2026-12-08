@@ -142,3 +142,34 @@ def test_replacement_rejects_bad_image_and_missing_confirmation(request):
     assert client.post(target, data={'review': '{'}, files={'file': ('x.png', png('blue'), 'image/png')}).status_code == 422
     assert refs(client, root, 'style')[0]['id'] == old
     assert {item.name for item in assets.iterdir()} == before
+
+
+def test_competing_replacement_reviews_cannot_apply_twice(request):
+    client, _, assets = request.getfixturevalue('studio')
+    root = new_project(client)
+    old = upload(client, root, 'source')
+    keep = child(client, root, 'Keep')
+    first = client.get(f'/api/projects/{root}/references/{old}/replacement').json()
+    second = client.get(f'/api/projects/{root}/references/{old}/replacement').json()
+    result = replace(client, root, old, first, {keep: 'preserve'})
+    assert result.status_code == 201, result.text
+    before = {item.name for item in assets.iterdir()}
+    root_refs, child_refs = refs(client, root), refs(client, keep)
+    rejected = replace(client, root, old, second, {keep: 'remove'})
+    assert rejected.status_code == 409, rejected.text
+    assert refs(client, root) == root_refs and refs(client, keep) == child_refs
+    assert {item.name for item in assets.iterdir()} == before
+
+
+def test_replacement_review_rejects_new_descendant(request):
+    client, _, assets = request.getfixturevalue('studio')
+    root = new_project(client)
+    old = upload(client, root, 'source')
+    keep = child(client, root, 'Keep')
+    preview = client.get(f'/api/projects/{root}/references/{old}/replacement').json()
+    grandchild = child(client, keep, 'New descendant')
+    before = {item.name for item in assets.iterdir()}
+    result = replace(client, root, old, preview, {keep: 'preserve'})
+    assert result.status_code == 409, result.text
+    assert all(refs(client, project)[0]['id'] == old for project in (root, keep, grandchild))
+    assert {item.name for item in assets.iterdir()} == before
