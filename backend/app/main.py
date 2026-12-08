@@ -1452,6 +1452,57 @@ def selected_cards(s, project_id, ids):
         raise ValueError('All selected cards must belong to this character.')
     return cards, selected
 
+def linked_batch_selection(s, project, ids, expected_version):
+    """Resolve a batch once under the write lock; never mutate source records."""
+    try:
+        view = linked_persistence.read(s, project.id)
+        if view.version != expected_version:
+            raise linked_persistence.LinkedConflict('Linked character changed. Reload and try again.')
+        projected, identities = linked_persistence.project_cards(s, project.id, view)
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    selected = set(ids)
+    if not selected.issubset(projected.resolved.cards):
+        raise ValueError('All selected cards must belong to this character.')
+    origins = {value: key for key, value in identities.items()}
+    cards = [Record(id=card_id, kind='card', project_id=project.id, body=deepcopy(data),
+                    created=get(s, origins[card_id], 'card').created)
+             for card_id, data in projected.resolved.cards.items()]
+    return cards, selected, origins, deepcopy(project.body['variant'])
+
+def linked_batch_set(s, project, state, origins, card, field, value):
+    origin = origins[card.id]
+    if origin == card.id:
+        row = get(s, origin, 'card')
+        row.body = {**row.body, field: deepcopy(value)}
+    else:
+        entries = state['cards']['overrides'].setdefault(origin, {})
+        entries[field] = {'mode': 'override', 'value': deepcopy(value)}
+    card.body = {**card.body, field: deepcopy(value)}
+
+def linked_batch_finish(s, project, state):
+    project.body = {**project.body, 'variant': state}
+    s.flush()
+    validate_linked_descendants(s, project.id)
+    mark_project_edited(s, project.id)
+
+def batch_connection(project, card, by_id, include_connection):
+    parent = by_id.get(card.body.get('parent_id')) if include_connection else None
+    if parent is None:
+        return None
+    return {'source_project_id': project.id, 'source_project_name': project.body['name'],
+            'source_card_id': card.id, 'parent_card': {'id': parent.id, **deepcopy(parent.body)}}
+
+def batch_save_linked_card(s, project, state, origins, card, by_id, include_connection):
+    data = card_data(card)
+    data['parent_id'] = None
+    saved = Record(kind='saved_card', body={'card': data,
+                   'connection_metadata': batch_connection(project, card, by_id, include_connection)})
+    s.add(saved)
+    s.flush()
+    linked_batch_set(s, project, state, origins, card, 'saved_source', {'saved_card_id': saved.id, 'revision': 1})
+    return saved
+
 @app.post('/api/projects/{id}/cards/batch-tags')
 def batch_tag_cards(id: str, body: BatchTagIn):
     with Session.begin() as s:
@@ -1511,6 +1562,20 @@ def batch_tag_cards(id: str, body: BatchTagIn):
 def batch_delete_cards(id: str, body: BatchCardsIn):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        project = get(s, id, 'project')
+        if linked_persistence._state(project) is not None:
+            cards, selected, origins, state = linked_batch_selection(s, project, body.card_ids, body.expected_version)
+            if any(card.id not in selected and card.body.get('parent_id') in selected for card in cards):
+                raise ValueError('Disconnect dependent cards first, or select them too.')
+            for card in cards:
+                if card.id not in selected: continue
+                origin = origins[card.id]
+                if origin == card.id:
+                    archive_card(s, get(s, origin, 'card'))
+                else:
+                    state['cards']['hidden'].append(origin)
+            linked_batch_finish(s, project, state)
+            return {'ok': True}
         cards, selected = selected_cards(s, id, body.card_ids)
         if any(card.id not in selected and card.body.get('parent_id') in selected for card in cards):
             raise ValueError('Disconnect dependent cards first, or select them too.')
@@ -1523,6 +1588,22 @@ def batch_delete_cards(id: str, body: BatchCardsIn):
 def batch_edit_export_options(id: str, body: BatchExportOptionsIn):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        project = get(s, id, 'project')
+        if linked_persistence._state(project) is not None:
+            cards, selected, origins, state = linked_batch_selection(s, project, body.card_ids, body.expected_version)
+            if body.base_versions is not None:
+                if set(body.base_versions) != selected:
+                    raise ValueError('Export settings draft does not match the selected cards.')
+                for card in cards:
+                    if card.id in selected: library.check_card(card, body.base_versions[card.id])
+            options = body.export_options.model_dump() if body.export_options is not None else None
+            changed = False
+            for card in cards:
+                if card.id in selected and card.body.get('export_options') != options:
+                    linked_batch_set(s, project, state, origins, card, 'export_options', options)
+                    changed = True
+            if changed: linked_batch_finish(s, project, state)
+            return {'ok': True}
         cards, selected = selected_cards(s, id, body.card_ids)
         if body.base_versions is not None:
             if set(body.base_versions) != selected:
@@ -1584,8 +1665,15 @@ def save_card_record(s, project, card, include_connection, title=None):
 def batch_save_cards(id: str, body: BatchSaveCardsIn):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        cards, selected = selected_cards(s, id, body.card_ids)
         project = get(s, id, 'project')
+        if linked_persistence._state(project) is not None:
+            cards, selected, origins, state = linked_batch_selection(s, project, body.card_ids, body.expected_version)
+            by_id = {card.id: card for card in cards}
+            saved = [batch_save_linked_card(s, project, state, origins, card, by_id, body.include_connection)
+                     for card in cards if card.id in selected]
+            linked_batch_finish(s, project, state)
+            return [serialize(card) for card in saved]
+        cards, selected = selected_cards(s, id, body.card_ids)
         saved = [save_card_record(s, project, card, body.include_connection) for card in cards if card.id in selected]
         s.flush()
         return [serialize(card) for card in saved]
@@ -1596,9 +1684,14 @@ def batch_save_review(id: str, body: BatchSaveReviewIn):
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         ids = [decision.card_id for decision in body.decisions]
         if len(set(ids)) != len(ids): raise ValueError('Each card must appear only once.')
-        cards, selected = selected_cards(s, id, ids)
         project = get(s, id, 'project')
+        linked = linked_persistence._state(project) is not None
+        if linked:
+            cards, selected, origins, state = linked_batch_selection(s, project, ids, body.expected_version)
+        else:
+            cards, selected = selected_cards(s, id, ids)
         by_id = {card.id: card for card in cards if card.id in selected}
+        all_by_id = {card.id: card for card in cards}
         sources = {row.id: row for row in records(s, 'saved_card')}
         revising = set()
         for decision in body.decisions:
@@ -1628,22 +1721,37 @@ def batch_save_review(id: str, body: BatchSaveReviewIn):
             card = by_id[decision.card_id]
             counts[decision.action] += 1
             if decision.action == 'new':
-                save_card_record(s, project, card, body.include_connection)
+                if linked:
+                    batch_save_linked_card(s, project, state, origins, card, all_by_id, body.include_connection)
+                else:
+                    save_card_record(s, project, card, body.include_connection)
             elif decision.action == 'revision':
                 saved = sources[card.body['saved_source']['saved_card_id']]
-                draft = SavedDraftIn(card=CardIn.model_validate(card_data(card)), include_connection=body.include_connection)
-                connection = saved_connection(s, draft, card)
+                if linked:
+                    connection = batch_connection(project, card, all_by_id, body.include_connection)
+                else:
+                    draft = SavedDraftIn(card=CardIn.model_validate(card_data(card)), include_connection=body.include_connection)
+                    connection = saved_connection(s, draft, card)
                 number = library.append(saved, card.body, connection)
-                card.body = {**card.body, 'saved_source': {'saved_card_id': saved.id, 'revision': number}}
-                mark_project_edited(s, id)
+                if linked:
+                    linked_batch_set(s, project, state, origins, card, 'saved_source', {'saved_card_id': saved.id, 'revision': number})
+                else:
+                    card.body = {**card.body, 'saved_source': {'saved_card_id': saved.id, 'revision': number}}
+                    mark_project_edited(s, id)
+        if linked and counts['new'] + counts['revision']:
+            linked_batch_finish(s, project, state)
         return counts
 
 @app.post('/api/projects/{id}/cards/batch-template', status_code=201)
 def batch_save_template(id: str, body: BatchTemplateIn):
     with Session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        cards, selected = selected_cards(s, id, body.card_ids)
         project = get(s, id, 'project')
+        linked = linked_persistence._state(project) is not None
+        if linked:
+            cards, selected, origins, state = linked_batch_selection(s, project, body.card_ids, body.expected_version)
+        else:
+            cards, selected = selected_cards(s, id, body.card_ids)
         by_id = {card.id: card for card in cards}
         validate_graph([serialize(card) for card in cards])
         if body.parent_policy == 'include':
@@ -1661,11 +1769,15 @@ def batch_save_template(id: str, body: BatchTemplateIn):
             if external_parent and body.parent_policy == 'require_selected':
                 raise ValueError('A selected card has an unselected parent. Choose how to handle it.')
             if external_parent: data['parent_id'] = None
-            save_card_record(s, project, card, bool(data['parent_id']))
+            if linked:
+                batch_save_linked_card(s, project, state, origins, card, by_id, bool(data['parent_id']))
+            else:
+                save_card_record(s, project, card, bool(data['parent_id']))
             template_cards.append({'id': card.id, **data, 'saved_source': deepcopy(card.body['saved_source'])})
         validate_graph(template_cards)
         template = Record(kind='card_template', body={'name': body.name, 'cards': template_cards})
         s.add(template); s.flush()
+        if linked: linked_batch_finish(s, project, state)
         return {'id': template.id, 'name': body.name, 'builtin': False, 'card_count': len(template_cards)}
 def saved_draft_card(s, body):
     if not body.card_id: return None

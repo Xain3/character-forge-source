@@ -19,6 +19,29 @@ afterEach(() => {
 });
 
 describe('selected card actions', () => {
+  it('offers linked batch actions and submits the version captured when review opened', async () => {
+    const onDelete = vi.fn().mockResolvedValue(undefined);
+    const props = {
+      selected: ['a'],
+      cards: [{id: 'a', title: 'Inherited', parent_id: null}],
+      busy: false,
+      linked: true,
+      linkedVersion: 'before',
+      onTag: vi.fn(),
+      onDelete,
+      onSaveCards: vi.fn(),
+      onSaveTemplate: vi.fn(),
+    };
+    const view = render(<SelectedCardActions {...props} />);
+    fireEvent.click(screen.getByRole('button', {name: 'Selected card actions'}));
+    expect(screen.getByRole('menuitem', {name: 'Save cards'})).toBeTruthy();
+    expect(screen.getByRole('menuitem', {name: 'Save cards as new card set'})).toBeTruthy();
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Delete selected'}));
+    expect(screen.getByText(/Inherited cards will be hidden/)).toBeTruthy();
+    view.rerender(<SelectedCardActions {...props} linkedVersion="after" />);
+    fireEvent.click(screen.getByRole('button', {name: 'Delete cards'}));
+    await waitFor(() => expect(onDelete).toHaveBeenCalledWith('before'));
+  });
   it('reviews mixed saves and requires explicit stale and shared-source decisions', async () => {
     const onSaveCards = vi.fn().mockResolvedValue(undefined);
     const shared = {saved_card_id: 'shared', revision: 1};

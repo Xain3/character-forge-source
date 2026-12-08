@@ -138,6 +138,7 @@
     "deleteCards": "Delete cards",
     "saveTemplate": "Save card set",
     "deleteSelected": "Delete selected",
+    "linkedDeleteHelp": "Inherited cards will be hidden; local cards will be moved to trash. Linked descendants must remain valid.",
     "downloadSelected": "Download selected",
     "reviewSummary": "New: {{newCount}} · Revisions: {{revisionCount}} · Skipped: {{skipCount}} · Need review: {{reviewCount}}",
     "reviewDescription": "Review how each selected card will be saved. Saving as new links the card to the new library entry.",

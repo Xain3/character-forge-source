@@ -221,6 +221,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   }, [searchProjectId, project?.assets, catalogRevision, needsImageSearchTags, imageTagRevision]);
   const [savedEditing, setSavedEditing] = useState<Card | null>(null);
   const [librarySelection, setLibrarySelection] = useState<'character' | 'template' | null>(null);
+  const librarySelectionVersion = useRef<string | undefined>(undefined);
   const [templateSelection, setTemplateSelection] = useState<{
     templateId: string;
     revision: number;
@@ -259,6 +260,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     projectId: string;
     ids: string[];
     baseVersions: Record<string, string>;
+    linkedVersion?: string;
     restoreFocus: () => void;
     options: ImageExportOptions;
   } | null>(null);
@@ -625,6 +627,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     exportOptions: ImageExportOptions | null,
     ids = selected,
     baseVersions?: Record<string, string>,
+    linkedVersion = project?.linked_version,
   ) {
     if (!project) return;
     setBusy(true);
@@ -633,6 +636,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
         card_ids: ids,
         export_options: exportOptions,
         ...(baseVersions ? {base_versions: baseVersions} : {}),
+        ...(project.variant?.mode === 'linked' ? {expected_version: linkedVersion} : {}),
       });
       await refresh(project.id);
       setNotice(
@@ -1599,6 +1603,9 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                               await api('/projects/' + project.id + '/cards/batch-save', 'POST', {
                                 card_ids: selected,
                                 include_connection: includeLibraryConnections,
+                                ...(project.variant?.mode === 'linked'
+                                  ? {expected_version: librarySelectionVersion.current}
+                                  : {}),
                               });
                             else
                               await api(
@@ -1804,6 +1811,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 defaults={openaiParameterDefaults(settings.openai_model || defaultModel)}
                 presets={customPresets}
                 startSelection={(source) => {
+                  librarySelectionVersion.current = project.linked_version;
                   setSelected([]);
                   setTemplateSelection({templateId: '', revision: 1, ids: []});
                   setIncludeLibraryConnections(false);
@@ -2246,6 +2254,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               options,
               selectedExportEditor.ids,
               selectedExportEditor.baseVersions,
+              selectedExportEditor.linkedVersion,
             );
             setSelectedExportEditor(null);
           }}

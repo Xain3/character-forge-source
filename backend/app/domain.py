@@ -310,6 +310,7 @@ class BatchSaveDecision(Strict):
 class BatchSaveReviewIn(Strict):
     decisions: list[BatchSaveDecision] = Field(min_length=1)
     include_connection: StrictBool
+    expected_version: str | None = None
 class BatchExportOptionsIn(BatchCardsIn):
     export_options: ExportSettings | None = None
     base_versions: dict[str, str] | None = None

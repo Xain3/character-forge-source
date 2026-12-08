@@ -214,11 +214,17 @@ reference origins and hidden items. Linked edits use the returned version:
 
 Standard duplication copies the resolved cards and optionally the active
 references into an independent character. Saved cards and card sets can be
-added as local cards to a linked character, and batch tagging writes local
-overrides for inherited cards. These operations check the linked version.
-Other legacy batch and library mutations that cannot safely operate on linked
-cards reject them with a conflict. Single-card and character detachment migrate
-descendant run and preview associations.
+added as local cards to a linked character. Batch actions resolve the selected
+graph and check its version under a write lock. Tags, export options and saved
+library links become sparse child overrides for inherited cards; locally owned
+cards are updated in place. Saved-card revisions remain shared library entries;
+the initiating card's new link propagates to descendants that inherit it. A batch removal hides inherited
+cards and archives local cards, validates all descendants, and rolls back if it
+would invalidate their work. Clearing all overrides also clears local saved-card
+links on inherited cards, without deleting their library entries. Legacy
+unscoped card mutations that cannot safely operate on linked cards still reject
+them with a conflict. Single-card and character detachment migrate descendant
+run and preview associations.
 
 ## Source-card preservation
 

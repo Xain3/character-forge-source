@@ -23,6 +23,7 @@ import {removeSourceCard} from './sourceCardRemoval';
 type SelectedExport = {projectId: string; ids: string[]; restoreFocus: () => void};
 type ExportEditor = SelectedExport & {
   baseVersions: Record<string, string>;
+  linkedVersion?: string;
   options: ImageExportOptions;
 };
 type Viewing = {id: string; title: string; cardId: string; projectId: string; outputIds: string[]};
@@ -182,7 +183,8 @@ export function GenerationBoard({
                   })}
                 </button>
                 <SelectedCardActions
-                  tagOnly={project.variant?.mode === 'linked'}
+                  linked={project.variant?.mode === 'linked'}
+                  linkedVersion={project.linked_version}
                   key={'selected-' + project.id}
                   selected={selected}
                   cards={project.cards}
@@ -214,6 +216,7 @@ export function GenerationBoard({
                       projectId: project.id,
                       ids,
                       baseVersions,
+                      linkedVersion: project.linked_version,
                       restoreFocus,
                       options: selectedBatchExportOptions(),
                     });
@@ -227,15 +230,13 @@ export function GenerationBoard({
                       }
                     })
                   }
-                  onTag={async (tag) => {
+                  onTag={async (tag, version) => {
                     setBusy(true);
                     try {
                       await api('/projects/' + project.id + '/cards/batch-tags', 'POST', {
                         card_ids: selected,
                         tag,
-                        ...(project.variant?.mode === 'linked'
-                          ? {expected_version: project.linked_version}
-                          : {}),
+                        ...(project.variant?.mode === 'linked' ? {expected_version: version} : {}),
                       });
                       await refresh(project.id);
                       setNotice(new InterfaceError('workspace.tagAdded'));
@@ -243,11 +244,12 @@ export function GenerationBoard({
                       setBusy(false);
                     }
                   }}
-                  onDelete={async () => {
+                  onDelete={async (version) => {
                     setBusy(true);
                     try {
                       await api('/projects/' + project.id + '/cards/batch-delete', 'POST', {
                         card_ids: selected,
+                        ...(project.variant?.mode === 'linked' ? {expected_version: version} : {}),
                       });
                       if (getActiveProject() === project.id) setSelected([]);
                       await refresh(project.id);
@@ -256,7 +258,7 @@ export function GenerationBoard({
                       setBusy(false);
                     }
                   }}
-                  onSaveCards={async (include_connection, decisions) => {
+                  onSaveCards={async (include_connection, decisions, version) => {
                     setBusy(true);
                     try {
                       let counts: {new: number; revision: number; skip: number};
@@ -264,7 +266,13 @@ export function GenerationBoard({
                         counts = await api(
                           '/projects/' + project.id + '/cards/batch-save-review',
                           'POST',
-                          {decisions, include_connection},
+                          {
+                            decisions,
+                            include_connection,
+                            ...(project.variant?.mode === 'linked'
+                              ? {expected_version: version}
+                              : {}),
+                          },
                         );
                       } catch (error) {
                         await refresh(project.id);
@@ -282,13 +290,14 @@ export function GenerationBoard({
                       setBusy(false);
                     }
                   }}
-                  onSaveTemplate={async (name, parent_policy) => {
+                  onSaveTemplate={async (name, parent_policy, version) => {
                     setBusy(true);
                     try {
                       await api('/projects/' + project.id + '/cards/batch-template', 'POST', {
                         card_ids: selected,
                         name,
                         parent_policy,
+                        ...(project.variant?.mode === 'linked' ? {expected_version: version} : {}),
                       });
                       await refresh(project.id);
                       setNotice(new InterfaceError('workspace.templateSaved'));
