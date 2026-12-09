@@ -30,7 +30,7 @@ it('previews dependents and requires confirmation before preserving', async () =
   expect(requests).toHaveLength(1);
   expect(await removeSourceCard(project, card, translate)).toBe(true);
   expect(requests[2]).toEqual({
-    url: '/api/cards/card/preserve-and-remove',
+    url: '/api/projects/p/cards/card/preserve-and-remove',
     body: {expected_versions: {root: 'v1', child: 'v2'}, confirmed: true},
   });
 });

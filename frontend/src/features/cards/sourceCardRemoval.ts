@@ -26,10 +26,12 @@ export async function removeSourceCard(
   review?: ReviewCardRemoval,
 ): Promise<boolean> {
   if (!project.linked_children) {
-    await api('/cards/' + card.id, 'DELETE');
+    await api('/projects/' + project.id + '/cards/' + card.id, 'DELETE');
     return true;
   }
-  const preview: CardPreservationPreview = await api('/cards/' + card.id + '/preservation');
+  const preview: CardPreservationPreview = await api(
+    '/projects/' + project.id + '/cards/' + card.id + '/preservation',
+  );
   if (review) return review(card, preview);
   if (
     !window.confirm(
@@ -40,7 +42,7 @@ export async function removeSourceCard(
     )
   )
     return false;
-  await api('/cards/' + card.id + '/preserve-and-remove', 'POST', {
+  await api('/projects/' + project.id + '/cards/' + card.id + '/preserve-and-remove', 'POST', {
     expected_versions: preview.versions,
     confirmed: true,
   });

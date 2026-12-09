@@ -1,3 +1,4 @@
+from card_routes import card_api_path
 from test_project_lifecycle import new_project
 from test_project_lifecycle import studio as studio
 from app.db import Record
@@ -47,11 +48,11 @@ def test_source_removal_keeps_hidden_card_and_history_for_restore(request):
     client, _, _ = request.getfixturevalue('studio')
     root, child, grandchild, source, projected, run = make_hidden(client)
     current_source = client.get(f'/api/projects/{root}').json()['cards'][0]
-    changed = client.put(f'/api/cards/{source}', json={'title': 'Changed source', 'prompt': 'New source',
+    changed = client.put(card_api_path(client, source), json={'title': 'Changed source', 'prompt': 'New source',
                          'base_version': current_source['edit_version']})
     assert changed.status_code == 200, changed.text
-    preview = client.get(f'/api/cards/{source}/preservation').json()
-    response = client.post(f'/api/cards/{source}/preserve-and-remove', json={'expected_versions': preview['versions'], 'confirmed': True})
+    preview = client.get(card_api_path(client, source, '/preservation')).json()
+    response = client.post(card_api_path(client, source, '/preserve-and-remove'), json={'expected_versions': preview['versions'], 'confirmed': True})
     assert response.status_code == 200, response.text
     detail = client.get(f'/api/projects/{child}').json()
     assert not detail['cards'] and detail['archived_cards'][0]['id'] == projected
@@ -72,8 +73,8 @@ def test_hidden_card_collision_rolls_back_source_removal(request):
     visible = client.post(f'/api/projects/{root}/linked-variants', json={'name': 'Visible'}).json()['id']
     with session.begin() as s:
         s.add(Record(id=projected, kind='other', project_id=child, body={}))
-    preview = client.get(f'/api/cards/{source}/preservation').json()
-    result = client.post(f'/api/cards/{source}/preserve-and-remove', json={'expected_versions': preview['versions'], 'confirmed': True})
+    preview = client.get(card_api_path(client, source, '/preservation')).json()
+    result = client.post(card_api_path(client, source, '/preserve-and-remove'), json={'expected_versions': preview['versions'], 'confirmed': True})
     assert result.status_code == 409
     assert client.get(f'/api/projects/{root}').json()['cards'][0]['id'] == source
     assert client.get(f'/api/projects/{visible}').json()['cards'][0]['linked']['inherited']
@@ -104,8 +105,8 @@ def test_visible_parent_detach_or_source_removal_keeps_hidden_descendant_history
             child_version = client.get(f'/api/projects/{child}/linked-state').json()['version']
             result = client.post(f'/api/projects/{child}/detach-linked', json={'expected_version': child_version})
         else:
-            preview = client.get(f'/api/cards/{origin}/preservation').json()
-            result = client.post(f'/api/cards/{origin}/preserve-and-remove', json={'expected_versions': preview['versions'], 'confirmed': True})
+            preview = client.get(card_api_path(client, origin, '/preservation')).json()
+            result = client.post(card_api_path(client, origin, '/preserve-and-remove'), json={'expected_versions': preview['versions'], 'confirmed': True})
         assert result.status_code == 200, result.text
         state = client.get(f'/api/projects/{grandchild}/linked-state').json()
         assert len(state['hidden']['cards']) == 1

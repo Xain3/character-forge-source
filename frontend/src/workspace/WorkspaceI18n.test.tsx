@@ -421,9 +421,9 @@ describe('workspace interface localization', () => {
     expect(dialog.querySelector('.card-model-info')).toHaveTextContent('Model {{label}} : modèle');
     fireEvent.click(within(dialog).getByRole('button', {name: 'Save card'}));
     await waitFor(() =>
-      expect(requests.find((request) => request.url === '/api/cards/c')).toBeDefined(),
+      expect(requests.find((request) => request.url === '/api/projects/p/cards/c')).toBeDefined(),
     );
-    expect(requests.find((request) => request.url === '/api/cards/c')?.body).toMatchObject({
+    expect(requests.find((request) => request.url === '/api/projects/p/cards/c')?.body).toMatchObject({
       title: 'User {{title}}',
       prompt: 'User {{prompt}}',
       parameters: {quality: 'medium'},

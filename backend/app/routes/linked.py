@@ -41,17 +41,17 @@ def create_router(dependencies):
     def project_linked_state(id: str):
         return linked_operations.project_linked_state(dependencies(), id)
 
-    @router.get('/api/cards/{id}/linked-dependents')
-    def card_linked_dependents(id: str):
-        return linked_operations.card_linked_dependents(dependencies(), id)
+    @router.get('/api/projects/{project_id}/cards/{id}/linked-dependents')
+    def card_linked_dependents(project_id: str, id: str):
+        return linked_operations.card_linked_dependents(dependencies(), project_id, id)
 
-    @router.get('/api/cards/{id}/preservation')
-    def card_preservation_preview(id: str):
-        return linked_operations.card_preservation_preview(dependencies(), id)
+    @router.get('/api/projects/{project_id}/cards/{id}/preservation')
+    def card_preservation_preview(project_id: str, id: str):
+        return linked_operations.card_preservation_preview(dependencies(), project_id, id)
 
-    @router.post('/api/cards/{id}/preserve-and-remove')
-    def preserve_and_remove_card(id: str, body: PreserveReferenceChoiceIn):
-        return linked_operations.preserve_and_remove_card(dependencies(), id, body)
+    @router.post('/api/projects/{project_id}/cards/{id}/preserve-and-remove')
+    def preserve_and_remove_card(project_id: str, id: str, body: PreserveReferenceChoiceIn):
+        return linked_operations.preserve_and_remove_card(dependencies(), project_id, id, body)
 
     @router.get('/api/assets/{id}/linked-dependents')
     def reference_linked_dependents(id: str):

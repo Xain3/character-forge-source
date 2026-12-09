@@ -389,9 +389,7 @@ export function GenerationBoard({
                       busy={busy}
                       onMainImage={(id) =>
                         cardAction(
-                          (project.variant?.mode === 'linked'
-                            ? '/projects/' + project.id + '/cards/'
-                            : '/cards/') +
+                          '/projects/' + project.id + '/cards/' +
                             c.id +
                             '/main-image',
                           {asset_id: id},
@@ -575,9 +573,7 @@ export function GenerationBoard({
                       availability={savedCardSettings}
                       onGenerate={() =>
                         cardAction(
-                          (project.variant?.mode === 'linked'
-                            ? '/projects/' + project.id + '/cards/'
-                            : '/cards/') +
+                          '/projects/' + project.id + '/cards/' +
                             c.id +
                             '/generate',
                           undefined,
