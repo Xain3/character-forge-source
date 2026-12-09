@@ -1,12 +1,14 @@
 ---
 name: github-design-discussion
-description: Examine a required GitHub PR or issue for design decisions and blind spots, discuss tradeoffs interactively, recommend useful research, and record agreed outcomes or deferred questions in comments and linked subissues. Use for design clarification rather than routine code fixes or review-comment implementation.
-version: 2.0
+description: Clarify design decisions on a GitHub PR or issue, or specify an issue through interactive requirements discovery, and record agreed outcomes and open questions. Use for design clarification rather than routine code fixes or review-comment implementation.
+version: 2.1
 ---
 
 # GitHub Design Discussion
 
 Turn a concrete PR or issue into a shared, evidence-backed design record. A session can finish with questions resolved, provisional, or explicitly deferred; do not force certainty.
+
+When asked to specify an issue, produce the issue specification described below. Otherwise retain the decision-record workflow, including for PRs. Specification does not authorize implementation.
 
 ## Establish the source
 
@@ -43,6 +45,24 @@ Use native parent/subissue relationships when supported and appropriate. If the 
 ## Wrap up and record
 
 Wrap up when consequential questions are agreed, explicitly provisional, or deferred with a next step, and the user confirms the shared understanding. Summarize unresolved blockers candidly; deferral does not imply implementation readiness.
+
+### Issue specification
+
+For a specification request, prepare a coherent draft for a reader who has not followed the interview. Use these sections where applicable:
+
+- **Why:** the problem, who is affected, desired outcome, and success criteria supported by the evidence and discussion.
+- **What:** agreed scope, observable behavior, constraints, and testable acceptance criteria, including material failure or boundary behavior.
+- **Decisions:** agreed choices, rationale, and consequential alternatives; mark provisional choices and revisit conditions.
+- **Open questions:** unresolved or deferred ambiguities, their impact or blockers, and next steps when known.
+- **Out of scope:** agreed exclusions and their rationale when material.
+
+Distinguish source facts, user agreements, proposals, and assumptions; do not turn an inference into a requirement. Leave unknown success measures or behavior explicitly open. State whether unresolved questions block implementation readiness. Include only design detail needed to clarify consequential choices; do not produce an implementation plan unless requested. Present the draft for review and incorporate feedback.
+
+By default, prepare the specification as a comment on the issue, preserving the original description. If the user requests an issue-description update, prepare the complete proposed description, retain relevant original context and links, and avoid overwriting unrelated content. The user's explicit request to publish the resulting specification to a particular destination authorizes that write; otherwise obtain authorization after presenting the concrete draft. Before updating a description, refresh it and reconcile intervening changes; verify the result after writing. If the requested destination cannot be written, provide the draft and explain the limitation.
+
+### Decision record
+
+For ordinary design discussions, use the following decision-comment workflow. For an issue specification, apply its refresh, authorization, deduplication, and verification safeguards to the chosen destination as relevant.
 
 Prepare a concise authoritative decision comment for the original PR or issue. Include only relevant sections:
 

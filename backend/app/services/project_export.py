@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 from fastapi import HTTPException
 
+from .. import linked_persistence
 from ..db import Record, records
 from ..image_export import ImageExportBusy, ImageExportError, export_image
 from ..service import get
@@ -99,6 +100,17 @@ def project_export_disposition(name: str, card_count: int, clock) -> str:
     return f"attachment; filename*=UTF-8''{quote(filename, safe='')}"
 
 
+def project_export_cards(s, project):
+    if linked_persistence._state(project) is None:
+        return records(s, 'card', project.id)
+    from types import SimpleNamespace
+    try:
+        projected, _ = linked_persistence.project_cards(s, project.id, linked_persistence.read(s, project.id))
+        return [SimpleNamespace(id=card_id, body=body) for card_id, body in projected.resolved.cards.items()]
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 def export(session_factory, data_dir, clock, id: str):
     with session_factory() as s:
         p=get(s,id,'project'); buf=io.BytesIO()
@@ -106,7 +118,7 @@ def export(session_factory, data_dir, clock, id: str):
         assets_by_id = {asset.id: asset for asset in assets}
         run_records = records(s, 'run', id)
         runs = {run.id: run.body['card_id'] for run in run_records}
-        labels = export_labels_for_project(s, id, records(s, 'card', id), assets, run_records)
+        labels = export_labels_for_project(s, id, project_export_cards(s, p), assets, run_records)
         exported_cards = set()
         with zipfile.ZipFile(buf,'w',zipfile.ZIP_DEFLATED) as z:
             for a in assets:
@@ -122,7 +134,7 @@ def export(session_factory, data_dir, clock, id: str):
 def export_with_options(session_factory, data_dir, clock, id: str, body):
     with session_factory() as s:
         p = get(s, id, 'project')
-        cards = records(s, 'card', id)
+        cards = project_export_cards(s, p)
         card_ids = {card.id for card in cards}
         excluded_card_ids = set(body.excluded_card_ids)
         if not excluded_card_ids <= card_ids:

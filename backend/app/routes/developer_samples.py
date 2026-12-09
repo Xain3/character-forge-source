@@ -10,7 +10,7 @@ def require_developer_mode(request: Request):
         raise HTTPException(status_code=403, detail='Developer mode is disabled.')
 
 
-def create_router(session_factory, data_dir, folders, mark_edited):
+def create_router(session_factory, data_dir, folders, mark_edited, require_no_linked_dependents):
     router = APIRouter()
 
     @router.get('/api/developer/sample-characters')
@@ -21,6 +21,6 @@ def create_router(session_factory, data_dir, folders, mark_edited):
     @router.post('/api/developer/sample-characters/toggle')
     def toggle_developer_samples(request: Request, body: DeveloperSamplesToggleIn):
         require_developer_mode(request)
-        return developer_samples.toggle_developer_samples(session_factory(), data_dir(), folders(), mark_edited(), body)
+        return developer_samples.toggle_developer_samples(session_factory(), data_dir(), folders(), mark_edited(), require_no_linked_dependents(), body)
 
     return router

@@ -155,3 +155,10 @@ The semantic palette and shared theme tokens cover common styles; many values an
 ## Image gallery organisation
 
 The character gallery uses one responsive asset grid for image actions and tag selection. Gallery selection checkboxes overlay the top-left of each image, matching generation cards. The gallery toolbar can select or deselect every image currently visible under its search, tag filters and folder view while preserving selections hidden by those filters. Each image also has a tag action that opens a dialog for changing its tags individually. The dialog remains open if an edit filters the image out; on close, focus returns to the image action when available or to the gallery workspace otherwise. Workspace search cycles between names, tags, and either. Its filter button opens a popover beneath the search bar, with tag controls available for tagged sections and cross-section searches. Advanced Boolean rules open in a dialog and can filter cross-section results. During tag search, “No other tags” excludes tags that do not match the query. The **Tags** action in each toolbar opens the shared **Manage tags** dialog. The gallery opens **Images**, and the generation board opens **Cards**. The Cards tab lists and removes tags on the current character’s generation cards. The gallery toolbar's split bulk-action button opens tagging by default; its menu offers downloads, deletion, and clearing the selection. Contextual bulk-tagging controls appear when images are selected. Cross-character image search remains available separately from the sidebar, with its own batch-tagging controls. Folder filtering and existing asset actions remain part of the gallery.
+
+Linked character controls use the existing bordered surface, form controls and
+semantic theme colors. In the workspace sidebar they show the source,
+instruction provenance, freeze/reset actions, confirmed override clearing,
+detachment and restoration of hidden inherited items. Inherited cards expose a
+compact expandable field-provenance control. On narrow screens the linked
+character's reference and instruction controls remain available above the board.

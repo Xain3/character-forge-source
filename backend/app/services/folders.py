@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from fastapi import HTTPException
 
+from .. import linked_persistence
 from ..db import Record, records, serialize
 from ..service import ACTIVE, get
 
@@ -38,8 +39,17 @@ def set_folder_memberships(deps, scope: str, item_id: str, body):
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         kind, project_id = deps.folder_scope(s, scope)
         item = get(s, item_id, 'project' if kind == 'character_folder' else 'asset')
-        if kind == 'gallery_folder' and (item.project_id != project_id or item.body.get('role') not in ('source', 'output', 'finished')):
-            raise ValueError('Choose an image from this character’s gallery.')
+        if kind == 'gallery_folder':
+            local_gallery_item = item.project_id == project_id and item.body.get('role') in ('source', 'output', 'finished')
+            linked_reference = False
+            project = get(s, project_id, 'project')
+            if item.project_id != project_id and linked_persistence._state(project) is not None:
+                try:
+                    linked_reference = item_id in linked_persistence.read(s, project_id).resolved.references
+                except linked_persistence.LinkedConflict as exc:
+                    raise HTTPException(409, str(exc)) from exc
+            if not local_gallery_item and not linked_reference:
+                raise ValueError('Choose an image from this character’s gallery.')
         folders = deps.scoped_folders(s, kind, project_id)
         selected = set(body.folder_ids)
         current = {folder.id for folder in folders if item_id in folder.body.get('item_ids', [])}
@@ -78,6 +88,7 @@ def delete_folder_contents(deps, scope: str, folder_id: str, body):
         items = [get(s, item_id, 'project' if kind == 'character_folder' else 'asset') for item_id in deleting]
         if kind == 'character_folder':
             for item in items:
+                deps.require_no_linked_dependents(s, item.id)
                 if any(run.body.get('status') in ACTIVE or run.body.get('worker_in_flight') for run in records(s, 'run', item.id)):
                     raise HTTPException(409, 'Cancel or finish active runs before moving this project to trash.')
             for item in items:

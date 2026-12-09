@@ -1,7 +1,7 @@
 """HTTP endpoints for project cards."""
 from fastapi import APIRouter
 
-from ..domain import CardIn, CardEditIn, CardExportOptionsIn, ClearPreviewIn, MainImageIn, BatchTagIn, BatchCardsIn, BatchExportOptionsIn
+from ..domain import ArchivedCardActionIn, CardIn, CardEditIn, CardExportOptionsIn, ClearPreviewIn, MainImageIn, BatchTagIn, BatchCardsIn, BatchExportOptionsIn
 from ..services import cards
 
 
@@ -37,12 +37,12 @@ def create_router(dependencies):
         return cards.delete_card(dependencies(), id)
 
     @router.post('/api/projects/{id}/archived-cards/{card_id}/save', status_code=201)
-    def save_archived_card(id: str, card_id: str):
-        return cards.save_archived_card(dependencies(), id, card_id)
+    def save_archived_card(id: str, card_id: str, body: ArchivedCardActionIn | None = None):
+        return cards.save_archived_card(dependencies(), id, card_id, body)
 
     @router.post('/api/projects/{id}/archived-cards/{card_id}/restore')
-    def restore_archived_card(id: str, card_id: str):
-        return cards.restore_archived_card(dependencies(), id, card_id)
+    def restore_archived_card(id: str, card_id: str, request: ArchivedCardActionIn | None = None):
+        return cards.restore_archived_card(dependencies(), id, card_id, request)
 
     @router.delete('/api/projects/{id}/archived-cards/{card_id}')
     def permanently_delete_archived_card(id: str, card_id: str):

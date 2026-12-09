@@ -3,7 +3,7 @@ from copy import deepcopy
 from contextlib import nullcontext
 from uuid import uuid4
 from fastapi import HTTPException
-from .. import saved_cards as library, builtin_presets, preset_updates
+from .. import saved_cards as library, builtin_presets, preset_updates, linked_persistence
 from ..db import Record, records, serialize
 from ..domain import PresetUpdateIn, TemplateSavedCardsIn, TemplateDraftIn, TemplateUpdateIn, TemplateIn, TemplateApplyIn, validate_graph
 from ..service import get
@@ -33,8 +33,10 @@ def apply_preset_update(deps, kind: str, id: str, body: PresetUpdateIn, card_id:
         with guard:
             updated = preset_updates.apply(s, card, body.target_revision, body.selected, body.confirm_resets, body.preset_version)
             if kind == 'card':
+                deps.require_unlinked_card_operation(s, row.project_id)
                 row.body = updated
                 deps.mark_edited(s, row.project_id)
+                deps.validate_linked_descendants(s, row.project_id)
                 result = serialize(row)
             elif kind == 'saved':
                 library.append(row, updated, row.body.get('connection_metadata'))
@@ -131,7 +133,7 @@ def restore_card_template_revision(deps, id: str, revision: int):
 def create_card_template(deps, body: TemplateIn):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        get(s, body.project_id, 'project')
+        deps.require_unlinked_card_operation(s, body.project_id)
         cards = [serialize(c) for c in records(s, 'card', body.project_id)]
         if not cards: raise ValueError('Add at least one card before saving a card set.')
         validate_graph(cards)
@@ -149,7 +151,15 @@ def delete_card_template(deps, id: str):
 def apply_card_template(deps, id: str, template_id: str, body: TemplateApplyIn | None = None):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        get(s, id, 'project')
+        project = get(s, id, 'project')
+        linked_view = None
+        if linked_persistence._state(project) is not None:
+            try:
+                linked_view = linked_persistence.read(s, id)
+                if body is None or body.expected_version != linked_view.version:
+                    raise linked_persistence.LinkedConflict('Linked character changed. Reload and try again.')
+            except linked_persistence.LinkedConflict as exc:
+                raise HTTPException(409, str(exc)) from exc
         if template_id == 'basic':
             detail = deps.template_detail(None)
         else:
@@ -170,9 +180,12 @@ def apply_card_template(deps, id: str, template_id: str, body: TemplateApplyIn |
             if data['parent_id']: data['parent_id'] = ids.get(data['parent_id'])
             data['provenance'] = {'template_id': template_id, 'revision': revision}
             new_cards.append(Record(id=ids[card['id']], kind='card', project_id=id, body=data))
-        validate_graph([serialize(c) for c in records(s, 'card', id)] + [{'id': c.id, **c.body} for c in new_cards])
+        existing = ([{'id': key, **value} for key, value in linked_view.resolved.cards.items()] if linked_view is not None
+                    else [serialize(c) for c in records(s, 'card', id)])
+        validate_graph(existing + [{'id': c.id, **c.body} for c in new_cards])
         if new_cards: deps.mark_edited(s, id)
         s.add_all(new_cards); s.flush()
+        deps.validate_linked_descendants(s, id)
         return [serialize(c) for c in new_cards]
 
 

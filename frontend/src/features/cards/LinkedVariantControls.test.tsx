@@ -1,0 +1,155 @@
+// @vitest-environment jsdom
+import {afterEach, expect, it, vi} from 'vitest';
+import {cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import '../../i18n/i18n';
+import {LinkedCardControls, LinkedVariantControls} from './LinkedVariantControls';
+import type {Project} from '../../workspace/workspaceTypes';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+const project: Project = {
+  id: 'child',
+  name: 'Child',
+  instructions: '',
+  cards: [],
+  assets: [],
+  runs: [],
+  variant: {mode: 'linked', parent_id: 'root'},
+  linked_version: 'v1',
+  linked_fields: {instructions: {owner: 'root', mode: 'local'}},
+};
+
+it('requires confirmation before clearing overrides and uses the latest version', async () => {
+  const requests: {url: string; body: any}[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, opts: any = {}) => {
+      requests.push({url, body: opts.body ? JSON.parse(opts.body) : null});
+      const data = url.endsWith('/linked-state')
+        ? {version: 'v2', dependents: [], hidden: {cards: [], references: []}}
+        : url.endsWith('/root')
+          ? {id: 'root', name: 'Root', cards: [], assets: [], runs: []}
+          : {};
+      return {ok: true, json: async () => data};
+    }),
+  );
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  const refresh = vi.fn(async () => {});
+  render(
+    <LinkedVariantControls
+      project={project}
+      projects={[{id: 'root', name: 'Root'}]}
+      busy={false}
+      act={async (fn) => {
+        await fn();
+      }}
+      refresh={refresh}
+      saveBeforeNavigation={async () => {}}
+    />,
+  );
+  await screen.findByText('Linked to Root');
+  fireEvent.click(screen.getByRole('button', {name: 'Clear overrides'}));
+  expect(requests.some((r) => r.url.endsWith('/linked-overrides/clear'))).toBe(false);
+  fireEvent.click(screen.getByRole('button', {name: 'Clear overrides'}));
+  await waitFor(() =>
+    expect(requests.find((r) => r.url.endsWith('/linked-overrides/clear'))?.body).toEqual({
+      expected_version: 'v2',
+      confirmed: true,
+    }),
+  );
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(refresh).toHaveBeenCalledWith('child');
+});
+
+it('shows field provenance and sends an individual reset with the chain version', async () => {
+  const requests: {url: string; body: any}[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, opts: any = {}) => {
+      requests.push({url, body: opts.body ? JSON.parse(opts.body) : null});
+      return {ok: true, json: async () => ({})};
+    }),
+  );
+  const card = {
+    id: 'projected',
+    title: 'Portrait',
+    prompt: '',
+    provider: 'openai',
+    parameters: {},
+    workflow_id: null,
+    parent_id: null,
+    linked: {
+      origin_id: 'origin',
+      inherited: true,
+      provenance: {
+        owner: 'root',
+        mode: 'local',
+        fields: {prompt: {owner: 'child', mode: 'override'}},
+      },
+    },
+  };
+  render(
+    <LinkedCardControls
+      project={project}
+      card={card}
+      busy={false}
+      act={async (fn) => {
+        await fn();
+      }}
+      refresh={async () => {}}
+    />,
+  );
+  fireEvent.click(screen.getByText('Inherited card settings'));
+  expect(screen.getByText('Selected field: overridden here')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', {name: 'Reset field'}));
+  await waitFor(() =>
+    expect(requests[0]).toEqual({
+      url: '/api/projects/child/linked-cards/projected/fields/prompt',
+      body: {expected_version: 'v1', action: 'reset'},
+    }),
+  );
+});
+
+it('explains that hidden local card changes are archived before detaching', async () => {
+  const requests: {url: string; body: any}[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, opts: any = {}) => {
+      requests.push({url, body: opts.body ? JSON.parse(opts.body) : null});
+      const data = url.endsWith('/linked-state')
+        ? {version: 'v2', dependents: [], hidden: {cards: [], references: []}}
+        : url.endsWith('/root')
+          ? {id: 'root', name: 'Root', cards: [], assets: [], runs: []}
+          : {};
+      return {ok: true, json: async () => data};
+    }),
+  );
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  render(
+    <LinkedVariantControls
+      project={project}
+      projects={[{id: 'root', name: 'Root'}]}
+      busy={false}
+      act={async (fn) => {
+        await fn();
+      }}
+      refresh={async () => {}}
+      saveBeforeNavigation={async () => {}}
+    />,
+  );
+  await screen.findByText('Linked to Root');
+  fireEvent.click(screen.getByRole('button', {name: 'Detach character'}));
+  expect(confirm).toHaveBeenLastCalledWith(
+    expect.stringContaining('Hidden cards with local changes will be kept in the archive.'),
+  );
+  expect(requests.some((item) => item.url.endsWith('/detach-linked'))).toBe(false);
+  fireEvent.click(screen.getByRole('button', {name: 'Detach character'}));
+  await waitFor(() =>
+    expect(requests.find((item) => item.url.endsWith('/detach-linked'))?.body).toEqual({
+      expected_version: 'v2',
+    }),
+  );
+});

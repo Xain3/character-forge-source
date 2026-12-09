@@ -3,7 +3,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from uuid import uuid4
 from fastapi import Body, HTTPException
-from .. import saved_cards as library
+from .. import saved_cards as library, linked_persistence
 from ..db import Record, records, serialize
 from ..domain import SavedCardIn, BatchSaveCardsIn, BatchSaveReviewIn, BatchTemplateIn, SavedDraftIn, SavedRevisionIn, SavedRestoreIn, SavedAddIn, CardIn, validate_graph
 from ..service import get
@@ -30,8 +30,15 @@ def save_card(deps, body: SavedCardIn):
 def batch_save_cards(deps, id: str, body: BatchSaveCardsIn):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        cards, selected = deps.selected_cards(s, id, body.card_ids)
         project = get(s, id, 'project')
+        if linked_persistence._state(project) is not None:
+            cards, selected, origins, state = deps.linked_batch_selection(s, project, body.card_ids, body.expected_version)
+            by_id = {card.id: card for card in cards}
+            saved = [deps.batch_save_linked_card(s, project, state, origins, card, by_id, body.include_connection)
+                     for card in cards if card.id in selected]
+            deps.linked_batch_finish(s, project, state)
+            return [serialize(card) for card in saved]
+        cards, selected = deps.selected_cards(s, id, body.card_ids)
         saved = [deps.save_card_record(s, project, card, body.include_connection) for card in cards if card.id in selected]
         s.flush()
         return [serialize(card) for card in saved]
@@ -42,9 +49,14 @@ def batch_save_review(deps, id: str, body: BatchSaveReviewIn):
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         ids = [decision.card_id for decision in body.decisions]
         if len(set(ids)) != len(ids): raise ValueError('Each card must appear only once.')
-        cards, selected = deps.selected_cards(s, id, ids)
         project = get(s, id, 'project')
+        linked = linked_persistence._state(project) is not None
+        if linked:
+            cards, selected, origins, state = deps.linked_batch_selection(s, project, ids, body.expected_version)
+        else:
+            cards, selected = deps.selected_cards(s, id, ids)
         by_id = {card.id: card for card in cards if card.id in selected}
+        all_by_id = {card.id: card for card in cards}
         sources = {row.id: row for row in records(s, 'saved_card')}
         revising = set()
         for decision in body.decisions:
@@ -74,22 +86,37 @@ def batch_save_review(deps, id: str, body: BatchSaveReviewIn):
             card = by_id[decision.card_id]
             counts[decision.action] += 1
             if decision.action == 'new':
-                deps.save_card_record(s, project, card, body.include_connection)
+                if linked:
+                    deps.batch_save_linked_card(s, project, state, origins, card, all_by_id, body.include_connection)
+                else:
+                    deps.save_card_record(s, project, card, body.include_connection)
             elif decision.action == 'revision':
                 saved = sources[card.body['saved_source']['saved_card_id']]
-                draft = SavedDraftIn(card=CardIn.model_validate(deps.card_data(card)), include_connection=body.include_connection)
-                connection = deps.saved_connection(s, draft, card)
+                if linked:
+                    connection = deps.batch_connection(project, card, all_by_id, body.include_connection)
+                else:
+                    draft = SavedDraftIn(card=CardIn.model_validate(deps.card_data(card)), include_connection=body.include_connection)
+                    connection = deps.saved_connection(s, draft, card)
                 number = library.append(saved, card.body, connection)
-                card.body = {**card.body, 'saved_source': {'saved_card_id': saved.id, 'revision': number}}
-                deps.mark_edited(s, id)
+                if linked:
+                    deps.linked_batch_set(s, project, state, origins, card, 'saved_source', {'saved_card_id': saved.id, 'revision': number})
+                else:
+                    card.body = {**card.body, 'saved_source': {'saved_card_id': saved.id, 'revision': number}}
+                    deps.mark_edited(s, id)
+        if linked and counts['new'] + counts['revision']:
+            deps.linked_batch_finish(s, project, state)
         return counts
 
 
 def batch_save_template(deps, id: str, body: BatchTemplateIn):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        cards, selected = deps.selected_cards(s, id, body.card_ids)
         project = get(s, id, 'project')
+        linked = linked_persistence._state(project) is not None
+        if linked:
+            cards, selected, origins, state = deps.linked_batch_selection(s, project, body.card_ids, body.expected_version)
+        else:
+            cards, selected = deps.selected_cards(s, id, body.card_ids)
         by_id = {card.id: card for card in cards}
         validate_graph([serialize(card) for card in cards])
         if body.parent_policy == 'include':
@@ -107,17 +134,40 @@ def batch_save_template(deps, id: str, body: BatchTemplateIn):
             if external_parent and body.parent_policy == 'require_selected':
                 raise ValueError('A selected card has an unselected parent. Choose how to handle it.')
             if external_parent: data['parent_id'] = None
-            deps.save_card_record(s, project, card, bool(data['parent_id']))
+            if linked:
+                deps.batch_save_linked_card(s, project, state, origins, card, by_id, bool(data['parent_id']))
+            else:
+                deps.save_card_record(s, project, card, bool(data['parent_id']))
             template_cards.append({'id': card.id, **data, 'saved_source': deepcopy(card.body['saved_source'])})
         validate_graph(template_cards)
         template = Record(kind='card_template', body={'name': body.name, 'cards': template_cards})
         s.add(template); s.flush()
+        if linked: deps.linked_batch_finish(s, project, state)
         return {'id': template.id, 'name': body.name, 'builtin': False, 'card_count': len(template_cards)}
 
 
 def save_card_draft(deps, body: SavedDraftIn):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        if body.project_id is not None:
+            if not body.card_id: raise ValueError('Choose a card in this character.')
+            project = get(s, body.project_id, 'project')
+            if linked_persistence._state(project) is None: raise HTTPException(409, 'Character is not linked.')
+            cards, _, origins, state = deps.linked_batch_selection(s, project, [body.card_id], body.expected_version)
+            card = next(card for card in cards if card.id == body.card_id)
+            library.check_card(card, body.base_card_version)
+            data = body.card.model_dump()
+            if data['parent_id'] != card.body.get('parent_id'):
+                raise ValueError('Saved-card editing must preserve the card connection.')
+            deps.retain_preset_source(data, card.body)
+            saved_data = {**data, 'title': body.saved_title or data['title']}
+            saved = Record(kind='saved_card', body={'card': library.content(saved_data),
+                           'connection_metadata': deps.batch_connection(project, card, {item.id: item for item in cards}, body.include_connection)})
+            s.add(saved); s.flush()
+            deps.linked_apply_content(s, project, state, origins, card, data)
+            deps.linked_batch_set(s, project, state, origins, card, 'saved_source', {'saved_card_id': saved.id, 'revision': 1})
+            deps.linked_batch_finish(s, project, state)
+            return library.detail(saved)
         card = deps.saved_draft_card(s, body)
         data = body.card.model_dump()
         if card: deps.retain_preset_source(data, card.body)
@@ -136,6 +186,29 @@ def save_card_revision(deps, id: str, body: SavedRevisionIn):
         if saved.body.get('archived_at'): raise HTTPException(409, 'Restore the archived saved card before saving a revision.')
         library.check_base(saved, body.base_revision)
         original = library.revision(saved, body.source_revision)
+        if body.project_id is not None:
+            if not body.card_id: raise ValueError('Choose a card in this character.')
+            project = get(s, body.project_id, 'project')
+            if linked_persistence._state(project) is None: raise HTTPException(409, 'Character is not linked.')
+            cards, _, origins, state = deps.linked_batch_selection(s, project, [body.card_id], body.expected_version)
+            card = next(card for card in cards if card.id == body.card_id)
+            library.check_card(card, body.base_card_version)
+            source = card.body.get('saved_source') or {}
+            if source.get('saved_card_id') != id: raise HTTPException(409, 'The card source has changed. Reopen it before saving.')
+            stale = body.source_revision != body.base_revision or source.get('revision') != body.base_revision
+            if stale and not body.allow_stale: raise HTTPException(409, 'Confirm saving an older copy as the latest revision.')
+            data = body.card.model_dump()
+            if data['parent_id'] != card.body.get('parent_id'):
+                raise ValueError('Saved-card editing must preserve the card connection.')
+            deps.retain_preset_source(data, original['card'], card.body)
+            if not stale and library.content(data) == library.content(saved.body['card']):
+                raise ValueError('This copy already matches the latest saved revision.')
+            connection = deps.batch_connection(project, card, {item.id: item for item in cards}, body.include_connection)
+            number = library.append(saved, data, connection)
+            deps.linked_apply_content(s, project, state, origins, card, data)
+            deps.linked_batch_set(s, project, state, origins, card, 'saved_source', {'saved_card_id': id, 'revision': number})
+            deps.linked_batch_finish(s, project, state)
+            return library.detail(saved)
         card = deps.saved_draft_card(s, body)
         if card and card.body.get('saved_source', {}).get('saved_card_id') != id:
             raise HTTPException(409, 'The card source has changed. Reopen it before saving.')
@@ -182,16 +255,27 @@ def restore_saved_card(deps, id: str):
 def add_saved_card(deps, id: str, saved_id: str, body: SavedAddIn = Body(default_factory=SavedAddIn)):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        get(s, id, 'project')
+        project = get(s, id, 'project')
+        linked_view = None
+        if linked_persistence._state(project) is not None:
+            try:
+                linked_view = linked_persistence.read(s, id)
+                if body.expected_version != linked_view.version:
+                    raise linked_persistence.LinkedConflict('Linked character changed. Reload and try again.')
+            except linked_persistence.LinkedConflict as exc:
+                raise HTTPException(409, str(exc)) from exc
         saved = get(s, saved_id, 'saved_card')
         if saved.body.get('archived_at'): raise HTTPException(404, 'Restore the archived saved card before adding copies.')
         number = body.revision or library.revisions(saved)[-1]['revision']
         data = library.content(library.revision(saved, number)['card'])
         data['saved_source'] = {'saved_card_id': saved.id, 'revision': number}
         card = Record(id=uuid4().hex, kind='card', project_id=id, body=data)
-        validate_graph([serialize(c) for c in records(s, 'card', id)] + [{'id': card.id, **data}])
+        existing = ([{'id': key, **value} for key, value in linked_view.resolved.cards.items()] if linked_view is not None
+                    else [serialize(c) for c in records(s, 'card', id)])
+        validate_graph(existing + [{'id': card.id, **data}])
         deps.mark_edited(s, id)
         s.add(card); s.flush()
+        deps.validate_linked_descendants(s, id)
         return serialize(card)
 
 

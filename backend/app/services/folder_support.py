@@ -1,6 +1,7 @@
 """Shared operations used by related feature services."""
 import logging
 from fastapi import HTTPException
+from .. import linked_persistence
 from ..db import Record, records
 from ..service import ACTIVE, get
 
@@ -26,14 +27,18 @@ def folder_name_available(scoped_folders, s, kind, project_id, name, except_id=N
         raise ValueError('A folder with this name already exists.')
 
 
-def delete_gallery_assets(mark_edited, s, project_id, items):
-    deleting = {item.id for item in items}
+def delete_gallery_assets(mark_edited, require_no_linked_dependents, s, project_id, items, additional_deleting=()):
+    deleting = {item.id for item in items} | set(additional_deleting)
     runs = records(s, 'run', project_id)
     all_assets = records(s, 'asset')
     all_runs = records(s, 'run')
     for item in items:
         if item.project_id != project_id or item.body.get('role') not in ('source', 'output', 'finished'):
             raise HTTPException(409, 'An image is no longer available in this gallery. Review your choices again.')
+        if item.body.get('role') == 'source':
+            if linked_persistence._state(get(s, project_id, 'project')) is not None:
+                raise HTTPException(409, 'Use the linked reference endpoint for this character.')
+            require_no_linked_dependents(s, project_id, item.id, 'reference')
         path = item.body['path']
         if any(any(ref.get('id') == item.id or ref.get('path') == path for ref in run.body.get('snapshot', {}).get('references', [])) for run in all_runs):
             raise ValueError('This image is used by a saved generation and cannot be deleted.')

@@ -10,10 +10,10 @@ def create_router(dependencies):
     router = APIRouter()
 
     @router.post('/api/projects/{id}/assets', status_code=201)
-    async def upload(id: str, file: UploadFile = File(...), role: str = Form(...)):
+    async def upload(id: str, file: UploadFile = File(...), role: str = Form(...), expected_version: str | None = Form(None)):
         if role not in ['source','character','style','frame']: raise ValueError('Unknown image role')
         data = await file.read(20*1024*1024+1)
-        return assets.upload(dependencies(), id, data, file.filename, role)
+        return assets.upload(dependencies(), id, data, file.filename, role, expected_version)
 
     @router.delete('/api/assets/{id}/reference')
     def detach(id: str):

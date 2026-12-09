@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-from ..db import Record
+from ..db import Record, records
 from ..domain import CardIn, ProjectIn
 from ..service import ACTIVE
 
@@ -51,7 +51,7 @@ def developer_sample_status(session_factory):
     return {'seeded': bool(projects), 'count': len(projects), 'total': len(ids), **state}
 
 
-def toggle_developer_samples(session_factory, data_dir, scoped_folders, mark_project_edited, body):
+def toggle_developer_samples(session_factory, data_dir, scoped_folders, mark_project_edited, require_no_linked_dependents, body):
     samples = developer_sample_definitions()
     ids = developer_sample_ids(samples)
     files = set()
@@ -70,15 +70,25 @@ def toggle_developer_samples(session_factory, data_dir, scoped_folders, mark_pro
             raise HTTPException(409, 'Sample characters changed. Close and reopen Developer tools, then try again.')
         if body.action == 'remove':
             project_ids = {row.id for row in projects}
+            for project in projects:
+                require_no_linked_dependents(s, project.id)
             children = s.query(Record).filter(Record.project_id.in_(project_ids)).all()
             runs = [row for row in children if row.kind == 'run']
             if any(run.body.get('status') in ACTIVE or run.body.get('worker_in_flight') for run in runs):
                 raise HTTPException(409, 'Cancel or finish active runs before removing developer sample characters.')
+            remaining_assets = [row for row in records(s, 'asset') if row.project_id not in project_ids]
+            remaining_runs = [row for row in records(s, 'run') if row.project_id not in project_ids]
+            retained_paths = {row.body.get('path') for row in remaining_assets}
+            for run in remaining_runs:
+                retained_paths.update(ref.get('path') for ref in run.body.get('snapshot', {}).get('references', []))
+                retained_paths.add(run.body.get('preview'))
             for row in children:
                 if row.kind == 'asset' and row.body.get('path'):
-                    files.add(developer_sample_asset_path(data_dir, row.body['path']))
+                    if row.body['path'] not in retained_paths:
+                        files.add(developer_sample_asset_path(data_dir, row.body['path']))
                 elif row.kind == 'run' and row.body.get('preview'):
-                    files.add(developer_sample_asset_path(data_dir, row.body['preview']))
+                    if row.body['preview'] not in retained_paths:
+                        files.add(developer_sample_asset_path(data_dir, row.body['preview']))
                 s.delete(row)
             for folder in scoped_folders(s, 'character_folder', None):
                 folder.body = {**folder.body, 'item_ids': [item_id for item_id in folder.body.get('item_ids', []) if item_id not in project_ids]}

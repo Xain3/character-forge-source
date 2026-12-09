@@ -72,26 +72,35 @@ def settings(s):
         config['openai_model'] = None
     return config
 
-def snapshot(s, card, source=None, feedback=''):
+def snapshot(s, card, source=None, feedback='', linked_view=None):
     project = get(s, card.project_id, 'project')
     refs = []
     counters = {'character': 0}
-    for a in records(s, 'asset', project.id):
-        role = a.body.get('role')
+    reference_items = (linked_view.resolved.references.items() if linked_view is not None else
+                       ((a.id, a.body) for a in records(s, 'asset', project.id)))
+    for asset_id, asset in reference_items:
+        role = asset.get('role')
         if role not in ['source', 'character', 'style']: continue
         if role == 'source' and source: continue
         if role == 'character': counters['character'] += 1; role = f"character{counters['character']}"
-        refs.append({'id': a.id, 'role': role, 'path': a.body['path']})
+        refs.append({'id': asset_id, 'role': role, 'path': asset['path']})
     if source:
         a = get(s, source, 'asset')
         if a.project_id != project.id: raise HTTPException(400, 'Source belongs to another project')
         refs.insert(0, {'id': a.id, 'role': 'source', 'path': a.body['path']})
     config = settings(s)
-    wf = serialize(get(s, card.body['workflow_id'], 'workflow')) if card.body.get('workflow_id') else None
-    model = (card.body.get('model_override') or config['openai_model'] or effective_openai_default(s)) if card.body['provider']=='openai' else None
-    snap = {'model': model, 'card': deepcopy(card.body), 'project': deepcopy(project.body), 'instructions': config['instructions'],
-            'prompt': assemble(config['instructions'], project.body.get('instructions', ''), card.body['prompt'], feedback),
+    card_body = linked_view.resolved.cards[card.id] if linked_view is not None else card.body
+    project_body = deepcopy(project.body)
+    if linked_view is not None:
+        project_body['instructions'] = linked_view.resolved.fields['instructions']
+    wf = serialize(get(s, card_body['workflow_id'], 'workflow')) if card_body.get('workflow_id') else None
+    model = (card_body.get('model_override') or config['openai_model'] or effective_openai_default(s)) if card_body['provider']=='openai' else None
+    snap = {'model': model, 'card': deepcopy(card_body), 'project': project_body, 'instructions': config['instructions'],
+            'prompt': assemble(config['instructions'], project_body.get('instructions', ''), card_body['prompt'], feedback),
             'references': refs, 'workflow': wf, 'comfyui_url': config['comfyui_url'], 'feedback': feedback}
+    if linked_view is not None:
+        snap['cards'] = deepcopy(linked_view.resolved.cards)
+        snap['inheritance_version'] = linked_view.version
     if model:
         snap['model_metadata'] = model_metadata('openai', model)
     return snap
@@ -99,9 +108,20 @@ def snapshot(s, card, source=None, feedback=''):
 def submit(s, project_id, ids, pipeline=False, missing_only=False, new_series=False):
     s.connection().exec_driver_sql('BEGIN IMMEDIATE')
     s.expire_all()
-    get(s, project_id, 'project')
+    project = get(s, project_id, 'project')
     cards = records(s, 'card', project_id)
-    validate_graph([serialize(c) for c in cards])
+    linked_view = None
+    if project.body.get('variant', {}).get('mode') == 'linked':
+        from .linked_persistence import LinkedConflict, project_cards, read
+        from types import SimpleNamespace
+        try:
+            linked_view, _ = project_cards(s, project_id, read(s, project_id))
+        except LinkedConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+        cards = [SimpleNamespace(id=card_id, project_id=project_id, body=body)
+                 for card_id, body in linked_view.resolved.cards.items()]
+    else:
+        validate_graph([serialize(c) for c in cards])
     by_id = {c.id: c for c in cards}
     chosen = set(ids)
     if chosen - by_id.keys(): raise HTTPException(400, 'Unknown card in project')
@@ -129,7 +149,7 @@ def submit(s, project_id, ids, pipeline=False, missing_only=False, new_series=Fa
         previous = existing.get(parent) if parent and parent not in chosen else None
         if previous and not previous.body.get('selected'):
             raise HTTPException(400, f"Select a result for {by_id[parent].body['title']} in the gallery before running its dependent card.")
-        snap = snapshot(s, card, source=previous.body['selected'] if previous else None)
+        snap = snapshot(s, card, source=previous.body['selected'] if previous else None, linked_view=linked_view)
         # Validate dependent source mappings before any remote execution.
         check = deepcopy(snap)
         if parent in chosen:

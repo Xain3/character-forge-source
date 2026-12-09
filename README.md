@@ -306,8 +306,8 @@ The options remain available to correct settings and retry.
 
 `backend/app/main.py` assembles the application, middleware, startup cleanup, and
 shared dependencies. Feature HTTP boundaries live in `backend/app/routes/`, with
-application and persistence operations grouped by function in
-`backend/app/services/`. Routers resolve session, asset-directory, and shared
+operations grouped by function in `backend/app/services/`. Routers resolve session,
+asset-directory, and shared
 operation providers at request time so isolated test configuration continues to
 apply. `backend/app/service.py` continues to own run submission and snapshots.
 

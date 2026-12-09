@@ -5,23 +5,30 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
-from .. import saved_cards as library
+from .. import saved_cards as library, linked_persistence
 from ..db import Record, records, serialize
-from ..domain import CardIn, CardEditIn, CardExportOptionsIn, ClearPreviewIn, MainImageIn, BatchTagIn, BatchCardsIn, BatchExportOptionsIn, validate_graph
+from ..domain import ArchivedCardActionIn, CardIn, CardEditIn, CardExportOptionsIn, ClearPreviewIn, MainImageIn, BatchTagIn, BatchCardsIn, BatchExportOptionsIn, validate_graph
 from ..service import ACTIVE, get, submit
 
 def create_card(deps, id: str, body: CardIn):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        get(s,id,'project'); data = body.model_dump(); deps.validate_preset_source(s, data.get('preset_source'))
+        project = get(s,id,'project')
+        if linked_persistence._state(project) is not None:
+            raise HTTPException(409, 'Use the linked card endpoint for this character.')
+        data = body.model_dump(); deps.validate_preset_source(s, data.get('preset_source'))
         r = Record(id=uuid4().hex,kind='card',project_id=id,body=data)
-        validate_graph([serialize(c) for c in records(s,'card',id)] + [{'id': r.id, **r.body}]); deps.mark_edited(s, id); s.add(r); s.flush(); return serialize(r)
+        validate_graph([serialize(c) for c in records(s,'card',id)] + [{'id': r.id, **r.body}]); deps.mark_edited(s, id); s.add(r); s.flush()
+        deps.validate_linked_descendants(s, id)
+        return serialize(r)
 
 
 def edit_card(deps, id: str, body: CardEditIn):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         r = get(s,id,'card')
+        if linked_persistence._state(get(s, r.project_id, 'project')) is not None:
+            raise HTTPException(409, 'Use the linked card endpoint for this character.')
         if body.base_version is not None: library.check_card(r, body.base_version)
         data = body.model_dump(exclude={'base_version', 'saved_revision'})
         trusted = None
@@ -43,13 +50,16 @@ def edit_card(deps, id: str, body: CardEditIn):
             data['provenance'] = r.body['provenance']
         validate_graph([{'id': c.id, **(data if c.id == id else c.body)} for c in records(s,'card',r.project_id)])
         if r.body != data: deps.mark_edited(s, r.project_id)
-        r.body = data; return serialize(r)
+        r.body = data
+        deps.validate_linked_descendants(s, r.project_id)
+        return serialize(r)
 
 
 def edit_card_export_options(deps, id: str, body: CardExportOptionsIn):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         card = get(s, id, 'card')
+        deps.require_unlinked_card_operation(s, card.project_id)
         if body.base_version is not None: library.check_card(card, body.base_version)
         options = body.model_dump(exclude={'base_version'})
         if card.body.get('export_options') != options:
@@ -107,41 +117,70 @@ def delete_card(deps, id: str):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         r = get(s,id,'card')
+        if linked_persistence._state(get(s, r.project_id, 'project')) is not None:
+            raise HTTPException(409, 'Use the linked card endpoint for this character.')
         if any(c.body.get('parent_id') == id for c in records(s,'card',r.project_id)): raise ValueError('Disconnect dependent cards first.')
         deps.mark_edited(s, r.project_id)
         deps.archive_card(s, r)
     return {'ok': True}
 
 
-def save_archived_card(deps, id: str, card_id: str):
+def save_archived_card(deps, id: str, card_id: str, body: ArchivedCardActionIn | None = None):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         project = get(s, id, 'project')
         archived = next((row for row in records(s, 'archived_card', id)
                          if row.body.get('archived_card_id') == card_id), None)
         if archived is None: raise HTTPException(404, 'archived card not found')
+        if linked_persistence._state(project) is not None:
+            deps.check_linked_archived_card(s, project, archived, body)
+            data = deps.card_data(archived)
+            data['parent_id'] = None
+            saved = Record(kind='saved_card', body={'card': data, 'connection_metadata': None})
+            s.add(saved); s.flush()
+            archived.body = {**archived.body, 'saved_source': {'saved_card_id': saved.id, 'revision': 1}}
+            deps.mark_edited(s, id)
+            return library.detail(saved)
         saved = deps.save_card_record(s, project, archived, False)
         s.flush()
         return library.detail(saved)
 
 
-def restore_archived_card(deps, id: str, card_id: str):
+def restore_archived_card(deps, id: str, card_id: str, request: ArchivedCardActionIn | None = None):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        get(s, id, 'project')
+        project = get(s, id, 'project')
         archived = next((row for row in records(s, 'archived_card', id)
                          if row.body.get('archived_card_id') == card_id), None)
         if archived is None: raise HTTPException(404, 'archived card not found')
         body = {key: value for key, value in archived.body.items()
-                if key not in ('archived_card_id', 'archived_card_created', 'archived_at')}
+                if key not in ('archived_card_id', 'archived_card_created', 'archived_at', 'archived_linked_parent')}
+        if linked_persistence._state(project) is not None:
+            view = deps.check_linked_archived_card(s, project, archived, request)
+            if body.get('parent_id') and body['parent_id'] not in view.resolved.cards:
+                if not request.disconnect_missing_parent:
+                    raise HTTPException(409, 'The original parent is unavailable. Restore it first or confirm restoring without the connection.')
+                body['parent_id'] = None
+            if s.get(Record, card_id) is not None:
+                raise HTTPException(409, 'This card identity is already in use.')
+            created = datetime.fromisoformat(archived.body['archived_card_created'])
+            s.add(Record(id=card_id, kind='card', project_id=id, body=body, created=created))
+            s.delete(archived)
+            s.flush()
+            deps.validate_linked_descendants(s, id)
+            deps.mark_edited(s, id)
+            return {'ok': True}
         active = records(s, 'card', id)
         if body.get('parent_id') and not any(card.id == body['parent_id'] for card in active):
+            if archived.body.get('archived_linked_parent') and (request is None or not request.disconnect_missing_parent):
+                raise HTTPException(409, 'The original parent is unavailable. Restore it first or confirm restoring without the connection.')
             body['parent_id'] = None
         validate_graph([serialize(card) for card in active] + [{'id': card_id, **body}])
         created = datetime.fromisoformat(archived.body['archived_card_created'])
         s.add(Record(id=card_id, kind='card', project_id=id, body=body, created=created))
         s.delete(archived)
         deps.mark_edited(s, id)
+        deps.validate_linked_descendants(s, id)
     return {'ok': True}
 
 
@@ -168,6 +207,43 @@ def permanently_delete_archived_card(deps, id: str, card_id: str):
 def batch_tag_cards(deps, id: str, body: BatchTagIn):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        project = get(s, id, 'project')
+        if linked_persistence._state(project) is not None:
+            try:
+                view = linked_persistence.read(s, id)
+                if body.expected_version != view.version:
+                    raise linked_persistence.LinkedConflict('Linked character changed. Reload and try again.')
+                projected, identities = linked_persistence.project_cards(s, id, view)
+                selected = set(body.card_ids)
+                if not selected.issubset(projected.resolved.cards):
+                    raise ValueError('All selected cards must belong to this character.')
+                origins = {value: key for key, value in identities.items()}
+                state = deepcopy(project.body['variant'])
+                changed = False
+                for card_id in selected:
+                    tags = projected.resolved.cards[card_id].get('tags', [])
+                    matches = [tag for tag in tags if tag.casefold() == body.tag.casefold()]
+                    updated = tags + [body.tag] if body.action == 'add' and not matches else [tag for tag in tags if tag.casefold() != body.tag.casefold()] if body.action == 'remove' else tags
+                    if len(updated) > 50: raise ValueError('A card cannot have more than 50 tags.')
+                    if updated == tags: continue
+                    origin = origins[card_id]
+                    if origin == card_id:
+                        card = get(s, origin, 'card')
+                        card.body = {**card.body, 'tags': updated}
+                    else:
+                        entries = state['cards']['overrides'].setdefault(origin, {})
+                        entries['tags'] = {'mode': 'override', 'value': updated}
+                    changed = True
+                if changed:
+                    # Check the token before flushing local changes, then validate the entire family.
+                    project.body = {**project.body, 'variant': state}
+                    s.flush()
+                    linked_persistence.read(s, id)
+                    deps.validate_linked_descendants(s, id)
+                    deps.mark_edited(s, id)
+                return {'ok': True}
+            except linked_persistence.LinkedConflict as exc:
+                raise HTTPException(409, str(exc)) from exc
         cards, selected = deps.selected_cards(s, id, body.card_ids)
         changed = False
         for card in cards:
@@ -186,6 +262,20 @@ def batch_tag_cards(deps, id: str, body: BatchTagIn):
 def batch_delete_cards(deps, id: str, body: BatchCardsIn):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        project = get(s, id, 'project')
+        if linked_persistence._state(project) is not None:
+            cards, selected, origins, state = deps.linked_batch_selection(s, project, body.card_ids, body.expected_version)
+            if any(card.id not in selected and card.body.get('parent_id') in selected for card in cards):
+                raise ValueError('Disconnect dependent cards first, or select them too.')
+            for card in cards:
+                if card.id not in selected: continue
+                origin = origins[card.id]
+                if origin == card.id:
+                    deps.archive_card(s, get(s, origin, 'card'))
+                else:
+                    state['cards']['hidden'].append(origin)
+            deps.linked_batch_finish(s, project, state)
+            return {'ok': True}
         cards, selected = deps.selected_cards(s, id, body.card_ids)
         if any(card.id not in selected and card.body.get('parent_id') in selected for card in cards):
             raise ValueError('Disconnect dependent cards first, or select them too.')
@@ -198,6 +288,22 @@ def batch_delete_cards(deps, id: str, body: BatchCardsIn):
 def batch_edit_export_options(deps, id: str, body: BatchExportOptionsIn):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        project = get(s, id, 'project')
+        if linked_persistence._state(project) is not None:
+            cards, selected, origins, state = deps.linked_batch_selection(s, project, body.card_ids, body.expected_version)
+            if body.base_versions is not None:
+                if set(body.base_versions) != selected:
+                    raise ValueError('Export settings draft does not match the selected cards.')
+                for card in cards:
+                    if card.id in selected: library.check_card(card, body.base_versions[card.id])
+            options = body.export_options.model_dump() if body.export_options is not None else None
+            changed = False
+            for card in cards:
+                if card.id in selected and card.body.get('export_options') != options:
+                    deps.linked_batch_set(s, project, state, origins, card, 'export_options', options)
+                    changed = True
+            if changed: deps.linked_batch_finish(s, project, state)
+            return {'ok': True}
         cards, selected = deps.selected_cards(s, id, body.card_ids)
         if body.base_versions is not None:
             if set(body.base_versions) != selected:

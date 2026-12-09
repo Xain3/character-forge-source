@@ -5,7 +5,7 @@ from ..domain import CharacterCoverIn, DuplicateProjectIn, ProjectIn, ProjectIns
 from ..services import projects as project_service
 
 
-def create_router(session_factory, data_dir, mark_edited):
+def create_router(session_factory, data_dir, mark_edited, require_no_linked_dependents):
     router = APIRouter()
 
     @router.get('/api/projects')
@@ -38,7 +38,7 @@ def create_router(session_factory, data_dir, mark_edited):
 
     @router.delete('/api/projects/{id}')
     def trash_project(id: str):
-        return project_service.trash_project(session_factory(), data_dir(), mark_edited(), id)
+        return project_service.trash_project(session_factory(), data_dir(), mark_edited(), require_no_linked_dependents(), id)
 
     @router.post('/api/projects/{id}/restore')
     def restore_project(id: str):
