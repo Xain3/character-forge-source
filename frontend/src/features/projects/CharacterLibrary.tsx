@@ -1,4 +1,5 @@
 import {BulkCharacterTrash} from './BulkCharacterTrash';
+import {LinkedCharacterRecoveryDialog} from './LinkedCharacterRecoveryDialog';
 import React, {useEffect, useId, useImperativeHandle, useRef, useState} from 'react';
 import {MoreHorizontal, Trash2, X} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
@@ -56,6 +57,7 @@ type Props = {
   folderAction?: (character: CharacterSummary) => React.ReactNode;
   folderFiltered?: boolean;
   onBulkTrashDone?: () => Promise<void>;
+  onRecoveryDone?: () => Promise<void>;
 };
 
 export type CharacterLibraryHandle = {openTrash: () => Promise<void>};
@@ -84,6 +86,7 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
       folderAction,
       folderFiltered = false,
       onBulkTrashDone,
+      onRecoveryDone,
     },
     ref,
   ) {
@@ -97,6 +100,7 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
     );
     const [trashOpen, setTrashOpen] = useState(false),
       [trash, setTrash] = useState<CharacterSummary[]>([]);
+    const [recovering, setRecovering] = useState<CharacterSummary | null>(null);
     const [name, setName] = useState(''),
       [pending, setPending] = useState(false);
     const [error, setError] = useState<unknown>(null);
@@ -349,6 +353,17 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
               setBulkSelected([]);
               setBulkSelecting(false);
               await onBulkTrashDone();
+            }}
+          />
+        )}
+        {recovering && (
+          <LinkedCharacterRecoveryDialog
+            id={recovering.id}
+            onClose={() => setRecovering(null)}
+            onDone={async () => {
+              setRecovering(null);
+              setTrash((items) => items.filter((item) => item.id !== recovering.id));
+              await onRecoveryDone?.();
             }}
           />
         )}
@@ -830,6 +845,10 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                           disabled={pending}
                           onClick={() => {
                             setError(null);
+                            if (character.variant?.mode === 'linked') {
+                              setRecovering(character);
+                              return;
+                            }
                             setPending(true);
                             void onRestore(character.id)
                               .then(() =>

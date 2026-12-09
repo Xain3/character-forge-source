@@ -141,6 +141,16 @@ generation, and inheritance controls.
 
 ## Lifecycle and snapshots implemented
 
+Trashing a linked character captures its resolved linked state, owned history,
+references, image bytes, and related tags in a verified recovery snapshot.
+Trash recovery previews the source chain and the captured snapshot. The user can
+restore the chain or materialize the captured state as an independent character
+while keeping its own descendants linked. Snapshot restoration restores the
+captured files and history, and asks whether deleted image tags should be
+recreated, mapped to a same-name tag, or omitted. When no valid snapshot exists,
+the UI can offer explicit recovery from the current source values. All choices
+are checked against a write-locked version of the records and folder state.
+
 Linked project, card and reference dependency endpoints report descendants.
 Trashing a source character with linked children is blocked until each child is
 detached. Item visibility operations retain overridden values while hidden and

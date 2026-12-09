@@ -1338,6 +1338,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   folderAction={membership}
                   folderFiltered={view !== 'all'}
                   onBulkTrashDone={reload}
+                  onRecoveryDone={() => refresh()}
                   busy={busy}
                   loading={libraryStatus === 'loading'}
                   loadError={libraryStatus === 'error' ? libraryError : null}

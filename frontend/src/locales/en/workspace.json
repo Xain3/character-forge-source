@@ -23,6 +23,24 @@
       "missingReference": "A reference file is missing or unavailable.",
       "trashedHelp": "These descendants are already in trash. Their source links are kept; restore their source first if it is unavailable."
     },
+    "recovery": {
+      "title": "Choose how to restore this linked character",
+      "loading": "Checking recovery options…",
+      "explain": "Choose how {{name}} should return to your library.",
+      "sourceChain": "Restore the linked source chain to keep this character connected:",
+      "inTrash": "in trash; will be restored too",
+      "sourceUnavailable": "The original source chain cannot be restored: {{reason}}",
+      "snapshotAvailable": "A complete independent snapshot from {{date}} is available. It restores the values and images captured when this character entered trash.",
+      "snapshotUnavailable": "Independent recovery from the trash-time snapshot is unavailable: {{reason}}",
+      "folders": "Restore previous folder memberships",
+      "missingTags": "Choose what to do with image tags that no longer exist",
+      "recreateTag": "Restore the deleted tag",
+      "mergeTag": "Use existing tag: {{name}}",
+      "skipTag": "Restore images without this tag",
+      "restoreChain": "Restore source chain",
+      "restoreSnapshot": "Recover independently from snapshot",
+      "restoreCurrent": "Recover independently from current source"
+    },
     "history": {
       "clear": "Clear history",
       "showCleared": "Show cleared",
