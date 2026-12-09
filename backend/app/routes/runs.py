@@ -1,13 +1,19 @@
 """HTTP endpoints for generation runs."""
+from typing import Literal
+
 from fastapi import APIRouter
 from fastapi.responses import FileResponse
 
-from ..domain import RevisionIn, RunIn
+from ..domain import HistoryVisibilityIn, RevisionIn, RunIn
 from ..services import runs
 
 
 def create_router(session_factory, data_dir, mark_edited):
     router = APIRouter()
+
+    @router.post('/api/projects/{id}/history/{action}')
+    def history_visibility(id: str, action: Literal['clear', 'restore'], body: HistoryVisibilityIn):
+        return runs.history_visibility(session_factory(), id, action, body)
 
     @router.post('/api/projects/{id}/runs', status_code=201)
     def run(id: str, body: RunIn):

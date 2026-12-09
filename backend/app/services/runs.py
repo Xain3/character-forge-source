@@ -8,6 +8,26 @@ from ..db import Record, records, serialize
 from ..domain import assemble
 from ..service import get, submit
 
+def history_visibility(session_factory, id, action, body):
+    with session_factory.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        get(s, id, 'project')
+        runs = {run.id: run for run in records(s, 'run', id)}
+        requested = set(body.run_ids)
+        if not requested.issubset(runs):
+            raise HTTPException(404, 'Run not found in project')
+        rows = records(s, 'history_visibility', id)
+        row = rows[0] if rows else Record(kind='history_visibility', project_id=id, body={})
+        cleared = set(row.body.get('run_ids', []))
+        if action == 'clear':
+            cleared.update(run_id for run_id in requested if runs[run_id].body.get('status') in
+                           {'completed', 'failed', 'cancelled', 'interrupted'})
+        else:
+            cleared.difference_update(requested)
+        row.body = {'run_ids': sorted(cleared)}
+        if not rows: s.add(row)
+    return {'cleared_run_ids': sorted(cleared)}
+
 def run(session_factory, data_dir, mark_edited, id: str, body):
     with session_factory() as s: return submit(s,id,body.card_ids,body.pipeline,body.missing_only)
 

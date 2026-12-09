@@ -23,9 +23,10 @@ async def stream_events(session_factory, project_id: str, request: Request):
                     yield 'data: []\n\n'
                     return
                 payload = json.dumps([serialize(row) for row in records(session, 'run', project_id)])
-            if payload != previous:
+                revision = (payload, json.dumps([serialize(row) for row in records(session, 'history_visibility', project_id)]))
+            if revision != previous:
                 yield f'data: {payload}\n\n'
-                previous = payload
+                previous = revision
             else:
                 yield ': heartbeat\n\n'
             await asyncio.sleep(1)

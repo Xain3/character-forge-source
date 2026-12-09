@@ -1352,6 +1352,28 @@ def test_event_stream_notifies_clients_when_project_is_trashed(studio):
     assert asyncio.run(next_message()) == 'data: []\n\n'
 
 
+def test_event_stream_notifies_clients_when_history_visibility_changes(studio):
+    client, session, _ = studio
+    project = new_project(client)
+    with session.begin() as s:
+        s.add(Record(id='history-run', kind='run', project_id=project, body={'status': 'completed'}))
+
+    class ConnectedRequest:
+        async def is_disconnected(self):
+            return False
+
+    async def check_notifications():
+        response = await event_routes.stream_events(main.Session, project, ConnectedRequest())
+        first = await response.body_iterator.__anext__()
+        assert client.post(f'/api/projects/{project}/history/clear', json={'run_ids': ['history-run']}).status_code == 200
+        second = await response.body_iterator.__anext__()
+        assert first.startswith('data: ')
+        assert second == first
+        await response.body_iterator.aclose()
+
+    asyncio.run(check_notifications())
+
+
 def test_instruction_updates_do_not_overwrite_concurrent_rename(studio):
     client, session, _ = studio
     project = new_project(client)

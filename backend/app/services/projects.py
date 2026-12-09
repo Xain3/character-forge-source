@@ -246,6 +246,8 @@ def project(session_factory, data_dir, mark_edited, id: str):
         s.connection().exec_driver_sql('BEGIN')
         p = get(s,id,'project')
         data = {kind+'s': [serialize(r) for r in records(s, kind, id)] for kind in ['card','asset','run']}
+        visibility = records(s, 'history_visibility', id)
+        data['cleared_run_ids'] = visibility[0].body.get('run_ids', []) if visibility else []
         archived_cards = records(s, 'archived_card', id)
         data['archived_cards'] = []
         sources = {row.id: row for row in records(s, 'saved_card')}

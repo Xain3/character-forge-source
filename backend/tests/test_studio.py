@@ -1048,3 +1048,23 @@ def test_comfy_websocket_progress_and_preview(monkeypatch):
     assert len(providers.generate(snap,lambda *args:updates.append(args),lambda:False))==1
     assert any(len(u)==3 and u[2]==image_bytes() for u in updates)
     assert any(u[1]==50 for u in updates)
+
+def test_history_visibility_is_project_scoped_reversible_and_preserves_runs(client, monkeypatch):
+    p = project(client); cid = card(client, p)
+    mock_provider(monkeypatch)
+    finished = client.post(f'/api/projects/{p}/runs', json={'card_ids': [cid]}).json()[0]
+    assert tick()
+    active = client.post(f'/api/projects/{p}/runs', json={'card_ids': [cid]}).json()[0]
+    other = project(client); other_card = card(client, other)
+    foreign = client.post(f'/api/projects/{other}/runs', json={'card_ids': [other_card]}).json()[0]
+    before = client.get(f'/api/projects/{p}').json()
+    endpoint = f'/api/projects/{p}/history'
+    assert client.post(endpoint + '/clear', json={'run_ids': [finished['id'], foreign['id']]}).status_code == 404
+    assert client.get(f'/api/projects/{p}').json()['cleared_run_ids'] == []
+    response = client.post(endpoint + '/clear', json={'run_ids': [finished['id'], active['id']]})
+    assert response.json()['cleared_run_ids'] == [finished['id']]
+    after = client.get(f'/api/projects/{p}').json()
+    assert after['runs'] == before['runs'] and after['assets'] == before['assets'] and after['cards'] == before['cards']
+    assert client.get(f'/api/projects/{other}').json()['cleared_run_ids'] == []
+    assert client.post(endpoint + '/restore', json={'run_ids': [finished['id']]}).json()['cleared_run_ids'] == []
+    assert client.get(f'/api/projects/{p}').json()['cleared_run_ids'] == []
