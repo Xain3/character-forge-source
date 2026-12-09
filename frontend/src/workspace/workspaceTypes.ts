@@ -97,6 +97,7 @@ export type Project = {
   archived_cards?: Card[];
   assets: Asset[];
   runs: Run[];
+  cleared_run_ids?: string[];
 };
 export type Workflow = {
   id: string;

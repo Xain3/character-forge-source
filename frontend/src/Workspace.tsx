@@ -84,6 +84,7 @@ import {WorkflowEditor} from './features/settings/WorkflowEditor';
 import {TokenEditor} from './features/settings/TokenEditor';
 
 import {GenerationHistory} from './features/generation/GenerationHistory';
+import {isClearedHistoryRun} from './features/generation/historyVisibility';
 import {GenerationBoard} from './features/generation/GenerationBoard';
 import {CardEditor} from './features/cards/CardEditor';
 
@@ -1300,15 +1301,27 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   </button>
                   <button
                     aria-label={t('workspace.runHistoryCount', {
-                      count: project.runs.length,
-                      number: formatNumber(project.runs.length),
+                      count: project.runs.filter(
+                        (run) => !isClearedHistoryRun(run, project.cleared_run_ids || []),
+                      ).length,
+                      number: formatNumber(
+                        project.runs.filter(
+                          (run) => !isClearedHistoryRun(run, project.cleared_run_ids || []),
+                        ).length,
+                      ),
                     })}
                     className={!searchAll && tab === 'history' ? 'active' : ''}
                     onClick={() => setTab('history')}
                   >
                     <History size={17} aria-hidden="true" />
                     <span className="workspace-tab-label">{t('workspace.runHistory')}</span>{' '}
-                    <span className="workspace-tab-count">{formatNumber(project.runs.length)}</span>
+                    <span className="workspace-tab-count">
+                      {formatNumber(
+                        project.runs.filter(
+                          (run) => !isClearedHistoryRun(run, project.cleared_run_ids || []),
+                        ).length,
+                      )}
+                    </span>
                   </button>
                 </nav>
                 <WorkspaceSearch
@@ -1619,7 +1632,20 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               )}
               {!searchAll && tab === 'history' && (
                 <GenerationHistory
+                  key={project.id}
                   runs={project.runs}
+                  projectName={project.name}
+                  clearedIds={project.cleared_run_ids || []}
+                  busy={busy}
+                  onVisibilityChange={(action, ids) =>
+                    void act(async () => {
+                      const projectId = project.id;
+                      await api('/projects/' + projectId + '/history/' + action, 'POST', {
+                        run_ids: ids,
+                      });
+                      await refresh(projectId);
+                    })
+                  }
                   searchQuery={searchQuery}
                   searchFields={searchFields}
                   statusLabel={statusLabel}

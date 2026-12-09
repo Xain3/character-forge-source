@@ -1,5 +1,15 @@
 {
   "workspace": {
+    "history": {
+      "clear": "Clear history",
+      "showCleared": "Show cleared",
+      "showCurrent": "Show history",
+      "restore": "Restore",
+      "restoreAll": "Restore all",
+      "emptyCleared": "No cleared runs.",
+      "confirmClear_one": "Clear {{number}} finished run from {{project}}'s history? Generated images and run data are kept. You can restore the run from Show cleared.",
+      "confirmClear_other": "Clear {{number}} finished runs from {{project}}'s history? Generated images and run data are kept. You can restore runs from Show cleared."
+    },
     "search": {
       "open": "Open workspace search",
       "close": "Close workspace search",
