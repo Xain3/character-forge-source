@@ -53,6 +53,7 @@ from .domain import (
     FolderNameIn,
     GalleryBatchIn,
     GalleryExportIn,
+    HistoryVisibilityIn,
     MainImageIn,
     ModelPreferencesIn,
     PresetArchiveIn,
@@ -1170,6 +1171,8 @@ def project(id: str):
         s.connection().exec_driver_sql('BEGIN')
         p = get(s,id,'project')
         data = {kind+'s': [serialize(r) for r in records(s, kind, id)] for kind in ['card','asset','run']}
+        visibility = records(s, 'history_visibility', id)
+        data['cleared_run_ids'] = visibility[0].body.get('run_ids', []) if visibility else []
         archived_cards = records(s, 'archived_card', id)
         data['archived_cards'] = []
         sources = {row.id: row for row in records(s, 'saved_card')}
@@ -2765,6 +2768,27 @@ def export_selected_gallery_assets(id: str, body: GalleryExportIn):
             archive_file.close()
 
     return StreamingResponse(stream_archive(), media_type='application/zip', headers={'Content-Disposition': disposition, 'Cache-Control': 'no-store'})
+@app.post('/api/projects/{id}/history/{action}')
+def history_visibility(id: str, action: Literal['clear', 'restore'], body: HistoryVisibilityIn):
+    with Session.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        get(s, id, 'project')
+        runs = {run.id: run for run in records(s, 'run', id)}
+        requested = set(body.run_ids)
+        if not requested.issubset(runs):
+            raise HTTPException(404, 'Run not found in project')
+        rows = records(s, 'history_visibility', id)
+        row = rows[0] if rows else Record(kind='history_visibility', project_id=id, body={})
+        cleared = set(row.body.get('run_ids', []))
+        if action == 'clear':
+            cleared.update(run_id for run_id in requested if runs[run_id].body.get('status') in
+                           {'completed', 'failed', 'cancelled', 'interrupted'})
+        else:
+            cleared.difference_update(requested)
+        row.body = {'run_ids': sorted(cleared)}
+        if not rows: s.add(row)
+    return {'cleared_run_ids': sorted(cleared)}
+
 @app.post('/api/projects/{id}/runs', status_code=201)
 def run(id: str, body: RunIn):
     with Session() as s: return submit(s,id,body.card_ids,body.pipeline,body.missing_only)
@@ -2841,7 +2865,8 @@ async def events(project_id: str, request: Request):
                     yield 'data: []\n\n'
                     return
                 payload=json.dumps([serialize(r) for r in records(s,'run',project_id)])
-            if payload != previous: yield f'data: {payload}\n\n'; previous=payload
+                revision=(payload, json.dumps([serialize(r) for r in records(s,'history_visibility',project_id)]))
+            if revision != previous: yield f'data: {payload}\n\n'; previous=revision
             else: yield ': heartbeat\n\n'
             await asyncio.sleep(1)
     return StreamingResponse(stream(), media_type='text/event-stream',headers={'Cache-Control':'no-cache','X-Accel-Buffering':'no'})

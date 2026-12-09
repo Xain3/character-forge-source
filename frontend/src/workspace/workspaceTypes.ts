@@ -108,6 +108,7 @@ export type Project = {
   archived_cards?: Card[];
   assets: Asset[];
   runs: Run[];
+  cleared_run_ids?: string[];
   variant?: {parent_id: string; mode: 'independent' | 'linked'; fields?: Record<string, unknown>};
   linked_version?: string;
   linked_fields?: Record<string, {owner: string; mode: string}>;

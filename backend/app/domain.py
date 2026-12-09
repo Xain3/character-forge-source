@@ -381,6 +381,9 @@ class BatchTagIn(BatchCardsIn):
         value = value.strip()
         if not value or len(value) > 40: raise ValueError('Tags must contain 1 to 40 characters.')
         return value
+class HistoryVisibilityIn(Strict):
+    run_ids: list[str] = Field(min_length=1)
+
 class RunIn(Strict):
     card_ids: list[str] = Field(min_length=1)
     pipeline: bool = False

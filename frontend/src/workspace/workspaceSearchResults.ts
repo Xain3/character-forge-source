@@ -4,6 +4,7 @@ import {formatNumber} from '../i18n/i18n';
 import {cardMainImage} from '../features/generation/versions';
 import type {SavedCopy} from '../features/cards/savedCards';
 import type {Project} from './workspaceTypes';
+import {isClearedHistoryRun} from '../features/generation/historyVisibility';
 import type {WorkspaceSearchItem, WorkspaceSection} from './WorkspaceSearch';
 
 export function workspaceSearchResults({
@@ -86,21 +87,23 @@ export function workspaceSearchResults({
               .map((tag) => tag.name),
             preview: {imageUrl: file(item.id), metadata: item.role},
           })),
-        history: (project?.runs || []).map((item) => {
-          const imageId = item.selected || item.outputs[0];
-          return {
-            id: item.id,
-            name: item.title,
-            preview: {
-              description: item.message,
-              metadata: statusLabel(item.status),
-              imageUrl:
-                imageId && project?.assets.some((asset) => asset.id === imageId)
-                  ? file(imageId)
-                  : undefined,
-            },
-          };
-        }),
+        history: (project?.runs || [])
+          .filter((item) => !isClearedHistoryRun(item, project?.cleared_run_ids || []))
+          .map((item) => {
+            const imageId = item.selected || item.outputs[0];
+            return {
+              id: item.id,
+              name: item.title,
+              preview: {
+                description: item.message,
+                metadata: statusLabel(item.status),
+                imageUrl:
+                  imageId && project?.assets.some((asset) => asset.id === imageId)
+                    ? file(imageId)
+                    : undefined,
+              },
+            };
+          }),
       }
     : {board: [], templates: [], 'saved-cards': [], gallery: [], history: []};
 }
