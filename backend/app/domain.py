@@ -98,6 +98,10 @@ class RestoreCurrentSourceIn(RestoreSourceChainIn):
     accept_current_source: StrictBool
 
 
+class RestoreSnapshotIn(RestoreSourceChainIn):
+    tag_choices: dict[str, str] = Field(default_factory=dict)
+
+
 class CharacterCoverIn(Strict):
     asset_id: str | None
 

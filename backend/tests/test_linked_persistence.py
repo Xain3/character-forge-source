@@ -1247,6 +1247,61 @@ def test_current_source_fallback_refuses_to_override_available_snapshot(database
         assert s.get(Record, child).body.get('trashed_at')
 
 
+def test_snapshot_recovery_is_independent_and_requires_missing_tag_choices(database, tmp_path):
+    from app.domain import BulkCharacterTrashApplyIn, RestoreSnapshotIn
+    from app.services.projects import apply_bulk_trash, preview_bulk_trash
+    from app.services.linked_recovery import preview_recovery, restore_from_snapshot
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'trash-time reference')
+    (assets / 'output.png').write_bytes(b'output')
+    (assets / 'frame.png').write_bytes(b'trash-time frame')
+    child = linked(database, 'root', 'Child')
+    with database.begin() as s:
+        s.add(Record(id='tag-red', kind='image_tag', project_id=None, body={'name': 'Red'}))
+        s.add(Record(id='root-frame', kind='asset', project_id='root',
+                     body={'role': 'frame', 'path': 'frame.png'}))
+        s.add(Record(id='tagged-output', kind='asset', project_id=child,
+                     body={'role': 'output', 'path': 'output.png', 'image_tag_ids': ['tag-red'],
+                           'finish': {'frame_id': 'root-frame'}}))
+    review = preview_bulk_trash(database, [child], data_dir=tmp_path)
+    apply_bulk_trash(database, tmp_path, BulkCharacterTrashApplyIn(
+        project_ids=[child], expected_version=review['version'], detach_ids=[], confirmed=True))
+    (assets / 'ref.png').unlink()
+    (assets / 'frame.png').unlink()
+    with database.begin() as s:
+        s.delete(s.get(Record, 'tag-red'))
+        s.get(Record, 'root').body = {**s.get(Record, 'root').body, 'instructions': 'new source value'}
+
+    choice = preview_recovery(database, tmp_path, child)
+    assert choice['snapshot_available']
+    assert not choice['source_chain_available']
+    assert choice['missing_tags'] == [{'id': 'tag-red', 'name': 'Red', 'matching_tag': None}]
+    body = RestoreSnapshotIn(expected_version=choice['version'], folder_ids=[],
+                             tag_choices={'tag-red': 'restore'}, confirmed=True)
+    restored = restore_from_snapshot(database, tmp_path, child, body)
+    assert restored['id'] == child
+    with database() as s:
+        project = s.get(Record, child)
+        assert not project.body.get('trashed_at')
+        assert project.body['variant']['mode'] == 'independent'
+        assert project.body['instructions'] == 'Root text'
+        assert s.get(Record, 'root').body.get('trashed_at') is None
+        assert s.get(Record, 'root').body['instructions'] == 'new source value'
+        assert s.get(Record, 'tag-red').body['name'] == 'Red'
+        assert s.get(Record, 'tagged-output').body['image_tag_ids'] == ['tag-red']
+        frame_id = s.get(Record, 'tagged-output').body['finish']['frame_id']
+        assert frame_id != 'root-frame'
+        assert s.get(Record, frame_id).project_id == child
+        assert s.get(Record, frame_id).body['role'] == 'archived'
+        frame_path = s.get(Record, frame_id).body['path']
+        view = read(s, child)
+        assert list(view.resolved.references.values())[0]['path']
+    assert (assets / 'ref.png').read_bytes() == b'trash-time reference'
+    assert (assets / frame_path).read_bytes() == b'trash-time frame'
+
+
 
 def test_recovery_rejects_semantically_inconsistent_snapshot(database, tmp_path):
     from app.recovery_snapshot import RecoverySnapshotError, _manifest_digest, store, validate_contents, verify
