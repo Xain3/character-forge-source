@@ -5,25 +5,22 @@ import json
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
-from ..db import records, serialize
-from ..service import get
+from ..services import runs
 
 
 async def stream_events(session_factory, project_id: str, request: Request):
-    with session_factory() as session:
-        get(session, project_id, 'project')
+    runs.ensure_event_project(session_factory, project_id)
 
     async def stream():
         previous = ''
         while not await request.is_disconnected():
-            with session_factory() as session:
-                try:
-                    get(session, project_id, 'project')
-                except HTTPException:
-                    yield 'data: []\n\n'
-                    return
-                payload = json.dumps([serialize(row) for row in records(session, 'run', project_id)])
-                revision = (payload, json.dumps([serialize(row) for row in records(session, 'history_visibility', project_id)]))
+            try:
+                run_rows, visibility_rows = runs.event_snapshot(session_factory, project_id)
+            except HTTPException:
+                yield 'data: []\n\n'
+                return
+            payload = json.dumps(run_rows)
+            revision = (payload, json.dumps(visibility_rows))
             if revision != previous:
                 yield f'data: {payload}\n\n'
                 previous = revision

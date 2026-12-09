@@ -8,6 +8,20 @@ from ..db import Record, records, serialize
 from ..domain import assemble
 from ..service import get, submit
 
+def ensure_event_project(session_factory, project_id):
+    with session_factory() as s:
+        get(s, project_id, 'project')
+
+
+def event_snapshot(session_factory, project_id):
+    with session_factory() as s:
+        get(s, project_id, 'project')
+        return (
+            [serialize(row) for row in records(s, 'run', project_id)],
+            [serialize(row) for row in records(s, 'history_visibility', project_id)],
+        )
+
+
 def history_visibility(session_factory, id, action, body):
     with session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
