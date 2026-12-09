@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
-from .. import saved_cards as library, linked_lifecycle, linked_persistence
+from .. import saved_cards as library, linked_lifecycle, linked_persistence, recovery_snapshot
 from ..db import Record, records, serialize
 from ..domain import validate_graph
 from ..service import ACTIVE, get
@@ -281,6 +281,7 @@ def apply_bulk_trash(session_factory, data_dir, body):
     if not body.confirmed:
         raise HTTPException(400, 'Confirm the reviewed character trash operation.')
     copied = []
+    snapshots = []
     try:
         with session_factory.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
@@ -292,6 +293,13 @@ def apply_bulk_trash(session_factory, data_dir, body):
             boundary = {item['id'] for item in preview['boundary']}
             if len(body.detach_ids) != len(boundary) or set(body.detach_ids) != boundary:
                 raise HTTPException(409, 'Confirm detachment for every surviving linked branch.')
+            failures = recovery_snapshot.stage_for_trash(s, body.project_ids, data_dir=data_dir, created=snapshots)
+            if failures:
+                token = hashlib.sha256(json.dumps([preview['version'], failures], sort_keys=True,
+                                                  separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
+                if body.snapshot_failure_token != token:
+                    raise HTTPException(409, {'code': 'recovery_snapshot_failed',
+                                              'failures': failures, 'token': token})
             with linked_persistence.include_trashed():
                 for child in sorted(boundary):
                     version = linked_persistence.read(s, child).version
@@ -307,24 +315,37 @@ def apply_bulk_trash(session_factory, data_dir, body):
                     folder.body = {**folder.body, 'item_ids': [key for key in members if key not in selected]}
             if body.folder_review is not None:
                 s.delete(s.get(Record, body.folder_review.folder_id))
+        if snapshots:
+            recovery_snapshot.cleanup_after_commit(session_factory=session_factory, data_dir=data_dir)
         return {'ok': True}
     except Exception as exc:
         for path in copied:
             path.unlink(missing_ok=True)
+        recovery_snapshot.discard_created(snapshots)
         if isinstance(exc, linked_persistence.LinkedConflict):
             raise HTTPException(409, str(exc)) from exc
         raise
 
 
 def trash_project(session_factory, data_dir, mark_edited, require_no_linked_dependents, id: str):
-    with session_factory.begin() as s:
-        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        project = get(s, id, 'project')
-        require_no_linked_dependents(s, id)
-        if any(run.body.get('status') in ACTIVE or run.body.get('worker_in_flight') for run in records(s, 'run', id)):
-            raise HTTPException(409, 'Cancel or finish active runs before moving this project to trash.')
-        project.body = {**project.body, 'trashed_at': datetime.now(timezone.utc).isoformat()}
-    return {'ok': True}
+    snapshots = []
+    try:
+        with session_factory.begin() as s:
+            s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+            project = get(s, id, 'project')
+            require_no_linked_dependents(s, id)
+            if any(run.body.get('status') in ACTIVE or run.body.get('worker_in_flight') for run in records(s, 'run', id)):
+                raise HTTPException(409, 'Cancel or finish active runs before moving this project to trash.')
+            failures = recovery_snapshot.stage_for_trash(s, [id], data_dir=data_dir, created=snapshots)
+            if failures:
+                raise HTTPException(409, 'Recovery snapshot could not be created. Review this character in bulk trash.')
+            project.body = {**project.body, 'trashed_at': datetime.now(timezone.utc).isoformat()}
+        if snapshots:
+            recovery_snapshot.cleanup_after_commit(session_factory=session_factory, data_dir=data_dir)
+        return {'ok': True}
+    except Exception:
+        recovery_snapshot.discard_created(snapshots)
+        raise
 
 
 def restore_project(session_factory, data_dir, mark_edited, id: str):

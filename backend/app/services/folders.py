@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from fastapi import HTTPException
 
-from .. import linked_persistence
+from .. import linked_persistence, recovery_snapshot
 from ..db import Record, records, serialize
 from ..service import ACTIVE, get
 
@@ -73,6 +73,18 @@ def delete_folder(deps, scope: str, folder_id: str):
 
 
 def delete_folder_contents(deps, scope: str, folder_id: str, body):
+    snapshots = []
+    try:
+        result = _delete_folder_contents(deps, scope, folder_id, body, snapshots)
+        if snapshots:
+            recovery_snapshot.cleanup_after_commit(session_factory=deps.session_factory, data_dir=deps.data_dir)
+        return result
+    except Exception:
+        recovery_snapshot.discard_created(snapshots)
+        raise
+
+
+def _delete_folder_contents(deps, scope, folder_id, body, snapshots):
     cleanup_needed = False
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
@@ -91,6 +103,10 @@ def delete_folder_contents(deps, scope: str, folder_id: str, body):
                 deps.require_no_linked_dependents(s, item.id)
                 if any(run.body.get('status') in ACTIVE or run.body.get('worker_in_flight') for run in records(s, 'run', item.id)):
                     raise HTTPException(409, 'Cancel or finish active runs before moving this project to trash.')
+            failures = recovery_snapshot.stage_for_trash(
+                s, sorted(deleting), data_dir=deps.data_dir, created=snapshots)
+            if failures:
+                raise HTTPException(409, 'Recovery snapshots could not be created. Review these characters in bulk trash.')
             for item in items:
                 item.body = {**item.body, 'trashed_at': datetime.now(timezone.utc).isoformat()}
         else:

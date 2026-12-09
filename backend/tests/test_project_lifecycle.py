@@ -2797,3 +2797,40 @@ def test_bulk_character_trash_restore_trashed_child_after_source(studio):
     assert client.post(f'/api/projects/{child}/restore').status_code == 200
     with session() as s:
         assert s.get(Record, child).body['variant']['parent_id'] == source
+
+
+
+def test_single_and_folder_character_trash_capture_linked_snapshots(studio):
+    client, session, _ = studio
+    source = new_project(client)
+    first = client.post(f'/api/projects/{source}/linked-variants', json={'name': 'First'}).json()['id']
+    second = client.post(f'/api/projects/{source}/linked-variants', json={'name': 'Second'}).json()['id']
+    folder = client.post('/api/folders/characters', json={'name': 'Folder'}).json()['id']
+    assert client.put(f'/api/folders/characters/items/{second}', json={'folder_ids': [folder]}).status_code == 200
+    assert client.delete(f'/api/projects/{first}').status_code == 200
+    assert client.post(f'/api/folders/characters/{folder}/delete',
+                       json=delete_review([second], [second], [])).status_code == 200
+    with session() as s:
+        assert s.get(Record, 'recovery-' + first).body['project']['id'] == first
+        snapshot = s.get(Record, 'recovery-' + second).body
+        assert snapshot['project']['id'] == second
+        assert snapshot['character_folder_ids'] == [folder]
+
+
+def test_source_chain_recovery_routes_require_review_and_restore_in_place(studio):
+    client, session, _ = studio
+    source = new_project(client)
+    child = client.post(f'/api/projects/{source}/linked-variants', json={'name': 'Child'}).json()['id']
+    review = client.post('/api/projects/bulk-trash/preview', json={'project_ids': [source, child]}).json()
+    response = client.post('/api/projects/bulk-trash/apply', json={
+        'project_ids': [source, child], 'expected_version': review['version'],
+        'detach_ids': [], 'confirmed': True})
+    assert response.status_code == 200, response.text
+    preview = client.get(f'/api/projects/{child}/restore/source-chain/preview')
+    assert preview.status_code == 200, preview.text
+    payload = {'expected_version': preview.json()['version'], 'folder_ids': [], 'confirmed': True}
+    assert client.post(f'/api/projects/{child}/restore/source-chain', json=payload).status_code == 200
+    with session() as s:
+        assert not s.get(Record, source).body.get('trashed_at')
+        assert not s.get(Record, child).body.get('trashed_at')
+        assert s.get(Record, child).body['variant']['parent_id'] == source

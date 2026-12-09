@@ -58,3 +58,50 @@ it('blocks confirmation when a required reference is missing', async () => {
     true,
   );
 });
+
+it('lists snapshot failures and requires one explicit confirmation', async () => {
+  const failure = Object.assign(new Error('snapshot failed'), {
+    detail: {
+      code: 'recovery_snapshot_failed',
+      token: 'failure-token',
+      failures: [
+        {id: 'one', name: 'One', reason: 'Missing image.', fallback_captured_at: null},
+        {
+          id: 'two',
+          name: 'Two',
+          reason: 'Disk full.',
+          fallback_captured_at: '2026-01-02T00:00:00Z',
+        },
+      ],
+    },
+  });
+  vi.mocked(api)
+    .mockResolvedValueOnce({
+      selected: [
+        {id: 'one', name: 'One'},
+        {id: 'two', name: 'Two'},
+      ],
+      affected: [],
+      boundary: [],
+      blockers: [],
+      version: 'v',
+    })
+    .mockRejectedValueOnce(failure)
+    .mockResolvedValueOnce({ok: true});
+  const done = vi.fn(async () => {});
+  render(<BulkCharacterTrash ids={['one', 'two']} onClose={() => {}} onDone={done} />);
+  fireEvent.click(await screen.findByRole('button', {name: 'Move to trash'}));
+  expect(await screen.findByText(/One: Missing image/)).toBeTruthy();
+  expect(screen.getByText(/Two: Disk full/)).toBeTruthy();
+  expect(done).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', {name: 'Move to trash anyway'}));
+  await waitFor(() => expect(done).toHaveBeenCalledOnce());
+  expect(api).toHaveBeenLastCalledWith('/projects/bulk-trash/apply', 'POST', {
+    project_ids: ['one', 'two'],
+    folder_review: undefined,
+    expected_version: 'v',
+    detach_ids: [],
+    confirmed: true,
+    snapshot_failure_token: 'failure-token',
+  });
+});

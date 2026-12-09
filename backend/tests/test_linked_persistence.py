@@ -1,3 +1,4 @@
+from pathlib import Path
 from copy import deepcopy
 
 import pytest
@@ -665,3 +666,600 @@ def test_bulk_trash_concurrent_reviews_allow_only_one_apply(database, tmp_path):
         assert s.get(Record, 'root').body.get('trashed_at')
         assert s.get(Record, child).body['variant']['mode'] == 'independent'
     assert len(list(assets.glob('project-copy-*'))) == 1
+
+
+def test_recovery_capture_copies_resolved_state_outputs_and_historical_inputs(database, tmp_path):
+    import hashlib
+    from app.recovery_snapshot import capture, discard_created
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    for name in ('ref.png', 'output.png', 'historical.png', 'preview.png', 'frame.png'):
+        (assets / name).write_bytes(name.encode())
+    child = linked(database, 'root', 'Child')
+    with database.begin() as s:
+        s.add_all([
+            Record(id='tag', kind='image_tag', body={'name': 'portrait'}),
+            Record(id='frame', kind='asset', project_id='root',
+                   body={'role': 'frame', 'path': 'frame.png'}),
+            Record(id='output', kind='asset', project_id=child,
+                   body={'role': 'output', 'path': 'output.png', 'image_tag_ids': ['tag']}),
+            Record(id='finished', kind='asset', project_id=child,
+                   body={'role': 'finished', 'path': 'output.png', 'source_id': 'output',
+                         'finish': {'frame_id': 'frame'}}),
+            Record(id='run', kind='run', project_id=child,
+                   body={'status': 'completed', 'preview': 'preview.png',
+                         'snapshot': {'references': [{'path': 'historical.png'}]}}),
+            Record(id='folder', kind='character_folder',
+                   body={'name': 'Family', 'item_ids': [child]}),
+        ])
+    created = []
+    try:
+        with database.begin() as s:
+            s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+            result = capture(s, child, data_dir=tmp_path, created=created)
+        assert result['resolved']['fields']['instructions'] == 'Root text'
+        assert result['character_folder_ids'] == ['folder']
+        assert result['tags'][0]['body']['name'] == 'portrait'
+        assert result['records']['run'][0]['id'] == 'run'
+        assert set(result['files']) == {'ref.png', 'output.png', 'historical.png', 'preview.png', 'frame.png'}
+        for original, info in result['files'].items():
+            copy = created[0] / info['name']
+            assert copy.read_bytes() == original.encode()
+            assert info['sha256'] == hashlib.sha256(original.encode()).hexdigest()
+        (assets / 'ref.png').write_bytes(b'changed')
+        assert (created[0] / result['files']['ref.png']['name']).read_bytes() == b'ref.png'
+    finally:
+        discard_created(created)
+    assert not created[0].exists()
+
+
+def test_recovery_capture_rejects_missing_files_and_active_runs(database, tmp_path):
+    from app.recovery_snapshot import RecoverySnapshotError, capture
+
+    (tmp_path / 'assets').mkdir()
+    child = linked(database, 'root', 'Child')
+    with database() as s:
+        with pytest.raises(RecoverySnapshotError, match='missing'):
+            capture(s, child, data_dir=tmp_path, created=[])
+    (tmp_path / 'assets' / 'ref.png').write_bytes(b'image')
+    with database.begin() as s:
+        s.add(Record(id='active', kind='run', project_id=child, body={'status': 'running'}))
+    with database() as s:
+        with pytest.raises(RecoverySnapshotError, match='active runs'):
+            capture(s, child, data_dir=tmp_path, created=[])
+
+
+def test_recovery_capture_rejects_paths_outside_assets(database, tmp_path):
+    from app.recovery_snapshot import RecoverySnapshotError, capture
+
+    (tmp_path / 'assets').mkdir()
+    (tmp_path / 'outside.png').write_bytes(b'private')
+    with database.begin() as s:
+        ref = s.get(Record, 'ref')
+        ref.body = {**ref.body, 'path': '../outside.png'}
+    child = linked(database, 'root', 'Child')
+    with database() as s:
+        with pytest.raises(RecoverySnapshotError, match='missing or unavailable'):
+            capture(s, child, data_dir=tmp_path, created=[])
+
+
+def test_recovery_snapshot_replacement_and_orphan_cleanup(database, tmp_path):
+    from app.recovery_snapshot import cleanup_orphans, discard_created, store, verify
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'old')
+    child = linked(database, 'root', 'Child')
+    first_created = []
+    with database.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        first = store(s, child, data_dir=tmp_path, created=first_created)
+    assert verify(first, data_dir=tmp_path)
+    (assets / 'ref.png').write_bytes(b'new')
+    second_created = []
+    with database.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        second = store(s, child, data_dir=tmp_path, created=second_created)
+    assert first_created[0].exists() and second_created[0].exists()
+    cleanup_orphans(session_factory=database, data_dir=tmp_path)
+    assert not first_created[0].exists()
+    assert second_created[0].exists()
+    assert verify(second, data_dir=tmp_path)
+    discard_created(second_created)
+
+
+def test_failed_recovery_snapshot_preserves_previous_manifest_and_cleans_copy(database, tmp_path, monkeypatch):
+    from app.recovery_snapshot import RecoverySnapshotError, discard_created, store
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'image')
+    child = linked(database, 'root', 'Child')
+    first_created = []
+    with database.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        first = store(s, child, data_dir=tmp_path, created=first_created)
+    original_open = Path.open
+    created = []
+
+    def fail_copy(path, *args, **kwargs):
+        if path.parent.parent.name == 'recovery' and args and args[0] == 'xb':
+            raise OSError('disk full')
+        return original_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'open', fail_copy)
+    with pytest.raises(RecoverySnapshotError, match='copy'):
+        try:
+            with database.begin() as s:
+                s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+                store(s, child, data_dir=tmp_path, created=created)
+        finally:
+            discard_created(created)
+    with database() as s:
+        assert s.get(Record, 'recovery-' + child).body['snapshot_id'] == first['snapshot_id']
+    assert first_created[0].exists()
+    assert created and not created[0].exists()
+
+
+def test_recovery_verify_rejects_modified_and_unsafe_files(database, tmp_path):
+    from app.recovery_snapshot import RecoverySnapshotError, _manifest_digest, store, verify
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'image')
+    child = linked(database, 'root', 'Child')
+    created = []
+    with database.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        manifest = store(s, child, data_dir=tmp_path, created=created)
+    entry = manifest['files']['ref.png']
+    (created[0] / entry['name']).write_bytes(b'tampered')
+    with pytest.raises(RecoverySnapshotError, match='damaged'):
+        verify(manifest, data_dir=tmp_path)
+    unsafe = deepcopy(manifest)
+    unsafe['files']['ref.png']['name'] = '../outside'
+    unsafe['manifest_sha256'] = _manifest_digest(unsafe)
+    with pytest.raises(RecoverySnapshotError, match='invalid'):
+        verify(unsafe, data_dir=tmp_path)
+
+
+def test_recovery_capture_rejects_symlinked_storage_root(database, tmp_path):
+    from app.recovery_snapshot import RecoverySnapshotError, capture
+
+    (tmp_path / 'assets').mkdir()
+    (tmp_path / 'assets' / 'ref.png').write_bytes(b'image')
+    outside = tmp_path / 'elsewhere'
+    outside.mkdir()
+    (tmp_path / 'recovery').symlink_to(outside, target_is_directory=True)
+    child = linked(database, 'root', 'Child')
+    with database() as s:
+        with pytest.raises(RecoverySnapshotError, match='storage directory'):
+            capture(s, child, data_dir=tmp_path, created=[])
+    assert list(outside.iterdir()) == []
+
+
+def test_recovery_verify_rejects_untrusted_original_paths(database, tmp_path):
+    from app.recovery_snapshot import RecoverySnapshotError, _manifest_digest, store, verify
+
+    (tmp_path / 'assets').mkdir()
+    (tmp_path / 'assets' / 'ref.png').write_bytes(b'image')
+    child = linked(database, 'root', 'Child')
+    with database.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        manifest = store(s, child, data_dir=tmp_path, created=[])
+    info = manifest['files'].pop('ref.png')
+    manifest['files']['../outside.png'] = info
+    manifest['manifest_sha256'] = _manifest_digest(manifest)
+    with pytest.raises(RecoverySnapshotError, match='invalid'):
+        verify(manifest, data_dir=tmp_path)
+
+
+def test_recovery_verify_detects_manifest_damage(database, tmp_path):
+    from app.recovery_snapshot import RecoverySnapshotError, store, verify
+
+    (tmp_path / 'assets').mkdir()
+    (tmp_path / 'assets' / 'ref.png').write_bytes(b'image')
+    child = linked(database, 'root', 'Child')
+    with database.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        manifest = store(s, child, data_dir=tmp_path, created=[])
+    manifest['resolved']['fields']['instructions'] = 'corrupt'
+    with pytest.raises(RecoverySnapshotError, match='manifest is damaged'):
+        verify(manifest, data_dir=tmp_path)
+
+
+def test_recovery_cleanup_stops_on_invalid_manifest_identity(database, tmp_path):
+    from app.recovery_snapshot import RecoverySnapshotError, cleanup_orphans
+
+    root = tmp_path / 'recovery'
+    root.mkdir()
+    existing = root / ('a' * 32)
+    existing.mkdir()
+    with database.begin() as s:
+        s.add(Record(id='bad-snapshot', kind='recovery_snapshot', project_id='root',
+                     body={'snapshot_id': '../invalid'}))
+    with pytest.raises(RecoverySnapshotError, match='cleanup was stopped'):
+        cleanup_orphans(session_factory=database, data_dir=tmp_path)
+    assert existing.is_dir()
+
+
+
+def test_recovery_restores_missing_files_and_keeps_identical_existing_files(database, tmp_path):
+    from app.recovery_snapshot import capture, restore_files
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'reference')
+    (assets / 'output.png').write_bytes(b'output')
+    child = linked(database, 'root', 'Child')
+    with database.begin() as s:
+        s.add(Record(id='recovery-output', kind='asset', project_id=child,
+                     body={'role': 'output', 'path': 'output.png'}))
+    with database() as s:
+        manifest = capture(s, child, data_dir=tmp_path, created=[])
+    (assets / 'ref.png').unlink()
+    created = []
+    restore_files(manifest, data_dir=tmp_path, created=created)
+    assert (assets / 'ref.png').read_bytes() == b'reference'
+    assert (assets / 'output.png').read_bytes() == b'output'
+    assert created == [assets / 'ref.png']
+
+
+def test_recovery_file_conflict_stops_before_restoring_any_files(database, tmp_path):
+    from app.recovery_snapshot import RecoverySnapshotError, capture, restore_files
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'reference')
+    (assets / 'output.png').write_bytes(b'output')
+    child = linked(database, 'root', 'Child')
+    with database.begin() as s:
+        s.add(Record(id='recovery-output', kind='asset', project_id=child,
+                     body={'role': 'output', 'path': 'output.png'}))
+    with database() as s:
+        manifest = capture(s, child, data_dir=tmp_path, created=[])
+    (assets / 'ref.png').unlink()
+    (assets / 'output.png').write_bytes(b'newer work')
+    created = []
+    with pytest.raises(RecoverySnapshotError, match='conflicts'):
+        restore_files(manifest, data_dir=tmp_path, created=created)
+    assert not (assets / 'ref.png').exists()
+    assert (assets / 'output.png').read_bytes() == b'newer work'
+    assert created == []
+
+
+
+def test_recovery_cleanup_preserves_unowned_directories(database, tmp_path):
+    from app.recovery_snapshot import cleanup_orphans
+
+    root = tmp_path / 'recovery'
+    root.mkdir()
+    unowned = root / ('a' * 32)
+    unowned.mkdir()
+    (unowned / 'personal-file').write_text('keep')
+    cleanup_orphans(session_factory=database, data_dir=tmp_path)
+    assert (unowned / 'personal-file').read_text() == 'keep'
+
+
+
+def test_recovery_restores_only_requested_historical_files(database, tmp_path):
+    from app.recovery_snapshot import capture, restore_files
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'reference')
+    (assets / 'output.png').write_bytes(b'output')
+    child = linked(database, 'root', 'Child')
+    with database.begin() as s:
+        s.add(Record(id='recovery-output', kind='asset', project_id=child,
+                     body={'role': 'output', 'path': 'output.png'}))
+    with database() as s:
+        manifest = capture(s, child, data_dir=tmp_path, created=[])
+    (assets / 'output.png').unlink()
+    (assets / 'ref.png').write_bytes(b'newer reference')
+    restore_files(manifest, data_dir=tmp_path, created=[], originals=['output.png'])
+    assert (assets / 'output.png').read_bytes() == b'output'
+    assert (assets / 'ref.png').read_bytes() == b'newer reference'
+
+
+
+def test_bulk_trash_stages_snapshot_before_moving_linked_family(database, tmp_path):
+    from app.domain import BulkCharacterTrashApplyIn
+    from app.services.projects import apply_bulk_trash, preview_bulk_trash
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'reference')
+    child = linked(database, 'root', 'Child')
+    preview = preview_bulk_trash(database, ['root', child], data_dir=tmp_path)
+    body = BulkCharacterTrashApplyIn(project_ids=['root', child], expected_version=preview['version'],
+                                      detach_ids=[], confirmed=True)
+    assert apply_bulk_trash(database, tmp_path, body) == {'ok': True}
+    with database() as s:
+        snapshot = s.get(Record, 'recovery-' + child)
+        assert snapshot.body['resolved']['fields']['instructions'] == 'Root text'
+        assert snapshot.body['project']['body']['variant']['parent_id'] == 'root'
+        assert s.get(Record, child).body.get('trashed_at')
+        assert s.get(Record, 'root').body.get('trashed_at')
+
+
+def test_bulk_snapshot_failures_require_exact_review_and_keep_old_snapshot(database, tmp_path):
+    from fastapi import HTTPException
+    from app.domain import BulkCharacterTrashApplyIn
+    from app.recovery_snapshot import store
+    from app.services.projects import apply_bulk_trash, preview_bulk_trash
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'reference')
+    child = linked(database, 'root', 'Child')
+    with database.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        old = store(s, child, data_dir=tmp_path, created=[])
+    (assets / 'ref.png').unlink()
+    preview = preview_bulk_trash(database, [child], data_dir=tmp_path)
+    body = BulkCharacterTrashApplyIn(project_ids=[child], expected_version=preview['version'],
+                                      detach_ids=[], confirmed=True)
+    with pytest.raises(HTTPException) as warning:
+        apply_bulk_trash(database, tmp_path, body)
+    detail = warning.value.detail
+    assert detail['code'] == 'recovery_snapshot_failed'
+    assert detail['failures'][0]['id'] == child
+    assert detail['failures'][0]['fallback_captured_at'] == old['captured_at']
+    with database() as s:
+        assert not s.get(Record, child).body.get('trashed_at')
+        assert s.get(Record, 'recovery-' + child).body['snapshot_id'] == old['snapshot_id']
+    body.snapshot_failure_token = 'unreviewed'
+    with pytest.raises(HTTPException):
+        apply_bulk_trash(database, tmp_path, body)
+    body.snapshot_failure_token = detail['token']
+    assert apply_bulk_trash(database, tmp_path, body) == {'ok': True}
+    with database() as s:
+        assert s.get(Record, child).body.get('trashed_at')
+        assert s.get(Record, 'recovery-' + child).body['snapshot_id'] == old['snapshot_id']
+
+
+def test_single_trash_cannot_bypass_snapshot_failure(database, tmp_path):
+    from fastapi import HTTPException
+    from app.services.projects import trash_project
+
+    (tmp_path / 'assets').mkdir()
+    child = linked(database, 'root', 'Child')
+    with pytest.raises(HTTPException):
+        trash_project(database, tmp_path, None, lambda s, project_id: None, child)
+    with database() as s:
+        assert not s.get(Record, child).body.get('trashed_at')
+
+
+
+def test_bulk_trash_rolls_back_snapshots_when_detachment_fails(database, tmp_path, monkeypatch):
+    from fastapi import HTTPException
+    from app.domain import BulkCharacterTrashApplyIn
+    from app.linked_persistence import LinkedConflict
+    from app.services import projects
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'reference')
+    child = linked(database, 'root', 'Child')
+    boundary = linked(database, child, 'Survivor')
+    review = projects.preview_bulk_trash(database, [child], data_dir=tmp_path)
+    body = BulkCharacterTrashApplyIn(project_ids=[child], expected_version=review['version'],
+                                      detach_ids=[boundary], confirmed=True)
+
+    def fail_detach(*args, **kwargs):
+        raise LinkedConflict('Cannot preserve descendant.')
+
+    monkeypatch.setattr(projects.linked_lifecycle, 'detach_in_transaction', fail_detach)
+    with pytest.raises(HTTPException):
+        projects.apply_bulk_trash(database, tmp_path, body)
+    with database() as s:
+        assert not s.get(Record, child).body.get('trashed_at')
+        assert s.get(Record, 'recovery-' + child) is None
+    assert not list((tmp_path / 'recovery').iterdir())
+
+
+def test_cleanup_failure_does_not_remove_committed_snapshot(database, tmp_path, monkeypatch):
+    from app.domain import BulkCharacterTrashApplyIn
+    from app import recovery_snapshot
+    from app.services.projects import apply_bulk_trash, preview_bulk_trash
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'reference')
+    child = linked(database, 'root', 'Child')
+    review = preview_bulk_trash(database, [child], data_dir=tmp_path)
+    body = BulkCharacterTrashApplyIn(project_ids=[child], expected_version=review['version'],
+                                      detach_ids=[], confirmed=True)
+
+    def fail_cleanup(**kwargs):
+        raise OSError('storage unavailable')
+
+    monkeypatch.setattr(recovery_snapshot, 'cleanup_orphans', fail_cleanup)
+    assert apply_bulk_trash(database, tmp_path, body) == {'ok': True}
+    with database() as s:
+        snapshot = s.get(Record, 'recovery-' + child).body
+        assert s.get(Record, child).body.get('trashed_at')
+    assert recovery_snapshot.verify(snapshot, data_dir=tmp_path)
+
+
+
+def test_restore_source_chain_is_reviewed_and_restores_selected_folders(database, tmp_path):
+    from app.domain import BulkCharacterTrashApplyIn, RestoreSourceChainIn
+    from app.services.projects import apply_bulk_trash, preview_bulk_trash
+    from app.services.linked_recovery import preview_source_chain, restore_source_chain
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'reference')
+    child = linked(database, 'root', 'Child')
+    leaf = linked(database, child, 'Leaf')
+    with database.begin() as s:
+        s.add(Record(id='folder', kind='character_folder',
+                     body={'name': 'Family', 'item_ids': [leaf]}))
+    trash = preview_bulk_trash(database, ['root', child, leaf], data_dir=tmp_path)
+    apply_bulk_trash(database, tmp_path, BulkCharacterTrashApplyIn(
+        project_ids=['root', child, leaf], expected_version=trash['version'], detach_ids=[], confirmed=True))
+    review = preview_source_chain(database, tmp_path, leaf)
+    assert [item['id'] for item in review['source_chain']] == [leaf, child, 'root']
+    body = RestoreSourceChainIn(expected_version=review['version'], folder_ids=['folder'], confirmed=True)
+    restore_source_chain(database, tmp_path, leaf, body)
+    with database() as s:
+        assert all(not s.get(Record, key).body.get('trashed_at') for key in ('root', child, leaf))
+        assert s.get(Record, 'folder').body['item_ids'] == [leaf]
+        assert s.get(Record, leaf).body['variant']['parent_id'] == child
+        assert read(s, leaf).resolved.fields['instructions'] == 'Root text'
+
+
+def test_restore_source_chain_checks_staleness_and_missing_files(database, tmp_path):
+    from fastapi import HTTPException
+    from app.domain import BulkCharacterTrashApplyIn, RestoreSourceChainIn
+    from app.services.projects import apply_bulk_trash, preview_bulk_trash
+    from app.services.linked_recovery import preview_source_chain, restore_source_chain
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'reference')
+    child = linked(database, 'root', 'Child')
+    trash = preview_bulk_trash(database, ['root', child], data_dir=tmp_path)
+    apply_bulk_trash(database, tmp_path, BulkCharacterTrashApplyIn(
+        project_ids=['root', child], expected_version=trash['version'], detach_ids=[], confirmed=True))
+    review = preview_source_chain(database, tmp_path, child)
+    body = RestoreSourceChainIn(expected_version=review['version'], folder_ids=[], confirmed=True)
+    with database.begin() as s:
+        row = s.get(Record, 'root')
+        row.body = {**row.body, 'name': 'Changed'}
+    with pytest.raises(HTTPException) as stale:
+        restore_source_chain(database, tmp_path, child, body)
+    assert stale.value.status_code == 409
+    (assets / 'ref.png').unlink()
+    with pytest.raises(HTTPException) as missing:
+        preview_source_chain(database, tmp_path, child)
+    assert missing.value.status_code == 409
+    with database() as s:
+        assert s.get(Record, child).body.get('trashed_at')
+        assert s.get(Record, 'root').body.get('trashed_at')
+
+
+
+def test_bulk_snapshot_confirmation_does_not_cover_a_new_missing_file(database, tmp_path):
+    from fastapi import HTTPException
+    from app.domain import BulkCharacterTrashApplyIn
+    from app.services.projects import apply_bulk_trash, preview_bulk_trash
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'output.png').write_bytes(b'output')
+    child = linked(database, 'root', 'Child')
+    with database.begin() as s:
+        s.add(Record(id='output', kind='asset', project_id=child,
+                     body={'role': 'output', 'path': 'output.png'}))
+    review = preview_bulk_trash(database, [child], data_dir=tmp_path)
+    body = BulkCharacterTrashApplyIn(project_ids=[child], expected_version=review['version'],
+                                      detach_ids=[], confirmed=True)
+    with pytest.raises(HTTPException) as warning:
+        apply_bulk_trash(database, tmp_path, body)
+    body.snapshot_failure_token = warning.value.detail['token']
+    (assets / 'ref.png').write_bytes(b'reference')
+    (assets / 'output.png').unlink()
+    with pytest.raises(HTTPException) as next_warning:
+        apply_bulk_trash(database, tmp_path, body)
+    assert next_warning.value.detail['token'] != warning.value.detail['token']
+    assert 'output.png' in next_warning.value.detail['failures'][0]['reason']
+    with database() as s:
+        assert not s.get(Record, child).body.get('trashed_at')
+
+
+
+def test_recovery_cleanup_preserves_snapshots_when_manifest_identity_is_corrupt(database, tmp_path):
+    from app.recovery_snapshot import RecoverySnapshotError, cleanup_orphans, store
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'reference')
+    child = linked(database, 'root', 'Child')
+    created = []
+    with database.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        store(s, child, data_dir=tmp_path, created=created)
+    with database.begin() as s:
+        row = s.get(Record, 'recovery-' + child)
+        row.body = {**row.body, 'snapshot_id': 'a' * 32}
+    with pytest.raises(RecoverySnapshotError, match='cleanup was stopped'):
+        cleanup_orphans(session_factory=database, data_dir=tmp_path)
+    assert created[0].is_dir()
+
+
+
+def test_recover_from_current_source_requires_warning_and_keeps_source_trashed(database, tmp_path):
+    from fastapi import HTTPException
+    from app.domain import RestoreCurrentSourceIn
+    from app.linked_persistence import include_trashed
+    from app.services.linked_recovery import preview_source_chain, restore_from_current_source
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'current reference')
+    child = linked(database, 'root', 'Child')
+    leaf = linked(database, child, 'Leaf')
+    with database.begin() as s:
+        for key in ('root', child, leaf):
+            row = s.get(Record, key)
+            row.body = {**row.body, 'trashed_at': '2026-01-01', 'instructions': 'current'}
+    review = preview_source_chain(database, tmp_path, child)
+    body = RestoreCurrentSourceIn(expected_version=review['version'], folder_ids=[],
+                                  confirmed=True, accept_current_source=False)
+    with pytest.raises(HTTPException):
+        restore_from_current_source(database, tmp_path, child, body)
+    body.accept_current_source = True
+    result = restore_from_current_source(database, tmp_path, child, body)
+    assert result['id'] == child
+    with database() as s:
+        assert s.get(Record, 'root').body.get('trashed_at')
+        assert not s.get(Record, child).body.get('trashed_at')
+        assert s.get(Record, child).body['variant']['mode'] == 'independent'
+        assert s.get(Record, leaf).body['variant']['parent_id'] == child
+        with include_trashed():
+            assert read(s, leaf).resolved.fields['instructions'] == 'current'
+    assert len(list(assets.glob('project-copy-*'))) == 1
+
+
+def test_current_source_fallback_refuses_to_override_available_snapshot(database, tmp_path):
+    from fastapi import HTTPException
+    from app.domain import BulkCharacterTrashApplyIn, RestoreCurrentSourceIn
+    from app.services.projects import apply_bulk_trash, preview_bulk_trash
+    from app.services.linked_recovery import preview_source_chain, restore_from_current_source
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'reference')
+    child = linked(database, 'root', 'Child')
+    trash = preview_bulk_trash(database, [child], data_dir=tmp_path)
+    apply_bulk_trash(database, tmp_path, BulkCharacterTrashApplyIn(
+        project_ids=[child], expected_version=trash['version'], detach_ids=[], confirmed=True))
+    review = preview_source_chain(database, tmp_path, child)
+    body = RestoreCurrentSourceIn(expected_version=review['version'], folder_ids=[],
+                                  confirmed=True, accept_current_source=True)
+    with pytest.raises(HTTPException):
+        restore_from_current_source(database, tmp_path, child, body)
+    with database() as s:
+        assert s.get(Record, child).body.get('trashed_at')
+
+
+
+def test_recovery_rejects_semantically_inconsistent_snapshot(database, tmp_path):
+    from app.recovery_snapshot import RecoverySnapshotError, _manifest_digest, store, validate_contents, verify
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'reference')
+    child = linked(database, 'root', 'Child')
+    with database.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        manifest = store(s, child, data_dir=tmp_path, created=[])
+    manifest['resolved']['fields']['instructions'] = 'different from captured chain'
+    manifest['manifest_sha256'] = _manifest_digest(manifest)
+    assert verify(manifest, data_dir=tmp_path)
+    with pytest.raises(RecoverySnapshotError, match='contents are inconsistent'):
+        validate_contents(manifest, child)

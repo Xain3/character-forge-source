@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {useTranslation} from 'react-i18next';
-import {formatList, interfaceError} from '../../i18n/i18n';
+import {formatDate, formatList, interfaceError} from '../../i18n/i18n';
 import {api} from '../../shared/api';
 
 export type CharacterFolderReview = {
@@ -28,6 +28,45 @@ type Review = {
   version: string;
 };
 
+type SnapshotWarning = {
+  code: 'recovery_snapshot_failed';
+  token: string;
+  failures: {id: string; name: string; reason: string; fallback_captured_at: string | null}[];
+};
+
+function snapshotWarning(error: unknown): SnapshotWarning | null {
+  if (!error || typeof error !== 'object' || !('detail' in error)) return null;
+  const detail = error.detail;
+  if (
+    !detail ||
+    typeof detail !== 'object' ||
+    !('code' in detail) ||
+    detail.code !== 'recovery_snapshot_failed' ||
+    !('token' in detail) ||
+    typeof detail.token !== 'string' ||
+    !('failures' in detail) ||
+    !Array.isArray(detail.failures)
+  )
+    return null;
+  if (
+    !detail.failures.every(
+      (item: unknown) =>
+        item &&
+        typeof item === 'object' &&
+        'id' in item &&
+        typeof item.id === 'string' &&
+        'name' in item &&
+        typeof item.name === 'string' &&
+        'reason' in item &&
+        typeof item.reason === 'string' &&
+        'fallback_captured_at' in item &&
+        (item.fallback_captured_at === null || typeof item.fallback_captured_at === 'string'),
+    )
+  )
+    return null;
+  return detail as SnapshotWarning;
+}
+
 export function BulkCharacterTrash({
   ids,
   onClose,
@@ -45,6 +84,7 @@ export function BulkCharacterTrash({
   const [review, setReview] = useState<Review | null>(null);
   const [pending, setPending] = useState(true);
   const [error, setError] = useState<unknown>(null);
+  const [warning, setWarning] = useState<SnapshotWarning | null>(null);
   const dialog = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -81,10 +121,16 @@ export function BulkCharacterTrash({
         expected_version: review.version,
         detach_ids: review.boundary.map((item) => item.id),
         confirmed: true,
+        ...(warning ? {snapshot_failure_token: warning.token} : {}),
       });
       await onDone();
     } catch (err) {
-      setError(err);
+      const nextWarning = snapshotWarning(err);
+      if (nextWarning) setWarning(nextWarning);
+      else {
+        setWarning(null);
+        setError(err);
+      }
     } finally {
       setPending(false);
     }
@@ -127,6 +173,24 @@ export function BulkCharacterTrash({
         {error != null && <p role="alert">{interfaceError(error)}</p>}
         {review && (
           <>
+            {warning && (
+              <div role="alert">
+                <p>{t('workspace.bulkTrash.snapshotWarning')}</p>
+                <ul>
+                  {warning.failures.map((item) => (
+                    <li key={item.id}>
+                      {item.name}: {item.reason}{' '}
+                      {item.fallback_captured_at
+                        ? t('workspace.bulkTrash.snapshotFallback', {
+                            date: formatDate(item.fallback_captured_at),
+                          })
+                        : t('workspace.bulkTrash.snapshotUnavailable')}
+                    </li>
+                  ))}
+                </ul>
+                <p>{t('workspace.bulkTrash.snapshotConfirm')}</p>
+              </div>
+            )}
             {folderReview && <p>{t('workspace.bulkTrash.folderAlsoDeleted')}</p>}
             <p>{t('workspace.bulkTrash.selected')}</p>
             <ul>
@@ -205,7 +269,11 @@ export function BulkCharacterTrash({
             disabled={pending || !review || review.blockers.length > 0}
             onClick={() => void apply()}
           >
-            {t('workspace.characterActions.delete')}
+            {t(
+              warning
+                ? 'workspace.bulkTrash.confirmWithoutSnapshot'
+                : 'workspace.characterActions.delete',
+            )}
           </button>
         </div>
       </section>
