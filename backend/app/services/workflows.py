@@ -1,0 +1,39 @@
+"""Workflow catalog validation and persistence."""
+from fastapi import HTTPException
+
+from .. import providers
+from ..db import Record, records, serialize
+from ..service import get, settings
+
+
+def list_workflows(session_factory):
+    with session_factory() as session:
+        return [serialize(workflow) for workflow in records(session, 'workflow')]
+
+
+def create_workflow(session_factory, body):
+    for node in body.graph.values():
+        if not isinstance(node, dict) or 'class_type' not in node or 'inputs' not in node:
+            raise ValueError('Import API-format workflow JSON, not editor-format JSON.')
+    for key, target in body.mappings.items():
+        if key not in ['prompt', 'source', 'character1', 'character2', 'character3', 'style'] and not key.startswith('param:'):
+            raise ValueError('Unknown mapping role')
+        if not isinstance(target, list) or len(target) != 2 or target[0] not in body.graph or target[1] not in body.graph[target[0]]['inputs']:
+            raise ValueError('Invalid mapping target')
+    if 'prompt' not in body.mappings: raise ValueError('Map a prompt input')
+    if any(node not in body.graph for node in body.outputs): raise ValueError('Unknown output node')
+    with session_factory.begin() as session:
+        workflow = Record(kind='workflow', body=body.model_dump())
+        session.add(workflow)
+        session.flush()
+        return serialize(workflow)
+
+
+def validate_workflow(session_factory, id):
+    with session_factory() as session:
+        workflow = serialize(get(session, id, 'workflow'))
+        url = settings(session)['comfyui_url']
+    try:
+        return {'issues': providers.inspect_workflow(url, workflow)}
+    except Exception:
+        raise HTTPException(502, 'Could not reach ComfyUI. Check URL and server availability.')
