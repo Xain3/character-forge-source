@@ -184,10 +184,22 @@ def duplicate_project(session_factory, data_dir, mark_edited, id: str, body):
         raise
 
 
-def _bulk_trash_preview(s, project_ids):
+def _bulk_trash_preview(s, project_ids, folder_review=None, data_dir=None):
     """Review linked boundaries and fingerprint every record used by the review."""
     if not project_ids or len(set(project_ids)) != len(project_ids):
         raise HTTPException(422, 'Select distinct characters.')
+    if folder_review is not None:
+        folder = s.get(Record, folder_review.folder_id)
+        if folder is None or folder.kind != 'character_folder':
+            raise HTTPException(409, 'The folder is unavailable. Review it again.')
+        folders = records(s, 'character_folder')
+        members = set(folder.body.get('item_ids', []))
+        shared = members & {item_id for other in folders if other.id != folder.id
+                            for item_id in other.body.get('item_ids', [])}
+        deleting, retaining = set(folder_review.delete_item_ids), set(folder_review.retain_item_ids)
+        if (set(folder_review.expected_members) != members or set(folder_review.expected_shared) != shared
+                or deleting & retaining or deleting | retaining != members or deleting != set(project_ids)):
+            raise HTTPException(409, 'The folder contents changed. Review your choices again.')
     projects = {row.id: row for row in records(s, 'project')}
     selected = set(project_ids)
     if any(key not in projects or projects[key].body.get('trashed_at') for key in selected):
@@ -208,48 +220,60 @@ def _bulk_trash_preview(s, project_ids):
     for key in sorted(affected):
         project = projects[key]
         state = linked_persistence._state(project)
-        if state is not None and state['parent_id'] in selected and key not in selected:
+        if (state is not None and state['parent_id'] in selected and key not in selected
+                and not project.body.get('trashed_at')):
             boundary.append({'id': key, 'name': project.body.get('name', ''),
                              'parent_id': state['parent_id'],
                              'descendants': sorted(linked_persistence.descendants(s, key)),
                              'trashed': bool(project.body.get('trashed_at'))})
-        if project.body.get('trashed_at'):
-            blockers.append({'id': key, 'name': project.body.get('name', ''),
-                             'reason': 'trashed_descendant'})
-        else:
-            try:
+        try:
+            if project.body.get('trashed_at'):
+                with linked_persistence.include_trashed():
+                    view = linked_persistence.read(s, key)
+            else:
                 view = linked_persistence.read(s, key)
-                for item in boundary:
-                    if item['id'] == key:
-                        item['card_count'] = len(view.resolved.cards)
-                        item['reference_count'] = len(view.resolved.references)
-            except linked_persistence.LinkedConflict as exc:
-                blockers.append({'id': key, 'name': project.body.get('name', ''),
-                                 'reason': str(exc)})
+            for item in boundary:
+                if item['id'] == key:
+                    item['card_count'] = len(view.resolved.cards)
+                    item['reference_count'] = len(view.resolved.references)
+                    if data_dir is not None:
+                        asset_dir = Path(data_dir) / 'assets'
+                        for reference in view.resolved.references.values():
+                            path = reference.get('path')
+                            if (not isinstance(path, str) or not path or
+                                    (asset_dir / path).resolve().parent != asset_dir.resolve() or
+                                    not (asset_dir / path).is_file()):
+                                blockers.append({'id': key, 'name': project.body.get('name', ''),
+                                                 'reason': 'missing_reference'})
+                                break
+        except linked_persistence.LinkedConflict as exc:
+            blockers.append({'id': key, 'name': project.body.get('name', ''),
+                             'reason': str(exc)})
         if key in selected and any(run.body.get('status') in ACTIVE or run.body.get('worker_in_flight')
                                    for run in records(s, 'run', key)):
             blockers.append({'id': key, 'name': project.body.get('name', ''), 'reason': 'active_run'})
 
     # Include folders and the full linked state in the review token. This is
     # intentionally conservative: unrelated edits can require a fresh review.
-    snapshot = []
-    for kind in ('project', 'card', 'archived_card', 'asset', 'run', 'character_folder'):
-        for row in records(s, kind):
-            snapshot.append([kind, row.id, row.project_id, row.created.isoformat(), row.body])
-    version = hashlib.sha256(json.dumps([sorted(project_ids), snapshot], sort_keys=True, separators=(',', ':'),
+    snapshot = [[row.kind, row.id, row.project_id, row.created.isoformat(), row.body]
+                for row in s.query(Record).order_by(Record.kind, Record.id).all()]
+    version = hashlib.sha256(json.dumps([sorted(project_ids), folder_review.model_dump() if folder_review else None, snapshot], sort_keys=True, separators=(',', ':'),
                                         ensure_ascii=False).encode()).hexdigest()
     return {'selected': [{'id': key, 'name': projects[key].body.get('name', '')}
                          for key in project_ids],
             'affected': [{'id': key, 'name': projects[key].body.get('name', ''),
                           'trashed': bool(projects[key].body.get('trashed_at'))}
                          for key in sorted(affected)],
-            'boundary': boundary, 'blockers': blockers, 'version': version}
+            'boundary': boundary, 'blockers': blockers,
+            'requires_review': any(linked_persistence._state(projects[key]) is not None
+                                   for key in affected),
+            'version': version}
 
 
-def preview_bulk_trash(session_factory, project_ids):
+def preview_bulk_trash(session_factory, project_ids, folder_review=None, data_dir=None):
     with session_factory() as s:
         s.connection().exec_driver_sql('BEGIN')
-        return _bulk_trash_preview(s, project_ids)
+        return _bulk_trash_preview(s, project_ids, folder_review, data_dir)
 
 
 def apply_bulk_trash(session_factory, data_dir, body):
@@ -260,7 +284,7 @@ def apply_bulk_trash(session_factory, data_dir, body):
     try:
         with session_factory.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-            preview = _bulk_trash_preview(s, body.project_ids)
+            preview = _bulk_trash_preview(s, body.project_ids, body.folder_review, data_dir)
             if preview['version'] != body.expected_version:
                 raise HTTPException(409, 'Characters or dependencies changed. Review them again.')
             if preview['blockers']:
@@ -268,9 +292,10 @@ def apply_bulk_trash(session_factory, data_dir, body):
             boundary = {item['id'] for item in preview['boundary']}
             if len(body.detach_ids) != len(boundary) or set(body.detach_ids) != boundary:
                 raise HTTPException(409, 'Confirm detachment for every surviving linked branch.')
-            for child in sorted(boundary):
-                version = linked_persistence.read(s, child).version
-                linked_lifecycle.detach_in_transaction(s, child, version, data_dir=data_dir, copied=copied)
+            with linked_persistence.include_trashed():
+                for child in sorted(boundary):
+                    version = linked_persistence.read(s, child).version
+                    linked_lifecycle.detach_in_transaction(s, child, version, data_dir=data_dir, copied=copied)
             trashed_at = datetime.now(timezone.utc).isoformat()
             for project_id in body.project_ids:
                 project = s.get(Record, project_id)
@@ -280,6 +305,8 @@ def apply_bulk_trash(session_factory, data_dir, body):
                 members = folder.body.get('item_ids', [])
                 if selected.intersection(members):
                     folder.body = {**folder.body, 'item_ids': [key for key in members if key not in selected]}
+            if body.folder_review is not None:
+                s.delete(s.get(Record, body.folder_review.folder_id))
         return {'ok': True}
     except Exception as exc:
         for path in copied:

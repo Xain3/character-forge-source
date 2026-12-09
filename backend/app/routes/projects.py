@@ -18,7 +18,7 @@ def create_router(session_factory, data_dir, mark_edited, require_no_linked_depe
 
     @router.post('/api/projects/bulk-trash/preview')
     def preview_bulk_trash(body: BulkCharacterTrashPreviewIn):
-        return project_service.preview_bulk_trash(session_factory(), body.project_ids)
+        return project_service.preview_bulk_trash(session_factory(), body.project_ids, body.folder_review, data_dir())
 
     @router.post('/api/projects/bulk-trash/apply')
     def apply_bulk_trash(body: BulkCharacterTrashApplyIn):

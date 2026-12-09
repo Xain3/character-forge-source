@@ -1,3 +1,4 @@
+import {BulkCharacterTrash} from './BulkCharacterTrash';
 import React, {useEffect, useId, useImperativeHandle, useRef, useState} from 'react';
 import {MoreHorizontal, Trash2, X} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
@@ -54,6 +55,7 @@ type Props = {
   onCover?: (id: string, asset: string | null) => Promise<void>;
   folderAction?: (character: CharacterSummary) => React.ReactNode;
   folderFiltered?: boolean;
+  onBulkTrashDone?: () => Promise<void>;
 };
 
 export type CharacterLibraryHandle = {openTrash: () => Promise<void>};
@@ -81,10 +83,14 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
       showTrash = true,
       folderAction,
       folderFiltered = false,
+      onBulkTrashDone,
     },
     ref,
   ) {
     const {t} = useTranslation();
+    const [bulkSelecting, setBulkSelecting] = useState(false);
+    const [bulkSelected, setBulkSelected] = useState<string[]>([]);
+    const [bulkReview, setBulkReview] = useState<string[] | null>(null);
     const [menu, setMenu] = useState<string | null>(null);
     const [dialog, setDialog] = useState<{action: Action; character: CharacterSummary} | null>(
       null,
@@ -334,6 +340,18 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
     );
     return (
       <>
+        {bulkReview && onBulkTrashDone && (
+          <BulkCharacterTrash
+            ids={bulkReview}
+            onClose={() => setBulkReview(null)}
+            onDone={async () => {
+              setBulkReview(null);
+              setBulkSelected([]);
+              setBulkSelecting(false);
+              await onBulkTrashDone();
+            }}
+          />
+        )}
         {full && (
           <>
             <div className="library-heading">
@@ -360,6 +378,33 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                   <option value="name">{t('workspace.library.name')}</option>
                 </select>
               </label>
+              {onBulkTrashDone && (
+                <div className="actions">
+                  <button
+                    type="button"
+                    aria-pressed={bulkSelecting}
+                    onClick={() => {
+                      setBulkSelecting(!bulkSelecting);
+                      setBulkSelected([]);
+                    }}
+                  >
+                    {t(
+                      bulkSelecting
+                        ? 'workspace.bulkTrash.stopSelecting'
+                        : 'workspace.bulkTrash.select',
+                    )}
+                  </button>
+                  {bulkSelecting && (
+                    <button
+                      type="button"
+                      disabled={!bulkSelected.length || busy}
+                      onClick={() => setBulkReview([...bulkSelected])}
+                    >
+                      {t('workspace.bulkTrash.review', {count: bulkSelected.length})}
+                    </button>
+                  )}
+                </div>
+              )}
               <div className="library-view-controls">
                 <div className="actions" role="group" aria-label={t('workspace.library.view')}>
                   <button aria-pressed={view === 'grid'} onClick={() => setView('grid')}>
@@ -444,6 +489,23 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                 className={'project-row' + (activeId === character.id ? ' active' : '')}
                 key={character.id}
               >
+                {full && bulkSelecting && (
+                  <label className="character-bulk-select">
+                    <input
+                      type="checkbox"
+                      checked={bulkSelected.includes(character.id)}
+                      aria-label={t('workspace.bulkTrash.selectCharacter', {name: character.name})}
+                      onChange={(event) => {
+                        const checked = event.currentTarget.checked;
+                        setBulkSelected((current) =>
+                          checked
+                            ? [...current, character.id]
+                            : current.filter((id) => id !== character.id),
+                        );
+                      }}
+                    />
+                  </label>
+                )}
                 <button
                   className={'project ' + (activeId === character.id ? 'active' : '')}
                   onClick={() => onOpen(character.id)}

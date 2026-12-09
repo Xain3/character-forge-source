@@ -24,6 +24,20 @@ function setup() {
       scope = parts[2],
       folders = stores[scope];
     if (method === 'GET') return structuredClone(folders);
+    if (method === 'POST' && path === '/projects/bulk-trash/preview') {
+      const review = body.folder_review;
+      const folder = stores.characters.find((item) => item.id === review.folder_id);
+      const shared = folder?.item_ids.filter((id) =>
+        stores.characters.some((item) => item.id !== folder.id && item.item_ids.includes(id)),
+      );
+      if (
+        !folder ||
+        JSON.stringify(review.expected_members) !== JSON.stringify(folder.item_ids) ||
+        JSON.stringify(review.expected_shared) !== JSON.stringify(shared)
+      )
+        throw new Error('The folder contents changed. Review your choices again.');
+      return {boundary: [], blockers: []};
+    }
     if (method === 'POST' && path.endsWith('/assets/batch-delete/preview'))
       return {
         references: [
@@ -567,6 +581,7 @@ describe('folder browser', () => {
     const folders = [{id: 'one', name: 'First', item_ids: ['a', 'b', 'gone']}];
     const request = vi.fn(async (path: string, method = 'GET', body?: any) => {
       calls.push({path, method, body});
+      if (path === '/projects/bulk-trash/preview') return {boundary: [], blockers: []};
       return method === 'GET' ? folders : {ok: true};
     });
     render2(request);
@@ -892,4 +907,70 @@ it('refreshes external memberships and preserves an open delete review', async (
   fireEvent.click(within(review).getByLabelText('Delete selected contents as well'));
   expect(within(review).getByLabelText('Beta')).toBeInTheDocument();
   expect(within(review).queryByLabelText('Alpha')).toBeNull();
+});
+
+it('reviews linked descendants before atomically deleting a character folder', async () => {
+  const calls: {path: string; method: string; body: any}[] = [];
+  let folders = [{id: 'folder', name: 'Family', item_ids: ['root']}];
+  const request = vi.fn(async (path: string, method = 'GET', body?: any) => {
+    calls.push({path, method, body});
+    if (method === 'GET') return folders;
+    if (path === '/projects/bulk-trash/preview')
+      return {
+        selected: [{id: 'root', name: 'Root'}],
+        affected: [
+          {id: 'root', name: 'Root', trashed: false},
+          {id: 'child', name: 'Child', trashed: false},
+        ],
+        boundary: [
+          {
+            id: 'child',
+            name: 'Child',
+            parent_id: 'root',
+            descendants: [],
+            card_count: 0,
+            reference_count: 0,
+          },
+        ],
+        blockers: [],
+        version: 'v1',
+      };
+    if (path === '/projects/bulk-trash/apply') folders = [];
+    return {ok: true};
+  });
+  const changed = vi.fn(async () => {});
+  render(
+    <FolderBrowser
+      scope="characters"
+      items={[{id: 'root', name: 'Root'}]}
+      request={request}
+      onContentsChanged={changed}
+    >
+      {(items) => <div>{items.map((item) => item.name)}</div>}
+    </FolderBrowser>,
+  );
+  await screen.findByRole('option', {name: 'Family'});
+  fireEvent.change(screen.getByLabelText('Folder view'), {target: {value: 'folder'}});
+  fireEvent.click(screen.getByRole('button', {name: 'Delete folder'}));
+  const folderDialog = await screen.findByRole('dialog', {name: 'Delete folder: Family'});
+  fireEvent.click(within(folderDialog).getByLabelText('Delete selected contents as well'));
+  fireEvent.click(within(folderDialog).getByRole('button', {name: 'Delete folder'}));
+  const bulkDialog = await screen.findByRole('dialog', {name: 'Move selected characters to trash'});
+  expect(await within(bulkDialog).findByText(/Child/)).toBeInTheDocument();
+  expect(within(bulkDialog).getByText(/The folder will also be deleted/)).toBeInTheDocument();
+  const cancel = within(bulkDialog).getByRole('button', {name: 'Cancel'});
+  const confirm = within(bulkDialog).getByRole('button', {name: 'Move to trash'});
+  cancel.focus();
+  fireEvent.keyDown(cancel, {key: 'Tab', shiftKey: true});
+  expect(confirm).toHaveFocus();
+  fireEvent.click(confirm);
+  await waitFor(() =>
+    expect(calls.some((call) => call.path === '/projects/bulk-trash/apply')).toBe(true),
+  );
+  const applied = calls.find((call) => call.path === '/projects/bulk-trash/apply')!;
+  expect(applied.body.folder_review).toMatchObject({
+    folder_id: 'folder',
+    delete_item_ids: ['root'],
+  });
+  expect(applied.body.detach_ids).toEqual(['child']);
 });

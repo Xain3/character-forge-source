@@ -289,15 +289,16 @@ branch has its inherited card and obsolete hidden masks removed, while snapshots
 and existing run history remain untouched. Preserve remains the default and
 continues to archive hidden local work.
 
-## Remaining lifecycle work
+## Bulk character trash
 
-Bulk trashing multiple characters with linked descendants is not implemented.
-There is no reviewed operation to detach surviving boundary descendants and
-trash the selected characters atomically. For individual trash operations, a
-source with linked children is blocked until each child is detached; trashed
-children must first be restored before detachment. See
-[the bulk preservation plan](linked-bulk-preservation-plan.md) for the proposed
-bulk lifecycle, concurrency, and rollback behavior.
+The library selection and character-folder deletion flows review linked
+boundaries before trashing. Active surviving boundary characters are detached
+in the same transaction as the trash operation; their descendants stay linked.
+Already-trashed descendants remain in trash with their parent relationships.
+Restore an unavailable source before restoring a linked trashed descendant.
+The review rejects stale database state, active runs and missing required
+reference files. File-copy or validation failures roll back the entire operation.
+Individual trash still blocks a source with linked children until detachment.
 
 Legacy unscoped card mutations reject linked characters; linked-aware individual
 card actions use project-scoped routes. Removing a source card from a branch is

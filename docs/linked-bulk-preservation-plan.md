@@ -1,8 +1,9 @@
 # Linked bulk preservation: implementation plan
 
 Status: the gallery-reference workstream was implemented in PR #112 on top of
-PR #110. Bulk trash of characters with linked descendants remains a proposed,
-unimplemented follow-up. The sections below retain the original design plan.
+PR #110. Bulk character trash is implemented by PR #118. The sections below
+retain the original design plan; see linked-variants-design.md for current
+behavior and limitations.
 
 ## Goal and scope
 
@@ -150,9 +151,9 @@ errors.
 
 ## Follow-up workstream: bulk trash of linked characters
 
-This section specifies a separate project/folder lifecycle feature. It is a
-design extension only; it does not add bulk character trash to the first
-gallery-reference implementation.
+This section records the design for the separate project/folder lifecycle
+feature implemented by PR #118. The gallery-reference workstream was delivered
+separately in PR #112.
 
 ### Goal and invariants
 
@@ -170,9 +171,8 @@ character stay linked to it and continue resolving through it.
 
 Trashed descendants must be included in the graph/version review because they
 may later be restored. The operation must preserve their stored parent
-relationships and must not orphan or silently rewrite them. Restore behavior
-must use the existing unavailable-parent confirmation when an ancestor is no
-longer available.
+relationships and must not orphan or silently rewrite them. If an ancestor is trashed, restore it before restoring a linked descendant;
+restoration rejects an unavailable source and never silently detaches work.
 
 Character names, folder membership, and selected states can change between
 preview and confirmation, so the apply step must validate the exact graph and
@@ -253,8 +253,8 @@ are advisory and cannot substitute for validation.
 4. **API and UI:** add project-scoped preview/apply routes, multi-select review,
    folder integration, confirmation, and recoverable error states.
 5. **Restore and compatibility:** verify trash/restore combinations, unavailable
-   parent confirmation, old independent variants, and existing single-character
-   protections.
+   source-first restoration, old independent variants, and existing
+   single-character protections.
 6. **Verification and rollout:** add backend/frontend acceptance coverage,
    exercise desktop and mobile layouts, capture screenshots, update docs, and
    run the relevant suites and build/lint/format checks.
@@ -272,8 +272,8 @@ are advisory and cannot substitute for validation.
 - Trashed descendants are included in version checks; a stale graph, changed
   folder membership, missing/cyclic parent, invalid reference limit, file-copy
   failure, or database failure leaves all records and files unchanged.
-- Restore combinations preserve the existing explicit confirmation when a
-  parent is unavailable and never silently delete or reparent descendants.
+- Restore combinations require the source to be available and never silently
+  delete or reparent descendants.
 - Cancel, stale preview, validation errors, and apply failures retain the
   selection and make no partial folder or trash changes.
 - Existing single-character trash protection and independent-variant behavior

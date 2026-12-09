@@ -66,6 +66,7 @@ class GalleryDeleteApplyIn(GalleryDeletePreviewIn):
 
 class BulkCharacterTrashPreviewIn(Strict):
     project_ids: list[str] = Field(min_length=1)
+    folder_review: GalleryFolderDeleteReviewIn | None = None
 
     @field_validator('project_ids')
     @classmethod

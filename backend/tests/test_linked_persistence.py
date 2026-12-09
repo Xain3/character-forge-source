@@ -416,6 +416,9 @@ def test_bulk_trash_preview_identifies_surviving_boundary_and_nested_descendants
 
     chain_preview = preview_bulk_trash(database, ['root', child])
     assert [item['id'] for item in chain_preview['boundary']] == [grandchild]
+    assert chain_preview['requires_review'] is True
+    entire_chain = preview_bulk_trash(database, ['root', child, grandchild])
+    assert not entire_chain['boundary'] and entire_chain['requires_review'] is True
 
 
 def test_bulk_trash_preview_reports_trashed_descendants_and_fingerprints_changes(database):
@@ -428,8 +431,9 @@ def test_bulk_trash_preview_reports_trashed_descendants_and_fingerprints_changes
         row.body = {**row.body, 'trashed_at': 'now'}
     preview = preview_bulk_trash(database, ['root'])
     assert preview['version'] != initial['version']
-    assert preview['boundary'][0]['trashed'] is True
-    assert preview['blockers'] == [{'id': child, 'name': 'Child', 'reason': 'trashed_descendant'}]
+    assert preview['boundary'] == []
+    assert preview['blockers'] == []
+    assert next(item for item in preview['affected'] if item['id'] == child)['trashed'] is True
     with database.begin() as s:
         s.add(Record(id='folder', kind='character_folder',
                      body={'name': 'Folder', 'item_ids': ['root']}))
@@ -486,7 +490,7 @@ def test_bulk_trash_apply_rejects_stale_review_and_rolls_back_copy_failure(datab
     with pytest.raises(HTTPException, match='changed'):
         apply_bulk_trash(database, tmp_path, body)
     body.expected_version = preview_bulk_trash(database, ['root'])['version']
-    with pytest.raises(HTTPException, match='preserve'):
+    with pytest.raises(HTTPException, match='blockers'):
         apply_bulk_trash(database, tmp_path, body)
     with database() as s:
         assert not s.get(Record, 'root').body.get('trashed_at')
@@ -499,6 +503,8 @@ def test_bulk_trash_apply_requires_review_of_every_boundary(database, tmp_path):
     from app.domain import BulkCharacterTrashApplyIn
     from app.services.projects import apply_bulk_trash, preview_bulk_trash
 
+    (tmp_path / 'assets').mkdir()
+    (tmp_path / 'assets' / 'ref.png').write_bytes(b'image')
     linked(database, 'root', 'Child')
     preview = preview_bulk_trash(database, ['root'])
     body = BulkCharacterTrashApplyIn(project_ids=['root'], expected_version=preview['version'],
@@ -523,3 +529,139 @@ def test_bulk_trash_review_token_is_bound_to_selection(database, tmp_path):
         apply_bulk_trash(database, tmp_path, body)
     with database() as s:
         assert not s.get(Record, 'other').body.get('trashed_at')
+
+
+def test_bulk_trash_preserves_trashed_descendant_relationships(database, tmp_path):
+    from app.domain import BulkCharacterTrashApplyIn
+    from app.services.projects import apply_bulk_trash, preview_bulk_trash
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'image')
+    child = linked(database, 'root', 'Child')
+    grandchild = linked(database, child, 'Grandchild')
+    with database.begin() as s:
+        row = s.get(Record, grandchild)
+        row.body = {**row.body, 'trashed_at': 'yesterday'}
+    preview = preview_bulk_trash(database, ['root'])
+    assert not preview['blockers']
+    body = BulkCharacterTrashApplyIn(project_ids=['root'], expected_version=preview['version'],
+                                      detach_ids=[child], confirmed=True)
+    apply_bulk_trash(database, tmp_path, body)
+    with database() as s:
+        assert s.get(Record, child).body['variant']['mode'] == 'independent'
+        grand = s.get(Record, grandchild)
+        assert grand.body['trashed_at'] == 'yesterday'
+        assert grand.body['variant']['parent_id'] == child
+        grand.body = {k: v for k, v in grand.body.items() if k != 'trashed_at'}
+        s.flush()
+        assert read(s, grandchild).resolved.fields['instructions'] == 'Root text'
+
+
+def test_bulk_trash_retains_trashed_direct_child_source_link(database, tmp_path):
+    from app.domain import BulkCharacterTrashApplyIn
+    from app.services.projects import apply_bulk_trash, preview_bulk_trash
+
+    child = linked(database, 'root', 'Child')
+    with database.begin() as s:
+        row = s.get(Record, child)
+        row.body = {**row.body, 'trashed_at': 'yesterday'}
+    preview = preview_bulk_trash(database, ['root'])
+    body = BulkCharacterTrashApplyIn(project_ids=['root'], expected_version=preview['version'],
+                                      detach_ids=[], confirmed=True)
+    apply_bulk_trash(database, tmp_path, body)
+    with database() as s:
+        assert s.get(Record, child).body['variant']['parent_id'] == 'root'
+        assert s.get(Record, child).body['trashed_at'] == 'yesterday'
+
+
+def test_bulk_trash_nested_boundaries_keep_each_surviving_branch(database, tmp_path):
+    from app.domain import BulkCharacterTrashApplyIn
+    from app.services.projects import apply_bulk_trash, preview_bulk_trash
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'image')
+    first = linked(database, 'root', 'First boundary')
+    selected = linked(database, first, 'Selected descendant')
+    second = linked(database, selected, 'Second boundary')
+    leaf = linked(database, second, 'Leaf')
+    preview = preview_bulk_trash(database, ['root', selected])
+    assert {item['id'] for item in preview['boundary']} == {first, second}
+    body = BulkCharacterTrashApplyIn(project_ids=['root', selected], expected_version=preview['version'],
+                                      detach_ids=[first, second], confirmed=True)
+    apply_bulk_trash(database, tmp_path, body)
+    with database() as s:
+        assert s.get(Record, 'root').body.get('trashed_at')
+        assert s.get(Record, selected).body.get('trashed_at')
+        assert s.get(Record, first).body['variant']['mode'] == 'independent'
+        assert s.get(Record, second).body['variant']['mode'] == 'independent'
+        assert s.get(Record, leaf).body['variant']['parent_id'] == second
+        assert read(s, leaf).resolved.fields['instructions'] == 'Root text'
+
+
+def test_bulk_trash_cleans_all_files_if_later_boundary_copy_fails(database, tmp_path, monkeypatch):
+    from fastapi import HTTPException
+    from app.domain import BulkCharacterTrashApplyIn
+    from app.services.projects import apply_bulk_trash, preview_bulk_trash
+    from app import linked_lifecycle
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'image')
+    first = linked(database, 'root', 'First')
+    second = linked(database, 'root', 'Second')
+    preview = preview_bulk_trash(database, ['root'])
+    body = BulkCharacterTrashApplyIn(project_ids=['root'], expected_version=preview['version'],
+                                      detach_ids=[first, second], confirmed=True)
+    original_copy = linked_lifecycle.shutil.copyfileobj
+    calls = 0
+
+    def fail_second(source, target):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise OSError('copy failed')
+        original_copy(source, target)
+
+    monkeypatch.setattr(linked_lifecycle.shutil, 'copyfileobj', fail_second)
+    with pytest.raises(HTTPException, match='preserve'):
+        apply_bulk_trash(database, tmp_path, body)
+    with database() as s:
+        assert not s.get(Record, 'root').body.get('trashed_at')
+        assert s.get(Record, first).body['variant']['mode'] == 'linked'
+        assert s.get(Record, second).body['variant']['mode'] == 'linked'
+    assert sorted(path.name for path in assets.iterdir()) == ['ref.png']
+
+
+def test_bulk_trash_concurrent_reviews_allow_only_one_apply(database, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from fastapi import HTTPException
+    from app.domain import BulkCharacterTrashApplyIn
+    from app.services.projects import apply_bulk_trash, preview_bulk_trash
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'image')
+    child = linked(database, 'root', 'Child')
+    preview = preview_bulk_trash(database, ['root'])
+    body = BulkCharacterTrashApplyIn(project_ids=['root'], expected_version=preview['version'],
+                                      detach_ids=[child], confirmed=True)
+    barrier = Barrier(2)
+
+    def apply():
+        barrier.wait()
+        try:
+            apply_bulk_trash(database, tmp_path, body)
+            return 'applied'
+        except HTTPException as exc:
+            assert exc.status_code == 409
+            return 'conflict'
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(lambda _: apply(), range(2))) == ['applied', 'conflict']
+    with database() as s:
+        assert s.get(Record, 'root').body.get('trashed_at')
+        assert s.get(Record, child).body['variant']['mode'] == 'independent'
+    assert len(list(assets.glob('project-copy-*'))) == 1

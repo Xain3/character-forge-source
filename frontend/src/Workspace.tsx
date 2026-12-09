@@ -1331,12 +1331,13 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               request={api}
               onContentsChanged={() => refresh()}
             >
-              {(items, membership, view) => (
+              {(items, membership, view, reload) => (
                 <CharacterLibrary
                   full
                   characters={items}
                   folderAction={membership}
                   folderFiltered={view !== 'all'}
+                  onBulkTrashDone={reload}
                   busy={busy}
                   loading={libraryStatus === 'loading'}
                   loadError={libraryStatus === 'error' ? libraryError : null}

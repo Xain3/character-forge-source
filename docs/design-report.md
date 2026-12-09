@@ -125,6 +125,13 @@ The code contains accessibility practices such as labels for icon buttons, `:foc
 
 For responsibility boundaries and integration guidance for concurrent work, see [frontend refactor integration](frontend-refactor-integration.md).
 
+## Bulk character trash
+
+The character library exposes selection controls alongside its search and view
+controls. A modal reviews selected characters, surviving linked boundaries,
+already-trashed descendants, and blockers before a confirmed operation. Folder
+deletion uses the same review when linked characters are affected.
+
 ## Main component map
 
 [App](../frontend/src/Workspace.tsx) coordinates workspace state and the overall shell. The gallery, generation history and card editor are separate components; [useProjectLifecycle](../frontend/src/features/projects/useProjectLifecycle.ts) coordinates project navigation and refreshes.
