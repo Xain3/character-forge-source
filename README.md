@@ -218,6 +218,8 @@ Use the three-dot menu on an individual card to save it to Saved cards or delete
 
 Version history shows each version and attempted run's creation date and time in your local timezone. Failed and cancelled attempts are grouped in a collapsed section below the other runs.
 
+In **Run history**, **Clear history** hides finished attempts for the current character after confirmation; active runs stay visible. Use **Show cleared** to restore individual attempts or **Restore all**. Clearing history does not delete runs, their generated images, or saved snapshots.
+
 The full-size image viewer has a **Change background** toggle for inspecting transparency on a checkerboard; toggle it off to return to a dark background. This changes only the preview, not the image or download. Its toolbar also provides **Edit image** beside **Download**, using the image currently being viewed. Click the history icon and version text beside the title to open version history. Selecting a main image in history does not replace the image you are currently inspecting.
 
 In the **Asset gallery** and **Version history**, open a generation's three-dot menu for **View prompt** or **View Metadata**. The prompt view shows the saved effective request prompt, original card prompt, and edit instructions when available, rather than the card's current text. The read-only metadata view includes the full saved run/request snapshot and, in the gallery, the asset record. Finished tokens link back to their source generation; imported artwork without a generation shows its asset metadata and explicitly reports that no saved prompt is available. These details are stored in the application database, not embedded in downloaded images.
@@ -303,6 +305,13 @@ retry. Invalid settings, unsupported
 original formats, corrupt/missing images, resource limits, and encoder failures
 are reported without replacing the original download or modifying source data.
 The options remain available to correct settings and retry.
+
+`backend/app/main.py` assembles the application, middleware, startup cleanup, and
+shared dependencies. Feature HTTP boundaries live in `backend/app/routes/`, with
+operations grouped by function in `backend/app/services/`. Routers resolve session,
+asset-directory, and shared
+operation providers at request time so isolated test configuration continues to
+apply. `backend/app/service.py` continues to own run submission and snapshots.
 
 The reusable conversion service is `backend/app/image_export.py`; the single-image
 HTTP entry point is `POST /api/assets/{id}/export`, with JSON fields `format`,

@@ -1,0 +1,310 @@
+"""Project lifecycle, duplication, and cover selection operations."""
+import re
+import shutil
+from copy import deepcopy
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import uuid4
+
+from fastapi import HTTPException
+
+from .. import saved_cards as library, linked_persistence
+from ..db import Record, records, serialize
+from ..domain import validate_graph
+from ..service import ACTIVE, get
+
+COVER_ASSET_ROLES = ('source', 'character', 'style', 'frame', 'output', 'finished')
+
+def cover_asset_available(data_dir, asset):
+    return asset.body.get('role') in COVER_ASSET_ROLES and (data_dir / 'assets' / asset.body.get('path', '')).is_file()
+
+
+def available_cover_assets(data_dir, assets):
+    return [a for a in assets if cover_asset_available(data_dir, a)]
+
+
+def character_cover(data_dir, project, assets):
+    selected_id = project.body.get('cover_asset_id')
+    if selected_id:
+        selected = next((a for a in assets if a.id == selected_id), None)
+        if selected and cover_asset_available(data_dir, selected):
+            return selected.id
+    for asset in sorted((a for a in assets if a.body.get('role') == 'character'), key=lambda a: (a.created, a.id)):
+        if cover_asset_available(data_dir, asset):
+            return asset.id
+    for asset in sorted((a for a in assets if a.body.get('role') == 'output'), key=lambda a: (a.created, a.id), reverse=True):
+        if cover_asset_available(data_dir, asset):
+            return asset.id
+    return None
+
+
+def cleanup_incomplete_project_copies(data_dir, session_factory):
+    with session_factory.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        referenced = {asset.body.get('path') for asset in records(s, 'asset')}
+        for run in records(s, 'run'):
+            referenced.update(ref.get('path') for ref in run.body.get('snapshot', {}).get('references', []))
+            referenced.add(run.body.get('preview'))
+        for path in (data_dir / 'assets').iterdir():
+            if (path.is_file() or path.is_symlink()) and re.fullmatch(r'project-copy-[0-9a-f]{32}(?:\.[a-zA-Z0-9]+)?', path.name) and path.name not in referenced:
+                path.unlink(missing_ok=True)
+
+
+def projects(session_factory, data_dir, mark_edited):
+    with session_factory() as s:
+        sources = {row.id: row for row in records(s, 'saved_card')}
+        cards = records(s, 'card')
+        assets = records(s, 'asset')
+        all_projects = records(s, 'project')
+        linked_children = {}
+        for item in all_projects:
+            variant = item.body.get('variant')
+            if isinstance(variant, dict) and variant.get('mode') == 'linked':
+                parent = variant.get('parent_id')
+                linked_children[parent] = linked_children.get(parent, 0) + 1
+        result = []
+        for p in all_projects:
+            if p.body.get('trashed_at'): continue
+            data = {**serialize(p), 'cover_asset_id': character_cover(data_dir, p, [a for a in assets if a.project_id == p.id]),
+                    'saved_card_changes': library.changed_count([c.body for c in cards if c.project_id == p.id], sources)}
+            if linked_children.get(p.id): data['linked_children'] = linked_children[p.id]
+            variant = p.body.get('variant')
+            if isinstance(variant, dict) and variant.get('mode') == 'linked':
+                has_overrides = bool(variant.get('fields') or variant.get('cards', {}).get('overrides') or
+                                     variant.get('references', {}).get('overrides') or
+                                     variant.get('cards', {}).get('hidden') or variant.get('references', {}).get('hidden'))
+                data['variant'] = {**variant, 'has_overrides': has_overrides}
+            result.append(data)
+        return result
+
+
+def trashed_projects(session_factory, data_dir, mark_edited):
+    with session_factory() as s: return [serialize(p) for p in records(s, 'project') if p.body.get('trashed_at')]
+
+
+def create_project(session_factory, data_dir, mark_edited, body):
+    with session_factory.begin() as s:
+        r = Record(kind='project', body=body.model_dump()); s.add(r); s.flush(); mark_edited(s, r.id); return serialize(r)
+
+
+def edit_project(session_factory, data_dir, mark_edited, id: str, body):
+    with session_factory.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        r = get(s,id,'project')
+        if linked_persistence._state(r) is not None:
+            raise HTTPException(409, 'Use linked field controls to edit this character.')
+        if any(r.body.get(k) != v for k, v in body.model_dump().items()):
+            r.body = {**r.body, **body.model_dump()}
+            mark_edited(s, id)
+        return serialize(r)
+
+
+def rename_project(session_factory, data_dir, mark_edited, id: str, body):
+    with session_factory.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        r = get(s, id, 'project')
+        if r.body['name'] != body.name:
+            r.body = {**r.body, 'name': body.name}
+            mark_edited(s, id)
+        return serialize(r)
+
+
+def edit_project_instructions(session_factory, data_dir, mark_edited, id: str, body):
+    with session_factory.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        project = get(s, id, 'project')
+        if linked_persistence._state(project) is not None:
+            raise HTTPException(409, 'Use linked field controls to edit this character.')
+        if project.body.get('instructions') != body.instructions:
+            project.body = {**project.body, 'instructions': body.instructions}
+            mark_edited(s, id)
+        return serialize(project)
+
+
+def duplicate_project(session_factory, data_dir, mark_edited, id: str, body):
+    copied = []
+    try:
+        with session_factory.begin() as s:
+            s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+            source = get(s, id, 'project')
+            resolved = None
+            if source.body.get('variant', {}).get('mode') == 'linked':
+                try:
+                    resolved = linked_persistence.read(s, id).resolved
+                except linked_persistence.LinkedConflict as exc:
+                    raise HTTPException(409, str(exc)) from exc
+            project_body = deepcopy(source.body)
+            if resolved is not None:
+                project_body['instructions'] = resolved.fields['instructions']
+            project_body.pop('trashed_at', None)
+            project_body.pop('last_edited_at', None)
+            project_body.pop('last_opened_at', None)
+            project_body.pop('cover_asset_id', None)
+            project_body.pop('variant', None)
+            project_body['name'] = body.name
+            project = Record(id=uuid4().hex, kind='project', body=project_body)
+            s.add(project)
+            if resolved is None:
+                cards = records(s, 'card', id)
+            else:
+                from types import SimpleNamespace
+                cards = [SimpleNamespace(id=key, body=value, created=s.get(Record, key).created)
+                         for key, value in resolved.cards.items()]
+            validate_graph([serialize(card) for card in cards])
+            ids = {card.id: uuid4().hex for card in cards}
+            for card in cards:
+                data = deepcopy(card.body)
+                if data.get('parent_id'): data['parent_id'] = ids[data['parent_id']]
+                s.add(Record(id=ids[card.id], kind='card', project_id=project.id, body=data))
+            if body.include_references:
+                assets = (records(s, 'asset', id) if resolved is None else
+                          [s.get(Record, key) for key in resolved.references])
+                for asset in assets:
+                    if asset.body.get('role') not in ('source', 'character', 'style', 'frame'): continue
+                    aid = uuid4().hex
+                    path = 'project-copy-' + aid + Path(asset.body['path']).suffix
+                    destination = data_dir / 'assets' / path
+                    try:
+                        src = (data_dir / 'assets' / asset.body['path']).open('rb')
+                    except FileNotFoundError:
+                        raise HTTPException(400, 'A reference or frame file is missing. Restore or detach it before duplicating.')
+                    with src, destination.open('xb') as dst:
+                        copied.append(destination)
+                        shutil.copyfileobj(src, dst)
+                    data = {**deepcopy(asset.body), 'path': path}
+                    s.add(Record(id=aid, kind='asset', project_id=project.id, body=data))
+            s.flush()
+            mark_edited(s, project.id)
+            result = serialize(project)
+        return result
+    except Exception:
+        for path in copied: path.unlink(missing_ok=True)
+        raise
+
+
+def trash_project(session_factory, data_dir, mark_edited, require_no_linked_dependents, id: str):
+    with session_factory.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        project = get(s, id, 'project')
+        require_no_linked_dependents(s, id)
+        if any(run.body.get('status') in ACTIVE or run.body.get('worker_in_flight') for run in records(s, 'run', id)):
+            raise HTTPException(409, 'Cancel or finish active runs before moving this project to trash.')
+        project.body = {**project.body, 'trashed_at': datetime.now(timezone.utc).isoformat()}
+    return {'ok': True}
+
+
+def restore_project(session_factory, data_dir, mark_edited, id: str):
+    with session_factory.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        project = s.get(Record, id, populate_existing=True)
+        if not project or project.kind != 'project' or not project.body.get('trashed_at'):
+            raise HTTPException(404, 'project not found')
+        project.body = {k: v for k, v in project.body.items() if k != 'trashed_at'}
+        s.flush()
+        try:
+            if linked_persistence._state(project) is not None:
+                linked_persistence.read(s, id)
+        except linked_persistence.LinkedConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return serialize(project)
+
+
+def record_project_open(session_factory, data_dir, mark_edited, id: str):
+    # Reads and edits are not opens. Keep this explicit so background refreshes
+    # cannot change the shared library's ordering.
+    with session_factory.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        project = get(s, id, 'project')
+        project.body = {**project.body, 'last_opened_at': datetime.now(timezone.utc).isoformat()}
+        return serialize(project)
+
+
+def set_character_cover(session_factory, data_dir, mark_edited, id: str, body):
+    with session_factory.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        project = get(s, id, 'project')
+        if body.asset_id is not None:
+            asset = s.get(Record, body.asset_id)
+            if not asset or asset.kind != 'asset' or asset.project_id != id or asset.body.get('role') not in ('source', 'character', 'style', 'frame', 'output', 'finished') or not (data_dir / 'assets' / asset.body.get('path', '')).is_file():
+                raise HTTPException(400, 'Choose an available character image.')
+        project.body = {**project.body, 'cover_asset_id': body.asset_id}
+        return {'cover_asset_id': body.asset_id}
+
+
+def character_cover_options(session_factory, data_dir, mark_edited, id: str):
+    with session_factory() as s:
+        project = get(s, id, 'project')
+        available = available_cover_assets(data_dir, records(s, 'asset', id))
+        selected = project.body.get('cover_asset_id')
+        return {'assets': [serialize(asset) for asset in available],
+                'selected_asset_id': selected,
+                'selection_unavailable': bool(selected and not any(asset.id == selected for asset in available))}
+
+
+def project(session_factory, data_dir, mark_edited, id: str):
+    with session_factory() as s:
+        s.connection().exec_driver_sql('BEGIN')
+        p = get(s,id,'project')
+        data = {kind+'s': [serialize(r) for r in records(s, kind, id)] for kind in ['card','asset','run']}
+        visibility = records(s, 'history_visibility', id)
+        data['cleared_run_ids'] = visibility[0].body.get('run_ids', []) if visibility else []
+        archived_cards = records(s, 'archived_card', id)
+        data['archived_cards'] = []
+        sources = {row.id: row for row in records(s, 'saved_card')}
+        for card, row in zip(data['cards'], records(s, 'card', id)):
+            card['edit_version'] = library.version(row.body)
+            card['saved_status'] = library.status(row.body, sources)
+        for row in archived_cards:
+            card = {**row.body, 'id': row.body['archived_card_id'],
+                    'created': row.body.get('archived_card_created', row.created.isoformat())}
+            card['edit_version'] = library.version(row.body)
+            card['saved_status'] = library.status(row.body, sources)
+            parent = card.get('parent_id')
+            if card.get('archived_linked_parent'):
+                card['parent_unavailable'] = bool(parent and parent not in {item['id'] for item in data['cards']})
+            data['archived_cards'].append(card)
+        cleared = {r.body['card_id']: r.body['output_ids'] for r in records(s, 'cleared_preview', id)}
+        for card in data['cards']:
+            if card['id'] in cleared: card['cleared_output_ids'] = cleared[card['id']]
+        main_images = {r.body['card_id']: r.body['asset_id'] for r in records(s, 'card_preview', id)}
+        for card in data['cards']:
+            if card['id'] in main_images: card['main_image_id'] = main_images[card['id']]
+        result = {**serialize(p), **data}
+        direct_children = sum(1 for row in records(s, 'project')
+                              if isinstance(row.body.get('variant'), dict)
+                              and row.body['variant'].get('mode') == 'linked'
+                              and row.body['variant'].get('parent_id') == id)
+        if direct_children: result['linked_children'] = direct_children
+        if isinstance(p.body.get('variant'), dict) and p.body['variant'].get('mode') == 'linked':
+            try:
+                view = linked_persistence.read(s, id)
+                projected, card_ids = linked_persistence.project_cards(s, id, view)
+            except linked_persistence.LinkedConflict as exc:
+                raise HTTPException(409, str(exc)) from exc
+            local_ids = {row.id for row in records(s, 'card', id)}
+            result['instructions'] = view.resolved.fields['instructions']
+            result['linked_version'] = view.version
+            result['linked_fields'] = view.resolved.provenance['fields']
+            for card in data['archived_cards']:
+                parent = card.get('parent_id')
+                card['parent_unavailable'] = bool(parent and parent not in view.resolved.cards)
+            result['cards'] = []
+            for origin, projected_id in card_ids.items():
+                row = s.get(Record, origin)
+                content = projected.resolved.cards[projected_id]
+                card = {'id': projected_id, 'created': row.created.isoformat(), **content,
+                        'edit_version': library.version(content), 'saved_status': library.status(content, sources),
+                        'linked': {'origin_id': origin, 'inherited': origin not in local_ids,
+                                   'provenance': view.resolved.provenance['cards'][origin]}}
+                if projected_id in cleared: card['cleared_output_ids'] = cleared[projected_id]
+                if projected_id in main_images: card['main_image_id'] = main_images[projected_id]
+                result['cards'].append(card)
+            local_assets = [asset for asset in data['assets'] if asset.get('role') not in linked_persistence.REFERENCE_ROLES]
+            for origin, content in view.resolved.references.items():
+                row = s.get(Record, origin)
+                local_assets.append({'id': origin, 'created': row.created.isoformat(), **content,
+                                     'linked': {'inherited': row.project_id != id, 'origin_id': origin}})
+            result['assets'] = local_assets
+        return result
+
+

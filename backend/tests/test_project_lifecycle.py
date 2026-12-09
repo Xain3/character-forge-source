@@ -19,6 +19,8 @@ from sqlalchemy.orm import sessionmaker
 
 from app import main, providers, service, worker
 from app.db import Base, Record, records
+from app.routes import events as event_routes
+from app.services import projects as project_service
 
 
 @pytest.fixture
@@ -760,7 +762,7 @@ def test_character_folder_deletion_racing_with_run_submission_never_trashes_acti
              lambda: client.post(f'/api/projects/{project}/runs', json={'card_ids': [card]})]
     deletion, submission = run_together(2, lambda i: calls[i]())
     with session() as s:
-        active = [r for r in records(s, 'run', project) if r.body.get('status') in main.ACTIVE]
+        active = [r for r in records(s, 'run', project) if r.body.get('status') in service.ACTIVE]
     trashed = [row['id'] for row in client.get('/api/projects/trash').json()]
     assert not (trashed and active)
     assert (deletion.status_code, submission.status_code) in [(200, 400), (200, 404), (200, 409), (409, 201)]
@@ -1341,13 +1343,35 @@ def test_event_stream_notifies_clients_when_project_is_trashed(studio):
         async def is_disconnected(self):
             return False
 
-    response = asyncio.run(main.events(project, ConnectedRequest()))
+    response = asyncio.run(event_routes.stream_events(main.Session, project, ConnectedRequest()))
     assert client.delete(f'/api/projects/{project}').status_code == 200
 
     async def next_message():
         return await response.body_iterator.__anext__()
 
     assert asyncio.run(next_message()) == 'data: []\n\n'
+
+
+def test_event_stream_notifies_clients_when_history_visibility_changes(studio):
+    client, session, _ = studio
+    project = new_project(client)
+    with session.begin() as s:
+        s.add(Record(id='history-run', kind='run', project_id=project, body={'status': 'completed'}))
+
+    class ConnectedRequest:
+        async def is_disconnected(self):
+            return False
+
+    async def check_notifications():
+        response = await event_routes.stream_events(main.Session, project, ConnectedRequest())
+        first = await response.body_iterator.__anext__()
+        assert client.post(f'/api/projects/{project}/history/clear', json={'run_ids': ['history-run']}).status_code == 200
+        second = await response.body_iterator.__anext__()
+        assert first.startswith('data: ')
+        assert second == first
+        await response.body_iterator.aclose()
+
+    asyncio.run(check_notifications())
 
 
 def test_instruction_updates_do_not_overwrite_concurrent_rename(studio):
@@ -1370,14 +1394,14 @@ def test_duplicate_rolls_back_partial_files_and_database(studio, monkeypatch):
     upload(client, project, 'source')
     upload(client, project, 'frame')
     before = set(assets.iterdir())
-    real_copy = main.shutil.copyfileobj
+    real_copy = project_service.shutil.copyfileobj
     count = 0
     def fail_second(src, dst):
         nonlocal count
         count += 1
         real_copy(src, dst)
         if count == 2: raise OSError('copy failed')
-    monkeypatch.setattr(main.shutil, 'copyfileobj', fail_second)
+    monkeypatch.setattr(project_service.shutil, 'copyfileobj', fail_second)
     assert client.post(f'/api/projects/{project}/duplicate', json={'name': 'Copy', 'include_references': True}).status_code == 500
     assert set(assets.iterdir()) == before
     assert len(client.get('/api/projects').json()) == 1

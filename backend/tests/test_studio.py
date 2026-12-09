@@ -841,7 +841,7 @@ def test_frontend_config_reports_backend_mode(client):
 def test_developer_mode_guard_rejects_disabled_mode():
     from types import SimpleNamespace
     from fastapi import HTTPException
-    from app.main import require_developer_mode
+    from app.routes.developer_samples import require_developer_mode
 
     request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(developer_mode=False)))
     with pytest.raises(HTTPException) as error:
