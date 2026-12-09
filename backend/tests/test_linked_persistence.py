@@ -242,6 +242,32 @@ def test_detach_materializes_and_remaps_descendants(database, tmp_path):
         assert read(s, child).resolved.cards[card_id]['prompt'] == 'Red'
 
 
+def test_detach_in_transaction_rolls_back_with_outer_operation(database, tmp_path):
+    from app.linked_lifecycle import detach_in_transaction
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'image')
+    child = linked(database, 'root', 'Child')
+    with database() as s:
+        version = read(s, child).version
+    copied = []
+    with pytest.raises(RuntimeError, match='later operation failed'):
+        try:
+            with database.begin() as s:
+                s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+                detach_in_transaction(s, child, version, data_dir=tmp_path, copied=copied)
+                assert copied and copied[0].is_file()
+                raise RuntimeError('later operation failed')
+        finally:
+            for path in copied:
+                path.unlink(missing_ok=True)
+    with database() as s:
+        assert s.get(Record, child).body['variant']['mode'] == 'linked'
+        assert read(s, child).version == version
+    assert sorted(p.name for p in assets.iterdir()) == ['ref.png']
+
+
 def test_detach_missing_reference_rolls_back_and_cleans_files(database, tmp_path):
     from app.linked_lifecycle import detach
 

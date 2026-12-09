@@ -85,133 +85,133 @@ def _remap_hidden_card_history(s, project_id, children, origin, new_id):
                 archived.body = {**archived.body, 'parent_id': new_id}
 
 
-def detach(project_id, expected_version, *, session_factory, data_dir):
-    """Materialize one child and remap descendants; clean copies on failure.
+def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
+    """Materialize one child in the caller's transaction; caller cleans copied files on failure."""
+    project = _project(s, project_id)
+    state = _state(project)
+    if state is None:
+        raise LinkedConflict('Character is not linked.')
+    view = read(s, project_id)
+    if view.version != expected_version:
+        raise LinkedConflict('Linked character changed. Reload and try again.')
+    children = descendants(s, project_id)
+    for child in children:
+        read(s, child)
+    local_cards = {row.id: row for row in records(s, 'card', project_id)}
+    local_refs = {row.id: row for row in records(s, 'asset', project_id)}
+    _, card_map = project_cards(s, project_id, view)
+    hidden_edits = {origin: state['cards']['overrides'][origin]
+                    for origin in state['cards']['hidden']
+                    if state['cards']['overrides'].get(origin)}
+    parent_view = read(s, state['parent_id']) if hidden_edits else None
+    for origin in hidden_edits:
+        card_map[origin] = projected_card_id(project_id, origin)
+    for origin, entries in hidden_edits.items():
+        _archive_hidden_card(s, project_id, origin, parent_view, entries, card_map)
+    ref_map = {key: (key if key in local_refs else uuid4().hex) for key in view.resolved.references}
+    family = {project_id, *children}
+    hidden_frames = {}
+    for owner in family:
+        for existing in records(s, 'asset', owner):
+            finish = existing.body.get('finish')
+            frame_id = finish.get('frame_id') if isinstance(finish, dict) else None
+            frame = s.get(Record, frame_id) if frame_id else None
+            if frame_id and (frame is None or frame.kind != 'asset'):
+                raise LinkedConflict('An image references a missing frame. Restore it before detaching.')
+            if frame and frame.project_id not in family and frame_id not in ref_map:
+                if frame.body.get('role') not in ('frame', 'archived'):
+                    raise LinkedConflict('An image references an invalid frame.')
+                ref_map[frame_id] = uuid4().hex
+                hidden_frames[frame_id] = frame
+    inherited = {key for key, value in card_map.items() if key != value}
+    _migrate_card_history(s, project_id, {key: card_map[key] for key in inherited})
+    for owner in children:
+        _, projected = project_cards(s, owner, read(s, owner))
+        _migrate_card_history(s, owner, {projected.get(key, projected_card_id(owner, key)): projected_card_id(owner, card_map[key])
+                                        for key in inherited})
+    for key, body in view.resolved.cards.items():
+        data = deepcopy(body)
+        parent = data.get('parent_id')
+        if parent:
+            data['parent_id'] = card_map.get(parent, parent)
+        if key in local_cards:
+            local_cards[key].body = data
+        else:
+            s.add(Record(id=card_map[key], kind='card', project_id=project_id, body=data))
+    asset_dir = Path(data_dir) / 'assets'
+    for key, body in view.resolved.references.items():
+        if key in local_refs:
+            continue
+        path = body.get('path')
+        if not isinstance(path, str) or not path or (asset_dir / path).resolve().parent != asset_dir.resolve():
+            raise LinkedConflict('Invalid reference path.')
+        source = asset_dir / path
+        destination = asset_dir / ('project-copy-' + ref_map[key] + source.suffix)
+        try:
+            with source.open('rb') as src, destination.open('xb') as dst:
+                copied.append(destination)
+                shutil.copyfileobj(src, dst)
+        except OSError as exc:
+            raise LinkedConflict('Could not preserve a reference file.') from exc
+        data = deepcopy(body)
+        data['path'] = destination.name
+        data.pop('run_id', None)
+        data.pop('source_id', None)
+        s.add(Record(id=ref_map[key], kind='asset', project_id=project_id, body=data))
+    for key, frame in hidden_frames.items():
+        path = frame.body.get('path')
+        if not isinstance(path, str) or not path or (asset_dir / path).resolve().parent != asset_dir.resolve():
+            raise LinkedConflict('Invalid reference path.')
+        destination = asset_dir / ('project-copy-' + ref_map[key] + Path(path).suffix)
+        try:
+            with (asset_dir / path).open('rb') as src, destination.open('xb') as dst:
+                copied.append(destination)
+                shutil.copyfileobj(src, dst)
+        except OSError as exc:
+            raise LinkedConflict('Could not preserve a reference file.') from exc
+        data = {**deepcopy(frame.body), 'path': destination.name, 'role': 'archived'}
+        data.pop('run_id', None)
+        data.pop('source_id', None)
+        s.add(Record(id=ref_map[key], kind='asset', project_id=project_id, body=data))
+    for child_id in children:
+        child = _project(s, child_id)
+        child_state = deepcopy(_state(child))
+        _remap_layer(child_state['cards'], card_map, cards=True)
+        _remap_layer(child_state['references'], ref_map)
+        child.body = {**child.body, 'variant': child_state}
+        for card in records(s, 'card', child_id):
+            parent = card.body.get('parent_id')
+            if parent in card_map and card_map[parent] != parent:
+                card.body = {**card.body, 'parent_id': card_map[parent]}
+    for owner in family:
+        for card in records(s, 'archived_card', owner):
+            parent = card.body.get('parent_id')
+            if owner == project_id and parent:
+                card.body = {**card.body, 'archived_linked_parent': True}
+            if parent in card_map and card_map[parent] != parent:
+                card.body = {**card.body, 'parent_id': card_map[parent]}
+    for owner in family:
+        for existing in records(s, 'asset', owner):
+            finish = existing.body.get('finish')
+            frame_id = finish.get('frame_id') if isinstance(finish, dict) else None
+            if frame_id in ref_map and ref_map[frame_id] != frame_id:
+                existing.body = {**existing.body, 'finish': {**finish, 'frame_id': ref_map[frame_id]}}
+    project.body = {**project.body, 'instructions': view.resolved.fields['instructions'],
+                    'variant': {'mode': 'independent', 'parent_id': state['parent_id']}}
+    s.flush()
+    read(s, project_id)
+    for child in children:
+        read(s, child)
+    return {'id': project_id, 'cards': card_map, 'references': ref_map}
 
-    This function owns the transaction and must not be called from another one.
-    Run and preview associations are migrated in the same transaction;
-    previously submitted snapshots are not changed.
-    """
+def detach(project_id, expected_version, *, session_factory, data_dir):
+    """Materialize one child atomically and clean copied files on failure."""
     copied = []
     try:
         with session_factory.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-            project = _project(s, project_id)
-            state = _state(project)
-            if state is None:
-                raise LinkedConflict('Character is not linked.')
-            view = read(s, project_id)
-            if view.version != expected_version:
-                raise LinkedConflict('Linked character changed. Reload and try again.')
-            children = descendants(s, project_id)
-            for child in children:
-                read(s, child)
-            local_cards = {row.id: row for row in records(s, 'card', project_id)}
-            local_refs = {row.id: row for row in records(s, 'asset', project_id)}
-            _, card_map = project_cards(s, project_id, view)
-            hidden_edits = {origin: state['cards']['overrides'][origin]
-                            for origin in state['cards']['hidden']
-                            if state['cards']['overrides'].get(origin)}
-            parent_view = read(s, state['parent_id']) if hidden_edits else None
-            for origin in hidden_edits:
-                card_map[origin] = projected_card_id(project_id, origin)
-            for origin, entries in hidden_edits.items():
-                _archive_hidden_card(s, project_id, origin, parent_view, entries, card_map)
-            ref_map = {key: (key if key in local_refs else uuid4().hex) for key in view.resolved.references}
-            family = {project_id, *children}
-            hidden_frames = {}
-            for owner in family:
-                for existing in records(s, 'asset', owner):
-                    finish = existing.body.get('finish')
-                    frame_id = finish.get('frame_id') if isinstance(finish, dict) else None
-                    frame = s.get(Record, frame_id) if frame_id else None
-                    if frame_id and (frame is None or frame.kind != 'asset'):
-                        raise LinkedConflict('An image references a missing frame. Restore it before detaching.')
-                    if frame and frame.project_id not in family and frame_id not in ref_map:
-                        if frame.body.get('role') not in ('frame', 'archived'):
-                            raise LinkedConflict('An image references an invalid frame.')
-                        ref_map[frame_id] = uuid4().hex
-                        hidden_frames[frame_id] = frame
-            inherited = {key for key, value in card_map.items() if key != value}
-            _migrate_card_history(s, project_id, {key: card_map[key] for key in inherited})
-            for owner in children:
-                _, projected = project_cards(s, owner, read(s, owner))
-                _migrate_card_history(s, owner, {projected.get(key, projected_card_id(owner, key)): projected_card_id(owner, card_map[key])
-                                                for key in inherited})
-            for key, body in view.resolved.cards.items():
-                data = deepcopy(body)
-                parent = data.get('parent_id')
-                if parent:
-                    data['parent_id'] = card_map.get(parent, parent)
-                if key in local_cards:
-                    local_cards[key].body = data
-                else:
-                    s.add(Record(id=card_map[key], kind='card', project_id=project_id, body=data))
-            asset_dir = Path(data_dir) / 'assets'
-            for key, body in view.resolved.references.items():
-                if key in local_refs:
-                    continue
-                path = body.get('path')
-                if not isinstance(path, str) or not path or (asset_dir / path).resolve().parent != asset_dir.resolve():
-                    raise LinkedConflict('Invalid reference path.')
-                source = asset_dir / path
-                destination = asset_dir / ('project-copy-' + ref_map[key] + source.suffix)
-                try:
-                    with source.open('rb') as src, destination.open('xb') as dst:
-                        copied.append(destination)
-                        shutil.copyfileobj(src, dst)
-                except OSError as exc:
-                    raise LinkedConflict('Could not preserve a reference file.') from exc
-                data = deepcopy(body)
-                data['path'] = destination.name
-                data.pop('run_id', None)
-                data.pop('source_id', None)
-                s.add(Record(id=ref_map[key], kind='asset', project_id=project_id, body=data))
-            for key, frame in hidden_frames.items():
-                path = frame.body.get('path')
-                if not isinstance(path, str) or not path or (asset_dir / path).resolve().parent != asset_dir.resolve():
-                    raise LinkedConflict('Invalid reference path.')
-                destination = asset_dir / ('project-copy-' + ref_map[key] + Path(path).suffix)
-                try:
-                    with (asset_dir / path).open('rb') as src, destination.open('xb') as dst:
-                        copied.append(destination)
-                        shutil.copyfileobj(src, dst)
-                except OSError as exc:
-                    raise LinkedConflict('Could not preserve a reference file.') from exc
-                data = {**deepcopy(frame.body), 'path': destination.name, 'role': 'archived'}
-                data.pop('run_id', None)
-                data.pop('source_id', None)
-                s.add(Record(id=ref_map[key], kind='asset', project_id=project_id, body=data))
-            for child_id in children:
-                child = _project(s, child_id)
-                child_state = deepcopy(_state(child))
-                _remap_layer(child_state['cards'], card_map, cards=True)
-                _remap_layer(child_state['references'], ref_map)
-                child.body = {**child.body, 'variant': child_state}
-                for card in records(s, 'card', child_id):
-                    parent = card.body.get('parent_id')
-                    if parent in card_map and card_map[parent] != parent:
-                        card.body = {**card.body, 'parent_id': card_map[parent]}
-            for owner in family:
-                for card in records(s, 'archived_card', owner):
-                    parent = card.body.get('parent_id')
-                    if owner == project_id and parent:
-                        card.body = {**card.body, 'archived_linked_parent': True}
-                    if parent in card_map and card_map[parent] != parent:
-                        card.body = {**card.body, 'parent_id': card_map[parent]}
-            for owner in family:
-                for existing in records(s, 'asset', owner):
-                    finish = existing.body.get('finish')
-                    frame_id = finish.get('frame_id') if isinstance(finish, dict) else None
-                    if frame_id in ref_map and ref_map[frame_id] != frame_id:
-                        existing.body = {**existing.body, 'finish': {**finish, 'frame_id': ref_map[frame_id]}}
-            project.body = {**project.body, 'instructions': view.resolved.fields['instructions'],
-                            'variant': {'mode': 'independent', 'parent_id': state['parent_id']}}
-            s.flush()
-            read(s, project_id)
-            for child in children:
-                read(s, child)
-            return {'id': project_id, 'cards': card_map, 'references': ref_map}
+            return detach_in_transaction(s, project_id, expected_version,
+                                         data_dir=data_dir, copied=copied)
     except Exception:
         for path in copied:
             path.unlink(missing_ok=True)

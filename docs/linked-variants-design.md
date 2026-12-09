@@ -1,9 +1,8 @@
 # Linked character variants: persistence and resolution design
 
-Status: implementation contract for the follow-up to #78. Linked-variant
-resolution, lifecycle controls, and per-item preservation are implemented on
-PR #110. Bulk and folder reference preservation remains planned; current
-limitations are listed below.
+Status: independent variants are implemented in PR #78, linked variants in
+PR #110, and reviewed bulk gallery and folder reference deletion in PR #112.
+Current limitations are listed below.
 
 ## Identity and storage
 
@@ -151,8 +150,8 @@ branch; preserved content is materialized locally and descendants remain linked.
 Reference replacement uses the same branch review, with role-limit blockers and
 atomic replacement. Source-card removal blocks a branch when local edits, frozen
 fields, or active or archived card connections would be lost. Bulk gallery and
-folder deletion that affects linked source references remains blocked and is not
-yet connected to the single-reference preservation review.
+folder deletion affecting linked references uses a reviewed per-reference,
+per-branch preservation flow (PR #112).
 
 Detachment resolves the child inside an immediate transaction, copies inherited
 reference bytes, materializes cards and rewrites descendant layer identities and
@@ -292,11 +291,15 @@ continues to archive hidden local work.
 
 ## Remaining lifecycle work
 
-The per-reference preservation and replacement flow applies to one active
-reference at a time. Gallery multi-select deletion and gallery-folder deletion
-that include linked source references are still rejected by dependency guards.
-A planned follow-up should provide one preview for all selected references,
-collect independent per-reference/per-branch choices, and apply preservation,
-reference removal, and folder membership changes in one transaction. See
-`linked-bulk-preservation-plan.md` on the stacked planning PR. Trashing multiple
-characters with linked descendants remains a separate lifecycle operation.
+Bulk trashing multiple characters with linked descendants is not implemented.
+There is no reviewed operation to detach surviving boundary descendants and
+trash the selected characters atomically. For individual trash operations, a
+source with linked children is blocked until each child is detached; trashed
+children must first be restored before detachment. See
+[the bulk preservation plan](linked-bulk-preservation-plan.md) for the proposed
+bulk lifecycle, concurrency, and rollback behavior.
+
+Legacy unscoped card mutations reject linked characters; linked-aware individual
+card actions use project-scoped routes. Removing a source card from a branch is
+blocked when local edits, frozen fields, or active or archived card connections
+would be lost; preserve the branch or resolve those dependencies first.

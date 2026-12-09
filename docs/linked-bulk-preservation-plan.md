@@ -1,8 +1,8 @@
 # Linked bulk preservation: implementation plan
 
-Status: planning document, stacked on `codex/linked-variants` (PR #110).
-This proposal extends the existing single-reference preservation and
-replacement workflows. It does not claim either bulk workstream is implemented.
+Status: the gallery-reference workstream was implemented in PR #112 on top of
+PR #110. Bulk trash of characters with linked descendants remains a proposed,
+unimplemented follow-up. The sections below retain the original design plan.
 
 ## Goal and scope
 
