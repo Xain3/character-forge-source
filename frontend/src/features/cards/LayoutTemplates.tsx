@@ -52,7 +52,12 @@ type Props = {
   searchQuery?: string;
   searchFields?: WorkspaceSearchFields;
   initialTemplateId?: string;
-  project: {id: string; cards: {id: string; title: string; parent_id: string | null}[]};
+  project: {
+    id: string;
+    cards: {id: string; title: string; parent_id: string | null}[];
+    variant?: {mode: string};
+    linked_version?: string;
+  };
   busy: boolean;
   api: (path: string, method?: string, body?: unknown) => Promise<any>;
   act: (fn: () => Promise<unknown>) => Promise<void>;
@@ -1139,7 +1144,13 @@ export function LayoutTemplates({
                             '/card-templates/' +
                             encodeURIComponent(chosen),
                           'POST',
-                          {revision, card_ids: applyIds},
+                          {
+                            revision,
+                            card_ids: applyIds,
+                            ...(project.variant?.mode === 'linked'
+                              ? {expected_version: project.linked_version}
+                              : {}),
+                          },
                         );
                         setApplying(false);
                         await refresh();

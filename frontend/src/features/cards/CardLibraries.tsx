@@ -11,7 +11,7 @@ import {matchesSearch, type WorkspaceSearchFields} from '../../workspace/Workspa
 export {LayoutTemplates} from './LayoutTemplates';
 
 type Card = {id: string; title: string; parent_id: string | null};
-type Project = {id: string; cards: Card[]};
+type Project = {id: string; cards: Card[]; variant?: {mode: string}; linked_version?: string};
 type SavedCard = SavedDetail;
 type Props = {
   searchQuery?: string;
@@ -172,7 +172,11 @@ export function SavedCards({
                         await api(
                           '/projects/' + project.id + '/saved-cards/' + item.id,
                           'POST',
-                          number === (item.revision || 1) ? undefined : {revision: number},
+                          project.variant?.mode === 'linked'
+                            ? {revision: number, expected_version: project.linked_version}
+                            : number === (item.revision || 1)
+                              ? undefined
+                              : {revision: number},
                         );
                         await refresh();
                         notify(new InterfaceError('components.savedCards.added'));

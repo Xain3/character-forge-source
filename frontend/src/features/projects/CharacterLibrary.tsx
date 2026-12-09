@@ -14,19 +14,31 @@ export type CharacterSummary = {
   last_opened_at?: string;
   cover_asset_id?: string | null;
   saved_card_changes?: number;
+  linked_children?: number;
+  variant?: {parent_id: string; mode: 'independent' | 'linked'; has_overrides?: boolean};
 };
 export type CoverOptions = {
   assets: {id: string; name: string; role: string}[];
   selected_asset_id: string | null;
   selection_unavailable: boolean;
 };
-type Action = 'rename' | 'duplicate' | 'createFrom' | 'delete';
+type Action = 'rename' | 'duplicate' | 'createFrom' | 'delete' | 'variant';
+type VariantOptions = {
+  mode: 'independent' | 'linked';
+  copy_generated: boolean;
+  copy_finished: boolean;
+};
 type Props = {
   characters: CharacterSummary[];
   activeId?: string;
   busy: boolean;
   onOpen: (id: string) => void;
-  onAction: (action: Action, character: CharacterSummary, name: string) => Promise<void>;
+  onAction: (
+    action: Action,
+    character: CharacterSummary,
+    name: string,
+    variant?: VariantOptions,
+  ) => Promise<void>;
   loadTrash: () => Promise<CharacterSummary[]>;
   onRestore: (id: string) => Promise<void>;
   homeSidebarExpanded?: boolean;
@@ -82,6 +94,9 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
     const [name, setName] = useState(''),
       [pending, setPending] = useState(false);
     const [error, setError] = useState<unknown>(null);
+    const [copyGenerated, setCopyGenerated] = useState(false);
+    const [copyFinished, setCopyFinished] = useState(false);
+    const [variantMode, setVariantMode] = useState<'independent' | 'linked'>('independent');
     const [query, setQuery] = useState(''),
       [sort, setSort] = useState('opened'),
       [view, setView] = useState<'grid' | 'list'>('grid');
@@ -163,6 +178,9 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
       if (!activeId && !homeSidebarExpanded) setRecentExpanded(false);
     }, [activeId, homeSidebarExpanded]);
     function showAction(action: Action, character: CharacterSummary) {
+      setCopyGenerated(false);
+      setCopyFinished(false);
+      setVariantMode('independent');
       returnFocus.current = triggerRef.current;
       setError(null);
       setLoadFailed(false);
@@ -200,7 +218,15 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
       setError(null);
       setPending(true);
       try {
-        await onAction(dialog.action, dialog.character, name.trim());
+        if (dialog.action === 'variant') {
+          await onAction(dialog.action, dialog.character, name.trim(), {
+            mode: variantMode,
+            copy_generated: copyGenerated,
+            copy_finished: copyFinished,
+          });
+        } else {
+          await onAction(dialog.action, dialog.character, name.trim());
+        }
         setDialog(null);
       } catch (error) {
         setError(error);
@@ -221,6 +247,40 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
         const date = value ? (b[value] || '').localeCompare(a[value] || '') : 0;
         return date || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
       });
+    function renderVariantBranch(character: CharacterSummary, seen: Set<string>): React.ReactNode {
+      if (seen.has(character.id)) return null;
+      const visited = new Set(seen).add(character.id);
+      const children = characters.filter((item) => item.variant?.parent_id === character.id);
+      return (
+        <li
+          key={character.id}
+          className={character.variant ? `variant-branch ${character.variant.mode}` : undefined}
+        >
+          <button type="button" onClick={() => onOpen(character.id)}>
+            {character.name}
+          </button>
+          {character.variant && (
+            <small>
+              {' '}
+              {t(
+                character.variant.mode === 'linked'
+                  ? 'workspace.variant.linked'
+                  : 'workspace.variant.independent',
+              )}
+              {character.variant.has_overrides ? ` ${t('workspace.variant.overridden')}` : ''}
+            </small>
+          )}
+          {children.length > 0 && (
+            <ul>{children.map((child) => renderVariantBranch(child, visited))}</ul>
+          )}
+        </li>
+      );
+    }
+    const familyRoots = characters.filter(
+      (character) =>
+        !character.variant ||
+        !characters.some((parent) => parent.id === character.variant?.parent_id),
+    );
     async function reloadCovers(character: CharacterSummary) {
       setError(null);
       setLoadFailed(false);
@@ -312,6 +372,26 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                 {showTrash && <div className="library-trash-control">{trashButton}</div>}
               </div>
             </div>
+            {characters.some((character) => character.variant) && (
+              <details className="variant-families">
+                <summary>{t('workspace.variant.families')}</summary>
+                <p>{t('workspace.variant.connectionsHelp')}</p>
+                <ul>
+                  {familyRoots
+                    .filter(
+                      (character) =>
+                        character.variant ||
+                        characters.some((item) => item.variant?.parent_id === character.id),
+                    )
+                    .map((character) => (
+                      <React.Fragment key={character.id}>
+                        {character.variant && <li>{t('workspace.variant.sourceUnavailable')}</li>}
+                        {renderVariantBranch(character, new Set())}
+                      </React.Fragment>
+                    ))}
+                </ul>
+              </details>
+            )}
             {loading ? (
               <p role="status">{t('workspace.library.loading')}</p>
             ) : loadError ? (
@@ -465,8 +545,7 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                       <button
                         type="button"
                         role="menuitem"
-                        disabled
-                        title={t('workspace.characterVariantUnavailable')}
+                        onClick={() => showAction('variant', character)}
                       >
                         {t('workspace.characterActions.variant')}
                       </button>
@@ -613,6 +692,57 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                         onChange={(event) => setName(event.target.value)}
                       />
                     </label>
+                  )}
+                  {dialog.action === 'variant' && (
+                    <fieldset className="variant-options">
+                      <legend>{t('workspace.variant.mode')}</legend>
+                      <label>
+                        <input
+                          type="radio"
+                          name="variant-mode"
+                          checked={variantMode === 'independent'}
+                          onChange={() => setVariantMode('independent')}
+                        />
+                        {t('workspace.variant.independentChoice')}
+                      </label>
+                      <label>
+                        <input
+                          type="radio"
+                          name="variant-mode"
+                          checked={variantMode === 'linked'}
+                          onChange={() => setVariantMode('linked')}
+                        />
+                        {t('workspace.variant.linkedChoice')}
+                      </label>
+                      <p>
+                        {t(
+                          variantMode === 'linked'
+                            ? 'workspace.variant.linkedHelp'
+                            : 'workspace.variant.independentHelp',
+                        )}
+                      </p>
+                      {variantMode === 'independent' && (
+                        <>
+                          <strong>{t('workspace.variant.copyOptions')}</strong>
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={copyGenerated}
+                              onChange={(event) => setCopyGenerated(event.target.checked)}
+                            />
+                            {t('workspace.variant.copyGenerated')}
+                          </label>
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={copyFinished}
+                              onChange={(event) => setCopyFinished(event.target.checked)}
+                            />
+                            {t('workspace.variant.copyFinished')}
+                          </label>
+                        </>
+                      )}
+                    </fieldset>
                   )}
                   <div className="form-actions">
                     <button type="button" disabled={pending} onClick={() => setDialog(null)}>

@@ -8,6 +8,7 @@ import {ProjectExportDialog} from '../projects/ProjectExport';
 import {SelectedCardActions} from '../cards/SelectedCardActions';
 import {CardOptions} from '../cards/CardOptions';
 import {SavedIndicators} from '../cards/SavedCardEditor';
+import {cardContent} from '../cards/savedCards';
 import {GenerationControls, PromptPreview, VersionHistory} from './GenerationControls';
 import {PresetUpdate} from '../cards/PresetUpdate';
 import {ArchivedCards} from '../cards/ArchivedCards';
@@ -17,10 +18,13 @@ import {cardMainImage, cardShowsLivePreview} from './versions';
 import type {ImageExportOptions} from '../assets/imageExport';
 import type {PrimitivePreset} from '../cards/PrimitivePresets';
 import type {Card, Project} from '../../workspace/workspaceTypes';
+import {LinkedCardControls} from '../cards/LinkedVariantControls';
+import {removeSourceCard, type ReviewCardRemoval} from '../cards/sourceCardRemoval';
 
 type SelectedExport = {projectId: string; ids: string[]; restoreFocus: () => void};
 type ExportEditor = SelectedExport & {
   baseVersions: Record<string, string>;
+  linkedVersion?: string;
   options: ImageExportOptions;
 };
 type Viewing = {id: string; title: string; cardId: string; projectId: string; outputIds: string[]};
@@ -53,6 +57,7 @@ type Props = {
   customPresets: PrimitivePreset[];
   editCard: (card: Card) => void;
   duplicateCard: (card: Card) => void;
+  reviewCardRemoval: ReviewCardRemoval;
   setSavedEditing: (card: Card | null) => void;
   newCard: () => void;
   savedCardSettings: ComponentProps<typeof GenerationControls>['availability'];
@@ -88,6 +93,7 @@ export function GenerationBoard({
   customPresets,
   editCard,
   duplicateCard,
+  reviewCardRemoval,
   setSavedEditing,
   newCard,
   savedCardSettings,
@@ -177,6 +183,8 @@ export function GenerationBoard({
                   })}
                 </button>
                 <SelectedCardActions
+                  linked={project.variant?.mode === 'linked'}
+                  linkedVersion={project.linked_version}
                   key={'selected-' + project.id}
                   selected={selected}
                   cards={project.cards}
@@ -208,6 +216,7 @@ export function GenerationBoard({
                       projectId: project.id,
                       ids,
                       baseVersions,
+                      linkedVersion: project.linked_version,
                       restoreFocus,
                       options: selectedBatchExportOptions(),
                     });
@@ -221,12 +230,13 @@ export function GenerationBoard({
                       }
                     })
                   }
-                  onTag={async (tag) => {
+                  onTag={async (tag, version) => {
                     setBusy(true);
                     try {
                       await api('/projects/' + project.id + '/cards/batch-tags', 'POST', {
                         card_ids: selected,
                         tag,
+                        ...(project.variant?.mode === 'linked' ? {expected_version: version} : {}),
                       });
                       await refresh(project.id);
                       setNotice(new InterfaceError('workspace.tagAdded'));
@@ -234,11 +244,12 @@ export function GenerationBoard({
                       setBusy(false);
                     }
                   }}
-                  onDelete={async () => {
+                  onDelete={async (version) => {
                     setBusy(true);
                     try {
                       await api('/projects/' + project.id + '/cards/batch-delete', 'POST', {
                         card_ids: selected,
+                        ...(project.variant?.mode === 'linked' ? {expected_version: version} : {}),
                       });
                       if (getActiveProject() === project.id) setSelected([]);
                       await refresh(project.id);
@@ -247,7 +258,7 @@ export function GenerationBoard({
                       setBusy(false);
                     }
                   }}
-                  onSaveCards={async (include_connection, decisions) => {
+                  onSaveCards={async (include_connection, decisions, version) => {
                     setBusy(true);
                     try {
                       let counts: {new: number; revision: number; skip: number};
@@ -255,7 +266,13 @@ export function GenerationBoard({
                         counts = await api(
                           '/projects/' + project.id + '/cards/batch-save-review',
                           'POST',
-                          {decisions, include_connection},
+                          {
+                            decisions,
+                            include_connection,
+                            ...(project.variant?.mode === 'linked'
+                              ? {expected_version: version}
+                              : {}),
+                          },
                         );
                       } catch (error) {
                         await refresh(project.id);
@@ -273,13 +290,14 @@ export function GenerationBoard({
                       setBusy(false);
                     }
                   }}
-                  onSaveTemplate={async (name, parent_policy) => {
+                  onSaveTemplate={async (name, parent_policy, version) => {
                     setBusy(true);
                     try {
                       await api('/projects/' + project.id + '/cards/batch-template', 'POST', {
                         card_ids: selected,
                         name,
                         parent_policy,
+                        ...(project.variant?.mode === 'linked' ? {expected_version: version} : {}),
                       });
                       await refresh(project.id);
                       setNotice(new InterfaceError('workspace.templateSaved'));
@@ -371,7 +389,11 @@ export function GenerationBoard({
                       busy={busy}
                       onMainImage={(id) =>
                         cardAction(
-                          '/cards/' + c.id + '/main-image',
+                          (project.variant?.mode === 'linked'
+                            ? '/projects/' + project.id + '/cards/'
+                            : '/cards/') +
+                            c.id +
+                            '/main-image',
                           {asset_id: id},
                           'workspace.mainImageChanged',
                         )
@@ -416,6 +438,7 @@ export function GenerationBoard({
                         <Settings size={16} />
                       </button>
                       <CardOptions
+                        inherited={!!c.linked?.inherited}
                         onDuplicate={presetCatalogReady ? () => duplicateCard(c) : undefined}
                         onManage={() => setSavedEditing(c)}
                         onSaveRevision={() => setSavedEditing(c)}
@@ -430,7 +453,22 @@ export function GenerationBoard({
                         onDelete={async () => {
                           setBusy(true);
                           try {
-                            await api('/cards/' + c.id, 'DELETE');
+                            if (project.variant?.mode === 'linked') {
+                              if (!c.linked?.inherited && project.linked_children) {
+                                if (!(await removeSourceCard(project, c, t, reviewCardRemoval)))
+                                  return;
+                              } else {
+                                await api(
+                                  '/projects/' + project.id + '/cards/batch-delete',
+                                  'POST',
+                                  {
+                                    card_ids: [c.id],
+                                    expected_version: project.linked_version,
+                                  },
+                                );
+                              }
+                            } else if (!(await removeSourceCard(project, c, t, reviewCardRemoval)))
+                              return;
                             await refresh(project.id);
                             setNotice(new InterfaceError('workspace.cardDeleted'));
                           } finally {
@@ -440,11 +478,23 @@ export function GenerationBoard({
                         onSave={async (include_connection, savedTitle) => {
                           setBusy(true);
                           try {
-                            await api('/saved-cards', 'POST', {
-                              card_id: c.id,
-                              include_connection,
-                              ...(savedTitle !== c.title ? {title: savedTitle} : {}),
-                            });
+                            if (project.variant?.mode === 'linked') {
+                              await api('/saved-cards/drafts', 'POST', {
+                                project_id: project.id,
+                                expected_version: project.linked_version,
+                                card_id: c.id,
+                                base_card_version: c.edit_version,
+                                card: cardContent(c),
+                                saved_title: savedTitle,
+                                include_connection,
+                              });
+                            } else {
+                              await api('/saved-cards', 'POST', {
+                                card_id: c.id,
+                                include_connection,
+                                ...(savedTitle !== c.title ? {title: savedTitle} : {}),
+                              });
+                            }
                             await refresh(project.id);
                             setNotice(new InterfaceError('workspace.cardSaved'));
                           } finally {
@@ -461,8 +511,18 @@ export function GenerationBoard({
                     presets={customPresets}
                     api={api}
                     disabled={busy}
+                    linkedProjectId={project.variant?.mode === 'linked' ? project.id : undefined}
                     onApplied={() => refresh(project.id)}
                   />
+                  {project.variant?.mode === 'linked' && (
+                    <LinkedCardControls
+                      project={project}
+                      card={c}
+                      busy={busy}
+                      act={act}
+                      refresh={refresh}
+                    />
+                  )}
                   <PromptPreview prompt={c.prompt} />
 
                   {(c.tags || []).length > 0 && (
@@ -470,23 +530,29 @@ export function GenerationBoard({
                       {c.tags?.map((tag) => (
                         <span className="card-tag" key={tag}>
                           {tag}
-                          <button
-                            type="button"
-                            disabled={busy}
-                            aria-label={t('workspace.removeTag', {tag, title: c.title})}
-                            onClick={() =>
-                              void act(async () => {
-                                await api('/projects/' + project.id + '/cards/batch-tags', 'POST', {
-                                  card_ids: [c.id],
-                                  tag,
-                                  action: 'remove',
-                                });
-                                await refresh(project.id);
-                              })
-                            }
-                          >
-                            <X size={12} />
-                          </button>
+                          {project.variant?.mode !== 'linked' && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              aria-label={t('workspace.removeTag', {tag, title: c.title})}
+                              onClick={() =>
+                                void act(async () => {
+                                  await api(
+                                    '/projects/' + project.id + '/cards/batch-tags',
+                                    'POST',
+                                    {
+                                      card_ids: [c.id],
+                                      tag,
+                                      action: 'remove',
+                                    },
+                                  );
+                                  await refresh(project.id);
+                                })
+                              }
+                            >
+                              <X size={12} />
+                            </button>
+                          )}
                         </span>
                       ))}
                     </div>
@@ -509,7 +575,11 @@ export function GenerationBoard({
                       availability={savedCardSettings}
                       onGenerate={() =>
                         cardAction(
-                          '/cards/' + c.id + '/generate',
+                          (project.variant?.mode === 'linked'
+                            ? '/projects/' + project.id + '/cards/'
+                            : '/cards/') +
+                            c.id +
+                            '/generate',
                           undefined,
                           'workspace.newSeriesQueued',
                         )
@@ -565,14 +635,40 @@ export function GenerationBoard({
           formatNumber={formatNumber}
           onRestore={(c) =>
             void act(async () => {
-              await api('/projects/' + project.id + '/archived-cards/' + c.id + '/restore', 'POST');
+              if (
+                c.parent_unavailable &&
+                !window.confirm(t('workspace.restoreWithoutParent', {title: c.title}))
+              )
+                return;
+              await api(
+                '/projects/' + project.id + '/archived-cards/' + c.id + '/restore',
+                'POST',
+                project.variant?.mode === 'linked'
+                  ? {
+                      expected_version: project.linked_version,
+                      base_version: c.edit_version,
+                      disconnect_missing_parent: !!c.parent_unavailable,
+                    }
+                  : c.parent_unavailable
+                    ? {disconnect_missing_parent: true}
+                    : undefined,
+              );
               await refresh(project.id);
               setNotice(new InterfaceError('workspace.cardRestored'));
             })
           }
           onSave={(c) =>
             void act(async () => {
-              await api('/projects/' + project.id + '/archived-cards/' + c.id + '/save', 'POST');
+              await api(
+                '/projects/' + project.id + '/archived-cards/' + c.id + '/save',
+                'POST',
+                project.variant?.mode === 'linked'
+                  ? {
+                      expected_version: project.linked_version,
+                      base_version: c.edit_version,
+                    }
+                  : undefined,
+              );
               await refresh(project.id);
               setNotice(new InterfaceError('workspace.cardSaved'));
             })

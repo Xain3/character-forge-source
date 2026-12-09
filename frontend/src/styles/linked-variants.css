@@ -1,0 +1,17 @@
+.linked-variant-controls, .linked-card-controls { border: 1px solid var(--color-border); border-radius: var(--radius-card); padding: .75rem; margin: .75rem 0; }
+.linked-variant-controls p, .linked-card-controls p { color: var(--color-text-muted); margin: .5rem 0; }
+.linked-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.linked-actions button { font-size: .8rem; }
+.linked-card-controls summary { cursor: pointer; color: var(--color-accent); }
+.linked-card-controls label { display: block; margin-top: .5rem; }
+.linked-variant-controls ul { padding-left: 1.2rem; }
+.linked-reference-label { position: absolute; left: .2rem; bottom: .2rem; padding: 0 .25rem; border-radius: .2rem; background: var(--color-surface-raised); color: var(--color-text-primary); font-size: .65rem; }
+.ref-replace { position: absolute; right: 0; bottom: .25rem; display: grid; place-items: center; padding: .2rem; border-radius: .25rem; background: var(--color-image-overlay); color: #fff; cursor: pointer; }
+.ref-replace input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.ref-replace:focus-within { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.reference-preservation fieldset { border: 1px solid var(--color-border); border-radius: var(--radius-input); margin: .75rem 0; }
+.reference-preservation label input[type='radio'] { display: inline-block; width: auto; margin: 0; padding: 0; accent-color: var(--color-focus); }
+@media (max-width: 720px) {
+  aside.linked-character .refs-heading { display: flex; }
+  aside.linked-character .reference-group, aside.linked-character .shared { display: block; }
+}

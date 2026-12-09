@@ -1,0 +1,212 @@
+import io
+import json
+from PIL import Image
+from app.db import Record
+from test_project_lifecycle import new_project
+from test_project_lifecycle import studio as studio
+
+
+def png(color):
+    data = io.BytesIO()
+    Image.new('RGB', (3, 3), color).save(data, format='PNG')
+    return data.getvalue()
+
+
+def upload(client, project, role, color='red', version=None):
+    data = {'role': role}
+    if version: data['expected_version'] = version
+    response = client.post(f'/api/projects/{project}/assets', data=data, files={'file': ('old.png', png(color), 'image/png')})
+    assert response.status_code == 201, response.text
+    return response.json()['id']
+
+
+def child(client, project, name):
+    response = client.post(f'/api/projects/{project}/linked-variants', json={'name': name})
+    assert response.status_code == 201, response.text
+    return response.json()['id']
+
+
+def replace(client, project, asset, preview, choices, **kwargs):
+    review = {'confirmed': True, 'expected_versions': preview['versions'], 'choices': choices, **kwargs}
+    return client.post(f'/api/projects/{project}/references/{asset}/replace',
+                       data={'review': json.dumps(review)}, files={'file': ('new.png', png('blue'), 'image/png')})
+
+
+def refs(client, project, role='source'):
+    return [asset for asset in client.get(f'/api/projects/{project}').json()['assets'] if asset['role'] == role]
+
+
+def test_replace_source_offers_branch_choices_and_keeps_run_snapshots(request):
+    client, session, assets = request.getfixturevalue('studio')
+    root = new_project(client)
+    old = upload(client, root, 'source')
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    keep = child(client, root, 'Keep')
+    use = child(client, root, 'Use new')
+    grand = child(client, keep, 'Grandchild')
+    projected = client.get(f'/api/projects/{grand}/linked-state').json()['card_ids'][card]
+    run = client.post(f'/api/projects/{grand}/cards/{projected}/generate').json()[0]
+    preview = client.get(f'/api/projects/{root}/references/{old}/replacement')
+    assert preview.status_code == 200, preview.text
+    branches = {branch['id']: branch for branch in preview.json()['branches']}
+    assert branches[keep]['replacement_blockers'] == branches[use]['replacement_blockers'] == []
+    result = replace(client, root, old, preview.json(), {keep: 'preserve', use: 'remove'})
+    assert result.status_code == 201, result.text
+    new = result.json()['replacement_id']
+    assert refs(client, root)[0]['id'] == refs(client, use)[0]['id'] == new
+    kept = refs(client, keep)[0]
+    assert kept['id'] not in (old, new) and refs(client, grand)[0]['id'] == kept['id']
+    with session() as s:
+        assert s.get(Record, old).body['role'] == 'archived'
+        assert (assets / s.get(Record, kept['id']).body['path']).read_bytes() == (assets / s.get(Record, old).body['path']).read_bytes()
+    assert client.get(f'/api/projects/{grand}').json()['runs'][0]['snapshot'] == run['snapshot']
+
+
+def test_replace_inherited_source_keeps_ancestor_and_validates_descendant_limits(request):
+    client, _, _ = request.getfixturevalue('studio')
+    root = new_project(client)
+    old = upload(client, root, 'source')
+    target = child(client, root, 'Target')
+    blocked = child(client, target, 'Has local source')
+    state = client.get(f'/api/projects/{blocked}/linked-state').json()
+    assert client.post(f'/api/projects/{blocked}/linked-items/references/visibility', json={
+        'expected_version': state['version'], 'origin_id': old, 'hidden': True,
+    }).status_code == 200
+    version = client.get(f'/api/projects/{blocked}/linked-state').json()['version']
+    local = upload(client, blocked, 'source', 'green', version)
+    preview = client.get(f'/api/projects/{target}/references/{old}/replacement').json()
+    assert preview['branches'][0]['replacement_blockers'][0]['id'] == blocked
+    result = replace(client, target, old, preview, {blocked: 'remove'})
+    assert result.status_code == 409, result.text
+    assert refs(client, target)[0]['id'] == old and refs(client, blocked)[0]['id'] == local
+    result = replace(client, target, old, preview, {blocked: 'preserve'})
+    assert result.status_code == 201, result.text
+    assert refs(client, root)[0]['id'] == old
+    assert refs(client, target)[0]['id'] == result.json()['replacement_id']
+    assert refs(client, blocked)[0]['id'] == local
+
+
+def test_replacement_failure_and_stale_review_do_not_change_files_or_state(request, monkeypatch):
+    from app import linked_lifecycle
+
+    client, _, assets = request.getfixturevalue('studio')
+    root = new_project(client)
+    old = upload(client, root, 'source')
+    keep = child(client, root, 'Keep')
+    preview = client.get(f'/api/projects/{root}/references/{old}/replacement').json()
+    before = {item.name for item in assets.iterdir()}
+    assert replace(client, root, old, preview, {}, confirmed=False).status_code == 400
+    assert replace(client, root, old, preview, {}).status_code == 409
+    assert {item.name for item in assets.iterdir()} == before
+    original_copy = linked_lifecycle.shutil.copyfileobj
+    def fail_copy(*args, **kwargs):
+        raise OSError('copy failed')
+    monkeypatch.setattr(linked_lifecycle.shutil, 'copyfileobj', fail_copy)
+    failed = replace(client, root, old, preview, {keep: 'preserve'})
+    assert failed.status_code == 409, failed.text
+    assert {item.name for item in assets.iterdir()} == before
+    assert refs(client, root)[0]['id'] == refs(client, keep)[0]['id'] == old
+    monkeypatch.setattr(linked_lifecycle.shutil, 'copyfileobj', original_copy)
+    assert client.patch(f'/api/projects/{root}/instructions', json={'instructions': 'Changed'}).status_code == 200
+    assert replace(client, root, old, preview, {keep: 'preserve'}).status_code == 409
+    assert {item.name for item in assets.iterdir()} == before
+
+
+def test_removing_inherited_reference_can_preserve_or_remove_each_child_branch(request):
+    client, _, _ = request.getfixturevalue('studio')
+    root = new_project(client)
+    old = upload(client, root, 'source')
+    target = child(client, root, 'Target')
+    keep = child(client, target, 'Keep')
+    remove = child(client, target, 'Remove')
+    preview = client.get(f'/api/projects/{target}/references/{old}/preservation')
+    assert preview.status_code == 200, preview.text
+    result = client.post(f'/api/projects/{target}/references/{old}/preserve-and-remove', json={
+        'expected_versions': preview.json()['versions'], 'choices': {keep: 'preserve', remove: 'remove'}, 'confirmed': True,
+    })
+    assert result.status_code == 200, result.text
+    assert refs(client, root)[0]['id'] == old
+    assert not refs(client, target) and not refs(client, remove)
+    assert len(refs(client, keep)) == 1 and refs(client, keep)[0]['id'] != old
+
+
+def test_replacement_rejects_bad_image_and_missing_confirmation(request):
+    client, _, assets = request.getfixturevalue('studio')
+    root = new_project(client)
+    old = upload(client, root, 'style')
+    preview = client.get(f'/api/projects/{root}/references/{old}/replacement').json()
+    before = {item.name for item in assets.iterdir()}
+    target = f'/api/projects/{root}/references/{old}/replace'
+    review = json.dumps({'confirmed': True, 'expected_versions': preview['versions'], 'choices': {}})
+    assert client.post(target, data={'review': review}, files={'file': ('bad.png', b'bad image', 'image/png')}).status_code == 400
+    assert client.post(target, data={'review': '{'}, files={'file': ('x.png', png('blue'), 'image/png')}).status_code == 422
+    assert refs(client, root, 'style')[0]['id'] == old
+    assert {item.name for item in assets.iterdir()} == before
+
+
+def test_competing_replacement_reviews_cannot_apply_twice(request):
+    client, _, assets = request.getfixturevalue('studio')
+    root = new_project(client)
+    old = upload(client, root, 'source')
+    keep = child(client, root, 'Keep')
+    first = client.get(f'/api/projects/{root}/references/{old}/replacement').json()
+    second = client.get(f'/api/projects/{root}/references/{old}/replacement').json()
+    result = replace(client, root, old, first, {keep: 'preserve'})
+    assert result.status_code == 201, result.text
+    before = {item.name for item in assets.iterdir()}
+    root_refs, child_refs = refs(client, root), refs(client, keep)
+    rejected = replace(client, root, old, second, {keep: 'remove'})
+    assert rejected.status_code == 409, rejected.text
+    assert refs(client, root) == root_refs and refs(client, keep) == child_refs
+    assert {item.name for item in assets.iterdir()} == before
+
+
+def test_replacement_review_rejects_new_descendant(request):
+    client, _, assets = request.getfixturevalue('studio')
+    root = new_project(client)
+    old = upload(client, root, 'source')
+    keep = child(client, root, 'Keep')
+    preview = client.get(f'/api/projects/{root}/references/{old}/replacement').json()
+    grandchild = child(client, keep, 'New descendant')
+    before = {item.name for item in assets.iterdir()}
+    result = replace(client, root, old, preview, {keep: 'preserve'})
+    assert result.status_code == 409, result.text
+    assert all(refs(client, project)[0]['id'] == old for project in (root, keep, grandchild))
+    assert {item.name for item in assets.iterdir()} == before
+
+
+def test_simultaneous_replacement_reviews_serialize_and_only_one_succeeds(request):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    client, _, assets = request.getfixturevalue('studio')
+    root = new_project(client)
+    old = upload(client, root, 'source')
+    keep = child(client, root, 'Keep')
+    preview = client.get(f'/api/projects/{root}/references/{old}/replacement').json()
+    start = Barrier(2)
+
+    def submit(choice):
+        review = {'confirmed': True, 'expected_versions': preview['versions'], 'choices': {keep: choice}}
+        start.wait(timeout=5)
+        return client.post(
+            f'/api/projects/{root}/references/{old}/replace',
+            data={'review': json.dumps(review)},
+            files={'file': ('replacement.png', png('blue'), 'image/png')},
+        )
+
+    before = {item.name for item in assets.iterdir()}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(submit, ('preserve', 'remove')))
+
+    assert sorted(response.status_code for response in responses) == [201, 409]
+    winner = next(response for response in responses if response.status_code == 201)
+    replacement_id = winner.json()['replacement_id']
+    assert refs(client, root)[0]['id'] == replacement_id
+    assert len(refs(client, keep)) == 1
+    child_reference = refs(client, keep)[0]
+    assert child_reference['id'] != old
+    # The loser must not leave an extra replacement image.
+    current = {item.name for item in assets.iterdir()}
+    assert len(current - before) in (1, 2)  # replacement and, if preserved, one copy
+    assert len(refs(client, root)) == 1

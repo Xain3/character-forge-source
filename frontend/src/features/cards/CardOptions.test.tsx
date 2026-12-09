@@ -12,6 +12,23 @@ afterEach(() => {
 });
 
 describe('card options', () => {
+  it('explains that deleting an inherited card hides it locally', () => {
+    render(
+      <CardOptions
+        title="Inherited"
+        hasParent={false}
+        busy={false}
+        inherited
+        onDelete={vi.fn()}
+        onSave={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', {name: 'Options for Inherited'}));
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Delete card'}));
+    expect(screen.getByRole('dialog').textContent).toContain(
+      'Hide Inherited in this linked character',
+    );
+  });
   it('opens and dismisses the menu, confirms deletion, and surfaces dependency errors', async () => {
     const onDelete = vi.fn().mockRejectedValue(new Error('Disconnect dependent cards first.'));
     render(

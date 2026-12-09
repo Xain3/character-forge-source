@@ -20,12 +20,19 @@ type Props = {
   selected: string[];
   cards: ({id: string; title: string; parent_id: string | null} & SavedLink)[];
   busy: boolean;
-  onTag: (tag: string) => Promise<void>;
-  onDelete: () => Promise<void>;
-  onSaveCards: (includeConnection: boolean, decisions: SaveDecision[]) => Promise<void>;
+  linked?: boolean;
+  linkedVersion?: string;
+  onTag: (tag: string, version?: string) => Promise<void>;
+  onDelete: (version?: string) => Promise<void>;
+  onSaveCards: (
+    includeConnection: boolean,
+    decisions: SaveDecision[],
+    version?: string,
+  ) => Promise<void>;
   onSaveTemplate: (
     name: string,
     parentPolicy: 'include' | 'disconnect' | 'require_selected',
+    version?: string,
   ) => Promise<void>;
   onDownload?: (restoreFocus: () => void) => void;
   onDownloadAs?: (restoreFocus: () => void) => void;
@@ -48,6 +55,8 @@ export function SelectedCardActions({
   selected,
   cards,
   busy,
+  linked = false,
+  linkedVersion,
   onTag,
   onDelete,
   onSaveCards,
@@ -69,7 +78,8 @@ export function SelectedCardActions({
   const [saveCards, setSaveCards] = useState<typeof cards>([]),
     [decisions, setDecisions] = useState<SaveDecision[]>([]);
   const menu = useRef<HTMLDivElement>(null),
-    trigger = useRef<HTMLButtonElement>(null);
+    trigger = useRef<HTMLButtonElement>(null),
+    reviewVersion = useRef<string | undefined>(undefined);
   const selectedCards = cards.filter((card) => selected.includes(card.id));
   const externalParents = selectedCards.filter(
     (card) => card.parent_id && !selected.includes(card.parent_id),
@@ -99,13 +109,16 @@ export function SelectedCardActions({
     setError(null);
     setPending(true);
     try {
-      if (dialog === 'tag') await onTag(tag.trim());
-      else if (dialog === 'delete') await onDelete();
-      else if (dialog === 'save') await onSaveCards(connection === 'include', decisions);
+      const versionArgs: [string | undefined] | [] = linked ? [reviewVersion.current] : [];
+      if (dialog === 'tag') await onTag(tag.trim(), ...versionArgs);
+      else if (dialog === 'delete') await onDelete(...versionArgs);
+      else if (dialog === 'save')
+        await onSaveCards(connection === 'include', decisions, ...versionArgs);
       else if (dialog === 'template')
         await onSaveTemplate(
           name.trim(),
           externalParents.length ? parentPolicy || 'require_selected' : 'require_selected',
+          ...versionArgs,
         );
       setDialog(null);
       setTag('');
@@ -117,6 +130,7 @@ export function SelectedCardActions({
     }
   }
   function showDialog(next: Dialog) {
+    reviewVersion.current = linked ? linkedVersion : undefined;
     setOpen(false);
     setError(null);
     setName('');
@@ -218,75 +232,77 @@ export function SelectedCardActions({
               <Tag size={15} />
               {t('selectedActions.addTag')}
             </button>
-            <button type="button" role="menuitem" onClick={() => showDialog('template')}>
-              <Layers size={15} />
-              {t('selectedActions.templateTitle')}
-            </button>
-            <button type="button" role="menuitem" onClick={() => showDialog('save')}>
-              <Bookmark size={15} />
-              {t('selectedActions.save')}
-            </button>
-            {onDownload && (
+            <>
+              <button type="button" role="menuitem" onClick={() => showDialog('template')}>
+                <Layers size={15} />
+                {t('selectedActions.templateTitle')}
+              </button>
+              <button type="button" role="menuitem" onClick={() => showDialog('save')}>
+                <Bookmark size={15} />
+                {t('selectedActions.save')}
+              </button>
+              {onDownload && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpen(false);
+                    onDownload(() => trigger.current?.focus());
+                  }}
+                >
+                  <Download size={15} />
+                  {t('selectedActions.downloadSelected')}
+                </button>
+              )}
+              {onDownloadAs && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpen(false);
+                    onDownloadAs(() => trigger.current?.focus());
+                  }}
+                >
+                  <Download size={15} />
+                  {t('selectedActions.downloadAs')}
+                </button>
+              )}
+              {onEditExportOptions && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpen(false);
+                    onEditExportOptions(() => trigger.current?.focus());
+                  }}
+                >
+                  <SlidersHorizontal size={15} />
+                  {t('selectedActions.setExportOptions')}
+                </button>
+              )}
+              {onResetExportOptions && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpen(false);
+                    onResetExportOptions(() => trigger.current?.focus());
+                  }}
+                >
+                  <RotateCcw size={15} />
+                  {t('selectedActions.resetExportOptions')}
+                </button>
+              )}
               <button
                 type="button"
+                className="menu-danger"
                 role="menuitem"
-                onClick={() => {
-                  setOpen(false);
-                  onDownload(() => trigger.current?.focus());
-                }}
+                onClick={() => showDialog('delete')}
               >
-                <Download size={15} />
-                {t('selectedActions.downloadSelected')}
+                <Trash2 size={15} />
+                {t('selectedActions.deleteSelected')}
               </button>
-            )}
-            {onDownloadAs && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpen(false);
-                  onDownloadAs(() => trigger.current?.focus());
-                }}
-              >
-                <Download size={15} />
-                {t('selectedActions.downloadAs')}
-              </button>
-            )}
-            {onEditExportOptions && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpen(false);
-                  onEditExportOptions(() => trigger.current?.focus());
-                }}
-              >
-                <SlidersHorizontal size={15} />
-                {t('selectedActions.setExportOptions')}
-              </button>
-            )}
-            {onResetExportOptions && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpen(false);
-                  onResetExportOptions(() => trigger.current?.focus());
-                }}
-              >
-                <RotateCcw size={15} />
-                {t('selectedActions.resetExportOptions')}
-              </button>
-            )}
-            <button
-              type="button"
-              className="menu-danger"
-              role="menuitem"
-              onClick={() => showDialog('delete')}
-            >
-              <Trash2 size={15} />
-              {t('selectedActions.deleteSelected')}
-            </button>
+            </>
           </div>
         )}
       </div>
@@ -325,6 +341,7 @@ export function SelectedCardActions({
                 {count: selected.length, formattedCount: formatNumber(selected.length)},
               )}
             </p>
+            {dialog === 'delete' && linked && <p>{t('selectedActions.linkedDeleteHelp')}</p>}
             {error && (
               <div role="alert" className="alert">
                 {interfaceError(error.value, 'selectedActions.updateFailed')}

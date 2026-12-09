@@ -70,6 +70,8 @@ type Props = {
   card: SavedCopy;
   api: LibraryApi;
   boardCardId?: string;
+  boardProjectId?: string;
+  linkedVersion?: string;
   libraryMode?: boolean;
   createMode?: boolean;
   templateDraft?: boolean;
@@ -83,6 +85,8 @@ export function SavedCardEditor({
   card,
   api,
   boardCardId,
+  boardProjectId,
+  linkedVersion,
   libraryMode = false,
   createMode = false,
   templateDraft = false,
@@ -211,6 +215,7 @@ export function SavedCardEditor({
       const body = {
         card: cardContent(next),
         ...(boardCardId ? {card_id: boardCardId, base_card_version: card.edit_version} : {}),
+        ...(boardProjectId ? {project_id: boardProjectId, expected_version: linkedVersion} : {}),
         include_connection: connection === 'include' || (libraryMode && action === 'revision'),
         ...(templateDraft ? {parent_title: parentTitle} : {}),
       };
