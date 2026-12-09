@@ -17,6 +17,24 @@ type Review = {
   available_folders: {id: string; name: string}[];
 };
 
+function focusableControls(dialog: HTMLElement | null): HTMLElement[] {
+  if (!dialog) return [];
+  return Array.from(
+    dialog.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])',
+    ),
+  )
+    .filter((element) => {
+      const style = window.getComputedStyle(element);
+      return (
+        !element.closest('[hidden], [inert]') &&
+        style.display !== 'none' &&
+        style.visibility !== 'hidden'
+      );
+    })
+    .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+}
+
 export function LinkedCharacterRecoveryDialog({
   id,
   onClose,
@@ -50,9 +68,7 @@ export function LinkedCharacterRecoveryDialog({
             ]),
           ),
         );
-        requestAnimationFrame(() =>
-          dialog.current?.querySelector<HTMLButtonElement>('button')?.focus(),
-        );
+        requestAnimationFrame(() => focusableControls(dialog.current)[0]?.focus());
       })
       .catch((reason) => active && setError(reason))
       .finally(() => active && setPending(false));
@@ -99,9 +115,7 @@ export function LinkedCharacterRecoveryDialog({
         onKeyDown={(event) => {
           if (event.key === 'Escape' && !pending) onClose();
           if (event.key === 'Tab') {
-            const controls = Array.from(
-              dialog.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') || [],
-            );
+            const controls = focusableControls(dialog.current);
             if (!controls.length) return;
             if (event.shiftKey && document.activeElement === controls[0]) {
               event.preventDefault();

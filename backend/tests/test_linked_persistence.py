@@ -1318,3 +1318,34 @@ def test_recovery_rejects_semantically_inconsistent_snapshot(database, tmp_path)
     assert verify(manifest, data_dir=tmp_path)
     with pytest.raises(RecoverySnapshotError, match='contents are inconsistent'):
         validate_contents(manifest, child)
+
+
+def test_snapshot_recovery_remaps_local_and_archived_card_parents(database, tmp_path):
+    from app.domain import BulkCharacterTrashApplyIn, RestoreSnapshotIn
+    from app.linked_persistence import projected_card_id
+    from app.services.projects import apply_bulk_trash, preview_bulk_trash
+    from app.services.linked_recovery import preview_recovery, restore_from_snapshot
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'image')
+    child = linked(database, 'root', 'Child')
+    leaf = linked(database, child, 'Leaf')
+    with database.begin() as s:
+        s.add(Record(id='local', kind='card', project_id=child,
+                     body={'title': 'Local', 'parent_id': 'card'}))
+        s.add(Record(id='archived', kind='archived_card', project_id=child,
+                     body={'title': 'Archived', 'parent_id': 'card'}))
+    review = preview_bulk_trash(database, [child, leaf], data_dir=tmp_path)
+    apply_bulk_trash(database, tmp_path, BulkCharacterTrashApplyIn(
+        project_ids=[child, leaf], expected_version=review['version'], detach_ids=[], confirmed=True))
+    review = preview_recovery(database, tmp_path, child)
+    restore_from_snapshot(database, tmp_path, child, RestoreSnapshotIn(
+        expected_version=review['version'], folder_ids=[], tag_choices={}, confirmed=True))
+    with database() as s:
+        parent = projected_card_id(child, 'card')
+        assert read(s, child).resolved.cards['local']['parent_id'] == parent
+        assert s.get(Record, 'archived').body['parent_id'] == parent
+        from app.linked_persistence import include_trashed
+        with include_trashed():
+            assert read(s, leaf).resolved.cards['local']['parent_id'] == parent

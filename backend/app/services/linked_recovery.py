@@ -252,7 +252,8 @@ def _materialize_snapshot(s, manifest, project_id, data_dir, created_files, tag_
             s.flush()
         with linked_persistence.include_trashed():
             version = linked_persistence.read(s, project_id).version
-            linked_lifecycle.detach_in_transaction(s, project_id, version, data_dir=data_dir, copied=created_files)
+            detached = linked_lifecycle.detach_in_transaction(
+                s, project_id, version, data_dir=data_dir, copied=created_files)
         # Restore source records exactly as they were before replaying the snapshot.
         for (kind, record_id), old in saved.items():
             if record_id == project_id:
@@ -303,20 +304,26 @@ def _materialize_snapshot(s, manifest, project_id, data_dir, created_files, tag_
                          created=datetime.fromisoformat(data['created']), body=deepcopy(data['body'])))
     # Local card bodies from the snapshot preserve hidden/archived edits; the detacher supplied inherited cards.
     for data in manifest['records']['card']:
+        card_body = deepcopy(data['body'])
+        if card_body.get('parent_id'):
+            card_body['parent_id'] = detached['cards'].get(card_body['parent_id'], card_body['parent_id'])
         row = s.get(Record, data['id'])
         if row is None:
             s.add(Record(id=data['id'], kind='card', project_id=project_id,
-                         created=datetime.fromisoformat(data['created']), body=deepcopy(data['body'])))
+                         created=datetime.fromisoformat(data['created']), body=card_body))
         else:
-            row.body = deepcopy(data['body'])
+            row.body = card_body
             row.project_id = project_id
     for data in manifest['records']['archived_card']:
+        card_body = deepcopy(data['body'])
+        if card_body.get('parent_id'):
+            card_body['parent_id'] = detached['cards'].get(card_body['parent_id'], card_body['parent_id'])
         row = s.get(Record, data['id'])
         if row is None:
             s.add(Record(id=data['id'], kind='archived_card', project_id=project_id,
-                         created=datetime.fromisoformat(data['created']), body=deepcopy(data['body'])))
+                         created=datetime.fromisoformat(data['created']), body=card_body))
         else:
-            row.body = deepcopy(data['body'])
+            row.body = card_body
             row.project_id = project_id
     # Finished images can depend on a frame owned by an ancestor. Restore a
     # private copy so the recovered character no longer depends on that record.

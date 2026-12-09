@@ -51,3 +51,32 @@ it('offers a source restore and a snapshot recovery with explicit missing-tag ch
     tag_choices: {'old-tag': 'skip', 'gone-tag': 'skip'},
   });
 });
+
+it('keeps keyboard focus within all recovery controls', async () => {
+  vi.mocked(api).mockResolvedValueOnce({
+    version: 'v1',
+    character: {id: 'child', name: 'Child'},
+    source_chain: [],
+    source_chain_available: true,
+    source_chain_error: null,
+    snapshot_available: true,
+    snapshot_error: null,
+    snapshot_captured_at: null,
+    missing_tags: [{id: 'tag', name: 'Red', matching_tag: null}],
+    available_folders: [{id: 'folder', name: 'Family'}],
+  });
+  render(<LinkedCharacterRecoveryDialog id="child" onClose={() => {}} onDone={async () => {}} />);
+  const folder = await screen.findByLabelText('Family');
+  const tag = screen.getByLabelText('Red');
+  const last = screen.getByRole('button', {name: 'Recover independently from snapshot'});
+  await waitFor(() => expect(last).toBeEnabled());
+  folder.focus();
+  fireEvent.keyDown(folder, {key: 'Tab', shiftKey: true});
+  expect(last).toHaveFocus();
+  fireEvent.keyDown(last, {key: 'Tab'});
+  expect(folder).toHaveFocus();
+  tag.focus();
+  const event = new KeyboardEvent('keydown', {key: 'Tab', bubbles: true, cancelable: true});
+  tag.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(false);
+});
