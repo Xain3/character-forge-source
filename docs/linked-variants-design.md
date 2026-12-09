@@ -1,9 +1,8 @@
 # Linked character variants: persistence and resolution design
 
-Status: implementation contract for the follow-up to #78. Linked-variant
-resolution, lifecycle controls, and per-item preservation are implemented on
-PR #110. Bulk and folder reference preservation remains planned; current
-limitations are listed below.
+Status: independent variants are implemented in PR #78, linked variants in
+PR #110, and reviewed bulk gallery and folder reference deletion in PR #112.
+Current limitations are listed below.
 
 ## Identity and storage
 
@@ -142,6 +141,16 @@ generation, and inheritance controls.
 
 ## Lifecycle and snapshots implemented
 
+Trashing a linked character captures its resolved linked state, owned history,
+references, image bytes, and related tags in a verified recovery snapshot.
+Trash recovery previews the source chain and the captured snapshot. The user can
+restore the chain or materialize the captured state as an independent character
+while keeping its own descendants linked. Snapshot restoration restores the
+captured files and history, and asks whether deleted image tags should be
+recreated, mapped to a same-name tag, or omitted. When no valid snapshot exists,
+the UI can offer explicit recovery from the current source values. All choices
+are checked against a write-locked version of the records and folder state.
+
 Linked project, card and reference dependency endpoints report descendants.
 Trashing a source character with linked children is blocked until each child is
 detached. Item visibility operations retain overridden values while hidden and
@@ -151,8 +160,8 @@ branch; preserved content is materialized locally and descendants remain linked.
 Reference replacement uses the same branch review, with role-limit blockers and
 atomic replacement. Source-card removal blocks a branch when local edits, frozen
 fields, or active or archived card connections would be lost. Bulk gallery and
-folder deletion that affects linked source references remains blocked and is not
-yet connected to the single-reference preservation review.
+folder deletion affecting linked references uses a reviewed per-reference,
+per-branch preservation flow (PR #112).
 
 Detachment resolves the child inside an immediate transaction, copies inherited
 reference bytes, materializes cards and rewrites descendant layer identities and
@@ -290,13 +299,18 @@ branch has its inherited card and obsolete hidden masks removed, while snapshots
 and existing run history remain untouched. Preserve remains the default and
 continues to archive hidden local work.
 
-## Remaining lifecycle work
+## Bulk character trash
 
-The per-reference preservation and replacement flow applies to one active
-reference at a time. Gallery multi-select deletion and gallery-folder deletion
-that include linked source references are still rejected by dependency guards.
-A planned follow-up should provide one preview for all selected references,
-collect independent per-reference/per-branch choices, and apply preservation,
-reference removal, and folder membership changes in one transaction. See
-`linked-bulk-preservation-plan.md` on the stacked planning PR. Trashing multiple
-characters with linked descendants remains a separate lifecycle operation.
+The library selection and character-folder deletion flows review linked
+boundaries before trashing. Active surviving boundary characters are detached
+in the same transaction as the trash operation; their descendants stay linked.
+Already-trashed descendants remain in trash with their parent relationships.
+Restore an unavailable source before restoring a linked trashed descendant.
+The review rejects stale database state, active runs and missing required
+reference files. File-copy or validation failures roll back the entire operation.
+Individual trash still blocks a source with linked children until detachment.
+
+Legacy unscoped card mutations reject linked characters; linked-aware individual
+card actions use project-scoped routes. Removing a source card from a branch is
+blocked when local edits, frozen fields, or active or archived card connections
+would be lost; preserve the branch or resolve those dependencies first.

@@ -5,6 +5,8 @@ acquire a SQLite write lock before using mutation functions.
 """
 from copy import deepcopy
 from dataclasses import dataclass
+from contextlib import contextmanager
+from contextvars import ContextVar
 import hashlib
 import json
 from uuid import NAMESPACE_URL, uuid4, uuid5
@@ -33,9 +35,22 @@ class LinkedView:
     version: str
 
 
+_allow_trashed = ContextVar('linked_allow_trashed', default=False)
+
+
+@contextmanager
+def include_trashed():
+    """Resolve stored trashed descendants during a reviewed lifecycle operation."""
+    token = _allow_trashed.set(True)
+    try:
+        yield
+    finally:
+        _allow_trashed.reset(token)
+
+
 def _project(s: DBSession, project_id: str) -> Record:
     row = s.get(Record, project_id, populate_existing=True)
-    if row is None or row.kind != 'project' or row.body.get('trashed_at'):
+    if row is None or row.kind != 'project' or (row.body.get('trashed_at') and not _allow_trashed.get()):
         raise LinkedConflict(f'Linked character unavailable: {project_id}')
     return row
 

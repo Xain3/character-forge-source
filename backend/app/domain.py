@@ -64,6 +64,44 @@ class GalleryDeleteApplyIn(GalleryDeletePreviewIn):
     choices: dict[str, dict[str, Literal['preserve', 'remove']]] = Field(default_factory=dict)
     confirmed: StrictBool
 
+class BulkCharacterTrashPreviewIn(Strict):
+    project_ids: list[str] = Field(min_length=1)
+    folder_review: GalleryFolderDeleteReviewIn | None = None
+
+    @field_validator('project_ids')
+    @classmethod
+    def unique_projects(cls, values):
+        if any(not value for value in values) or len(set(values)) != len(values):
+            raise ValueError('Select distinct, non-empty character IDs.')
+        return values
+
+class BulkCharacterTrashApplyIn(BulkCharacterTrashPreviewIn):
+    expected_version: str = Field(min_length=1)
+    detach_ids: list[str]
+    confirmed: StrictBool
+    snapshot_failure_token: str | None = None
+
+    @field_validator('detach_ids')
+    @classmethod
+    def unique_detach_ids(cls, values):
+        if any(not value for value in values) or len(set(values)) != len(values):
+            raise ValueError('Choose distinct boundary characters.')
+        return values
+
+class RestoreSourceChainIn(Strict):
+    expected_version: str = Field(min_length=1)
+    folder_ids: list[str] = Field(default_factory=list)
+    confirmed: StrictBool
+
+
+class RestoreCurrentSourceIn(RestoreSourceChainIn):
+    accept_current_source: StrictBool
+
+
+class RestoreSnapshotIn(RestoreSourceChainIn):
+    tag_choices: dict[str, str] = Field(default_factory=dict)
+
+
 class CharacterCoverIn(Strict):
     asset_id: str | None
 

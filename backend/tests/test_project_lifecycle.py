@@ -2695,3 +2695,142 @@ def test_hidden_frame_detachment_failure_leaves_linked_character_unchanged(studi
     with session() as s:
         assert s.get(Record, child).body['variant']['mode'] == 'linked'
         assert s.get(Record, 'history-image').body['finish']['frame_id'] == 'missing-hidden-frame'
+
+
+def test_bulk_character_trash_review_and_apply_routes(studio):
+    client, session, _ = studio
+    source = new_project(client)
+    response = client.post(f'/api/projects/{source}/linked-variants', json={'name': 'Child'})
+    assert response.status_code == 201, response.text
+    child = response.json()['id']
+    response = client.post('/api/projects/bulk-trash/preview', json={'project_ids': [source]})
+    assert response.status_code == 200, response.text
+    preview = response.json()
+    assert [item['id'] for item in preview['boundary']] == [child]
+    assert client.post('/api/projects/bulk-trash/apply', json={
+        'project_ids': [source], 'expected_version': preview['version'],
+        'detach_ids': [child], 'confirmed': True, 'unexpected': True,
+    }).status_code == 422
+    response = client.post('/api/projects/bulk-trash/apply', json={
+        'project_ids': [source], 'expected_version': preview['version'],
+        'detach_ids': [child], 'confirmed': True,
+    })
+    assert response.status_code == 200, response.text
+    with session() as s:
+        assert s.get(Record, source).body['trashed_at']
+        assert s.get(Record, child).body['variant']['mode'] == 'independent'
+
+
+def test_bulk_character_trash_folder_review_is_atomic_and_checks_membership(studio):
+    client, session, _ = studio
+    source = new_project(client)
+    child = client.post(f'/api/projects/{source}/linked-variants', json={'name': 'Child'}).json()['id']
+    with session.begin() as s:
+        s.add(Record(id='folder', kind='character_folder',
+                     body={'name': 'Folder', 'item_ids': [source, child]}))
+    folder = {'folder_id': 'folder', 'expected_members': [source, child], 'expected_shared': [],
+              'delete_item_ids': [source], 'retain_item_ids': [child]}
+    review = client.post('/api/projects/bulk-trash/preview',
+                         json={'project_ids': [source], 'folder_review': folder})
+    assert review.status_code == 200, review.text
+    payload = {'project_ids': [source], 'folder_review': folder, 'confirmed': True,
+               'expected_version': review.json()['version'], 'detach_ids': [child]}
+    with session.begin() as s:
+        row = s.get(Record, 'folder')
+        row.body = {**row.body, 'item_ids': [source]}
+    assert client.post('/api/projects/bulk-trash/apply', json=payload).status_code == 409
+    with session() as s:
+        assert not s.get(Record, source).body.get('trashed_at')
+        assert s.get(Record, child).body['variant']['mode'] == 'linked'
+        assert s.get(Record, 'folder')
+    with session.begin() as s:
+        row = s.get(Record, 'folder')
+        row.body = {**row.body, 'item_ids': [source, child]}
+    review = client.post('/api/projects/bulk-trash/preview',
+                         json={'project_ids': [source], 'folder_review': folder})
+    payload['expected_version'] = review.json()['version']
+    response = client.post('/api/projects/bulk-trash/apply', json=payload)
+    assert response.status_code == 200, response.text
+    with session() as s:
+        assert s.get(Record, source).body.get('trashed_at')
+        assert s.get(Record, child).body['variant']['mode'] == 'independent'
+        assert s.get(Record, 'folder') is None
+
+
+def test_bulk_character_trash_preview_blocks_missing_inherited_reference(studio):
+    client, session, _ = studio
+    source = new_project(client)
+    with session.begin() as s:
+        s.add(Record(id='missing-reference', kind='asset', project_id=source,
+                     body={'role': 'character', 'path': 'missing.png'}))
+    child = client.post(f'/api/projects/{source}/linked-variants', json={'name': 'Child'}).json()['id']
+    response = client.post('/api/projects/bulk-trash/preview', json={'project_ids': [source]})
+    assert response.status_code == 200
+    assert response.json()['blockers'] == [
+        {'id': child, 'name': 'Child', 'reason': 'missing_reference'},
+    ]
+    preview = response.json()
+    response = client.post('/api/projects/bulk-trash/apply', json={
+        'project_ids': [source], 'expected_version': preview['version'],
+        'detach_ids': [child], 'confirmed': True,
+    })
+    assert response.status_code == 409
+    with session() as s:
+        assert not s.get(Record, source).body.get('trashed_at')
+        assert s.get(Record, child).body['variant']['mode'] == 'linked'
+
+
+def test_bulk_character_trash_restore_trashed_child_after_source(studio):
+    client, session, _ = studio
+    source = new_project(client)
+    child = client.post(f'/api/projects/{source}/linked-variants', json={'name': 'Child'}).json()['id']
+    assert client.delete(f'/api/projects/{child}').status_code == 200
+    review = client.post('/api/projects/bulk-trash/preview', json={'project_ids': [source]}).json()
+    assert not review['blockers'] and review['boundary'] == []
+    response = client.post('/api/projects/bulk-trash/apply', json={
+        'project_ids': [source], 'expected_version': review['version'],
+        'detach_ids': [], 'confirmed': True,
+    })
+    assert response.status_code == 200, response.text
+    assert client.post(f'/api/projects/{child}/restore').status_code == 409
+    assert client.post(f'/api/projects/{source}/restore').status_code == 200
+    assert client.post(f'/api/projects/{child}/restore').status_code == 200
+    with session() as s:
+        assert s.get(Record, child).body['variant']['parent_id'] == source
+
+
+
+def test_single_and_folder_character_trash_capture_linked_snapshots(studio):
+    client, session, _ = studio
+    source = new_project(client)
+    first = client.post(f'/api/projects/{source}/linked-variants', json={'name': 'First'}).json()['id']
+    second = client.post(f'/api/projects/{source}/linked-variants', json={'name': 'Second'}).json()['id']
+    folder = client.post('/api/folders/characters', json={'name': 'Folder'}).json()['id']
+    assert client.put(f'/api/folders/characters/items/{second}', json={'folder_ids': [folder]}).status_code == 200
+    assert client.delete(f'/api/projects/{first}').status_code == 200
+    assert client.post(f'/api/folders/characters/{folder}/delete',
+                       json=delete_review([second], [second], [])).status_code == 200
+    with session() as s:
+        assert s.get(Record, 'recovery-' + first).body['project']['id'] == first
+        snapshot = s.get(Record, 'recovery-' + second).body
+        assert snapshot['project']['id'] == second
+        assert snapshot['character_folder_ids'] == [folder]
+
+
+def test_source_chain_recovery_routes_require_review_and_restore_in_place(studio):
+    client, session, _ = studio
+    source = new_project(client)
+    child = client.post(f'/api/projects/{source}/linked-variants', json={'name': 'Child'}).json()['id']
+    review = client.post('/api/projects/bulk-trash/preview', json={'project_ids': [source, child]}).json()
+    response = client.post('/api/projects/bulk-trash/apply', json={
+        'project_ids': [source, child], 'expected_version': review['version'],
+        'detach_ids': [], 'confirmed': True})
+    assert response.status_code == 200, response.text
+    preview = client.get(f'/api/projects/{child}/restore/source-chain/preview')
+    assert preview.status_code == 200, preview.text
+    payload = {'expected_version': preview.json()['version'], 'folder_ids': [], 'confirmed': True}
+    assert client.post(f'/api/projects/{child}/restore/source-chain', json=payload).status_code == 200
+    with session() as s:
+        assert not s.get(Record, source).body.get('trashed_at')
+        assert not s.get(Record, child).body.get('trashed_at')
+        assert s.get(Record, child).body['variant']['parent_id'] == source
