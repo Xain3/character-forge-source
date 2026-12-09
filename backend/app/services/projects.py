@@ -1,4 +1,6 @@
 """Project lifecycle, duplication, and cover selection operations."""
+import hashlib
+import json
 import re
 import shutil
 from copy import deepcopy
@@ -8,7 +10,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
-from .. import saved_cards as library, linked_persistence
+from .. import saved_cards as library, linked_lifecycle, linked_persistence
 from ..db import Record, records, serialize
 from ..domain import validate_graph
 from ..service import ACTIVE, get
@@ -179,6 +181,111 @@ def duplicate_project(session_factory, data_dir, mark_edited, id: str, body):
         return result
     except Exception:
         for path in copied: path.unlink(missing_ok=True)
+        raise
+
+
+def _bulk_trash_preview(s, project_ids):
+    """Review linked boundaries and fingerprint every record used by the review."""
+    if not project_ids or len(set(project_ids)) != len(project_ids):
+        raise HTTPException(422, 'Select distinct characters.')
+    projects = {row.id: row for row in records(s, 'project')}
+    selected = set(project_ids)
+    if any(key not in projects or projects[key].body.get('trashed_at') for key in selected):
+        raise HTTPException(409, 'A selected character is unavailable. Review your selection again.')
+
+    try:
+        affected = set(selected)
+        for key in selected:
+            affected.update(linked_persistence.descendants(s, key))
+        # Validate all selected chains, including independent roots.
+        for key in selected:
+            linked_persistence.read(s, key)
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+    boundary = []
+    blockers = []
+    for key in sorted(affected):
+        project = projects[key]
+        state = linked_persistence._state(project)
+        if state is not None and state['parent_id'] in selected and key not in selected:
+            boundary.append({'id': key, 'name': project.body.get('name', ''),
+                             'parent_id': state['parent_id'],
+                             'descendants': sorted(linked_persistence.descendants(s, key)),
+                             'trashed': bool(project.body.get('trashed_at'))})
+        if project.body.get('trashed_at'):
+            blockers.append({'id': key, 'name': project.body.get('name', ''),
+                             'reason': 'trashed_descendant'})
+        else:
+            try:
+                view = linked_persistence.read(s, key)
+                for item in boundary:
+                    if item['id'] == key:
+                        item['card_count'] = len(view.resolved.cards)
+                        item['reference_count'] = len(view.resolved.references)
+            except linked_persistence.LinkedConflict as exc:
+                blockers.append({'id': key, 'name': project.body.get('name', ''),
+                                 'reason': str(exc)})
+        if key in selected and any(run.body.get('status') in ACTIVE or run.body.get('worker_in_flight')
+                                   for run in records(s, 'run', key)):
+            blockers.append({'id': key, 'name': project.body.get('name', ''), 'reason': 'active_run'})
+
+    # Include folders and the full linked state in the review token. This is
+    # intentionally conservative: unrelated edits can require a fresh review.
+    snapshot = []
+    for kind in ('project', 'card', 'archived_card', 'asset', 'run', 'character_folder'):
+        for row in records(s, kind):
+            snapshot.append([kind, row.id, row.project_id, row.created.isoformat(), row.body])
+    version = hashlib.sha256(json.dumps([sorted(project_ids), snapshot], sort_keys=True, separators=(',', ':'),
+                                        ensure_ascii=False).encode()).hexdigest()
+    return {'selected': [{'id': key, 'name': projects[key].body.get('name', '')}
+                         for key in project_ids],
+            'affected': [{'id': key, 'name': projects[key].body.get('name', ''),
+                          'trashed': bool(projects[key].body.get('trashed_at'))}
+                         for key in sorted(affected)],
+            'boundary': boundary, 'blockers': blockers, 'version': version}
+
+
+def preview_bulk_trash(session_factory, project_ids):
+    with session_factory() as s:
+        s.connection().exec_driver_sql('BEGIN')
+        return _bulk_trash_preview(s, project_ids)
+
+
+def apply_bulk_trash(session_factory, data_dir, body):
+    """Apply a reviewed selection and boundary detachments in one transaction."""
+    if not body.confirmed:
+        raise HTTPException(400, 'Confirm the reviewed character trash operation.')
+    copied = []
+    try:
+        with session_factory.begin() as s:
+            s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+            preview = _bulk_trash_preview(s, body.project_ids)
+            if preview['version'] != body.expected_version:
+                raise HTTPException(409, 'Characters or dependencies changed. Review them again.')
+            if preview['blockers']:
+                raise HTTPException(409, 'Resolve the reviewed blockers before moving characters to trash.')
+            boundary = {item['id'] for item in preview['boundary']}
+            if len(body.detach_ids) != len(boundary) or set(body.detach_ids) != boundary:
+                raise HTTPException(409, 'Confirm detachment for every surviving linked branch.')
+            for child in sorted(boundary):
+                version = linked_persistence.read(s, child).version
+                linked_lifecycle.detach_in_transaction(s, child, version, data_dir=data_dir, copied=copied)
+            trashed_at = datetime.now(timezone.utc).isoformat()
+            for project_id in body.project_ids:
+                project = s.get(Record, project_id)
+                project.body = {**project.body, 'trashed_at': trashed_at}
+            selected = set(body.project_ids)
+            for folder in records(s, 'character_folder'):
+                members = folder.body.get('item_ids', [])
+                if selected.intersection(members):
+                    folder.body = {**folder.body, 'item_ids': [key for key in members if key not in selected]}
+        return {'ok': True}
+    except Exception as exc:
+        for path in copied:
+            path.unlink(missing_ok=True)
+        if isinstance(exc, linked_persistence.LinkedConflict):
+            raise HTTPException(409, str(exc)) from exc
         raise
 
 

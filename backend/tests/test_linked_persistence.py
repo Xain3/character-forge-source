@@ -400,3 +400,126 @@ def test_history_collision_rolls_back_migration(database):
     with database() as s:
         assert s.get(Record, 'history').body['card_id'] == 'old'
         assert s.get(Record, 'card-preview-old') is not None
+
+
+def test_bulk_trash_preview_identifies_surviving_boundary_and_nested_descendants(database):
+    from app.services.projects import preview_bulk_trash
+
+    child = linked(database, 'root', 'Child')
+    grandchild = linked(database, child, 'Grandchild')
+    preview = preview_bulk_trash(database, ['root'])
+    assert {item['id'] for item in preview['affected']} == {'root', child, grandchild}
+    assert [item['id'] for item in preview['boundary']] == [child]
+    assert preview['boundary'][0]['descendants'] == [grandchild]
+    assert preview['boundary'][0]['reference_count'] == 1
+    assert preview['blockers'] == []
+
+    chain_preview = preview_bulk_trash(database, ['root', child])
+    assert [item['id'] for item in chain_preview['boundary']] == [grandchild]
+
+
+def test_bulk_trash_preview_reports_trashed_descendants_and_fingerprints_changes(database):
+    from app.services.projects import preview_bulk_trash
+
+    child = linked(database, 'root', 'Child')
+    initial = preview_bulk_trash(database, ['root'])
+    with database.begin() as s:
+        row = s.get(Record, child)
+        row.body = {**row.body, 'trashed_at': 'now'}
+    preview = preview_bulk_trash(database, ['root'])
+    assert preview['version'] != initial['version']
+    assert preview['boundary'][0]['trashed'] is True
+    assert preview['blockers'] == [{'id': child, 'name': 'Child', 'reason': 'trashed_descendant'}]
+    with database.begin() as s:
+        s.add(Record(id='folder', kind='character_folder',
+                     body={'name': 'Folder', 'item_ids': ['root']}))
+    assert preview_bulk_trash(database, ['root'])['version'] != preview['version']
+
+
+def test_bulk_trash_preview_rejects_unavailable_and_duplicate_selection(database):
+    from fastapi import HTTPException
+    from app.services.projects import preview_bulk_trash
+
+    for ids in ([], ['root', 'root'], ['missing']):
+        with pytest.raises(HTTPException):
+            preview_bulk_trash(database, ids)
+
+
+def test_bulk_trash_apply_detaches_boundary_and_keeps_descendants(database, tmp_path):
+    from app.domain import BulkCharacterTrashApplyIn
+    from app.services.projects import apply_bulk_trash, preview_bulk_trash
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'image')
+    child = linked(database, 'root', 'Child')
+    grandchild = linked(database, child, 'Grandchild')
+    with database.begin() as s:
+        s.add(Record(id='folder', kind='character_folder',
+                     body={'name': 'Folder', 'item_ids': ['root', child]}))
+    preview = preview_bulk_trash(database, ['root'])
+    body = BulkCharacterTrashApplyIn(project_ids=['root'], expected_version=preview['version'],
+                                      detach_ids=[child], confirmed=True)
+    assert apply_bulk_trash(database, tmp_path, body) == {'ok': True}
+    with database() as s:
+        assert s.get(Record, 'root').body.get('trashed_at')
+        assert s.get(Record, child).body['variant']['mode'] == 'independent'
+        assert s.get(Record, grandchild).body['variant']['parent_id'] == child
+        assert read(s, grandchild).resolved.fields['instructions'] == 'Root text'
+        assert s.get(Record, 'folder').body['item_ids'] == [child]
+
+
+def test_bulk_trash_apply_rejects_stale_review_and_rolls_back_copy_failure(database, tmp_path):
+    from fastapi import HTTPException
+    from app.domain import BulkCharacterTrashApplyIn
+    from app.services.projects import apply_bulk_trash, preview_bulk_trash
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    child = linked(database, 'root', 'Child')
+    preview = preview_bulk_trash(database, ['root'])
+    body = BulkCharacterTrashApplyIn(project_ids=['root'], expected_version=preview['version'],
+                                      detach_ids=[child], confirmed=True)
+    with database.begin() as s:
+        root = s.get(Record, 'root')
+        root.body = {**root.body, 'name': 'Renamed'}
+    with pytest.raises(HTTPException, match='changed'):
+        apply_bulk_trash(database, tmp_path, body)
+    body.expected_version = preview_bulk_trash(database, ['root'])['version']
+    with pytest.raises(HTTPException, match='preserve'):
+        apply_bulk_trash(database, tmp_path, body)
+    with database() as s:
+        assert not s.get(Record, 'root').body.get('trashed_at')
+        assert s.get(Record, child).body['variant']['mode'] == 'linked'
+    assert list(assets.iterdir()) == []
+
+
+def test_bulk_trash_apply_requires_review_of_every_boundary(database, tmp_path):
+    from fastapi import HTTPException
+    from app.domain import BulkCharacterTrashApplyIn
+    from app.services.projects import apply_bulk_trash, preview_bulk_trash
+
+    linked(database, 'root', 'Child')
+    preview = preview_bulk_trash(database, ['root'])
+    body = BulkCharacterTrashApplyIn(project_ids=['root'], expected_version=preview['version'],
+                                      detach_ids=[], confirmed=True)
+    with pytest.raises(HTTPException, match='every surviving'):
+        apply_bulk_trash(database, tmp_path, body)
+    with database() as s:
+        assert not s.get(Record, 'root').body.get('trashed_at')
+
+
+def test_bulk_trash_review_token_is_bound_to_selection(database, tmp_path):
+    from fastapi import HTTPException
+    from app.domain import BulkCharacterTrashApplyIn
+    from app.services.projects import apply_bulk_trash, preview_bulk_trash
+
+    with database.begin() as s:
+        s.add(Record(id='other', kind='project', body={'name': 'Other', 'instructions': ''}))
+    preview = preview_bulk_trash(database, ['root'])
+    body = BulkCharacterTrashApplyIn(project_ids=['other'], expected_version=preview['version'],
+                                      detach_ids=[], confirmed=True)
+    with pytest.raises(HTTPException, match='changed'):
+        apply_bulk_trash(database, tmp_path, body)
+    with database() as s:
+        assert not s.get(Record, 'other').body.get('trashed_at')

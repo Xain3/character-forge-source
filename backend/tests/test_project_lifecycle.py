@@ -2695,3 +2695,27 @@ def test_hidden_frame_detachment_failure_leaves_linked_character_unchanged(studi
     with session() as s:
         assert s.get(Record, child).body['variant']['mode'] == 'linked'
         assert s.get(Record, 'history-image').body['finish']['frame_id'] == 'missing-hidden-frame'
+
+
+def test_bulk_character_trash_review_and_apply_routes(studio):
+    client, session, _ = studio
+    source = new_project(client)
+    response = client.post(f'/api/projects/{source}/linked-variants', json={'name': 'Child'})
+    assert response.status_code == 201, response.text
+    child = response.json()['id']
+    response = client.post('/api/projects/bulk-trash/preview', json={'project_ids': [source]})
+    assert response.status_code == 200, response.text
+    preview = response.json()
+    assert [item['id'] for item in preview['boundary']] == [child]
+    assert client.post('/api/projects/bulk-trash/apply', json={
+        'project_ids': [source], 'expected_version': preview['version'],
+        'detach_ids': [child], 'confirmed': True, 'unexpected': True,
+    }).status_code == 422
+    response = client.post('/api/projects/bulk-trash/apply', json={
+        'project_ids': [source], 'expected_version': preview['version'],
+        'detach_ids': [child], 'confirmed': True,
+    })
+    assert response.status_code == 200, response.text
+    with session() as s:
+        assert s.get(Record, source).body['trashed_at']
+        assert s.get(Record, child).body['variant']['mode'] == 'independent'

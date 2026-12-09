@@ -1,7 +1,7 @@
 """HTTP endpoints for project lifecycle and views."""
 from fastapi import APIRouter
 
-from ..domain import CharacterCoverIn, DuplicateProjectIn, ProjectIn, ProjectInstructionsIn, ProjectNameIn
+from ..domain import BulkCharacterTrashApplyIn, BulkCharacterTrashPreviewIn, CharacterCoverIn, DuplicateProjectIn, ProjectIn, ProjectInstructionsIn, ProjectNameIn
 from ..services import projects as project_service
 
 
@@ -15,6 +15,14 @@ def create_router(session_factory, data_dir, mark_edited, require_no_linked_depe
     @router.get('/api/projects/trash')
     def trashed_projects():
         return project_service.trashed_projects(session_factory(), data_dir(), mark_edited())
+
+    @router.post('/api/projects/bulk-trash/preview')
+    def preview_bulk_trash(body: BulkCharacterTrashPreviewIn):
+        return project_service.preview_bulk_trash(session_factory(), body.project_ids)
+
+    @router.post('/api/projects/bulk-trash/apply')
+    def apply_bulk_trash(body: BulkCharacterTrashApplyIn):
+        return project_service.apply_bulk_trash(session_factory(), data_dir(), body)
 
     @router.post('/api/projects', status_code=201)
     def create_project(body: ProjectIn):
