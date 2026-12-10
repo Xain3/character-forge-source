@@ -276,6 +276,60 @@ def test_remove_preserving_archives_hidden_override_and_clears_linked_override(s
     assert child_result['variant']['cards']['overrides'] == {}
 
 
+@pytest.mark.parametrize('hide_on_blocked_parent', [True, False], ids=['hidden-blocker', 'hidden-between-blockers'])
+def test_remove_preserving_keeps_nested_hidden_dependencies_local(studio, hide_on_blocked_parent):
+    client, _, _ = studio
+    root = new_project(client)
+    source = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    branch = create(client, root, 'Branch')
+    middle = create(client, branch, 'Middle')
+    leaf = create(client, middle, 'Leaf')
+
+    detail = client.get(f'/api/projects/{leaf}').json()
+    projected_source = detail['cards'][0]['id']
+    dependent = client.post(f'/api/projects/{leaf}/linked-cards', json={
+        'expected_version': detail['linked_version'], 'title': 'Connected', 'parent_id': projected_source,
+    }).json()['id']
+    run = client.post(f'/api/projects/{leaf}/cards/{projected_source}/generate').json()[0]
+    version = client.get(f'/api/projects/{leaf}/linked-state').json()['version']
+    archived = client.post(f'/api/projects/{leaf}/linked-cards/{dependent}/remove',
+                           json={'expected_version': version})
+    assert archived.status_code == 200, archived.text
+
+    detail = client.get(f'/api/projects/{branch}').json()
+    branch_card = detail['cards'][0]['id']
+    edited = client.post(f'/api/projects/{branch}/linked-cards/{branch_card}/fields/prompt', json={
+        'expected_version': detail['linked_version'], 'action': 'override', 'value': 'Branch edit',
+    })
+    assert edited.status_code == 200, edited.text
+    mask_owner = branch if hide_on_blocked_parent else middle
+    version = client.get(f'/api/projects/{mask_owner}/linked-state').json()['version']
+    hidden = client.post(f'/api/projects/{mask_owner}/linked-items/cards/visibility', json={
+        'expected_version': version, 'origin_id': source, 'hidden': True,
+    })
+    assert hidden.status_code == 200, hidden.text
+
+    preview = client.get(card_api_path(client, source, '/preservation')).json()
+    assert {blocker['id'] for blocker in preview['branches'][0]['blockers']} == {branch, leaf}
+    result = client.post(card_api_path(client, source, '/preserve-and-remove'), json={
+        'expected_versions': preview['versions'], 'confirmed': True, 'choices': {branch: 'remove_preserving'},
+    })
+    assert result.status_code == 200, result.text
+    assert result.json()['preserved_independently'] == [branch, leaf]
+    assert client.get(f'/api/projects/{root}').json()['cards'] == []
+    branch_detail = client.get(f'/api/projects/{branch}').json()
+    branch_versions = branch_detail['archived_cards' if hide_on_blocked_parent else 'cards']
+    assert branch_versions[0]['prompt'] == 'Branch edit'
+    assert client.get(f'/api/projects/{middle}').json()['cards'] == []
+    leaf_detail = client.get(f'/api/projects/{leaf}').json()
+    assert leaf_detail['cards'] == []
+    archived_cards = {card['title']: card for card in leaf_detail['archived_cards']}
+    leaf_card = archived_cards['Portrait']['id']
+    assert archived_cards['Connected']['parent_id'] == leaf_card
+    assert leaf_detail['runs'][0]['card_id'] == leaf_card
+    assert leaf_detail['runs'][0]['snapshot'] == run['snapshot']
+
+
 def test_remove_preserving_rejects_stale_review_without_removing_source(studio):
     client, _, _ = studio
     root = new_project(client)

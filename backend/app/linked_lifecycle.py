@@ -541,7 +541,7 @@ def _linked_depth(s, project_id, ancestor_id):
     return depth
 
 
-def _preserve_blocked_card(s, owner, origin, view):
+def _preserve_blocked_card(s, owner, origin, view, blocked_owners):
     """Keep a blocked descendant's card and its connection/history identity locally."""
     state = _state(_project(s, owner))
     if origin in view.resolved.cards:
@@ -561,18 +561,22 @@ def _preserve_blocked_card(s, owner, origin, view):
         parent_view = read(s, parent_id)
     local_id = projected_card_id(owner, origin)
     _archive_hidden_card(s, owner, origin, parent_view, entries, {origin: local_id})
-    children = descendants(s, owner)
+    children = set(descendants(s, owner))
+    # A deeper blocker gets its own archived copy. Leave that subtree's
+    # connections and history on the original identity until its copy is made.
+    for blocked_child in children & blocked_owners:
+        children.discard(blocked_child)
+        children.difference_update(descendants(s, blocked_child))
     _remap_hidden_card_history(s, owner, children, origin, local_id)
     for related_owner in [owner, *children]:
-        for kind in ('card', 'archived_card'):
-            for row in records(s, kind, related_owner):
-                if row.body.get('parent_id') == origin:
-                    row.body = {**row.body, 'parent_id': local_id}
-    state = deepcopy(_state(_project(s, owner)))
+        for row in records(s, 'card', related_owner):
+            if row.body.get('parent_id') == origin:
+                row.body = {**row.body, 'parent_id': local_id}
+    project = _project(s, owner)
+    state = deepcopy(_state(project))
     state['cards']['overrides'].pop(origin, None)
-    if origin not in state['cards']['hidden']:
-        state['cards']['hidden'].append(origin)
-    _project(s, owner).body = {**_project(s, owner).body, 'variant': state}
+    # The card is already hidden here or by an ancestor.
+    project.body = {**project.body, 'variant': state}
     s.flush()
     return None
 
@@ -616,6 +620,7 @@ def preserve_and_remove_card(s, card_id, expected_versions, choices=None):
         if choices is not None and choices[child] in ('remove', 'remove_preserving'):
             if choices[child] == 'remove_preserving':
                 blockers = card_branch_removal_blockers(s, card_id, branches[child], views)
+                blocked_owners = {blocker['id'] for blocker in blockers}
                 localized = []
                 ordered = sorted(blockers, key=lambda item: _linked_depth(s, item['id'], child))
                 for blocker in ordered:
@@ -625,7 +630,7 @@ def preserve_and_remove_card(s, card_id, expected_versions, choices=None):
                         if _linked_depth(s, owner, ancestor) is not None:
                             origin = new_origin
                     current_view = read(s, owner)
-                    new_origin = _preserve_blocked_card(s, owner, origin, current_view)
+                    new_origin = _preserve_blocked_card(s, owner, origin, current_view, blocked_owners)
                     if new_origin is not None:
                         localized.append((owner, new_origin))
                     preserved_independently.append(owner)
