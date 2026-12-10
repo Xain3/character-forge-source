@@ -176,8 +176,8 @@ def reuse_gallery_asset(deps, project_id: str, asset_id: str, body):
         try:
             if linked:
                 linked_persistence.read(s, project_id)
-                for child in linked_persistence.descendants(s, project_id):
-                    linked_persistence.read(s, child)
+            for child in linked_persistence.descendants(s, project_id):
+                linked_persistence.read(s, child)
         except linked_persistence.LinkedConflict as exc:
             raise HTTPException(409, str(exc)) from exc
         result = serialize(reused)

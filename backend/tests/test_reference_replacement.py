@@ -36,6 +36,27 @@ def refs(client, project, role='source'):
     return [asset for asset in client.get(f'/api/projects/{project}').json()['assets'] if asset['role'] == role]
 
 
+def test_reuse_on_root_rejects_reference_overflow_in_linked_child(studio):
+    client, _, _ = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    source = upload(client, root, 'source')
+    linked = child(client, root, 'Linked')
+    for _ in range(3):
+        state = client.get(f'/api/projects/{linked}/linked-state').json()
+        upload(client, linked, 'character', version=state['version'])
+    before = client.get(f'/api/projects/{linked}/linked-state').json()['version']
+
+    response = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+        'role': 'character', 'target_card_id': card,
+    })
+
+    assert response.status_code == 409, response.text
+    assert refs(client, root, 'character') == []
+    assert len(refs(client, linked, 'character')) == 3
+    assert client.get(f'/api/projects/{linked}/linked-state').json()['version'] == before
+
+
 def test_replace_source_offers_branch_choices_and_keeps_run_snapshots(request):
     client, session, assets = request.getfixturevalue('studio')
     root = new_project(client)
