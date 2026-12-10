@@ -53,6 +53,13 @@ jobs:
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - name: Smoke-test production frontend
+        run: bash common/scripts/test_frontend_startup.sh
 
   backend-tests:
     runs-on: ubuntu-latest
