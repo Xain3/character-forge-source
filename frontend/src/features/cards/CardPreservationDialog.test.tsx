@@ -39,7 +39,16 @@ it('defaults to preserving, explains blockers and submits per-branch choices', a
     true,
   );
   expect((within(alpha).getByLabelText('Remove the card') as HTMLInputElement).disabled).toBe(true);
-  expect(within(alpha).getByText(/Grandchild: local changes or frozen fields/)).toBeTruthy();
+  expect(
+    within(alpha).getByText(
+      'This card cannot be removed from Alpha while descendant work depends on it. Choose “Preserve the card” to keep it in this branch, or resolve the listed work first:',
+    ),
+  ).toBeTruthy();
+  expect(
+    within(alpha).getByText(
+      'Grandchild has local changes or frozen fields and connected active cards.',
+    ),
+  ).toBeTruthy();
   expect(within(beta).getByText('This card is already hidden in this branch.')).toBeTruthy();
   fireEvent.click(within(beta).getByLabelText('Remove the card'));
   fireEvent.click(screen.getByRole('button', {name: 'Apply choices and remove'}));
