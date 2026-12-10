@@ -56,6 +56,10 @@ jobs:
 
   backend-tests:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -63,7 +67,7 @@ jobs:
           python-version: '3.12'
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --locked
-      - run: uv run python -m pytest -q
+      - run: uv run python -m pytest -q -p ci_shard --ci-shard=${{ matrix.shard }}/2
         working-directory: backend
 
   backend-lint:
