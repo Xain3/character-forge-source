@@ -32,6 +32,7 @@ type Props = {
   setFinishing: (asset: Asset) => void;
   editCardExportOptions: (id: string) => void;
   deleteAsset: (id: string, reloadFolders: () => Promise<void>) => Promise<void>;
+  onUseAsReference: (asset: Asset, targetCardId?: string) => void;
   afterBulkDelete: (ids: string[], reloadFolders: () => Promise<void>) => Promise<void>;
 };
 
@@ -55,6 +56,7 @@ export function WorkspaceGallery({
   setFinishing,
   editCardExportOptions,
   deleteAsset,
+  onUseAsReference,
   afterBulkDelete,
 }: Props) {
   const {t} = useTranslation();
@@ -66,7 +68,7 @@ export function WorkspaceGallery({
       searchQuery={searchQuery}
       searchFields={searchFields}
       workspaceFilter={filterTags}
-      projectAssets={[...outputs, ...project.assets.filter((a) => a.role === 'source')]}
+      projectAssets={[...outputs, ...project.assets.filter((a) => a.role === 'source' && !a.card_id)]}
       onAssetsChanged={() => refresh(project.id)}
       revision={
         imageTagRevision +
@@ -87,7 +89,7 @@ export function WorkspaceGallery({
         <FolderBrowser
           key={project.id}
           scope={project.id}
-          items={[...outputs, ...project.assets.filter((a) => a.role === 'source')]}
+          items={[...outputs, ...project.assets.filter((a) => a.role === 'source' && !a.card_id)]}
           request={api}
           onContentsChanged={() => refresh(project.id)}
           renderHeader={(reloadFolders, folderItems) => {
@@ -165,7 +167,8 @@ export function WorkspaceGallery({
         >
           {(galleryItems, membership, _view, reloadFolders) => (
             <>
-              {!outputs.length && !project.assets.some((a) => a.role === 'source') ? (
+              {!outputs.length &&
+              !project.assets.some((a) => a.role === 'source' && !a.card_id) ? (
                 <div className="empty">
                   <ImageIcon size={38} />
                   <h3>{t('workspace.galleryWaiting')}</h3>
@@ -180,6 +183,7 @@ export function WorkspaceGallery({
                   .filter((a) => visibleIds.has(a.id))
                   .map((a) => {
                     const r = project.runs.find((r) => r.outputs.includes(a.id));
+                    const generationRun = r || assetGenerationRun(a, project.assets, project.runs);
                     const version = a.run_id ? versions.get(a.run_id) : undefined;
                     return (
                       <article key={a.id}>
@@ -210,7 +214,8 @@ export function WorkspaceGallery({
                             <GenerationDetails
                               title={a.name}
                               asset={a}
-                              run={r || assetGenerationRun(a, project.assets, project.runs)}
+                              run={generationRun}
+                              onUseAsReference={() => onUseAsReference(a, generationRun?.card_id)}
                               onDelete={() => {
                                 if (
                                   window.confirm(

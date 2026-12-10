@@ -27,14 +27,15 @@ function referencedIds(snapshot: unknown): string[] {
     return [];
   return [
     ...new Set(
-      snapshot.references.flatMap((reference: unknown) =>
-        reference &&
-        typeof reference === 'object' &&
-        'id' in reference &&
-        typeof reference.id === 'string'
-          ? [reference.id]
-          : [],
-      ),
+      snapshot.references.flatMap((reference: unknown) => {
+        if (!reference || typeof reference !== 'object') return [];
+        return [
+          'id' in reference && typeof reference.id === 'string' ? reference.id : null,
+          'source_asset_id' in reference && typeof reference.source_asset_id === 'string'
+            ? reference.source_asset_id
+            : null,
+        ].filter((id): id is string => !!id);
+      }),
     ),
   ];
 }

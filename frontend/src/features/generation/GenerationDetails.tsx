@@ -1,6 +1,6 @@
 import React, {useEffect, useId, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {FileText, Info, MoreHorizontal, Trash2, X} from '../../shared/icons';
+import {FileText, Image as ImageIcon, Info, MoreHorizontal, Trash2, X} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
 import i18n from '../../i18n/i18n';
 import '../../styles/generation-details.css';
@@ -34,11 +34,13 @@ export function GenerationDetails({
   run,
   asset,
   onDelete,
+  onUseAsReference,
 }: {
   title: string;
   run?: Run;
   asset?: Asset;
   onDelete?: () => void;
+  onUseAsReference?: () => void;
 }) {
   const {t} = useTranslation(undefined, {i18n});
   const [menu, setMenu] = useState(false),
@@ -107,7 +109,10 @@ export function GenerationDetails({
               left: Math.max(8, Math.min(bounds.right - 180, window.innerWidth - 188)),
               top: Math.max(
                 8,
-                Math.min(bounds.bottom + 4, window.innerHeight - (onDelete ? 140 : 100)),
+                Math.min(
+                  bounds.bottom + 4,
+                  window.innerHeight - (onDelete ? 180 : onUseAsReference ? 140 : 100),
+                ),
               ),
             });
           setMenu(!menu);
@@ -147,6 +152,20 @@ export function GenerationDetails({
               <Info size={15} />
               {t('generationDetails.viewMetadata')}
             </button>
+            {onUseAsReference && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenu(false);
+                  trigger.current?.focus();
+                  onUseAsReference();
+                }}
+              >
+                <ImageIcon size={15} />
+                {t('generationDetails.useAsReference')}
+              </button>
+            )}
             {onDelete && (
               <button
                 type="button"
