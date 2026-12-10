@@ -65,6 +65,7 @@ export function ReuseReferenceDialog({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (!canSubmit) return;
     setError(null);
     setPending(true);
     try {
@@ -97,6 +98,10 @@ export function ReuseReferenceDialog({
       },
     ] satisfies {value: ReferenceRole; title: string; help: string; disabled?: boolean}[]
   ).filter((item) => supportedRolesForCard(targetCardId).includes(item.value));
+  const canSubmit =
+    !pending &&
+    cards.some((card) => card.id === targetCardId) &&
+    roles.some((item) => item.value === role && !item.disabled);
 
   return (
     <div className="overlay">
@@ -215,7 +220,7 @@ export function ReuseReferenceDialog({
             <button type="button" disabled={pending} onClick={onClose}>
               {t('common.cancel')}
             </button>
-            <button className="primary" disabled={pending || !targetCardId || !roles.length}>
+            <button className="primary" disabled={!canSubmit}>
               {t('generationDetails.referenceConfirm')}
             </button>
           </div>
