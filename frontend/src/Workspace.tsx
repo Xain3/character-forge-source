@@ -264,7 +264,6 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       comfyui_url: '',
       openai_model: null,
       open_character_on_startup: true,
-      reference_limits: {},
       total_reference_limit: null,
     }),
     [settingsDraft, setSettingsDraft] = useState<StudioSettings>({
@@ -272,7 +271,6 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       comfyui_url: '',
       openai_model: null,
       open_character_on_startup: true,
-      reference_limits: {},
       total_reference_limit: null,
     }),
     [name, setName] = useState('');
