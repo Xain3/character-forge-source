@@ -2,7 +2,7 @@
 from typing import Literal
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import ValidationError
-from ..domain import LinkedCardCreateIn, LinkedCardEditIn, ClearPreviewIn, IndependentVariantIn, LinkedDetachIn, LinkedItemVisibilityIn, LinkedFieldOperationIn, LinkedClearIn, GalleryDeleteApplyIn, GalleryDeletePreviewIn, MainImageIn, PresetUpdateIn, PreserveReferenceChoiceIn, ProjectNameIn
+from ..domain import LinkedCardCreateIn, LinkedCardEditIn, ClearPreviewIn, IndependentVariantIn, LinkedDetachIn, LinkedItemVisibilityIn, LinkedFieldOperationIn, LinkedClearIn, GalleryDeleteApplyIn, GalleryDeletePreviewIn, MainImageIn, PresetUpdateIn, PreserveCardChoiceIn, PreserveReferenceChoiceIn, ProjectNameIn
 from ..services import linked_operations
 
 
@@ -50,7 +50,7 @@ def create_router(dependencies):
         return linked_operations.card_preservation_preview(dependencies(), project_id, id)
 
     @router.post('/api/projects/{project_id}/cards/{id}/preserve-and-remove')
-    def preserve_and_remove_card(project_id: str, id: str, body: PreserveReferenceChoiceIn):
+    def preserve_and_remove_card(project_id: str, id: str, body: PreserveCardChoiceIn):
         return linked_operations.preserve_and_remove_card(dependencies(), project_id, id, body)
 
     @router.get('/api/assets/{id}/linked-dependents')
