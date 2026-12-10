@@ -92,7 +92,7 @@ export function PresetUpdate({
     setError(null);
     setPending(true);
     try {
-      const result: Review = await api(path);
+      const result = (await api(path)) as Review;
       setReview(result);
       setSelected(
         result.changes.filter((change) => change.default_apply).map((change) => change.key),

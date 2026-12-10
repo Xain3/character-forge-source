@@ -74,6 +74,8 @@ export function SizeControl({definition, value, onChange}: Props) {
         )
       : curated;
   const presets = candidates.filter((candidate) => validSize(candidate, definition));
+  const presetsRef = useRef(presets);
+  presetsRef.current = presets;
   const [custom, setCustom] = useState(
     () => value !== undefined && value !== 'auto' && !presets.includes(String(value)),
   );
@@ -91,7 +93,9 @@ export function SizeControl({definition, value, onChange}: Props) {
     const presetsChanged = presetKey !== previous.current.presetKey;
     const internalChange = valueChanged && pendingValue.current === value;
     if ((valueChanged && !internalChange) || presetsChanged) {
-      setCustom(value !== undefined && value !== 'auto' && !presets.includes(String(value)));
+      setCustom(
+        value !== undefined && value !== 'auto' && !presetsRef.current.includes(String(value)),
+      );
       setRatio('');
     }
     if (internalChange || valueChanged) pendingValue.current = null;

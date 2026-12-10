@@ -39,7 +39,7 @@ export type SavedDetail = {
   archived: boolean;
   connection_metadata?: {parent_card: {title: string}} | null;
 };
-export type LibraryApi = (path: string, method?: string, body?: unknown) => Promise<any>;
+export type LibraryApi = (path: string, method?: string, body?: unknown) => Promise<unknown>;
 export function cardContent(card: SavedCopy) {
   return {
     title: card.title,

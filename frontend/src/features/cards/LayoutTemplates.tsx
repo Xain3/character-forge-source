@@ -59,7 +59,7 @@ type Props = {
     linked_version?: string;
   };
   busy: boolean;
-  api: (path: string, method?: string, body?: unknown) => Promise<any>;
+  api: (path: string, method?: string, body?: unknown) => Promise<unknown>;
   act: (fn: () => Promise<unknown>) => Promise<void>;
   refresh: () => Promise<void>;
   notify: (message: InterfaceError) => void;
@@ -199,15 +199,21 @@ export function LayoutTemplates({
     return () => onDirtyChange?.(false);
   }, [draft?.dirty, onDirtyChange]);
   async function load() {
-    const items: Template[] = await api('/card-templates');
+    const items = (await api('/card-templates')) as Template[];
     setTemplates(items);
     const saved = await api('/saved-cards?include_archived=true');
     setSavedCards(Array.isArray(saved) ? saved : []);
   }
   async function loadDetail(id: string) {
-    const result: Detail = await api('/card-templates/' + encodeURIComponent(id));
+    const result = (await api('/card-templates/' + encodeURIComponent(id))) as Detail;
     return result && Array.isArray(result.cards) && Array.isArray(result.revisions) ? result : null;
   }
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  const loadDetailRef = useRef(loadDetail);
+  loadDetailRef.current = loadDetail;
+  const actRef = useRef(act);
+  actRef.current = act;
   function resetPicker() {
     setPicker(null);
     setPicked([]);
@@ -222,17 +228,15 @@ export function LayoutTemplates({
     if (selection) onSelectionChange?.({templateId: id, revision: 1, ids: []});
   }
   useEffect(() => {
-    void act(async () => {
-      await load();
-    });
+    void actRef.current(() => loadRef.current());
   }, []);
   useEffect(() => {
     let active = true;
     setDetail(null);
     setRevision(null);
     if (chosen)
-      void act(async () => {
-        const result = await loadDetail(chosen);
+      void actRef.current(async () => {
+        const result = await loadDetailRef.current(chosen);
         if (active) {
           setDetail(result);
           setRevision(result?.revision ?? null);
@@ -324,11 +328,11 @@ export function LayoutTemplates({
     } catch {
       throw new InterfaceError('components.layouts.invalidJson');
     }
-    const result = await api('/saved-cards/drafts', 'POST', {
+    const result = (await api('/saved-cards/drafts', 'POST', {
       card: cardContent({...next, title: savedTitle}),
       include_connection,
       parent_title: draft?.cards.find((parent) => parent.id === next.parent_id)?.title,
-    });
+    })) as {id: string; revision: number};
     changeCard(card.id, {
       saved_source: {saved_card_id: result.id, revision: result.revision},
       pendingSaved: false,
@@ -385,7 +389,7 @@ export function LayoutTemplates({
         const create_saved_card_ids = pendingDraft.cards
           .filter((card) => card.pendingSaved)
           .map((card) => card.id);
-        const result = await api(
+        const result = (await api(
           asNew
             ? '/card-templates/drafts'
             : '/card-templates/' + encodeURIComponent(pendingDraft.sourceId!),
@@ -398,7 +402,7 @@ export function LayoutTemplates({
                 create_saved_card_ids,
                 base_revision: pendingDraft.baseRevision,
               },
-        );
+        )) as {id: string};
         const id = asNew ? result.id : pendingDraft.sourceId!;
         if (selectedTemplateRef.current === selectedAtStart) {
           resetPicker();
