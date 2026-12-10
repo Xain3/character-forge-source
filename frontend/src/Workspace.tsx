@@ -1798,7 +1798,11 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                           );
                         } else {
                           await api(
-                            '/projects/' + project.id + '/linked-references/' + asset.id + '/remove',
+                            '/projects/' +
+                              project.id +
+                              '/linked-references/' +
+                              asset.id +
+                              '/remove',
                             'POST',
                             {expected_version: project.linked_version},
                           );

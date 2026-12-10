@@ -68,7 +68,10 @@ export function WorkspaceGallery({
       searchQuery={searchQuery}
       searchFields={searchFields}
       workspaceFilter={filterTags}
-      projectAssets={[...outputs, ...project.assets.filter((a) => a.role === 'source' && !a.card_id)]}
+      projectAssets={[
+        ...outputs,
+        ...project.assets.filter((a) => a.role === 'source' && !a.card_id),
+      ]}
       onAssetsChanged={() => refresh(project.id)}
       revision={
         imageTagRevision +
@@ -167,8 +170,7 @@ export function WorkspaceGallery({
         >
           {(galleryItems, membership, _view, reloadFolders) => (
             <>
-              {!outputs.length &&
-              !project.assets.some((a) => a.role === 'source' && !a.card_id) ? (
+              {!outputs.length && !project.assets.some((a) => a.role === 'source' && !a.card_id) ? (
                 <div className="empty">
                   <ImageIcon size={38} />
                   <h3>{t('workspace.galleryWaiting')}</h3>

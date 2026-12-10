@@ -77,24 +77,26 @@ export function ReuseReferenceDialog({
     }
   }
 
-  const roles: {value: ReferenceRole; title: string; help: string; disabled?: boolean}[] = [
-    {
-      value: 'source',
-      title: t('generationDetails.referenceSourceRole'),
-      help: t('generationDetails.referenceSourceHelp'),
-    },
-    {
-      value: 'character',
-      title: t('generationDetails.referenceCharacterRole'),
-      help: t('generationDetails.referenceCharacterHelp', {count: characterLimit}),
-      disabled: counts.character >= characterLimit,
-    },
-    {
-      value: 'style',
-      title: t('generationDetails.referenceStyleRole'),
-      help: t('generationDetails.referenceStyleHelp'),
-    },
-  ].filter((item) => supportedRolesForCard(targetCardId).includes(item.value));
+  const roles = (
+    [
+      {
+        value: 'source',
+        title: t('generationDetails.referenceSourceRole'),
+        help: t('generationDetails.referenceSourceHelp'),
+      },
+      {
+        value: 'character',
+        title: t('generationDetails.referenceCharacterRole'),
+        help: t('generationDetails.referenceCharacterHelp', {count: characterLimit}),
+        disabled: counts.character >= characterLimit,
+      },
+      {
+        value: 'style',
+        title: t('generationDetails.referenceStyleRole'),
+        help: t('generationDetails.referenceStyleHelp'),
+      },
+    ] satisfies {value: ReferenceRole; title: string; help: string; disabled?: boolean}[]
+  ).filter((item) => supportedRolesForCard(targetCardId).includes(item.value));
 
   return (
     <div className="overlay">
@@ -174,7 +176,9 @@ export function ReuseReferenceDialog({
         </label>
         {!cards.length && <p className="muted">{t('generationDetails.noReferenceTarget')}</p>}
         {cards.length > 0 && !roles.length && (
-          <p className="muted" role="status">{t('generationDetails.noSupportedReferenceRole')}</p>
+          <p className="muted" role="status">
+            {t('generationDetails.noSupportedReferenceRole')}
+          </p>
         )}
         {error && (
           <div role="alert" className="alert">
