@@ -98,16 +98,18 @@ export function CardPreservationDialog({
             </label>
             {branch.blockers.length > 0 && (
               <div>
-                <p>{t('workspace.variant.cardRemovalBlocked')}</p>
+                <p>{t('workspace.variant.cardRemovalBlocked', {name: branch.name})}</p>
                 <ul>
                   {branch.blockers.map((blocker) => (
                     <li key={blocker.id}>
-                      {blocker.name}:{' '}
-                      {formatList(
-                        blocker.reasons.map((reason) =>
-                          t('workspace.variant.cardBlocker.' + reason),
+                      {t('workspace.variant.cardBlockerDescription', {
+                        name: blocker.name,
+                        reasons: formatList(
+                          blocker.reasons.map((reason) =>
+                            t('workspace.variant.cardBlocker.' + reason),
+                          ),
                         ),
-                      )}
+                      })}
                     </li>
                   ))}
                 </ul>
