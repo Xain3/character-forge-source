@@ -137,6 +137,87 @@ def reuse_gallery_asset(deps, project_id: str, asset_id: str, body):
         cards = linked_view.resolved.cards if linked_view is not None else {
             card.id: card.body for card in records(s, 'card', project_id)
         }
+        source_is_gallery_image = (
+            source.project_id == project_id and source.body.get('role') in ('source', 'output', 'finished')
+        )
+        source_is_inherited_reference = linked_view is not None and asset_id in linked_view.resolved.references
+        if not source_is_gallery_image and not source_is_inherited_reference:
+            raise HTTPException(409, 'Choose an image that is still available in this gallery.')
+        source_path = deps.data_dir / 'assets' / source.body.get('path', '')
+        if source_path.resolve().parent != (deps.data_dir / 'assets').resolve() or not source_path.is_file():
+            raise HTTPException(409, 'This image is no longer available. Reload the gallery and try again.')
+        if body.target_card_id is None:
+            project_references = (
+                [
+                    (ref_id, reference)
+                    for ref_id, reference in linked_view.resolved.references.items()
+                    if reference.get('card_id') is None
+                ]
+                if linked_view is not None
+                else [
+                    (asset.id, asset.body)
+                    for asset in records(s, 'asset', project_id)
+                    if asset.body.get('role') in linked_persistence.REFERENCE_ROLES
+                    and asset.body.get('card_id') is None
+                ]
+            )
+            if body.role == 'character':
+                matching_project_references = [
+                    item for item in project_references if item[1].get('role') == 'character'
+                ]
+                if len(matching_project_references) >= 3:
+                    raise ValueError('At most three character references are allowed')
+            elif body.role in ('source', 'style'):
+                for existing_id, reference in project_references:
+                    if reference.get('role') != body.role:
+                        continue
+                    existing = s.get(Record, existing_id)
+                    if existing and existing.project_id == project_id:
+                        deps.require_no_linked_dependents(s, project_id, existing.id, 'reference')
+                        existing.body = {**existing.body, 'role': 'archived'}
+            if not cards:
+                raise HTTPException(409, 'Create a card before adding a project reference.')
+            for target_card in cards.values():
+                if target_card.get('provider') == 'comfyui':
+                    workflow_id = target_card.get('workflow_id')
+                    workflow = get(s, workflow_id, 'workflow') if workflow_id else None
+                    mappings = workflow.body.get('mappings', {}) if workflow else {}
+                    if body.role == 'character':
+                        character_count = len([
+                            item for item in project_references if item[1].get('role') == 'character'
+                        ]) + 1
+                        if character_count > workflow_character_limit(mappings):
+                            raise HTTPException(
+                                409,
+                                f"This card workflow supports at most {workflow_character_limit(mappings)} character references.",
+                            )
+                    elif not mappings.get(body.role):
+                        raise HTTPException(
+                            400,
+                            f"This card workflow does not support the {body.role} reference role.",
+                        )
+                elif target_card.get('provider') == 'openai':
+                    model_id = target_card.get('model_override') or settings(s).get('openai_model') or effective_openai_default(s)
+                    supported = model_metadata('openai', model_id).get('capabilities', {}).get('image_editing')
+                    if not supported:
+                        raise HTTPException(400, 'This card model does not support reference images.')
+            reused = Record(
+                id=uuid4().hex,
+                kind='asset',
+                project_id=project_id,
+                body={
+                    'role': body.role,
+                    'path': source.body['path'],
+                    'name': source.body.get('name') or body.role,
+                    'card_id': None,
+                    'origin_asset_id': source.body.get('origin_asset_id') or asset_id,
+                },
+            )
+            s.add(reused)
+            deps.mark_edited(s, project_id)
+            s.flush()
+            validate_reference_change(s, project_id, body.role, linked=linked)
+            return serialize(reused)
         if body.target_card_id not in cards:
             raise HTTPException(409, 'Choose a card that is still available in this character.')
         target_card = cards[body.target_card_id]
