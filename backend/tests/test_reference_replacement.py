@@ -37,6 +37,28 @@ def refs(client, project, role='source'):
     return [asset for asset in client.get(f'/api/projects/{project}').json()['assets'] if asset['role'] == role]
 
 
+@pytest.mark.parametrize('generated', [False, True])
+def test_removed_reuse_only_retains_file_for_saved_generations(studio, generated):
+    client, _, assets = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    source = upload(client, root, 'source')
+    reused = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+        'role': 'source', 'target_card_id': card,
+    })
+    assert reused.status_code == 201, reused.text
+    ref = reused.json()
+    if generated:
+        run = client.post(f'/api/projects/{root}/cards/{card}/generate')
+        assert run.status_code < 300, run.text
+        assert run.json()[0]['snapshot']['references'][0]['id'] == ref['id']
+    assert client.delete(f'/api/assets/{source}').status_code == 400
+    assert client.delete(f"/api/assets/{ref['id']}/reference").status_code == 200
+    removed = client.delete(f'/api/assets/{source}')
+    assert removed.status_code == (400 if generated else 200), removed.text
+    assert (assets / ref['path']).exists() is generated
+
+
 @pytest.mark.parametrize('scoped', [False, True])
 def test_reuse_on_root_rejects_reference_overflow_in_linked_child(studio, scoped):
     client, _, _ = studio

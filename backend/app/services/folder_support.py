@@ -27,6 +27,14 @@ def folder_name_available(scoped_folders, s, kind, project_id, name, except_id=N
         raise ValueError('A folder with this name already exists.')
 
 
+def retains_asset_file(asset, path):
+    body = asset.body
+    if body.get('path') != path or body.get('role') == 'deleted':
+        return False
+    # Archived reuse records are associations. Saved snapshots protect their files separately.
+    return not (body.get('role') == 'archived' and body.get('card_id') and body.get('origin_asset_id'))
+
+
 def delete_gallery_assets(mark_edited, require_no_linked_dependents, s, project_id, items, additional_deleting=()):
     deleting = {item.id for item in items} | set(additional_deleting)
     runs = records(s, 'run', project_id)
@@ -44,7 +52,7 @@ def delete_gallery_assets(mark_edited, require_no_linked_dependents, s, project_
             raise ValueError('This image is used by a saved generation and cannot be deleted.')
         if any(run.body.get('selected') == item.id and any(child.body.get('parent_run_id') == run.id and (child.body.get('status') in ACTIVE or child.body.get('worker_in_flight')) for child in runs) for run in runs):
             raise ValueError('This image is needed by a pending dependent generation.')
-        if any(other.id not in deleting and other.body.get('role') != 'deleted' and other.body.get('path') == path for other in all_assets):
+        if any(other.id not in deleting and retains_asset_file(other, path) for other in all_assets):
             raise ValueError('This image file is used by another asset and cannot be deleted.')
     for item in items:
         for run in runs:
@@ -69,7 +77,7 @@ def cleanup_deleted_folder_assets(data_dir, session_factory):
         runs = records(s, 'run')
         for asset in pending:
             path = asset.body['path']
-            if any(other.id != asset.id and other.body.get('role') != 'deleted' and other.body.get('path') == path for other in assets):
+            if any(other.id != asset.id and retains_asset_file(other, path) for other in assets):
                 continue
             if any(any(ref.get('id') == asset.id or ref.get('path') == path for ref in (run.body.get('snapshot') or {}).get('references', [])) for run in runs):
                 continue
