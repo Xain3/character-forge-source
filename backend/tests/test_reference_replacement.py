@@ -1,5 +1,6 @@
 import io
 import json
+import pytest
 from PIL import Image
 from app.db import Record
 from test_project_lifecycle import new_project
@@ -36,7 +37,8 @@ def refs(client, project, role='source'):
     return [asset for asset in client.get(f'/api/projects/{project}').json()['assets'] if asset['role'] == role]
 
 
-def test_reuse_on_root_rejects_reference_overflow_in_linked_child(studio):
+@pytest.mark.parametrize('scoped', [False, True])
+def test_reuse_on_root_rejects_reference_overflow_in_linked_child(studio, scoped):
     client, _, _ = studio
     root = new_project(client)
     card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
@@ -44,7 +46,14 @@ def test_reuse_on_root_rejects_reference_overflow_in_linked_child(studio):
     linked = child(client, root, 'Linked')
     for _ in range(3):
         state = client.get(f'/api/projects/{linked}/linked-state').json()
-        upload(client, linked, 'character', version=state['version'])
+        if scoped:
+            response = client.post(f'/api/projects/{linked}/assets/{source}/reference', json={
+                'role': 'character', 'target_card_id': state['card_ids'][card],
+                'expected_version': state['version'],
+            })
+            assert response.status_code == 201, response.text
+        else:
+            upload(client, linked, 'character', version=state['version'])
     before = client.get(f'/api/projects/{linked}/linked-state').json()['version']
 
     response = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
@@ -55,6 +64,51 @@ def test_reuse_on_root_rejects_reference_overflow_in_linked_child(studio):
     assert refs(client, root, 'character') == []
     assert len(refs(client, linked, 'character')) == 3
     assert client.get(f'/api/projects/{linked}/linked-state').json()['version'] == before
+
+
+@pytest.mark.parametrize('role', ['source', 'style'])
+def test_project_upload_only_replaces_project_reference(studio, role):
+    client, _, _ = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    original = upload(client, root, 'source')
+    if role == 'style':
+        original = upload(client, root, 'style')
+        source = refs(client, root)[0]['id']
+    else:
+        source = original
+    reuse = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+        'role': role, 'target_card_id': card,
+    })
+    assert reuse.status_code == 201, reuse.text
+
+    replacement = upload(client, root, role, 'blue')
+
+    assert {asset['id']: asset.get('card_id') for asset in refs(client, root, role)} == {
+        replacement: None, reuse.json()['id']: card,
+    }
+
+
+def test_project_upload_checks_character_reference_capacity_per_card(studio):
+    client, _, assets = studio
+    root = new_project(client)
+    source = upload(client, root, 'source')
+    for title in ('Portrait', 'Pose'):
+        card = client.post(f'/api/projects/{root}/cards', json={'title': title}).json()['id']
+        for _ in range(2):
+            reuse = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+                'role': 'character', 'target_card_id': card,
+            })
+            assert reuse.status_code == 201, reuse.text
+    upload(client, root, 'character')
+    before = set(assets.iterdir())
+
+    response = client.post(f'/api/projects/{root}/assets', data={'role': 'character'},
+                           files={'file': ('extra.png', png('blue'), 'image/png')})
+
+    assert response.status_code == 409, response.text
+    assert len(refs(client, root, 'character')) == 5
+    assert set(assets.iterdir()) == before
 
 
 def test_replace_source_offers_branch_choices_and_keeps_run_snapshots(request):

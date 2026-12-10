@@ -34,8 +34,13 @@ def upload(deps, id: str, data, filename, role, expected_version):
     try:
         with deps.session_factory.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-            project = get(s,id,'project'); existing = [a for a in records(s,'asset',id) if a.body['role']==role]
-            if linked_persistence._state(project) is not None:
+            project = get(s, id, 'project')
+            linked = linked_persistence._state(project) is not None
+            existing = [
+                asset for asset in records(s, 'asset', id)
+                if asset.body['role'] == role and asset.body.get('card_id') is None
+            ]
+            if linked:
                 try:
                     if not expected_version or linked_persistence.read(s, id).version != expected_version:
                         raise HTTPException(409, 'Linked character changed. Reload and try again.')
@@ -50,7 +55,8 @@ def upload(deps, id: str, data, filename, role, expected_version):
             deps.mark_edited(s, id)
             r=Record(id=aid,kind='asset',project_id=id,body={'role':role,'path':path,'name':filename or role}); s.add(r); s.flush()
             try:
-                if linked_persistence._state(project) is not None:
+                # Project-wide character references also count toward each card's limit.
+                if linked or role == 'character':
                     linked_persistence.read(s, id)
                 for child in linked_persistence.descendants(s, id):
                     linked_persistence.read(s, child)

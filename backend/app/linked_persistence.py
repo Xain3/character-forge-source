@@ -136,18 +136,28 @@ def read(s: DBSession, project_id: str) -> LinkedView:
         validate_graph([{**value, 'id': key} for key, value in result.cards.items()])
         for value in result.cards.values():
             CardIn.model_validate({key: value[key] for key in CARD_FIELDS if key in value})
-        reference_scopes = {None, *(ref.get('card_id') for ref in result.references.values()
-                                    if isinstance(ref.get('card_id'), str))}
-        for card_id in reference_scopes:
-            scoped = [ref for ref in result.references.values()
-                      if ref.get('card_id') in (None, card_id)]
+        # A reference saved on an inherited card can use the owner's projected ID.
+        # Count it together with references saved against the same card's origin.
+        projected_origins = {}
+        references_by_scope = {None: []}
+        for ref_id, reference in result.references.items():
+            card_id = reference.get('card_id')
+            if card_id is not None and not isinstance(card_id, str):
+                continue
+            if card_id is not None and card_id not in result.cards:
+                owner = result.provenance['references'][ref_id]['owner']
+                if owner not in projected_origins:
+                    projected_origins[owner] = {
+                        projected_card_id(owner, origin): origin for origin in result.cards
+                    }
+                card_id = projected_origins[owner].get(card_id, card_id)
+            references_by_scope.setdefault(card_id, []).append(reference)
+        for card_id, references in references_by_scope.items():
             for role, limit in (('source', 1), ('style', 1), ('character', 3)):
-                matching = [ref for ref in scoped if ref.get('role') == role]
-                if role in ('source', 'style') and card_id is not None:
-                    card_specific = [ref for ref in matching if ref.get('card_id') == card_id]
-                    if card_specific:
-                        matching = card_specific
-                if len(matching) > limit:
+                count = sum(ref.get('role') == role for ref in references)
+                if card_id is not None and (role == 'character' or count == 0):
+                    count += sum(ref.get('role') == role for ref in references_by_scope[None])
+                if count > limit:
                     raise LinkedConflict('Effective references exceed the character reference limits.')
     except (ResolutionError, ValueError) as exc:
         raise LinkedConflict(str(exc)) from exc
