@@ -1,6 +1,6 @@
 import React, {useId, useLayoutEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {History, Pencil, Play, X} from '../../shared/icons';
+import {History, Pencil, Play, Upload, X} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
 import i18n, {formatDate, formatNumber, interfaceError} from '../../i18n/i18n';
 import {generationSeries, generationVersions} from './versions';
@@ -16,6 +16,7 @@ type Run = {
   message: string;
   created?: string;
   snapshot?: unknown;
+  origin?: 'upload';
 };
 type Asset = {id: string; role: string; run_id?: string};
 type Props = {
@@ -136,9 +137,12 @@ export function VersionHistory({
       'blocked',
       'interrupted',
     ];
-    const status = knownStatuses.includes(run.status)
-      ? t('components.generation.status.' + run.status)
-      : run.status;
+    const status =
+      run.origin === 'upload'
+        ? t('components.generation.uploaded')
+        : knownStatuses.includes(run.status)
+          ? t('components.generation.status.' + run.status)
+          : run.status;
     return (
       <section className="version-history-run" key={run.id}>
         <div className="version-history-heading">
@@ -268,16 +272,76 @@ export function VersionHistory({
   );
 }
 
+function ExpandedImage({
+  src,
+  title,
+  onDismiss,
+}: {
+  src: string;
+  title: string;
+  onDismiss: () => void;
+}) {
+  const {t} = useTranslation(undefined, {i18n});
+  const lightbox = useRef<HTMLDialogElement>(null);
+  const [aspectRatio, setAspectRatio] = useState<number>();
+  useLayoutEffect(() => {
+    const element = lightbox.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
+
+  return (
+    <dialog
+      ref={lightbox}
+      className="generation-lightbox"
+      aria-label={t('components.generation.expandImage', {title})}
+      onCancel={(event) => {
+        event.preventDefault();
+        onDismiss();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') event.stopPropagation();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onDismiss();
+      }}
+    >
+      <img
+        src={src}
+        alt={t('components.generation.currentImage', {title})}
+        style={
+          aspectRatio
+            ? {width: `min(100%, calc(var(--preview-height) * ${aspectRatio}))`}
+            : undefined
+        }
+        onLoad={({currentTarget: image}) =>
+          setAspectRatio(image.naturalWidth / image.naturalHeight)
+        }
+      />
+      <button
+        type="button"
+        className="icon generation-lightbox-close"
+        aria-label={t('components.generation.closePreview')}
+        onClick={onDismiss}
+      >
+        <X size={20} aria-hidden="true" />
+      </button>
+    </dialog>
+  );
+}
+
 export function GenerationControls({
   title,
   runs,
   imageId,
   busy,
   onGenerate,
+  imageUpload,
   onEdit,
   availability,
 }: Pick<Props, 'title' | 'runs' | 'imageId' | 'busy' | 'onEdit'> & {
   onGenerate?: Props['onGenerate'];
+  imageUpload?: {save: (file: File) => Promise<string>; refresh: () => Promise<void>};
   availability?: {
     models: {id: string; label: string; alias?: string; active?: boolean; catalogued?: boolean}[];
     openaiConfigured?: boolean;
@@ -289,7 +353,17 @@ export function GenerationControls({
     [feedback, setFeedback] = useState(''),
     [pending, setPending] = useState(false),
     [error, setError] = useState<{value: unknown} | null>(null);
+  const [uploadStatus, setUploadStatus] = useState<
+      'pending' | 'failed' | 'refreshFailed' | 'saved' | null
+    >(null),
+    [uploadedImageId, setUploadedImageId] = useState<string>();
+  const [expandedImage, setExpandedImage] = useState<string>();
+  const currentImage = uploadedImageId || imageId;
+  const currentImageUrl = currentImage ? '/api/assets/' + currentImage + '/file' : undefined;
+  const uploadLabel = t('components.generation.uploadImage');
+  const uploading = uploadStatus === 'pending';
   const heading = useId(),
+    fileInput = useRef<HTMLInputElement>(null),
     dialogTrigger = useRef<HTMLElement | null>(null);
   function close() {
     setDialog(null);
@@ -316,11 +390,31 @@ export function GenerationControls({
       setPending(false);
     }
   }
+  async function upload(file?: File) {
+    if (!imageUpload || uploading) return;
+    setUploadStatus('pending');
+    if (file) {
+      try {
+        setUploadedImageId(await imageUpload.save(file));
+      } catch {
+        setUploadStatus('failed');
+        return;
+      }
+    }
+    try {
+      await imageUpload.refresh();
+      setUploadStatus('saved');
+    } catch {
+      setUploadStatus('refreshFailed');
+    }
+  }
   function open(next: 'generate' | 'edit') {
     dialogTrigger.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setError(null);
     setFeedback('');
+    setUploadStatus(null);
+    setUploadedImageId(undefined);
     setDialog(next);
   }
   return (
@@ -346,7 +440,7 @@ export function GenerationControls({
               aria-modal="true"
               aria-labelledby={heading}
               onKeyDown={(e) => {
-                if (e.key === 'Escape' && !pending) close();
+                if (e.key === 'Escape' && !pending && !uploading) close();
               }}
             >
               <div className="modal-heading">
@@ -354,7 +448,7 @@ export function GenerationControls({
                   {t(
                     dialog === 'edit'
                       ? 'components.generation.editHeading'
-                      : imageId
+                      : imageId || uploadedImageId
                         ? 'components.generation.regenerateHeading'
                         : 'components.generation.generateHeading',
                     {title},
@@ -364,14 +458,95 @@ export function GenerationControls({
                   type="button"
                   className="icon"
                   aria-label={t('components.generation.closeDialog')}
-                  disabled={pending}
+                  disabled={pending || uploading}
                   onClick={close}
                 >
                   <X />
                 </button>
               </div>
               {dialog === 'generate' ? (
-                <p>{t('components.generation.generateExplanation')}</p>
+                <>
+                  <p>{t('components.generation.generateExplanation')}</p>
+                  {imageUpload && (
+                    <div className="generation-image-upload">
+                      <div className={currentImageUrl ? 'generation-preview' : undefined}>
+                        {currentImageUrl ? (
+                          <button
+                            type="button"
+                            className="generation-preview-image"
+                            aria-label={t('components.generation.expandImage', {title})}
+                            onClick={() => setExpandedImage(currentImageUrl)}
+                          >
+                            <img
+                              className="edit-source"
+                              src={currentImageUrl}
+                              alt={t('components.generation.currentImage', {title})}
+                            />
+                          </button>
+                        ) : (
+                          <p>{t('components.generation.noCurrentImage')}</p>
+                        )}
+                        <input
+                          ref={fileInput}
+                          type="file"
+                          accept="image/*"
+                          aria-label={uploadLabel}
+                          hidden
+                          disabled={
+                            pending || busy || uploading || uploadStatus === 'refreshFailed'
+                          }
+                          onChange={(event) => {
+                            const file = event.currentTarget.files?.[0];
+                            event.currentTarget.value = '';
+                            if (file) void upload(file);
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className={currentImageUrl ? 'generation-preview-upload' : undefined}
+                          aria-label={uploadLabel}
+                          title={currentImageUrl ? uploadLabel : undefined}
+                          disabled={
+                            pending || busy || uploading || uploadStatus === 'refreshFailed'
+                          }
+                          onClick={() => fileInput.current?.click()}
+                        >
+                          {currentImageUrl ? <Upload size={19} aria-hidden="true" /> : uploadLabel}
+                        </button>
+                      </div>
+                      {expandedImage && (
+                        <ExpandedImage
+                          src={expandedImage}
+                          title={title}
+                          onDismiss={() => setExpandedImage(undefined)}
+                        />
+                      )}
+                      {uploadStatus === 'refreshFailed' && (
+                        <button type="button" onClick={() => void upload()}>
+                          {t('components.generation.retryImageRefresh')}
+                        </button>
+                      )}
+                      {(uploading || uploadStatus === 'saved') && (
+                        <p role="status">
+                          {t(
+                            uploading
+                              ? 'components.generation.uploading'
+                              : 'components.generation.uploadSaved',
+                          )}
+                        </p>
+                      )}
+                      {(uploadStatus === 'failed' || uploadStatus === 'refreshFailed') && (
+                        <p role="alert" className="alert">
+                          {t(
+                            uploadStatus === 'failed'
+                              ? 'components.generation.uploadFailed'
+                              : 'components.generation.uploadRefreshFailed',
+                          )}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </>
               ) : (
                 <>
                   <img
@@ -379,7 +554,13 @@ export function GenerationControls({
                     src={'/api/assets/' + imageId + '/file'}
                     alt={t('components.generation.editSource', {title})}
                   />
-                  <p>{t('components.generation.editExplanation')}</p>
+                  <p>
+                    {t(
+                      source?.origin === 'upload'
+                        ? 'components.generation.uploadedEditExplanation'
+                        : 'components.generation.editExplanation',
+                    )}
+                  </p>
                 </>
               )}
               {dialog === 'edit' &&
@@ -436,7 +617,7 @@ export function GenerationControls({
                   <button
                     type="button"
                     autoFocus={dialog === 'generate'}
-                    disabled={pending}
+                    disabled={pending || uploading}
                     onClick={close}
                   >
                     {t('common.cancel')}
@@ -444,7 +625,11 @@ export function GenerationControls({
                   <button
                     className="primary"
                     disabled={
-                      pending || busy || (dialog === 'edit' && (!source || !feedback.trim()))
+                      pending ||
+                      busy ||
+                      uploading ||
+                      uploadStatus === 'refreshFailed' ||
+                      (dialog === 'edit' && (!source || !feedback.trim()))
                     }
                   >
                     {t(
