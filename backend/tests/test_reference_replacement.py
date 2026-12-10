@@ -60,7 +60,8 @@ def test_removed_reuse_only_retains_file_for_saved_generations(studio, generated
 
 
 @pytest.mark.parametrize('hidden', [False, True])
-def test_duplicate_linked_character_keeps_reference_card_scope(studio, hidden):
+@pytest.mark.parametrize('create_path', ['duplicate', 'independent-variants'])
+def test_copy_linked_character_keeps_reference_card_scope(studio, hidden, create_path):
     client, _, _ = studio
     root = new_project(client)
     card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
@@ -80,9 +81,10 @@ def test_duplicate_linked_character_keeps_reference_card_scope(studio, hidden):
         })
         assert response.status_code == 200, response.text
 
-    copy = client.post(f'/api/projects/{descendant}/duplicate', json={
-        'name': 'Copy', 'include_references': True,
-    })
+    body = {'name': 'Copy'}
+    if create_path == 'duplicate':
+        body['include_references'] = True
+    copy = client.post(f'/api/projects/{descendant}/{create_path}', json=body)
 
     assert copy.status_code == 201, copy.text
     copied = client.get(f"/api/projects/{copy.json()['id']}").json()
@@ -92,6 +94,42 @@ def test_duplicate_linked_character_keeps_reference_card_scope(studio, hidden):
     else:
         portrait = next(card for card in copied['cards'] if card['title'] == 'Portrait')
         assert [asset.get('card_id') for asset in styles] == [portrait['id']]
+
+
+@pytest.mark.parametrize('detach_level', [None, 'owner', 'descendant'])
+def test_linked_reference_follows_its_card_through_generation_and_detach(studio, detach_level):
+    client, _, _ = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    client.post(f'/api/projects/{root}/cards', json={'title': 'Pose'})
+    image = upload(client, root, 'source')
+    owner = child(client, root, 'Owner')
+    descendant = child(client, owner, 'Descendant')
+    grandchild = child(client, descendant, 'Grandchild')
+    for level, role in [(owner, 'style'), (descendant, 'character')]:
+        state = client.get(f'/api/projects/{level}/linked-state').json()
+        reused = client.post(f'/api/projects/{level}/assets/{image}/reference', json={
+            'role': role, 'target_card_id': state['card_ids'][card], 'expected_version': state['version'],
+        })
+        assert reused.status_code == 201, reused.text
+
+    if detach_level:
+        target = owner if detach_level == 'owner' else descendant
+        state = client.get(f'/api/projects/{target}/linked-state').json()
+        detach = client.post(f'/api/projects/{target}/detach-linked', json={'expected_version': state['version']})
+        assert detach.status_code == 200, detach.text
+
+    for project in [descendant, grandchild]:
+        detail = client.get(f'/api/projects/{project}').json()
+        cards = {item['title']: item['id'] for item in detail['cards']}
+        scoped = [asset for asset in detail['assets'] if asset['role'] in ('style', 'character')]
+        assert {asset['role']: asset['card_id'] for asset in scoped} == {
+            'style': cards['Portrait'], 'character': cards['Portrait'],
+        }
+        for title, expected in [('Portrait', {'source', 'style', 'character1'}), ('Pose', {'source'})]:
+            run = client.post(f"/api/projects/{project}/cards/{cards[title]}/generate")
+            assert run.status_code < 300, run.text
+            assert {ref['role'] for ref in run.json()[0]['snapshot']['references']} == expected
 
 
 @pytest.mark.parametrize('scoped', [False, True])

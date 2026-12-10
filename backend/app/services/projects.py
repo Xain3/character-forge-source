@@ -462,7 +462,7 @@ def project(session_factory, data_dir, mark_edited, id: str):
                 if projected_id in main_images: card['main_image_id'] = main_images[projected_id]
                 result['cards'].append(card)
             local_assets = [asset for asset in data['assets'] if asset.get('role') not in linked_persistence.REFERENCE_ROLES]
-            for origin, content in view.resolved.references.items():
+            for origin, content in projected.resolved.references.items():
                 row = s.get(Record, origin)
                 local_assets.append({'id': origin, 'created': row.created.isoformat(), **content,
                                      'linked': {'inherited': row.project_id != id, 'origin_id': origin}})

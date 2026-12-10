@@ -59,8 +59,14 @@ def create_independent_variant(id: str, body: IndependentVariantIn, *, session_f
                 assets = [s.get(Record, key) for key in resolved.references]
                 assets += [asset for asset in records(s, 'asset', id)
                            if asset.body.get('role') in roles - linked_persistence.REFERENCE_ROLES]
-            asset_ids = {asset.id: uuid4().hex for asset in assets}
+            scopes = linked_persistence.reference_card_origins(resolved) if resolved is not None else {}
+            scoped_assets = []
             for asset in assets:
+                target = scopes.get(asset.id, asset.body.get('card_id'))
+                if target is None or (isinstance(target, str) and target in card_ids):
+                    scoped_assets.append((asset, target))
+            asset_ids = {asset.id: uuid4().hex for asset, _ in scoped_assets}
+            for asset, target in scoped_assets:
                 new_id = asset_ids[asset.id]
                 path = 'project-copy-' + new_id + Path(asset.body['path']).suffix
                 destination = data_dir / 'assets' / path
@@ -72,11 +78,8 @@ def create_independent_variant(id: str, body: IndependentVariantIn, *, session_f
                     copied.append(destination)
                     shutil.copyfileobj(src, dst)
                 asset_data = {**deepcopy(asset.body), 'path': path}
-                if asset_data.get('card_id'):
-                    if asset_data['card_id'] in card_ids:
-                        asset_data['card_id'] = card_ids[asset_data['card_id']]
-                    else:
-                        asset_data.pop('card_id')
+                if target is not None:
+                    asset_data['card_id'] = card_ids[target]
                 if asset_data.get('origin_asset_id'):
                     if asset_data['origin_asset_id'] in asset_ids:
                         asset_data['origin_asset_id'] = asset_ids[asset_data['origin_asset_id']]

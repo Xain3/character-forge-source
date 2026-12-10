@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from .db import Record, records
 from .domain import CardIn
-from .linked_persistence import LinkedConflict, _project, _state, descendants, project_cards, projected_card_id, read
+from .linked_persistence import LinkedConflict, _project, _state, descendants, project_cards, projected_card_id, read, reference_card_origins
 
 
 def _migrate_card_history(s, owner, mapping):
@@ -95,8 +95,7 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
     if view.version != expected_version:
         raise LinkedConflict('Linked character changed. Reload and try again.')
     children = descendants(s, project_id)
-    for child in children:
-        read(s, child)
+    child_views = {child: read(s, child) for child in children}
     local_cards = {row.id: row for row in records(s, 'card', project_id)}
     local_refs = {row.id: row for row in records(s, 'asset', project_id)}
     _, card_map = project_cards(s, project_id, view)
@@ -126,9 +125,16 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
     inherited = {key for key, value in card_map.items() if key != value}
     _migrate_card_history(s, project_id, {key: card_map[key] for key in inherited})
     for owner in children:
-        _, projected = project_cards(s, owner, read(s, owner))
+        child_view = child_views[owner]
+        _, projected = project_cards(s, owner, child_view)
         _migrate_card_history(s, owner, {projected.get(key, projected_card_id(owner, key)): projected_card_id(owner, card_map[key])
                                         for key in inherited})
+        for ref_id, origin in reference_card_origins(child_view.resolved).items():
+            if not isinstance(origin, str) or origin not in inherited:
+                continue
+            if child_view.resolved.provenance['references'][ref_id]['owner'] == owner:
+                reference = s.get(Record, ref_id)
+                reference.body = {**reference.body, 'card_id': card_map[origin]}
     for key, body in view.resolved.cards.items():
         data = deepcopy(body)
         parent = data.get('parent_id')
@@ -139,8 +145,13 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
         else:
             s.add(Record(id=card_map[key], kind='card', project_id=project_id, body=data))
     asset_dir = Path(data_dir) / 'assets'
+    scopes = reference_card_origins(view.resolved)
     for key, body in view.resolved.references.items():
+        target = scopes[key]
+        target = card_map.get(target, target) if isinstance(target, str) else target
         if key in local_refs:
+            if target != body.get('card_id'):
+                local_refs[key].body = {**local_refs[key].body, 'card_id': target}
             continue
         path = body.get('path')
         if not isinstance(path, str) or not path or (asset_dir / path).resolve().parent != asset_dir.resolve():
@@ -155,8 +166,8 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
             raise LinkedConflict('Could not preserve a reference file.') from exc
         data = deepcopy(body)
         data['path'] = destination.name
-        if data.get('card_id'):
-            data['card_id'] = card_map.get(data['card_id'])
+        if target is not None:
+            data['card_id'] = target
         data.pop('origin_asset_id', None)
         data.pop('run_id', None)
         data.pop('source_id', None)
