@@ -4,6 +4,7 @@ from threading import Event
 
 from httpx import ASGITransport, AsyncClient
 from PIL import Image
+import pytest
 
 from app.services import cards
 from test_linked_card_actions import family
@@ -161,3 +162,22 @@ def test_upload_records_pending_generations_for_later_status_updates(studio):
     uploaded_run = next(run for run in detail['runs'] if run.get('origin') == 'upload')
     assert uploaded_run['active_run_ids_at_upload'] == [active_run['id']]
     assert detail['cards'][0]['main_image_id'] == response.json()['asset_id']
+
+
+@pytest.mark.parametrize('status', ['failed', 'interrupted'])
+def test_upload_preserves_latest_unsuccessful_generation_across_uploads(studio, status):
+    from app.db import Record
+
+    client, session, _ = studio
+    project_id = new_project(client)
+    project_path = f'/api/projects/{project_id}'
+    card_id = client.post(project_path + '/cards', json={'title': 'Portrait'}).json()['id']
+    run, = client.post(f'{project_path}/cards/{card_id}/generate').json()
+    with session.begin() as s:
+        row = s.get(Record, run['id'])
+        row.body = {**row.body, 'status': status, 'message': 'Generation stopped'}
+
+    for color in ('red', 'blue'):
+        assert upload(client, project_id, card_id, image(color)).status_code == 201
+        latest = client.get(project_path).json()['runs'][-1]
+        assert run['id'] in latest['active_run_ids_at_upload']

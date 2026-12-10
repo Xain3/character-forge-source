@@ -87,7 +87,7 @@ def upload_card_image(deps, project_id, card_id, data, filename):
             last_run = card_runs[-1] if card_runs else None
             active_run_ids = [run.id for run in card_runs if run.body['status'] in {'queued', 'waiting', 'running'}]
             latest_generation = next((run for run in reversed(card_runs) if run.body.get('origin') != 'upload'), None)
-            if latest_generation and latest_generation.body['status'] == 'blocked':
+            if latest_generation and latest_generation.body['status'] in {'blocked', 'failed', 'interrupted'}:
                 active_run_ids.append(latest_generation.id)
             image.save(destination)
             asset = Record(id=asset_id, kind='asset', project_id=project_id, body={
