@@ -49,18 +49,25 @@ def validate_linked_descendants(s, project_id):
         raise HTTPException(409, f'This change would invalidate a linked character: {exc}') from exc
 
 
-def require_project_card(s, project_id, card_id):
+def resolve_project_card(s, project_id, card_id):
     project = get(s, project_id, 'project')
     if linked_persistence._state(project) is None:
         card = get(s, card_id, 'card')
         if card.project_id != project_id: raise HTTPException(404, 'card not found')
-        return
+        return card, None
+    from types import SimpleNamespace
+
     try:
         view, _ = linked_persistence.project_cards(s, project_id, linked_persistence.read(s, project_id))
         if card_id not in view.resolved.cards: raise HTTPException(404, 'card not found')
+        card = SimpleNamespace(id=card_id, project_id=project_id, body=view.resolved.cards[card_id])
+        return card, view
     except linked_persistence.LinkedConflict as exc:
         raise HTTPException(409, str(exc)) from exc
 
+
+def require_project_card(s, project_id, card_id):
+    resolve_project_card(s, project_id, card_id)
 
 def check_linked_archived_card(s, project, archived, request):
     if request is None: raise HTTPException(409, 'Reload the linked character before updating this archived card.')

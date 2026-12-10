@@ -1,5 +1,5 @@
 """HTTP endpoints for project cards."""
-from fastapi import APIRouter
+from fastapi import APIRouter, File, UploadFile
 
 from ..domain import ArchivedCardActionIn, CardIn, CardEditIn, CardExportOptionsIn, ClearPreviewIn, MainImageIn, BatchTagIn, BatchCardsIn, BatchExportOptionsIn
 from ..services import cards
@@ -27,6 +27,11 @@ def create_router(dependencies):
     @router.post('/api/cards/{id}/main-image')
     def set_card_main_image(id: str, body: MainImageIn):
         return cards.set_card_main_image(dependencies(), id, body)
+
+    @router.post('/api/projects/{id}/cards/{card_id}/image', status_code=201)
+    def upload_card_image(id: str, card_id: str, file: UploadFile = File(...)):
+        data = file.file.read(20 * 1024 * 1024 + 1)
+        return cards.upload_card_image(dependencies(), id, card_id, data, file.filename)
 
     @router.post('/api/cards/{id}/generate', status_code=201)
     def generate_card_from_scratch(id: str):

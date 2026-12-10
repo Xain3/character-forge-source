@@ -6,7 +6,8 @@ from fastapi import HTTPException
 from .. import providers
 from ..db import Record, records, serialize
 from ..domain import assemble
-from ..service import get, submit
+from ..service import get, snapshot, submit
+from .linked_support import resolve_project_card
 
 def ensure_event_project(session_factory, project_id):
     with session_factory() as s:
@@ -94,9 +95,14 @@ def revise(session_factory, data_dir, mark_edited, id: str, body):
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         original=get(s,id,'run')
         if body.asset_id not in original.body['outputs']: raise ValueError('Choose an output of this run')
-        snap=deepcopy(original.body['snapshot']); a=get(s,body.asset_id,'asset')
+        a = get(s, body.asset_id, 'asset')
         if a.body['role'] != 'output' or not (data_dir / 'assets' / a.body['path']).is_file():
             raise ValueError('This image is no longer available.')
+        if original.body.get('origin') == 'upload':
+            card, view = resolve_project_card(s, original.project_id, original.body['card_id'])
+            snap = snapshot(s, card, linked_view=view)
+        else:
+            snap = deepcopy(original.body['snapshot'])
         source = {'id':a.id,'role':'source','path':a.body['path']}
         snap['references']=[source] if body.request_only else [source] + [r for r in snap['references'] if r['role']!='source']
         snap['feedback']=body.feedback
@@ -108,6 +114,8 @@ def revise(session_factory, data_dir, mark_edited, id: str, body):
         if cleared:
             cleared.body = {**cleared.body, 'output_ids': [output for output in cleared.body['output_ids'] if output != a.id]}
         r=Record(kind='run',project_id=original.project_id,body={**original.body,'snapshot':snap,'status':'queued','message':'Revision queued','parent_run_id':None,'outputs':[],'selected':None,'preview':None,'revision_of':id,'source_asset_id':a.id,'worker_in_flight':False})
+        r.body.pop('origin', None)
+        r.body.pop('active_run_ids_at_upload', None)
         s.add(r); s.flush(); return serialize(r)
 
 

@@ -18,12 +18,17 @@ from ..image_export import ExportSettings, ImageExportError, ImageExportBusy, ex
 from ..service import get
 from .project_export import safe
 
-def upload(deps, id: str, data, filename, role, expected_version):
+def normalize_uploaded_image(data):
     if len(data)>20*1024*1024: raise ValueError('Image exceeds 20 MB')
     try:
         image = Image.open(io.BytesIO(data)); image.load(); image = ImageOps.exif_transpose(image).convert('RGBA')
     except Exception: raise ValueError('Upload a valid image.')
     if max(image.size)>8192: raise ValueError('Image dimensions exceed 8192 pixels')
+    return image
+
+
+def upload(deps, id: str, data, filename, role, expected_version):
+    image = normalize_uploaded_image(data)
     destination = None
     try:
         with deps.session_factory.begin() as s:
