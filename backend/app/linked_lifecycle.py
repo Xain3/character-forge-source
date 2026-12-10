@@ -473,6 +473,7 @@ def detach_card(s, project_id, card_id, expected_version):
     if origin is None or origin == card_id:
         raise LinkedConflict('Choose an inherited card to detach.')
     children = descendants(s, project_id)
+    local_cards = {row.id for row in records(s, 'card', project_id)}
     for child in children:
         _, projected = project_cards(s, child, read(s, child))
         _migrate_card_history(s, child, {projected.get(origin, projected_card_id(child, origin)):
@@ -482,6 +483,10 @@ def detach_card(s, project_id, card_id, expected_version):
     if data.get('parent_id') in mapping:
         data['parent_id'] = mapping[data['parent_id']]
     _remap_layer(state['cards'], mapping, cards=True)
+    for child_origin, body in view.resolved.cards.items():
+        if child_origin != origin and child_origin not in local_cards and body.get('parent_id') == origin:
+            entries = state['cards']['overrides'].setdefault(child_origin, {})
+            entries.setdefault('parent_id', {'mode': 'override', 'value': card_id})
     state['cards']['overrides'].pop(card_id, None)
     state['cards']['hidden'].append(origin)
     project.body = {**project.body, 'variant': state}
@@ -523,6 +528,58 @@ def card_branch_removal_blockers(s, card_id, owners, views):
             blockers.append({'id': owner, 'name': project.body['name'], 'reasons': reasons})
     return blockers
 
+
+def _linked_depth(s, project_id, ancestor_id):
+    current = project_id
+    depth = 0
+    while current != ancestor_id:
+        state = _state(_project(s, current))
+        if state is None:
+            return None
+        current = state['parent_id']
+        depth += 1
+    return depth
+
+
+def _preserve_blocked_card(s, owner, origin, view, blocked_owners):
+    """Keep a blocked descendant's card and its connection/history identity locally."""
+    state = _state(_project(s, owner))
+    if origin in view.resolved.cards:
+        _, ids = project_cards(s, owner, view)
+        local_id = ids[origin]
+        detach_card(s, owner, local_id, view.version)
+        return local_id
+
+    entries = deepcopy(state['cards']['overrides'].get(origin, {}))
+    parent_id = state['parent_id']
+    parent_view = read(s, parent_id)
+    while origin not in parent_view.resolved.cards:
+        parent_state = _state(_project(s, parent_id))
+        if parent_state is None:
+            raise LinkedConflict('The hidden card source is unavailable.')
+        parent_id = parent_state['parent_id']
+        parent_view = read(s, parent_id)
+    local_id = projected_card_id(owner, origin)
+    _archive_hidden_card(s, owner, origin, parent_view, entries, {origin: local_id})
+    children = set(descendants(s, owner))
+    # A deeper blocker gets its own archived copy. Leave that subtree's
+    # connections and history on the original identity until its copy is made.
+    for blocked_child in children & blocked_owners:
+        children.discard(blocked_child)
+        children.difference_update(descendants(s, blocked_child))
+    _remap_hidden_card_history(s, owner, children, origin, local_id)
+    for related_owner in [owner, *children]:
+        for row in records(s, 'card', related_owner):
+            if row.body.get('parent_id') == origin:
+                row.body = {**row.body, 'parent_id': local_id}
+    project = _project(s, owner)
+    state = deepcopy(_state(project))
+    state['cards']['overrides'].pop(origin, None)
+    # The card is already hidden here or by an ancestor.
+    project.body = {**project.body, 'variant': state}
+    s.flush()
+    return None
+
 def preserve_and_remove_card(s, card_id, expected_versions, choices=None):
     """Archive a source card after preserving its resolved form in linked children.
 
@@ -547,7 +604,8 @@ def preserve_and_remove_card(s, card_id, expected_versions, choices=None):
     if any(views[owner].version != expected_versions[owner] for owner in owners):
         raise LinkedConflict('Linked dependencies changed. Review them again.')
     direct = [owner for owner in children if _state(_project(s, owner))['parent_id'] == source_id]
-    if choices is not None and (set(choices) != set(direct) or any(value not in ('preserve', 'remove') for value in choices.values())):
+    valid_choices = ('preserve', 'remove', 'remove_preserving')
+    if choices is not None and (set(choices) != set(direct) or any(value not in valid_choices for value in choices.values())):
         raise LinkedConflict('Linked dependencies changed. Review them again.')
     branches = {child: [child, *descendants(s, child)] for child in direct}
     for child in direct:
@@ -557,8 +615,25 @@ def preserve_and_remove_card(s, card_id, expected_versions, choices=None):
                 names = ', '.join(item['name'] for item in blockers)
                 raise LinkedConflict(f'Preserve this branch or resolve its card edits and connections first: {names}.')
     preserved = []
+    preserved_independently = []
     for child in direct:
-        if choices is not None and choices[child] == 'remove':
+        if choices is not None and choices[child] in ('remove', 'remove_preserving'):
+            if choices[child] == 'remove_preserving':
+                blockers = card_branch_removal_blockers(s, card_id, branches[child], views)
+                blocked_owners = {blocker['id'] for blocker in blockers}
+                localized = []
+                ordered = sorted(blockers, key=lambda item: _linked_depth(s, item['id'], child))
+                for blocker in ordered:
+                    owner = blocker['id']
+                    origin = card_id
+                    for ancestor, new_origin in localized:
+                        if _linked_depth(s, owner, ancestor) is not None:
+                            origin = new_origin
+                    current_view = read(s, owner)
+                    new_origin = _preserve_blocked_card(s, owner, origin, current_view, blocked_owners)
+                    if new_origin is not None:
+                        localized.append((owner, new_origin))
+                    preserved_independently.append(owner)
             for owner in branches[child]:
                 project = _project(s, owner)
                 state = deepcopy(_state(project))
@@ -581,7 +656,7 @@ def preserve_and_remove_card(s, card_id, expected_versions, choices=None):
     # The source card must remain available until every direct child has been
     # materialized. Remove their masks and the source in the same transaction.
     for child in direct:
-        if choices is not None and choices[child] == 'remove': continue
+        if choices is not None and choices[child] in ('remove', 'remove_preserving'): continue
         project = _project(s, child)
         state = deepcopy(_state(project))
         state['cards']['hidden'].remove(card_id)
@@ -598,4 +673,5 @@ def preserve_and_remove_card(s, card_id, expected_versions, choices=None):
     for owner in owners:
         read(s, owner)
     mark_project_edited(s, source_id)
-    return {'id': card_id, 'preserved_children': preserved}
+    return {'id': card_id, 'preserved_children': preserved,
+            'preserved_independently': preserved_independently}

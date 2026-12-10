@@ -254,6 +254,8 @@ class PreserveReferenceIn(Strict):
     confirmed: StrictBool
 class PreserveReferenceChoiceIn(PreserveReferenceIn):
     choices: dict[str, Literal['preserve', 'remove']] | None = None
+class PreserveCardChoiceIn(PreserveReferenceIn):
+    choices: dict[str, Literal['preserve', 'remove', 'remove_preserving']] | None = None
 class PresetSource(Strict):
     preset_id: str = Field(min_length=1, max_length=200)
     revision: int = Field(ge=1, strict=True)

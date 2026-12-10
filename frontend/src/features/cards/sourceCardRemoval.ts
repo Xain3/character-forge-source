@@ -18,6 +18,7 @@ export type CardPreservationPreview = {
   }[];
 };
 export type ReviewCardRemoval = (card: Card, preview: CardPreservationPreview) => Promise<boolean>;
+export type CardRemovalChoice = 'preserve' | 'remove' | 'remove_preserving';
 
 export async function removeSourceCard(
   project: Project,

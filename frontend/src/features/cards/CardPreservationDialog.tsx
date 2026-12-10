@@ -2,9 +2,8 @@ import {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {useTranslation} from 'react-i18next';
 import {formatList, interfaceError} from '../../i18n/i18n';
-import type {CardPreservationPreview} from './sourceCardRemoval';
+import type {CardPreservationPreview, CardRemovalChoice} from './sourceCardRemoval';
 
-type Choice = 'preserve' | 'remove';
 export function CardPreservationDialog({
   name,
   preview,
@@ -13,12 +12,17 @@ export function CardPreservationDialog({
 }: {
   name: string;
   preview: CardPreservationPreview;
-  onConfirm: (choices: Record<string, Choice>) => Promise<void>;
+  onConfirm: (choices: Record<string, CardRemovalChoice>) => Promise<void>;
   onClose: () => void;
 }) {
   const {t} = useTranslation();
-  const [choices, setChoices] = useState<Record<string, Choice>>(
-    Object.fromEntries(preview.branches.map((branch) => [branch.id, 'preserve'])),
+  const [choices, setChoices] = useState<Record<string, CardRemovalChoice>>(
+    Object.fromEntries(
+      preview.branches.map((branch) => [
+        branch.id,
+        (branch.blockers.length ? 'remove_preserving' : 'preserve') as CardRemovalChoice,
+      ]),
+    ),
   );
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -26,7 +30,9 @@ export function CardPreservationDialog({
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dialog.current
-      ?.querySelector<HTMLElement>('input:not(:disabled),button:not(:disabled)')
+      ?.querySelector<HTMLElement>(
+        'input[type="radio"]:checked:not(:disabled),button:not(:disabled)',
+      )
       ?.focus();
     return () => previous?.focus();
   }, []);
@@ -97,8 +103,21 @@ export function CardPreservationDialog({
               {t('workspace.variant.removeCardBranch')}
             </label>
             {branch.blockers.length > 0 && (
+              <label className="inline">
+                <input
+                  type="radio"
+                  name={'card-' + branch.id}
+                  disabled={pending}
+                  checked={choices[branch.id] === 'remove_preserving'}
+                  onChange={() => setChoices({...choices, [branch.id]: 'remove_preserving'})}
+                />
+                {t('workspace.variant.removeCardPreservingDescendants')}
+              </label>
+            )}
+            {branch.blockers.length > 0 && (
               <div>
                 <p>{t('workspace.variant.cardRemovalBlocked', {name: branch.name})}</p>
+                <p>{t('workspace.variant.preserveDescendantsHelp')}</p>
                 <ul>
                   {branch.blockers.map((blocker) => (
                     <li key={blocker.id}>

@@ -56,9 +56,21 @@
       "close": "Close workspace search",
       "label": "Search workspace by name",
       "placeholder": "Search by name",
-      "fieldLabel": {"name": "Search workspace by name", "tag": "Search workspace by tag", "both": "Search workspace by name or tag"},
-      "fieldPlaceholder": {"name": "Search by name", "tag": "Search by tag", "both": "Search by name or tag"},
-      "fieldMode": {"name": "Searching names only; switch to tags", "tag": "Searching tags only; switch to names and tags", "both": "Searching names and tags; switch to names"},
+      "fieldLabel": {
+        "name": "Search workspace by name",
+        "tag": "Search workspace by tag",
+        "both": "Search workspace by name or tag"
+      },
+      "fieldPlaceholder": {
+        "name": "Search by name",
+        "tag": "Search by tag",
+        "both": "Search by name or tag"
+      },
+      "fieldMode": {
+        "name": "Searching names only; switch to tags",
+        "tag": "Searching tags only; switch to names and tags",
+        "both": "Searching names and tags; switch to names"
+      },
       "clear": "Clear search",
       "filters": "Filter search results",
       "filterTitle": "Filter results",
@@ -186,7 +198,12 @@
       "linkedTo": "Linked to {{name}}",
       "instructionStatus": "Instructions: {{status}}",
       "fieldStatus": "Selected field: {{status}}",
-      "status": {"inherited": "inherited", "override": "overridden here", "frozen": "frozen here", "local": "local"},
+      "status": {
+        "inherited": "inherited",
+        "override": "overridden here",
+        "frozen": "frozen here",
+        "local": "local"
+      },
       "freezeInstructions": "Freeze instructions",
       "resetInstructions": "Reset instructions",
       "clearOverrides": "Clear overrides",
@@ -238,11 +255,27 @@
       "cardAlreadyHidden": "This card is already hidden in this branch.",
       "preserveCardBranch": "Preserve the card",
       "removeCardBranch": "Remove the card",
-      "cardRemovalBlocked": "This card cannot be removed from {{name}} while descendant work depends on it. Choose “Preserve the card” to keep it in this branch, or resolve the listed work first:",
+      "removeCardPreservingDescendants": "Remove the inherited card and preserve blocked versions",
+      "preserveDescendantsHelp": "Visible descendant cards become independent copies. Hidden blocked cards are kept in the archive; dependent cards and history stay connected.",
+      "cardRemovalBlocked": "Descendant work depends on this card in {{name}}. Keep the card in this branch, or remove the inherited card and preserve the blocked versions independently:",
       "cardBlockerDescription": "{{name}} has {{reasons}}.",
-      "cardBlocker": {"local_changes": "local changes or frozen fields", "active_connections": "connected active cards", "archived_connections": "connected archived cards"},
+      "cardBlocker": {
+        "local_changes": "local changes or frozen fields",
+        "active_connections": "connected active cards",
+        "archived_connections": "connected archived cards"
+      },
       "confirmCardRemoval": "Apply choices and remove",
-      "fields": {"title": "Title", "prompt": "Prompt", "provider": "Provider", "parameters": "Parameters", "workflow_id": "Workflow", "parent_id": "Input card", "model_override": "Model", "tags": "Tags", "export_options": "Export settings"},
+      "fields": {
+        "title": "Title",
+        "prompt": "Prompt",
+        "provider": "Provider",
+        "parameters": "Parameters",
+        "workflow_id": "Workflow",
+        "parent_id": "Input card",
+        "model_override": "Model",
+        "tags": "Tags",
+        "export_options": "Export settings"
+      },
       "independentOnly": "The new variant is independent. Linked inheritance is not yet available.",
       "copyGenerated": "Copy generated images",
       "copyFinished": "Copy finished images",
