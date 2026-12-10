@@ -2486,7 +2486,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           supportedRolesForCard={supportedReferenceRolesForCard}
           characterLimitForCard={characterReferenceLimitForCard}
           onClose={() => setReferenceSelection(null)}
-          onConfirm={async (role: ReferenceRole, targetCardId: string) => {
+          onConfirm={async (role: ReferenceRole, targetCardId: string | null) => {
             setBusy(true);
             try {
               await api(

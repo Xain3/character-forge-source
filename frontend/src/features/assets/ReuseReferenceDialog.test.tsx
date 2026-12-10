@@ -23,3 +23,23 @@ it('blocks submission when the only supported reference role is full', () => {
   fireEvent.submit(button.form!);
   expect(onConfirm).not.toHaveBeenCalled();
 });
+
+it('can submit a project-wide reference', () => {
+  const onConfirm = vi.fn(async () => {});
+  render(
+    <ReuseReferenceDialog
+      asset={{id: 'image', role: 'output', name: 'Image', path: 'image.png'}}
+      cards={[{id: 'portrait', title: 'Portrait'}]}
+      references={[]}
+      supportedRolesForCard={() => ['source', 'character', 'style']}
+      characterLimitForCard={() => 3}
+      onClose={vi.fn()}
+      onConfirm={onConfirm}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole('radio', {name: /Project-wide/}));
+  fireEvent.submit(screen.getByRole<HTMLButtonElement>('button', {name: 'Use reference'}).form!);
+
+  expect(onConfirm).toHaveBeenCalledWith('character', null);
+});

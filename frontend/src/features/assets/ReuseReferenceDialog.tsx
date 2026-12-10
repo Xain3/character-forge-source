@@ -25,7 +25,7 @@ export function ReuseReferenceDialog({
   supportedRolesForCard: (cardId: string) => ReferenceRole[];
   characterLimitForCard: (cardId: string) => number;
   onClose: () => void;
-  onConfirm: (role: ReferenceRole, targetCardId: string) => Promise<void>;
+  onConfirm: (role: ReferenceRole, targetCardId: string | null) => Promise<void>;
 }) {
   const {t} = useTranslation(undefined, {i18n});
   const titleId = useId();
@@ -38,16 +38,32 @@ export function ReuseReferenceDialog({
       ? defaultTargetCardId
       : cards[0]?.id || '',
   );
+  const [scope, setScope] = useState<'project' | 'card'>('card');
+  const projectRoles = cards.length
+    ? cards.reduce<ReferenceRole[]>(
+        (supported, card) =>
+          supported.filter((role) => supportedRolesForCard(card.id).includes(role)),
+        ['source', 'character', 'style'],
+      )
+    : [];
   const counts = Object.fromEntries(
     (['source', 'character', 'style'] as const).map((role) => [
       role,
       references.filter(
         (reference) =>
-          reference.role === role && (!reference.card_id || reference.card_id === targetCardId),
+          reference.role === role &&
+          (scope === 'project'
+            ? !reference.card_id
+            : !reference.card_id || reference.card_id === targetCardId),
       ).length,
     ]),
   ) as Record<ReferenceRole, number>;
-  const characterLimit = characterLimitForCard(targetCardId);
+  const characterLimit =
+    scope === 'project'
+      ? cards.length
+        ? Math.min(...cards.map((card) => characterLimitForCard(card.id)))
+        : 0
+      : characterLimitForCard(targetCardId);
   const [role, setRole] = useState<ReferenceRole>(() => {
     const supported = supportedRolesForCard(targetCardId);
     return (
@@ -69,7 +85,7 @@ export function ReuseReferenceDialog({
     setError(null);
     setPending(true);
     try {
-      await onConfirm(role, targetCardId);
+      await onConfirm(role, scope === 'project' ? null : targetCardId);
       onClose();
     } catch (value) {
       setError({value});
@@ -97,17 +113,21 @@ export function ReuseReferenceDialog({
         help: t('generationDetails.referenceStyleHelp'),
       },
     ] satisfies {value: ReferenceRole; title: string; help: string; disabled?: boolean}[]
-  ).filter((item) => supportedRolesForCard(targetCardId).includes(item.value));
+  ).filter((item) =>
+    scope === 'project'
+      ? projectRoles.includes(item.value)
+      : supportedRolesForCard(targetCardId).includes(item.value),
+  );
   const canSubmit =
     !pending &&
-    cards.some((card) => card.id === targetCardId) &&
+    (scope === 'project' ? cards.length > 0 : cards.some((card) => card.id === targetCardId)) &&
     roles.some((item) => item.value === role && !item.disabled);
 
   return (
     <div className="overlay">
       <section
         ref={dialog}
-        className="modal"
+        className="modal reference-reuse-dialog"
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -143,42 +163,77 @@ export function ReuseReferenceDialog({
         </div>
         <div className="reference-reuse-preview">
           <img src={file(asset.id)} alt={asset.name} />
-          <p className="muted">{t('generationDetails.referenceDialogHelp')}</p>
+          <p className="muted">
+            {t(
+              scope === 'project'
+                ? 'generationDetails.referenceDialogProjectHelp'
+                : 'generationDetails.referenceDialogHelp',
+            )}
+          </p>
         </div>
-        <label className="reference-reuse-target">
-          {t('generationDetails.referenceTargetCard')}
-          <select
-            value={targetCardId}
-            disabled={pending || !cards.length}
-            onChange={(event) => {
-              const nextTarget = event.target.value;
-              setTargetCardId(nextTarget);
-              const nextCharacterCount = references.filter(
-                (reference) =>
-                  reference.role === 'character' &&
-                  (!reference.card_id || reference.card_id === nextTarget),
-              ).length;
-              const nextCharacterLimit = characterLimitForCard(nextTarget);
-              const supported = supportedRolesForCard(nextTarget);
-              if (
-                !supported.includes(role) ||
-                (role === 'character' && nextCharacterCount >= nextCharacterLimit)
-              ) {
-                setRole(
-                  supported.find(
-                    (item) => item !== 'character' || nextCharacterCount < nextCharacterLimit,
-                  ) || 'source',
-                );
-              }
-            }}
-          >
-            {cards.map((card) => (
-              <option key={card.id} value={card.id}>
-                {card.title}
-              </option>
-            ))}
-          </select>
-        </label>
+        <fieldset className="reference-reuse-scope" disabled={pending}>
+          <legend>{t('generationDetails.referenceScope')}</legend>
+          <label>
+            <input
+              type="radio"
+              name="reference-scope"
+              checked={scope === 'project'}
+              onChange={() => setScope('project')}
+            />
+            <span>
+              <strong>{t('generationDetails.referenceProjectScope')}</strong>
+              <small className="muted">{t('generationDetails.referenceProjectScopeHelp')}</small>
+            </span>
+          </label>
+          <label>
+            <input
+              type="radio"
+              name="reference-scope"
+              checked={scope === 'card'}
+              onChange={() => setScope('card')}
+            />
+            <span>
+              <strong>{t('generationDetails.referenceCardScope')}</strong>
+              <small className="muted">{t('generationDetails.referenceCardScopeHelp')}</small>
+            </span>
+          </label>
+        </fieldset>
+        {scope === 'card' && (
+          <label className="reference-reuse-target">
+            {t('generationDetails.referenceTargetCard')}
+            <select
+              value={targetCardId}
+              disabled={pending || !cards.length}
+              onChange={(event) => {
+                const nextTarget = event.target.value;
+                setTargetCardId(nextTarget);
+                const nextCharacterCount = references.filter(
+                  (reference) =>
+                    reference.role === 'character' &&
+                    (!reference.card_id || reference.card_id === nextTarget),
+                ).length;
+                const nextCharacterLimit = characterLimitForCard(nextTarget);
+                const supported = supportedRolesForCard(nextTarget);
+                if (
+                  !supported.includes(role) ||
+                  (role === 'character' && nextCharacterCount >= nextCharacterLimit)
+                ) {
+                  setRole(
+                    supported.find(
+                      (item) => item !== 'character' || nextCharacterCount < nextCharacterLimit,
+                    ) || 'source',
+                  );
+                }
+              }}
+            >
+              {cards.map((card) => (
+                <option key={card.id} value={card.id}>
+                  {card.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {!cards.length && <p className="muted">{t('generationDetails.noReferenceTarget')}</p>}
         {cards.length > 0 && !roles.length && (
           <p className="muted" role="status">

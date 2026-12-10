@@ -20,6 +20,38 @@
   margin-bottom: 16px;
 }
 
+.reference-reuse-scope {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  margin: 0 0 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+
+.reference-reuse-scope label,
+.reference-reuse-roles label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+}
+
+.reference-reuse-scope label > span {
+  display: grid;
+  gap: 3px;
+}
+
+.reference-reuse-scope label input[type='radio'],
+.reference-reuse-roles label input[type='radio'] {
+  display: inline-block;
+  width: auto;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--color-focus);
+}
+
 .reference-reuse-roles {
   display: grid;
   gap: 12px;
@@ -32,6 +64,15 @@
   display: flex;
   align-items: flex-start;
   gap: 10px;
+}
+
+.reference-reuse-roles label input[type='radio'] {
+  display: inline-block;
+  width: auto;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--color-focus);
 }
 
 .reference-reuse-roles label > span {
@@ -82,3 +123,25 @@
     gap: 10px;
   }
 }
+.reference-reuse-dialog {
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-control) transparent;
+}
+
+.reference-reuse-dialog::-webkit-scrollbar {
+  width: 8px;
+}
+
+.reference-reuse-dialog::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 14px 0;
+}
+
+.reference-reuse-dialog::-webkit-scrollbar-thumb {
+  background: var(--color-border-control);
+  background-clip: padding-box;
+  border: 2px solid transparent;
+  border-radius: 999px;
+}
+
