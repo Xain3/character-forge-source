@@ -397,10 +397,19 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     leaveLayout,
     act,
   });
+  const initializeLibraryRef = useRef(initializeLibrary);
+  initializeLibraryRef.current = initializeLibrary;
   async function refresh(id?: string) {
     setCatalogRevision((revision) => revision + 1);
     await refreshLifecycle(id);
   }
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  const getActiveProjectRef = useRef(getActiveProject);
+  getActiveProjectRef.current = getActiveProject;
+  const refreshLifecycleRef = useRef(refreshLifecycle);
+  refreshLifecycleRef.current = refreshLifecycle;
+  const activeProjectId = project?.id;
   const previousFilterProject = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (previousFilterProject.current && previousFilterProject.current !== searchProjectId) {
@@ -490,7 +499,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     }
   }
   useEffect(() => {
-    void act(() => initializeLibrary(true));
+    void act(() => initializeLibraryRef.current(true));
   }, []);
   async function refreshPrimitivePresets() {
     const request = ++presetCatalogRequest.current;
@@ -521,9 +530,9 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   }, []);
   useEffect(() => {
     const check = () => {
-      void refresh(getActiveProject() || undefined).catch((error) =>
-        console.error(diagnosticsI18n.t('projectRefreshFailed'), error),
-      );
+      void refreshRef
+        .current(getActiveProjectRef.current() || undefined)
+        .catch((error) => console.error(diagnosticsI18n.t('projectRefreshFailed'), error));
     };
     const focus = () => {
       check();
@@ -535,23 +544,24 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     return () => {
       window.removeEventListener('focus', focus);
       window.removeEventListener('storage', check);
-      modeRequest.current++;
+      const currentRequest = modeRequest.current;
+      modeRequest.current = Math.max(modeRequest.current, currentRequest + 1);
     };
   }, []);
   useEffect(() => {
-    if (!project) return;
-    const es = new EventSource('/api/events/' + project.id);
+    if (!activeProjectId) return;
+    const es = new EventSource('/api/events/' + activeProjectId);
     es.onopen = () => {
-      if (getActiveProject() === project.id) void refreshDeveloperMode();
+      if (getActiveProjectRef.current() === activeProjectId) void refreshDeveloperMode();
     };
     es.onmessage = () => {
-      if (getActiveProject() === project.id)
-        void refreshLifecycle(project.id).catch((error) =>
-          console.error(diagnosticsI18n.t('projectRefreshFailed'), error),
-        );
+      if (getActiveProjectRef.current() === activeProjectId)
+        void refreshLifecycleRef
+          .current(activeProjectId)
+          .catch((error) => console.error(diagnosticsI18n.t('projectRefreshFailed'), error));
     };
     return () => es.close();
-  }, [project?.id]);
+  }, [activeProjectId]);
   useEffect(() => {
     if (project)
       setSelected((ids) =>

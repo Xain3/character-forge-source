@@ -16,6 +16,8 @@ export function DeveloperToolsDialog({
   const dialog = useRef<HTMLElement>(null);
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     const node = dialog.current;
@@ -23,7 +25,7 @@ export function DeveloperToolsDialog({
     const keydown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !pendingRef.current) {
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key !== 'Tab' || !node) return;

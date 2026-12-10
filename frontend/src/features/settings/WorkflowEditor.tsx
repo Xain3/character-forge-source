@@ -5,6 +5,16 @@ import {InterfaceError, interfaceError} from '../../i18n/i18n';
 import {catalogKey, workflowRoleKeys} from '../../workspace/workspaceCatalog';
 import type {Workflow} from '../../workspace/workspaceTypes';
 
+type WorkflowNode = {class_type: string; inputs: Record<string, unknown>};
+const isWorkflowNode = (node: unknown): node is WorkflowNode =>
+  !!node &&
+  typeof node === 'object' &&
+  !Array.isArray(node) &&
+  typeof (node as Record<string, unknown>).class_type === 'string' &&
+  !!(node as Record<string, unknown>).inputs &&
+  typeof (node as Record<string, unknown>).inputs === 'object' &&
+  !Array.isArray((node as Record<string, unknown>).inputs);
+
 export function WorkflowEditor({onSave, busy}: {onSave: (b: unknown) => void; busy: boolean}) {
   const {t} = useTranslation();
   const [graph, setGraph] = useState<Workflow['graph']>({}),
@@ -59,15 +69,7 @@ export function WorkflowEditor({onSave, busy}: {onSave: (b: unknown) => void; bu
                 !g ||
                 typeof g !== 'object' ||
                 Array.isArray(g) ||
-                !Object.values(g).every(
-                  (n: any) =>
-                    n &&
-                    typeof n === 'object' &&
-                    n.class_type &&
-                    n.inputs &&
-                    typeof n.inputs === 'object' &&
-                    !Array.isArray(n.inputs),
-                )
+                !Object.values(g).every(isWorkflowNode)
               )
                 throw new InterfaceError('workspace.workflowEditor.apiFormatRequired');
               setGraph(g);

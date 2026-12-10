@@ -222,7 +222,9 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
       setTrashOpen(true);
       await reloadTrash();
     }
-    useImperativeHandle(ref, () => ({openTrash: () => openTrash()}), [loadTrash]);
+    const openTrashRef = useRef(openTrash);
+    openTrashRef.current = openTrash;
+    useImperativeHandle(ref, () => ({openTrash: () => openTrashRef.current()}), []);
     async function submit() {
       if (!dialog) return;
       setError(null);
