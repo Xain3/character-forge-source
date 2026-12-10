@@ -2144,6 +2144,44 @@ describe('character workspace', () => {
       '/api/assets/i/file',
     );
   });
+  it('opens the branch review when removing a card reference with linked descendants', async () => {
+    const preview = '/api/projects/p/references/ref/preservation';
+    const fetch = vi.fn(async (url: string) => {
+      const responses: Record<string, unknown> = {
+        '/api/projects': [{id: 'p', name: 'Thalia'}],
+        '/api/projects/p': {
+          id: 'p',
+          name: 'Thalia',
+          linked_children: 1,
+          cards: [{id: 'card', title: 'Pose', provider: 'openai', prompt: ''}],
+          assets: [{id: 'ref', name: 'Study', role: 'style', card_id: 'card', path: 'image.png'}],
+          runs: [],
+        },
+        '/api/settings': {open_character_on_startup: true},
+        [preview]: {
+          dependents: [{id: 'child', name: 'Child'}],
+          versions: {p: 'v1', child: 'v2'},
+          branches: [{id: 'child', name: 'Child', visible: true}],
+        },
+      };
+      return {ok: true, json: async () => responses[url] ?? []};
+    });
+    vi.stubGlobal('fetch', fetch);
+    vi.stubGlobal(
+      'EventSource',
+      class {
+        close() {}
+      },
+    );
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', {name: 'Remove Study from this card'}));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Child', {selector: 'legend'})).toBeInTheDocument();
+    expect(fetch.mock.calls.some(([url]) => url === preview)).toBe(true);
+    expect(fetch.mock.calls.some(([url]) => url === '/api/assets/ref/reference')).toBe(false);
+  });
   it('shows a failed initial request as an actionable error', async () => {
     vi.stubGlobal(
       'fetch',

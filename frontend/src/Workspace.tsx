@@ -1783,36 +1783,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     const asset = project.assets.find((item) => item.id === assetId);
                     if (asset) setReferenceSelection({asset, defaultTargetCardId: targetCardId});
                   }}
-                  onRemoveReference={(asset) =>
-                    void act(async () => {
-                      if (project.variant?.mode === 'linked') {
-                        if (asset.linked?.inherited) {
-                          await api(
-                            '/projects/' + project.id + '/linked-items/references/visibility',
-                            'POST',
-                            {
-                              expected_version: project.linked_version,
-                              origin_id: asset.linked.origin_id,
-                              hidden: true,
-                            },
-                          );
-                        } else {
-                          await api(
-                            '/projects/' +
-                              project.id +
-                              '/linked-references/' +
-                              asset.id +
-                              '/remove',
-                            'POST',
-                            {expected_version: project.linked_version},
-                          );
-                        }
-                      } else {
-                        await api('/assets/' + asset.id + '/reference', 'DELETE');
-                      }
-                      await refresh(project.id);
-                    })
-                  }
+                  onRemoveReference={(asset) => void act(() => removeReference(asset))}
                   cardAction={cardAction}
                   presetCatalogReady={presetCatalogReady}
                   customPresets={customPresets}
