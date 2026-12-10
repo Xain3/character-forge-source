@@ -255,9 +255,9 @@
       "cardAlreadyHidden": "This card is already hidden in this branch.",
       "preserveCardBranch": "Preserve the card",
       "removeCardBranch": "Remove the card",
-      "removeCardPreservingDescendants": "Remove it here and preserve affected descendant versions",
-      "preserveDescendantsHelp": "Affected descendant cards will become independent copies with their edits and connections retained.",
-      "cardRemovalBlocked": "This card cannot be removed from {{name}} while descendant work depends on it. Choose “Preserve the card” to keep it in this branch, or resolve the listed work first:",
+      "removeCardPreservingDescendants": "Remove the inherited card and preserve blocked versions",
+      "preserveDescendantsHelp": "Visible descendant cards become independent copies. Hidden blocked cards are kept in the archive; dependent cards and history stay connected.",
+      "cardRemovalBlocked": "Descendant work depends on this card in {{name}}. Keep the card in this branch, or remove the inherited card and preserve the blocked versions independently:",
       "cardBlockerDescription": "{{name}} has {{reasons}}.",
       "cardBlocker": {
         "local_changes": "local changes or frozen fields",

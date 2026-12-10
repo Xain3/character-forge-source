@@ -1,13 +1,25 @@
+import pytest
+from pydantic import ValidationError
+
 from card_routes import card_api_path
 from test_project_lifecycle import new_project
 from test_project_lifecycle import studio as studio
 from app.db import Record
+from app.domain import PreserveCardChoiceIn, PreserveReferenceChoiceIn
 
 
 def create(client, root, name):
     result = client.post(f'/api/projects/{root}/linked-variants', json={'name': name})
     assert result.status_code == 201, result.text
     return result.json()['id']
+
+
+def test_remove_preserving_choice_is_card_specific():
+    payload = {'confirmed': True, 'expected_versions': {'project': 'version'},
+               'choices': {'branch': 'remove_preserving'}}
+    PreserveCardChoiceIn.model_validate(payload)
+    with pytest.raises(ValidationError):
+        PreserveReferenceChoiceIn.model_validate(payload)
 
 
 def test_card_branch_choices_preserve_and_remove_with_multilevel_history(request):
@@ -124,4 +136,162 @@ def test_removal_rechecks_archived_dependency_even_if_chain_version_returns_to_p
     })
     assert result.status_code == 409 and 'Child' in result.text
     assert client.get(f'/api/projects/{child}').json()['archived_cards'][0]['id'] == local
+    assert client.get(f'/api/projects/{root}').json()['cards'][0]['id'] == source
+
+
+def test_remove_preserving_materializes_blocked_cards_down_the_branch_and_keeps_history(studio):
+    client, _, _ = studio
+    root = new_project(client)
+    source = client.post(f'/api/projects/{root}/cards', json={
+        'title': 'Portrait', 'prompt': 'Source prompt',
+    }).json()['id']
+    branch = create(client, root, 'Branch')
+    middle = create(client, branch, 'Middle')
+    grandchild = create(client, middle, 'Grandchild')
+
+    middle_detail = client.get(f'/api/projects/{middle}').json()
+    middle_source = middle_detail['cards'][0]['id']
+    middle_child = client.post(f'/api/projects/{middle}/linked-cards', json={
+        'expected_version': middle_detail['linked_version'],
+        'title': 'Middle connection', 'parent_id': middle_source,
+    }).json()['id']
+
+    grand_detail = client.get(f'/api/projects/{grandchild}').json()
+    grand_source = next(card for card in grand_detail['cards'] if card['title'] == 'Portrait')
+    override = client.post(
+        f"/api/projects/{grandchild}/linked-cards/{grand_source['id']}/fields/prompt",
+        json={'expected_version': grand_detail['linked_version'], 'action': 'override',
+              'value': 'Grandchild prompt'},
+    )
+    assert override.status_code == 200
+    grand_detail = client.get(f'/api/projects/{grandchild}').json()
+    grand_child = client.post(f'/api/projects/{grandchild}/linked-cards', json={
+        'expected_version': grand_detail['linked_version'],
+        'title': 'Grandchild connection', 'parent_id': grand_source['id'],
+    }).json()['id']
+    run = client.post(f"/api/projects/{grandchild}/cards/{grand_source['id']}/generate").json()[0]
+
+    preview = client.get(card_api_path(client, source, '/preservation')).json()
+    branch_preview = next(item for item in preview['branches'] if item['id'] == branch)
+    assert {item['id'] for item in branch_preview['blockers']} == {middle, grandchild}
+    endpoint = card_api_path(client, source, '/preserve-and-remove')
+    payload = {'expected_versions': preview['versions'], 'confirmed': True,
+               'choices': {branch: 'remove_preserving'}}
+    blocked = client.post(endpoint, json={**payload, 'choices': {branch: 'remove'}})
+    assert blocked.status_code == 409
+    result = client.post(endpoint, json=payload)
+    assert result.status_code == 200, result.text
+    assert result.json()['preserved_independently'] == [middle, grandchild]
+    assert client.get(f'/api/projects/{root}').json()['cards'] == []
+
+    middle_result = client.get(f'/api/projects/{middle}').json()
+    middle_copy = next(card for card in middle_result['cards'] if card['title'] == 'Portrait')
+    assert middle_copy['prompt'] == 'Source prompt'
+    assert not middle_copy['linked']['inherited']
+    assert next(card for card in middle_result['cards'] if card['id'] == middle_child)['parent_id'] == middle_copy['id']
+
+    grand_result = client.get(f'/api/projects/{grandchild}').json()
+    grand_copy = next(card for card in grand_result['cards'] if card['title'] == 'Portrait')
+    assert grand_copy['prompt'] == 'Grandchild prompt'
+    assert not grand_copy['linked']['inherited']
+    assert next(card for card in grand_result['cards'] if card['id'] == grand_child)['parent_id'] == grand_copy['id']
+    assert grand_result['runs'][0]['card_id'] == grand_copy['id']
+    assert grand_result['runs'][0]['snapshot'] == run['snapshot']
+
+
+def test_remove_preserving_archives_hidden_blocker_without_overrides_and_keeps_archived_edge(studio):
+    client, _, _ = studio
+    root = new_project(client)
+    source = client.post(f'/api/projects/{root}/cards', json={
+        'title': 'Portrait', 'prompt': 'Source prompt',
+    }).json()['id']
+    branch = create(client, root, 'Branch')
+    grandchild = create(client, branch, 'Grandchild')
+
+    detail = client.get(f'/api/projects/{grandchild}').json()
+    projected_source = detail['cards'][0]['id']
+    dependent = client.post(f'/api/projects/{grandchild}/linked-cards', json={
+        'expected_version': detail['linked_version'],
+        'title': 'Connected card', 'parent_id': projected_source,
+    }).json()['id']
+    version = client.get(f'/api/projects/{grandchild}/linked-state').json()['version']
+    archived = client.post(f'/api/projects/{grandchild}/linked-cards/{dependent}/remove',
+                           json={'expected_version': version})
+    assert archived.status_code == 200, archived.text
+
+    branch_state = client.get(f'/api/projects/{branch}/linked-state').json()
+    hidden = client.post(f'/api/projects/{branch}/linked-items/cards/visibility', json={
+        'expected_version': branch_state['version'], 'origin_id': source, 'hidden': True,
+    })
+    assert hidden.status_code == 200, hidden.text
+    preview = client.get(card_api_path(client, source, '/preservation')).json()
+    branch_preview = next(item for item in preview['branches'] if item['id'] == branch)
+    assert branch_preview['blockers'] == [{
+        'id': grandchild, 'name': 'Grandchild', 'reasons': ['archived_connections'],
+    }]
+    endpoint = card_api_path(client, source, '/preserve-and-remove')
+    payload = {'expected_versions': preview['versions'], 'confirmed': True,
+               'choices': {branch: 'remove_preserving'}}
+    result = client.post(endpoint, json=payload)
+    assert result.status_code == 200, result.text
+    assert result.json()['preserved_independently'] == [grandchild]
+    assert client.get(f'/api/projects/{root}').json()['cards'] == []
+
+    grand_result = client.get(f'/api/projects/{grandchild}').json()
+    preserved_parent = next(card for card in grand_result['archived_cards'] if card['title'] == 'Portrait')
+    preserved_child = next(card for card in grand_result['archived_cards'] if card['title'] == 'Connected card')
+    assert preserved_parent['prompt'] == 'Source prompt'
+    assert preserved_child['parent_id'] == preserved_parent['id']
+
+
+def test_remove_preserving_archives_hidden_override_and_clears_linked_override(studio):
+    client, _, _ = studio
+    root = new_project(client)
+    source = client.post(f'/api/projects/{root}/cards', json={
+        'title': 'Portrait', 'prompt': 'Source prompt',
+    }).json()['id']
+    child = create(client, root, 'Hidden child')
+    detail = client.get(f'/api/projects/{child}').json()
+    projected = detail['cards'][0]['id']
+    edited = client.post(f'/api/projects/{child}/linked-cards/{projected}/fields/prompt', json={
+        'expected_version': detail['linked_version'], 'action': 'override',
+        'value': 'Child prompt',
+    })
+    assert edited.status_code == 200
+    hidden = client.post(f'/api/projects/{child}/linked-items/cards/visibility', json={
+        'expected_version': edited.json()['version'], 'origin_id': source, 'hidden': True,
+    })
+    assert hidden.status_code == 200
+    preview = client.get(card_api_path(client, source, '/preservation')).json()
+    endpoint = card_api_path(client, source, '/preserve-and-remove')
+    result = client.post(endpoint, json={
+        'expected_versions': preview['versions'], 'confirmed': True,
+        'choices': {child: 'remove_preserving'},
+    })
+    assert result.status_code == 200, result.text
+    assert client.get(f'/api/projects/{root}').json()['cards'] == []
+    child_result = client.get(f'/api/projects/{child}').json()
+    assert child_result['cards'] == []
+    assert child_result['archived_cards'][0]['prompt'] == 'Child prompt'
+    assert child_result['variant']['cards']['overrides'] == {}
+
+
+def test_remove_preserving_rejects_stale_review_without_removing_source(studio):
+    client, _, _ = studio
+    root = new_project(client)
+    source = client.post(f'/api/projects/{root}/cards', json={
+        'title': 'Portrait', 'prompt': 'Source prompt',
+    }).json()['id']
+    child = create(client, root, 'Child')
+    preview = client.get(card_api_path(client, source, '/preservation')).json()
+    detail = client.get(f'/api/projects/{child}').json()
+    edited = client.post(f"/api/projects/{child}/linked-cards/{detail['cards'][0]['id']}/fields/prompt", json={
+        'expected_version': detail['linked_version'], 'action': 'override', 'value': 'New value',
+    })
+    assert edited.status_code == 200
+    result = client.post(card_api_path(client, source, '/preserve-and-remove'), json={
+        'expected_versions': preview['versions'], 'confirmed': True,
+        'choices': {child: 'remove_preserving'},
+    })
+    assert result.status_code == 409
     assert client.get(f'/api/projects/{root}').json()['cards'][0]['id'] == source

@@ -473,6 +473,7 @@ def detach_card(s, project_id, card_id, expected_version):
     if origin is None or origin == card_id:
         raise LinkedConflict('Choose an inherited card to detach.')
     children = descendants(s, project_id)
+    local_cards = {row.id for row in records(s, 'card', project_id)}
     for child in children:
         _, projected = project_cards(s, child, read(s, child))
         _migrate_card_history(s, child, {projected.get(origin, projected_card_id(child, origin)):
@@ -482,6 +483,10 @@ def detach_card(s, project_id, card_id, expected_version):
     if data.get('parent_id') in mapping:
         data['parent_id'] = mapping[data['parent_id']]
     _remap_layer(state['cards'], mapping, cards=True)
+    for child_origin, body in view.resolved.cards.items():
+        if child_origin != origin and child_origin not in local_cards and body.get('parent_id') == origin:
+            entries = state['cards']['overrides'].setdefault(child_origin, {})
+            entries.setdefault('parent_id', {'mode': 'override', 'value': card_id})
     state['cards']['overrides'].pop(card_id, None)
     state['cards']['hidden'].append(origin)
     project.body = {**project.body, 'variant': state}
@@ -545,10 +550,15 @@ def _preserve_blocked_card(s, owner, origin, view):
         detach_card(s, owner, local_id, view.version)
         return local_id
 
-    entries = state['cards']['overrides'].get(origin)
-    if not entries:
-        raise LinkedConflict('The blocked card changed. Review dependencies again.')
-    parent_view = read(s, state['parent_id'])
+    entries = deepcopy(state['cards']['overrides'].get(origin, {}))
+    parent_id = state['parent_id']
+    parent_view = read(s, parent_id)
+    while origin not in parent_view.resolved.cards:
+        parent_state = _state(_project(s, parent_id))
+        if parent_state is None:
+            raise LinkedConflict('The hidden card source is unavailable.')
+        parent_id = parent_state['parent_id']
+        parent_view = read(s, parent_id)
     local_id = projected_card_id(owner, origin)
     _archive_hidden_card(s, owner, origin, parent_view, entries, {origin: local_id})
     children = descendants(s, owner)
@@ -558,6 +568,11 @@ def _preserve_blocked_card(s, owner, origin, view):
             for row in records(s, kind, related_owner):
                 if row.body.get('parent_id') == origin:
                     row.body = {**row.body, 'parent_id': local_id}
+    state = deepcopy(_state(_project(s, owner)))
+    state['cards']['overrides'].pop(origin, None)
+    if origin not in state['cards']['hidden']:
+        state['cards']['hidden'].append(origin)
+    _project(s, owner).body = {**_project(s, owner).body, 'variant': state}
     s.flush()
     return None
 
@@ -636,7 +651,7 @@ def preserve_and_remove_card(s, card_id, expected_versions, choices=None):
     # The source card must remain available until every direct child has been
     # materialized. Remove their masks and the source in the same transaction.
     for child in direct:
-        if choices is not None and choices[child] == 'remove': continue
+        if choices is not None and choices[child] in ('remove', 'remove_preserving'): continue
         project = _project(s, child)
         state = deepcopy(_state(project))
         state['cards']['hidden'].remove(card_id)

@@ -18,7 +18,10 @@ export function CardPreservationDialog({
   const {t} = useTranslation();
   const [choices, setChoices] = useState<Record<string, CardRemovalChoice>>(
     Object.fromEntries(
-      preview.branches.map((branch) => [branch.id, 'preserve' as CardRemovalChoice]),
+      preview.branches.map((branch) => [
+        branch.id,
+        (branch.blockers.length ? 'remove_preserving' : 'preserve') as CardRemovalChoice,
+      ]),
     ),
   );
   const [pending, setPending] = useState(false);
@@ -27,7 +30,9 @@ export function CardPreservationDialog({
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dialog.current
-      ?.querySelector<HTMLElement>('input:not(:disabled),button:not(:disabled)')
+      ?.querySelector<HTMLElement>(
+        'input[type="radio"]:checked:not(:disabled),button:not(:disabled)',
+      )
       ?.focus();
     return () => previous?.focus();
   }, []);
