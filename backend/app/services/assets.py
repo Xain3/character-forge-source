@@ -63,6 +63,51 @@ def upload(deps, id: str, data, filename, role, expected_version):
         raise
 
 
+def reuse_gallery_asset(deps, project_id: str, asset_id: str, body):
+    with deps.session_factory.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        project = get(s, project_id, 'project')
+        source = get(s, asset_id, 'asset')
+        if source.project_id != project_id or source.body.get('role') not in ('source', 'output', 'finished'):
+            raise HTTPException(409, 'Choose an image that is still available in this gallery.')
+
+        linked = linked_persistence._state(project) is not None
+        if linked:
+            try:
+                if not body.expected_version or linked_persistence.read(s, project_id).version != body.expected_version:
+                    raise HTTPException(409, 'Linked character changed. Reload and try again.')
+            except linked_persistence.LinkedConflict as exc:
+                raise HTTPException(409, str(exc)) from exc
+
+        existing = [asset for asset in records(s, 'asset', project_id) if asset.body.get('role') == body.role]
+        if body.role == 'character' and len(existing) >= 3:
+            raise ValueError('At most three character references are allowed')
+        if body.role in ('source', 'style'):
+            for asset in existing:
+                deps.require_no_linked_dependents(s, project_id, asset.id, 'reference')
+            for asset in existing:
+                asset.body = {**asset.body, 'role': 'archived'}
+
+        reused = Record(
+            id=uuid4().hex,
+            kind='asset',
+            project_id=project_id,
+            body={'role': body.role, 'path': source.body['path'], 'name': source.body.get('name') or body.role},
+        )
+        s.add(reused)
+        deps.mark_edited(s, project_id)
+        s.flush()
+        try:
+            if linked:
+                linked_persistence.read(s, project_id)
+                for child in linked_persistence.descendants(s, project_id):
+                    linked_persistence.read(s, child)
+        except linked_persistence.LinkedConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+        result = serialize(reused)
+    return result
+
+
 def detach(deps, id: str):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')

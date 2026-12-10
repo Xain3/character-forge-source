@@ -300,6 +300,11 @@ class GalleryBatchIn(Strict):
         if any(not value for value in values) or len(set(values)) != len(values):
             raise ValueError('Select distinct, non-empty image IDs.')
         return values
+
+class ReuseGalleryAssetIn(Strict):
+    role: Literal['source', 'character', 'style']
+    expected_version: str | None = None
+
 class GalleryExportIn(GalleryBatchIn):
     options: ExportSettings | None = None
 class TemplateIn(Strict):
