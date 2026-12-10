@@ -147,9 +147,9 @@ export function WorkspaceGallery({
                   </button>
                   <label className="button secondary">
                     <Upload size={16} />
-                    {t('workspace.importArtwork')}
+                    {t('workspace.uploadArtwork')}
                     <input
-                      aria-label={t('workspace.importArtwork')}
+                      aria-label={t('workspace.uploadArtwork')}
                       type="file"
                       accept="image/*"
                       hidden
