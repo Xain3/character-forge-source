@@ -128,6 +128,23 @@ def _read_chain(s: DBSession, project_id: str):
     return chain
 
 
+def reference_card_origins(resolved: Resolved) -> dict[str, str | None]:
+    """Translate a reference owner's projected card ID back to its origin."""
+    projected_origins = {}
+    scopes = {}
+    for ref_id, reference in resolved.references.items():
+        card_id = reference.get('card_id')
+        if isinstance(card_id, str) and card_id not in resolved.cards:
+            owner = resolved.provenance['references'][ref_id]['owner']
+            if owner not in projected_origins:
+                projected_origins[owner] = {
+                    projected_card_id(owner, origin): origin for origin in resolved.cards
+                }
+            card_id = projected_origins[owner].get(card_id, card_id)
+        scopes[ref_id] = card_id
+    return scopes
+
+
 def read(s: DBSession, project_id: str) -> LinkedView:
     """Read a chain and version; callers must begin a transaction before reading."""
     chain = _read_chain(s, project_id)
@@ -136,22 +153,11 @@ def read(s: DBSession, project_id: str) -> LinkedView:
         validate_graph([{**value, 'id': key} for key, value in result.cards.items()])
         for value in result.cards.values():
             CardIn.model_validate({key: value[key] for key in CARD_FIELDS if key in value})
-        # A reference saved on an inherited card can use the owner's projected ID.
-        # Count it together with references saved against the same card's origin.
-        projected_origins = {}
         references_by_scope = {None: []}
-        for ref_id, reference in result.references.items():
-            card_id = reference.get('card_id')
+        for ref_id, card_id in reference_card_origins(result).items():
             if card_id is not None and not isinstance(card_id, str):
                 continue
-            if card_id is not None and card_id not in result.cards:
-                owner = result.provenance['references'][ref_id]['owner']
-                if owner not in projected_origins:
-                    projected_origins[owner] = {
-                        projected_card_id(owner, origin): origin for origin in result.cards
-                    }
-                card_id = projected_origins[owner].get(card_id, card_id)
-            references_by_scope.setdefault(card_id, []).append(reference)
+            references_by_scope.setdefault(card_id, []).append(result.references[ref_id])
         for card_id, references in references_by_scope.items():
             for role, limit in (('source', 1), ('style', 1), ('character', 3)):
                 count = sum(ref.get('role') == role for ref in references)

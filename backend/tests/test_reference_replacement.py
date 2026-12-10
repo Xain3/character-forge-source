@@ -59,6 +59,41 @@ def test_removed_reuse_only_retains_file_for_saved_generations(studio, generated
     assert (assets / ref['path']).exists() is generated
 
 
+@pytest.mark.parametrize('hidden', [False, True])
+def test_duplicate_linked_character_keeps_reference_card_scope(studio, hidden):
+    client, _, _ = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    client.post(f'/api/projects/{root}/cards', json={'title': 'Pose'})
+    source = upload(client, root, 'source')
+    linked = child(client, root, 'Linked')
+    state = client.get(f'/api/projects/{linked}/linked-state').json()
+    reuse = client.post(f'/api/projects/{linked}/assets/{source}/reference', json={
+        'role': 'style', 'target_card_id': state['card_ids'][card], 'expected_version': state['version'],
+    })
+    assert reuse.status_code == 201, reuse.text
+    descendant = child(client, linked, 'Descendant')
+    if hidden:
+        state = client.get(f'/api/projects/{descendant}/linked-state').json()
+        response = client.post(f'/api/projects/{descendant}/linked-items/cards/visibility', json={
+            'origin_id': card, 'hidden': True, 'expected_version': state['version'],
+        })
+        assert response.status_code == 200, response.text
+
+    copy = client.post(f'/api/projects/{descendant}/duplicate', json={
+        'name': 'Copy', 'include_references': True,
+    })
+
+    assert copy.status_code == 201, copy.text
+    copied = client.get(f"/api/projects/{copy.json()['id']}").json()
+    styles = [asset for asset in copied['assets'] if asset['role'] == 'style']
+    if hidden:
+        assert styles == []
+    else:
+        portrait = next(card for card in copied['cards'] if card['title'] == 'Portrait')
+        assert [asset.get('card_id') for asset in styles] == [portrait['id']]
+
+
 @pytest.mark.parametrize('scoped', [False, True])
 def test_reuse_on_root_rejects_reference_overflow_in_linked_child(studio, scoped):
     client, _, _ = studio
