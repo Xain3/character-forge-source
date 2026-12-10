@@ -303,6 +303,7 @@ class GalleryBatchIn(Strict):
 
 class ReuseGalleryAssetIn(Strict):
     role: Literal['source', 'character', 'style']
+    target_card_id: str = Field(min_length=1)
     expected_version: str | None = None
 
 class GalleryExportIn(GalleryBatchIn):

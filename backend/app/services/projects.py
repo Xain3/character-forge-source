@@ -174,6 +174,9 @@ def duplicate_project(session_factory, data_dir, mark_edited, id: str, body):
                         copied.append(destination)
                         shutil.copyfileobj(src, dst)
                     data = {**deepcopy(asset.body), 'path': path}
+                    if data.get('card_id'):
+                        data['card_id'] = ids.get(data['card_id'])
+                    data.pop('origin_asset_id', None)
                     s.add(Record(id=aid, kind='asset', project_id=project.id, body=data))
             s.flush()
             mark_edited(s, project.id)

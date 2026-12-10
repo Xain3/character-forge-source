@@ -15,7 +15,8 @@ from .. import linked_persistence
 from ..db import Record, records, serialize
 from ..domain import GalleryBatchIn, GalleryExportIn
 from ..image_export import ExportSettings, ImageExportError, ImageExportBusy, export_image
-from ..service import get
+from ..service import get, settings, effective_openai_default
+from ..model_catalog import model_metadata
 from .project_export import safe
 
 def normalize_uploaded_image(data):
@@ -68,31 +69,99 @@ def reuse_gallery_asset(deps, project_id: str, asset_id: str, body):
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         project = get(s, project_id, 'project')
         source = get(s, asset_id, 'asset')
-        if source.project_id != project_id or source.body.get('role') not in ('source', 'output', 'finished'):
-            raise HTTPException(409, 'Choose an image that is still available in this gallery.')
-
         linked = linked_persistence._state(project) is not None
+        linked_view = None
         if linked:
             try:
-                if not body.expected_version or linked_persistence.read(s, project_id).version != body.expected_version:
+                linked_view, _ = linked_persistence.project_cards(
+                    s, project_id, linked_persistence.read(s, project_id)
+                )
+                if not body.expected_version or linked_view.version != body.expected_version:
                     raise HTTPException(409, 'Linked character changed. Reload and try again.')
             except linked_persistence.LinkedConflict as exc:
                 raise HTTPException(409, str(exc)) from exc
+        cards = linked_view.resolved.cards if linked_view is not None else {
+            card.id: card.body for card in records(s, 'card', project_id)
+        }
+        if body.target_card_id not in cards:
+            raise HTTPException(409, 'Choose a card that is still available in this character.')
+        target_card = cards[body.target_card_id]
+        if target_card.get('provider') == 'comfyui':
+            workflow_id = target_card.get('workflow_id')
+            workflow = get(s, workflow_id, 'workflow') if workflow_id else None
+            mappings = workflow.body.get('mappings', {}) if workflow else {}
+            supported_roles = {
+                role
+                for role, mapping_roles in (
+                    ('source', ('source',)),
+                    ('character', ('character1', 'character2', 'character3')),
+                    ('style', ('style',)),
+                )
+                if any(mappings.get(mapping_role) for mapping_role in mapping_roles)
+            }
+        elif target_card.get('provider') == 'openai':
+            model_id = target_card.get('model_override') or settings(s).get('openai_model') or effective_openai_default(s)
+            supported_roles = (
+                {'source', 'character', 'style'}
+                if model_metadata('openai', model_id).get('capabilities', {}).get('image_editing')
+                else set()
+            )
+        else:
+            supported_roles = set()
+        if body.role not in supported_roles:
+            raise HTTPException(400, 'This card model or workflow does not support that reference role.')
+        source_is_gallery_image = (
+            source.project_id == project_id and source.body.get('role') in ('source', 'output', 'finished')
+        )
+        source_is_inherited_reference = linked_view is not None and asset_id in linked_view.resolved.references
+        if not source_is_gallery_image and not source_is_inherited_reference:
+            raise HTTPException(409, 'Choose an image that is still available in this gallery.')
+        source_path = deps.data_dir / 'assets' / source.body.get('path', '')
+        if source_path.resolve().parent != (deps.data_dir / 'assets').resolve() or not source_path.is_file():
+            raise HTTPException(409, 'This image is no longer available. Reload the gallery and try again.')
 
-        existing = [asset for asset in records(s, 'asset', project_id) if asset.body.get('role') == body.role]
-        if body.role == 'character' and len(existing) >= 3:
+        effective_references = (
+            list(linked_view.resolved.references.items())
+            if linked_view is not None
+            else [(asset.id, asset.body) for asset in records(s, 'asset', project_id)
+                  if asset.body.get('role') in linked_persistence.REFERENCE_ROLES]
+        )
+        applicable_references = [
+            (ref_id, reference)
+            for ref_id, reference in effective_references
+            if reference.get('card_id') in (None, body.target_card_id)
+        ]
+        matching_references = [(ref_id, reference) for ref_id, reference in applicable_references
+                               if reference.get('role') == body.role]
+        if body.role == 'character' and len(matching_references) >= 3:
             raise ValueError('At most three character references are allowed')
         if body.role in ('source', 'style'):
-            for asset in existing:
-                deps.require_no_linked_dependents(s, project_id, asset.id, 'reference')
-            for asset in existing:
-                asset.body = {**asset.body, 'role': 'archived'}
+            for existing_id, reference in matching_references:
+                if reference.get('card_id') != body.target_card_id:
+                    continue
+                existing = s.get(Record, existing_id)
+                if existing and existing.project_id == project_id:
+                    deps.require_no_linked_dependents(s, project_id, existing.id, 'reference')
+                    existing.body = {**existing.body, 'role': 'archived'}
+                elif linked_view is not None and existing_id in linked_view.resolved.references:
+                    try:
+                        linked_persistence.set_item_hidden(
+                            s, project_id, body.expected_version, 'references', existing_id, hidden=True
+                        )
+                    except linked_persistence.LinkedConflict as exc:
+                        raise HTTPException(409, str(exc)) from exc
 
         reused = Record(
             id=uuid4().hex,
             kind='asset',
             project_id=project_id,
-            body={'role': body.role, 'path': source.body['path'], 'name': source.body.get('name') or body.role},
+            body={
+                'role': body.role,
+                'path': source.body['path'],
+                'name': source.body.get('name') or body.role,
+                'card_id': body.target_card_id,
+                'origin_asset_id': source.body.get('origin_asset_id') or asset_id,
+            },
         )
         s.add(reused)
         deps.mark_edited(s, project_id)

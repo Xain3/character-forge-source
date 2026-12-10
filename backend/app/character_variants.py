@@ -72,6 +72,16 @@ def create_independent_variant(id: str, body: IndependentVariantIn, *, session_f
                     copied.append(destination)
                     shutil.copyfileobj(src, dst)
                 asset_data = {**deepcopy(asset.body), 'path': path}
+                if asset_data.get('card_id'):
+                    if asset_data['card_id'] in card_ids:
+                        asset_data['card_id'] = card_ids[asset_data['card_id']]
+                    else:
+                        asset_data.pop('card_id')
+                if asset_data.get('origin_asset_id'):
+                    if asset_data['origin_asset_id'] in asset_ids:
+                        asset_data['origin_asset_id'] = asset_ids[asset_data['origin_asset_id']]
+                    else:
+                        asset_data.pop('origin_asset_id')
                 # Runs are deliberately not copied; never retain a foreign run ID.
                 asset_data.pop('run_id', None)
                 if asset_data.get('source_id'):

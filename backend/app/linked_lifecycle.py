@@ -155,6 +155,9 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
             raise LinkedConflict('Could not preserve a reference file.') from exc
         data = deepcopy(body)
         data['path'] = destination.name
+        if data.get('card_id'):
+            data['card_id'] = card_map.get(data['card_id'])
+        data.pop('origin_asset_id', None)
         data.pop('run_id', None)
         data.pop('source_id', None)
         s.add(Record(id=ref_map[key], kind='asset', project_id=project_id, body=data))

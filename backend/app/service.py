@@ -76,14 +76,24 @@ def snapshot(s, card, source=None, feedback='', linked_view=None):
     project = get(s, card.project_id, 'project')
     refs = []
     counters = {'character': 0}
-    reference_items = (linked_view.resolved.references.items() if linked_view is not None else
-                       ((a.id, a.body) for a in records(s, 'asset', project.id)))
+    reference_items = list(linked_view.resolved.references.items()) if linked_view is not None else [
+        (a.id, a.body) for a in records(s, 'asset', project.id)
+    ]
+    scoped_overrides = {
+        asset.get('role')
+        for _, asset in reference_items
+        if asset.get('card_id') == card.id and asset.get('role') in ('source', 'style')
+    }
     for asset_id, asset in reference_items:
         role = asset.get('role')
         if role not in ['source', 'character', 'style']: continue
+        target_card_id = asset.get('card_id')
+        if target_card_id not in (None, card.id): continue
+        if target_card_id is None and role in scoped_overrides: continue
         if role == 'source' and source: continue
         if role == 'character': counters['character'] += 1; role = f"character{counters['character']}"
-        refs.append({'id': asset_id, 'role': role, 'path': asset['path']})
+        refs.append({'id': asset_id, 'source_asset_id': asset.get('origin_asset_id'),
+                     'role': role, 'path': asset['path']})
     if source:
         a = get(s, source, 'asset')
         if a.project_id != project.id: raise HTTPException(400, 'Source belongs to another project')

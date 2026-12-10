@@ -136,10 +136,19 @@ def read(s: DBSession, project_id: str) -> LinkedView:
         validate_graph([{**value, 'id': key} for key, value in result.cards.items()])
         for value in result.cards.values():
             CardIn.model_validate({key: value[key] for key in CARD_FIELDS if key in value})
-        counts = {role: sum(ref.get('role') == role for ref in result.references.values())
-                  for role in ('source', 'style', 'character')}
-        if counts['source'] > 1 or counts['style'] > 1 or counts['character'] > 3:
-            raise LinkedConflict('Effective references exceed the character reference limits.')
+        reference_scopes = {None, *(ref.get('card_id') for ref in result.references.values()
+                                    if isinstance(ref.get('card_id'), str))}
+        for card_id in reference_scopes:
+            scoped = [ref for ref in result.references.values()
+                      if ref.get('card_id') in (None, card_id)]
+            for role, limit in (('source', 1), ('style', 1), ('character', 3)):
+                matching = [ref for ref in scoped if ref.get('role') == role]
+                if role in ('source', 'style') and card_id is not None:
+                    card_specific = [ref for ref in matching if ref.get('card_id') == card_id]
+                    if card_specific:
+                        matching = card_specific
+                if len(matching) > limit:
+                    raise LinkedConflict('Effective references exceed the character reference limits.')
     except (ResolutionError, ValueError) as exc:
         raise LinkedConflict(str(exc)) from exc
     # Item order affects the effective card and reference order. JSON key sorting
@@ -172,7 +181,12 @@ def project_cards(s: DBSession, project_id: str, view: LinkedView) -> tuple[Link
             body['parent_id'] = ids[body['parent_id']]
         cards[ids[origin]] = body
     result = view.resolved
-    return LinkedView(Resolved(deepcopy(result.fields), cards, deepcopy(result.references),
+    references = deepcopy(result.references)
+    for reference in references.values():
+        card_id = reference.get('card_id')
+        if card_id in ids:
+            reference['card_id'] = ids[card_id]
+    return LinkedView(Resolved(deepcopy(result.fields), cards, references,
                                deepcopy(result.provenance)), view.version), ids
 
 
