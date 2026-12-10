@@ -2144,9 +2144,10 @@ describe('character workspace', () => {
       '/api/assets/i/file',
     );
   });
-  it('opens the branch review when removing a card reference with linked descendants', async () => {
+  it('submits the branch choice when removing a card reference with linked descendants', async () => {
     const preview = '/api/projects/p/references/ref/preservation';
-    const fetch = vi.fn(async (url: string) => {
+    const apply = '/api/projects/p/references/ref/preserve-and-remove';
+    const fetch = vi.fn(async (url: string, _options?: RequestInit) => {
       const responses: Record<string, unknown> = {
         '/api/projects': [{id: 'p', name: 'Thalia'}],
         '/api/projects/p': {
@@ -2181,6 +2182,19 @@ describe('character workspace', () => {
     expect(within(dialog).getByText('Child', {selector: 'legend'})).toBeInTheDocument();
     expect(fetch.mock.calls.some(([url]) => url === preview)).toBe(true);
     expect(fetch.mock.calls.some(([url]) => url === '/api/assets/ref/reference')).toBe(false);
+    expect(fetch.mock.calls.some(([url]) => url === apply)).toBe(false);
+
+    fireEvent.click(within(dialog).getByRole('button', {name: 'Apply choices and remove'}));
+
+    await waitFor(() => {
+      const request = fetch.mock.calls.find(([url]) => url === apply)?.[1];
+      expect(request?.method).toBe('POST');
+      expect(JSON.parse(String(request?.body))).toEqual({
+        expected_versions: {p: 'v1', child: 'v2'},
+        confirmed: true,
+        choices: {child: 'preserve'},
+      });
+    });
   });
   it('shows a failed initial request as an actionable error', async () => {
     vi.stubGlobal(
