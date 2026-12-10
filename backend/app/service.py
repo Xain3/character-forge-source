@@ -6,6 +6,7 @@ from .db import Session, Record, records, serialize
 from .domain import assemble, DEFAULT_INSTRUCTIONS, validate_graph
 from .model_catalog import get_catalog, model_metadata
 from .providers import validate
+from .reference_limits import get_reference_limits, total_reference_limit
 
 ACTIVE = {'queued', 'waiting', 'running', 'blocked'}
 def get(s, id, kind):
@@ -67,6 +68,8 @@ def settings(s):
     row = s.get(Record, 'settings')
     defaults = {'instructions': DEFAULT_INSTRUCTIONS, 'comfyui_url': os.getenv('COMFYUI_URL', 'http://127.0.0.1:8188'), 'openai_model': None, 'open_character_on_startup': True, 'startup_page': None, 'default_export_format': 'original', 'template_count_placement': 'right'}
     config = {**defaults, **deepcopy(row.body)} if row else defaults
+    config['reference_limits'] = get_reference_limits()
+    config['total_reference_limit'] = total_reference_limit()
     config.pop('backend_locale', None)
     if is_hidden_model(s, 'openai', config['openai_model']):
         config['openai_model'] = None
