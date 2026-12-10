@@ -80,7 +80,7 @@ def toggle_developer_samples(session_factory, data_dir, scoped_folders, mark_pro
             remaining_runs = [row for row in records(s, 'run') if row.project_id not in project_ids]
             retained_paths = {row.body.get('path') for row in remaining_assets}
             for run in remaining_runs:
-                retained_paths.update(ref.get('path') for ref in run.body.get('snapshot', {}).get('references', []))
+                retained_paths.update(ref.get('path') for ref in (run.body.get('snapshot') or {}).get('references', []))
                 retained_paths.add(run.body.get('preview'))
             for row in children:
                 if row.kind == 'asset' and row.body.get('path'):

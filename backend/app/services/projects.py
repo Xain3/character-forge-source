@@ -43,7 +43,7 @@ def cleanup_incomplete_project_copies(data_dir, session_factory):
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         referenced = {asset.body.get('path') for asset in records(s, 'asset')}
         for run in records(s, 'run'):
-            referenced.update(ref.get('path') for ref in run.body.get('snapshot', {}).get('references', []))
+            referenced.update(ref.get('path') for ref in (run.body.get('snapshot') or {}).get('references', []))
             referenced.add(run.body.get('preview'))
         for path in (data_dir / 'assets').iterdir():
             if (path.is_file() or path.is_symlink()) and re.fullmatch(r'project-copy-[0-9a-f]{32}(?:\.[a-zA-Z0-9]+)?', path.name) and path.name not in referenced:

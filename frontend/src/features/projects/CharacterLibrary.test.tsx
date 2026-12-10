@@ -22,8 +22,8 @@ function setup() {
   let releaseSave: (() => void) | null = null;
   let releaseRefresh: (() => void) | null = null,
     holdRefresh = false;
-  let releaseList: (() => void) | null = null,
-    holdList = false;
+  const heldLists: (() => void)[] = [];
+  let holdList = false;
   let releaseTrash: (() => void) | null = null,
     holdTrash = false;
   let holdSave = false;
@@ -63,7 +63,7 @@ function setup() {
         if (holdList) {
           holdList = false;
           await new Promise<void>((resolve) => {
-            releaseList = resolve;
+            heldLists.push(resolve);
           });
         }
       } else if (url.endsWith('/open')) {
@@ -127,7 +127,7 @@ function setup() {
     delayNextList: () => {
       holdList = true;
     },
-    releaseList: () => releaseList?.(),
+    releaseList: () => heldLists.shift()?.(),
     remoteRename: (id: string, name: string) => {
       const item = characters.find((c) => c.id === id);
       if (item) item.name = name;
@@ -371,7 +371,7 @@ describe('character library actions', () => {
     });
   });
   it('trashes the active character, clears its remembered id, and restores it without reopening', async () => {
-    setup();
+    const state = setup();
     render(<App />);
     await screen.findByRole('heading', {name: 'Alpha'});
     await waitFor(() => expect(localStorage.getItem('character-forge:last-character')).toBe('a'));
@@ -382,11 +382,20 @@ describe('character library actions', () => {
     );
     await screen.findByRole('heading', {name: /One character/});
     expect(localStorage.getItem('character-forge:last-character')).toBeNull();
+    const afterDelete = state.requests.filter((r) => r.url === '/api/projects').length;
+    expect(
+      within(screen.getByRole('complementary')).queryByRole('button', {name: 'A Alpha'}),
+    ).toBeNull();
     fireEvent.click(screen.getByRole('button', {name: 'Trash'}));
     fireEvent.click(await screen.findByRole('button', {name: 'Restore Alpha'}));
     await within(screen.getByRole('region', {name: 'Character Library'})).findByRole('button', {
       name: 'Open Alpha',
     });
+    await waitFor(() =>
+      expect(state.requests.filter((r) => r.url === '/api/projects').length).toBeGreaterThan(
+        afterDelete,
+      ),
+    );
     expect(localStorage.getItem('character-forge:last-character')).toBeNull();
     expect(screen.getByRole('heading', {name: /One character/})).toBeTruthy();
   });
@@ -401,6 +410,26 @@ describe('character library actions', () => {
     });
     await screen.findByRole('heading', {name: /One character/});
     expect(localStorage.getItem('character-forge:last-character')).toBeNull();
+  });
+  it('waits for the newer refresh when the older list response arrives first', async () => {
+    const state = setup();
+    render(<App />);
+    await screen.findByRole('heading', {name: 'Alpha'});
+    await waitFor(() =>
+      expect(state.requests.some((r) => r.url === '/api/projects/a/open')).toBe(true),
+    );
+    const listRequestCount = () => state.requests.filter((r) => r.url === '/api/projects').length;
+    const before = listRequestCount();
+    state.holdList();
+    state.remoteRename('a', 'Updated Alpha');
+    state.holdList();
+    await waitFor(() => expect(listRequestCount()).toBe(before + 2));
+    await act(async () => state.releaseList());
+    expect(listRequestCount()).toBe(before + 2);
+    expect(screen.getByRole('heading', {name: 'Alpha'})).toBeTruthy();
+    await act(async () => state.releaseList());
+    await screen.findByRole('heading', {name: 'Updated Alpha'});
+    expect(listRequestCount()).toBe(before + 2);
   });
   it('does not let an older library refresh undo a newer remote rename and open', async () => {
     const state = setup();
