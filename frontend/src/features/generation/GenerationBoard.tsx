@@ -1,7 +1,7 @@
 import type {ComponentProps, Dispatch, SetStateAction} from 'react';
 import {Trans, useTranslation} from 'react-i18next';
 import {formatNumber, InterfaceError} from '../../i18n/i18n';
-import {Play, Settings, WandSparkles, Plus, X, Tag} from '../../shared/icons';
+import {Play, Settings, WandSparkles, Plus, X, Tag, Upload} from '../../shared/icons';
 import {api, file} from '../../shared/api';
 import {RunAllButton} from './RunAllButton';
 import {ProjectExportDialog} from '../projects/ProjectExport';
@@ -426,6 +426,42 @@ export function GenerationBoard({
                       }}
                     />
                   </label>
+                  <input
+                    className="card-image-upload-input"
+                    type="file"
+                    accept="image/*"
+                    aria-label={t('components.generation.uploadImage')}
+                    onChange={(event) => {
+                      const file = event.currentTarget.files?.[0];
+                      event.currentTarget.value = '';
+                      if (file) {
+                        void act(async () => {
+                          const body = new FormData();
+                          body.append('file', file);
+                          await api(
+                            '/projects/' + project.id + '/cards/' + c.id + '/image',
+                            'POST',
+                            body,
+                          );
+                          await refresh(project.id);
+                        });
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="generation-card-upload"
+                    aria-label={t('components.generation.uploadImage')}
+                    title={t('components.generation.uploadImage')}
+                    disabled={busy}
+                    onClick={(event) =>
+                      event.currentTarget.parentElement
+                        ?.querySelector<HTMLInputElement>('.card-image-upload-input')
+                        ?.click()
+                    }
+                  >
+                    <Upload size={19} aria-hidden="true" />
+                  </button>
                   <span className="provider-badge">
                     {t(c.provider === 'openai' ? 'workspace.openaiImages' : 'workspace.comfyui')}
                   </span>
