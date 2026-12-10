@@ -183,6 +183,8 @@ user-facing frontend behavior:
 - Capture screenshots showing the implemented outcome.
 - Upload and embed the screenshots in the pull request description
   under a "Screenshots" heading; local file paths are not sufficient.
+- Put each screenshot in its own collapsible `<details>` section with a
+  `<summary>` caption so the description stays readable.
 - Include relevant states and desktop/mobile views when affected.
 - Update screenshots after subsequent changes that alter the result.
 - If screenshots cannot be captured, explicitly state why in the PR
