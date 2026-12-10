@@ -423,7 +423,9 @@ describe('workspace interface localization', () => {
     await waitFor(() =>
       expect(requests.find((request) => request.url === '/api/projects/p/cards/c')).toBeDefined(),
     );
-    expect(requests.find((request) => request.url === '/api/projects/p/cards/c')?.body).toMatchObject({
+    expect(
+      requests.find((request) => request.url === '/api/projects/p/cards/c')?.body,
+    ).toMatchObject({
       title: 'User {{title}}',
       prompt: 'User {{prompt}}',
       parameters: {quality: 'medium'},

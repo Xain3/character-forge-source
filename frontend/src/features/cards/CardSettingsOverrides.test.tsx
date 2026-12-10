@@ -139,7 +139,9 @@ describe('card setting override summaries', () => {
     expect(other.querySelector('.settings-override-badge')).toBeNull();
     fireEvent.click(screen.getByRole('button', {name: 'Save card'}));
     await waitFor(() =>
-      expect(requests.find((request) => request.url === '/api/projects/p/cards/c')?.body.parameters).toEqual({
+      expect(
+        requests.find((request) => request.url === '/api/projects/p/cards/c')?.body.parameters,
+      ).toEqual({
         size: '1024x1024',
         n: 1,
         quality: 'auto',

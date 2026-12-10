@@ -1968,9 +1968,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                       busy={busy}
                       onMainImage={(id) =>
                         cardAction(
-                          '/projects/' + project.id + '/cards/' +
-                            viewing.cardId +
-                            '/main-image',
+                          '/projects/' + project.id + '/cards/' + viewing.cardId + '/main-image',
                           {asset_id: id},
                           'workspace.mainImageChanged',
                         )
@@ -2001,7 +1999,9 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 onClose={() => setViewing(null)}
                 onClear={async () => {
                   await api(
-                    '/projects/' + viewing.projectId + '/cards/' +
+                    '/projects/' +
+                      viewing.projectId +
+                      '/cards/' +
                       viewing.cardId +
                       '/preview/clear',
                     'POST',

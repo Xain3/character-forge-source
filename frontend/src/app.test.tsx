@@ -975,7 +975,8 @@ describe('character workspace', () => {
     expect(
       requests.some(
         (request) =>
-          request.url === '/api/projects/p/cards/c/export-options' && request.options.method === 'PUT',
+          request.url === '/api/projects/p/cards/c/export-options' &&
+          request.options.method === 'PUT',
       ),
     ).toBe(false);
     fireEvent.click(screen.getByRole('button', {name: 'Export options'}));
@@ -999,7 +1000,8 @@ describe('character workspace', () => {
     );
     const saveRequest = requests.find(
       (request) =>
-        request.url === '/api/projects/p/cards/c/export-options' && request.options.method === 'PUT',
+        request.url === '/api/projects/p/cards/c/export-options' &&
+        request.options.method === 'PUT',
     );
     expect(saveRequest).toBeTruthy();
     expect(JSON.parse(saveRequest!.options.body)).toEqual(card.export_options);

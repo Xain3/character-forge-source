@@ -389,9 +389,7 @@ export function GenerationBoard({
                       busy={busy}
                       onMainImage={(id) =>
                         cardAction(
-                          '/projects/' + project.id + '/cards/' +
-                            c.id +
-                            '/main-image',
+                          '/projects/' + project.id + '/cards/' + c.id + '/main-image',
                           {asset_id: id},
                           'workspace.mainImageChanged',
                         )
@@ -573,9 +571,7 @@ export function GenerationBoard({
                       availability={savedCardSettings}
                       onGenerate={() =>
                         cardAction(
-                          '/projects/' + project.id + '/cards/' +
-                            c.id +
-                            '/generate',
+                          '/projects/' + project.id + '/cards/' + c.id + '/generate',
                           undefined,
                           'workspace.newSeriesQueued',
                         )

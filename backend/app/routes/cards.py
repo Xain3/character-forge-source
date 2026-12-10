@@ -1,7 +1,7 @@
 """HTTP endpoints for project cards."""
 from fastapi import APIRouter
 
-from ..domain import ArchivedCardActionIn, CardIn, CardEditIn, CardExportOptionsIn, ClearPreviewIn, MainImageIn, BatchTagIn, BatchCardsIn, BatchExportOptionsIn
+from ..domain import ArchivedCardActionIn, CardIn, CardEditIn, CardExportOptionsIn, BatchTagIn, BatchCardsIn, BatchExportOptionsIn
 from ..services import cards
 
 
