@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from .. import character_variants, linked_lifecycle, linked_persistence, preset_updates, builtin_presets
 from .. import saved_cards as library
 from ..db import Record, records, serialize
-from ..domain import CardIn, LinkedCardCreateIn, LinkedCardEditIn, ClearPreviewIn, IndependentVariantIn, LinkedDetachIn, LinkedItemVisibilityIn, LinkedFieldOperationIn, LinkedClearIn, GalleryDeleteApplyIn, GalleryDeletePreviewIn, MainImageIn, PresetUpdateIn, PreserveReferenceChoiceIn, ProjectNameIn
+from ..domain import CardIn, LinkedCardCreateIn, LinkedCardEditIn, ClearPreviewIn, IndependentVariantIn, LinkedDetachIn, LinkedItemVisibilityIn, LinkedFieldOperationIn, LinkedClearIn, GalleryDeleteApplyIn, GalleryDeletePreviewIn, MainImageIn, PresetUpdateIn, PreserveCardChoiceIn, PreserveReferenceChoiceIn, ProjectNameIn
 from ..service import get, submit
 
 def create_independent_variant(deps, id: str, body: IndependentVariantIn):
@@ -138,7 +138,7 @@ def card_preservation_preview(deps, project_id: str, id: str):
             raise HTTPException(409, str(exc)) from exc
 
 
-def preserve_and_remove_card(deps, project_id: str, id: str, body: PreserveReferenceChoiceIn):
+def preserve_and_remove_card(deps, project_id: str, id: str, body: PreserveCardChoiceIn):
     if not body.confirmed:
         raise HTTPException(400, 'Confirm preserving and removing this card first.')
     try:
