@@ -9,6 +9,8 @@ from .. import saved_cards as library, linked_persistence
 from ..db import Record, records, serialize
 from ..domain import ArchivedCardActionIn, CardIn, CardEditIn, CardExportOptionsIn, BatchTagIn, BatchCardsIn, BatchExportOptionsIn, validate_graph
 from ..service import ACTIVE, get
+from .assets import normalize_uploaded_image
+from .linked_support import resolve_project_card
 
 def create_card(deps, id: str, body: CardIn):
     with deps.session_factory.begin() as s:
@@ -70,6 +72,47 @@ def edit_card_export_options(deps, project_id: str, id: str, body: CardExportOpt
         sources = {row.id: row for row in records(s, 'saved_card')}
         return {**serialize(card), 'edit_version': library.version(card.body),
                 'saved_status': library.status(card.body, sources)}
+
+
+def upload_card_image(deps, project_id, card_id, data, filename):
+    image = normalize_uploaded_image(data)
+    asset_id, run_id = uuid4().hex, uuid4().hex
+    path = asset_id + '.png'
+    destination = deps.data_dir / 'assets' / path
+    try:
+        with deps.session_factory.begin() as s:
+            s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+            card, _ = resolve_project_card(s, project_id, card_id)
+            card_runs = [run for run in records(s, 'run', project_id) if run.body['card_id'] == card_id]
+            last_run = card_runs[-1] if card_runs else None
+            active_run_ids = [run.id for run in card_runs if run.body['status'] in {'queued', 'waiting', 'running'}]
+            latest_generation = next((run for run in reversed(card_runs) if run.body.get('origin') != 'upload'), None)
+            if latest_generation and latest_generation.body['status'] in {'blocked', 'failed', 'interrupted'}:
+                active_run_ids.append(latest_generation.id)
+            image.save(destination)
+            asset = Record(id=asset_id, kind='asset', project_id=project_id, body={
+                'path': path, 'role': 'output', 'name': filename or card.body['title'], 'run_id': run_id,
+            })
+            run = Record(id=run_id, kind='run', project_id=project_id, body={
+                'card_id': card_id, 'title': card.body['title'], 'snapshot': {},
+                'status': 'completed', 'message': '', 'origin': 'upload',
+                'active_run_ids_at_upload': active_run_ids,
+                'outputs': [asset_id], 'selected': asset_id, 'parent_run_id': None,
+                'series_id': last_run.body.get('series_id') if last_run else run_id,
+            })
+            preview_id = 'card-preview-' + card_id
+            preview = s.get(Record, preview_id)
+            preview_data = {'card_id': card_id, 'asset_id': asset_id}
+            if preview:
+                preview.body = preview_data
+            else:
+                s.add(Record(id=preview_id, kind='card_preview', project_id=project_id, body=preview_data))
+            s.add_all([asset, run])
+            deps.mark_edited(s, project_id)
+        return {'asset_id': asset_id}
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
 
 
 def delete_card(deps, project_id: str, id: str):

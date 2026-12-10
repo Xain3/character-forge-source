@@ -87,11 +87,17 @@ export function GenerationHistory({
                 {r.title}
                 <span className={'status ' + r.status}>{statusLabel(r.status)}</span>
               </h3>
-              <p>{r.message}</p>
-              <details>
-                <summary>{t('workspace.savedSnapshot')}</summary>
-                <pre>{JSON.stringify(r.snapshot, null, 2)}</pre>
-              </details>
+              {r.origin === 'upload' ? (
+                <p>{t('components.generation.uploaded')}</p>
+              ) : (
+                <>
+                  <p>{r.message}</p>
+                  <details>
+                    <summary>{t('workspace.savedSnapshot')}</summary>
+                    <pre>{JSON.stringify(r.snapshot, null, 2)}</pre>
+                  </details>
+                </>
+              )}
             </div>
             <div className="actions">
               {showCleared && (

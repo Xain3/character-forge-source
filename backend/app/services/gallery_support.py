@@ -90,7 +90,7 @@ def validate_reference_asset_deletion(data_dir, s, project_id, items, deleting_i
         if not isinstance(path, str) or not path or (asset_dir / path).resolve().parent != asset_dir.resolve():
             raise ValueError('Invalid reference path.')
         if any(any(ref.get('id') == item.id or ref.get('path') == path
-                   for ref in run.body.get('snapshot', {}).get('references', [])) for run in all_runs):
+                   for ref in (run.body.get('snapshot') or {}).get('references', [])) for run in all_runs):
             raise ValueError('This image is used by a saved generation and cannot be deleted.')
         if any(run.body.get('selected') == item.id and any(
             child.body.get('parent_run_id') == run.id

@@ -7,6 +7,10 @@ import {ImageViewer} from './ImageViewer';
 afterEach(cleanup);
 describe('image viewer', () => {
   it('switches the preview background without changing the image', () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValueOnce({
+      drawImage: vi.fn(),
+      getImageData: () => ({data: new Uint8ClampedArray([0, 0, 0, 254])}),
+    } as unknown as CanvasRenderingContext2D);
     render(
       <ImageViewer
         id="image"
@@ -16,16 +20,35 @@ describe('image viewer', () => {
         onDelete={vi.fn()}
       />,
     );
-    const toggle = screen.getByRole('button', {name: 'Change background'});
     const image = screen.getByRole('img', {name: 'Pose'});
-    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    Object.defineProperties(image, {naturalWidth: {value: 1}, naturalHeight: {value: 1}});
+    fireEvent.load(image);
+    fireEvent.click(screen.getByRole('button', {name: 'More'}));
+    const toggle = screen.getByRole('menuitemcheckbox');
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
     fireEvent.click(toggle);
-    expect(toggle.getAttribute('aria-pressed')).toBe('true');
-    expect(toggle.textContent).toBe('Change background');
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(toggle.textContent).toContain('checkered');
     expect(image.parentElement?.classList.contains('checkered')).toBe(true);
     expect(image.getAttribute('src')).toBe('/api/assets/image/file');
     fireEvent.click(toggle);
     expect(image.parentElement?.classList.contains('checkered')).toBe(false);
+  });
+  it('hides the background control for fully opaque images and resets it for another image', () => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage: vi.fn(),
+      getImageData: () => ({data: new Uint8ClampedArray([0, 0, 0, 255])}),
+    } as unknown as CanvasRenderingContext2D);
+    const props = {title: 'Pose', onClose: vi.fn(), onClear: vi.fn(), onDelete: vi.fn()};
+    const {rerender} = render(<ImageViewer id="opaque" {...props} />);
+    const image = screen.getByRole('img');
+    Object.defineProperties(image, {naturalWidth: {value: 1}, naturalHeight: {value: 1}});
+    fireEvent.load(image);
+    fireEvent.click(screen.getByRole('button', {name: 'More'}));
+    expect((screen.getByRole('menuitemcheckbox') as HTMLButtonElement).disabled).toBe(true);
+    rerender(<ImageViewer id="other" {...props} />);
+    expect((screen.getByRole('menuitemcheckbox') as HTMLButtonElement).disabled).toBe(true);
+    getContext.mockRestore();
   });
   it('offers the full image, download, confirmation, cancel and close', async () => {
     const close = vi.fn(),
@@ -41,10 +64,12 @@ describe('image viewer', () => {
     expect(within(dialog).getByRole('link', {name: 'Download'}).getAttribute('href')).toBe(
       '/api/assets/image/file?download=true',
     );
-    fireEvent.click(within(dialog).getByRole('button', {name: 'Clear'}));
+    fireEvent.click(within(dialog).getByRole('button', {name: 'More'}));
+    fireEvent.click(within(dialog).getByRole('menuitem', {name: 'Clear preview'}));
     expect(clear).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', {name: 'Cancel'}));
-    fireEvent.click(within(dialog).getByRole('button', {name: 'Delete'}));
+    fireEvent.click(within(dialog).getByRole('button', {name: 'More'}));
+    fireEvent.click(within(dialog).getByRole('menuitem', {name: 'Delete image…'}));
     expect(remove).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', {name: 'Delete image'}));
     await waitFor(() => expect(remove).toHaveBeenCalledOnce());
@@ -65,7 +90,8 @@ describe('image viewer', () => {
         onDelete={async () => {}}
       />,
     );
-    fireEvent.click(screen.getByRole('button', {name: 'Clear'}));
+    fireEvent.click(screen.getByRole('button', {name: 'More'}));
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Clear preview'}));
     fireEvent.click(screen.getByRole('button', {name: 'Clear preview'}));
     expect((await screen.findByRole('alert')).textContent).toContain('Could not clear');
     expect(close).not.toHaveBeenCalled();
@@ -84,7 +110,8 @@ describe('image viewer', () => {
       />,
     );
     const dialog = screen.getByRole('dialog');
-    fireEvent.click(screen.getByRole('button', {name: 'Delete'}));
+    fireEvent.click(screen.getByRole('button', {name: 'More'}));
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Delete image…'}));
     fireEvent.keyDown(dialog, {key: 'Escape'});
     expect(screen.queryByRole('group', {name: 'Confirm delete'})).toBeNull();
     fireEvent.keyDown(dialog, {key: 'Escape'});

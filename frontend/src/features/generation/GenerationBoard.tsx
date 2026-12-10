@@ -1,7 +1,7 @@
 import type {ComponentProps, Dispatch, SetStateAction} from 'react';
 import {Trans, useTranslation} from 'react-i18next';
 import {formatNumber, InterfaceError} from '../../i18n/i18n';
-import {Play, Settings, WandSparkles, Plus, X, Tag} from '../../shared/icons';
+import {Play, Settings, WandSparkles, Plus, X, Tag, Upload} from '../../shared/icons';
 import {api, file} from '../../shared/api';
 import {RunAllButton} from './RunAllButton';
 import {ProjectExportDialog} from '../projects/ProjectExport';
@@ -336,13 +336,32 @@ export function GenerationBoard({
         <div className="card-grid">
           {visibleCards.map((c, i) => {
             const runs = [...project.runs].reverse();
-            const r = runs.find((r) => r.card_id === c.id);
+            const cardRuns = runs.filter((run) => run.card_id === c.id);
+            const latestRun = cardRuns[0];
+            const latestGeneration = cardRuns.find((run) => run.origin !== 'upload');
+            const activeRun =
+              latestRun?.origin === 'upload'
+                ? cardRuns.find(
+                    (run) =>
+                      ['queued', 'waiting', 'running'].includes(run.status) ||
+                      (run === latestGeneration && run.status === 'blocked'),
+                  )
+                : undefined;
+            const unsuccessfulRun =
+              latestRun?.origin === 'upload' && !activeRun
+                ? cardRuns.find(
+                    (run) =>
+                      (run.status === 'failed' || run.status === 'interrupted') &&
+                      latestRun.active_run_ids_at_upload?.includes(run.id),
+                  )
+                : undefined;
+            const r = activeRun ?? unsuccessfulRun ?? latestRun;
             const img = cardMainImage(c, project.runs, project.assets);
             const preview = r && cardShowsLivePreview(c, r) ? r : undefined;
             const status = r ? statusLabel(r.status) : t('workspace.readyToCreate');
             const statusOnlyMessage =
               r &&
-              ((r.status === 'completed' && r.message === 'Complete') ||
+              ((r.status === 'completed' && (r.message === 'Complete' || r.origin === 'upload')) ||
                 (r.status === 'queued' && r.message === 'Queued' && r.percent == null) ||
                 (r.status === 'cancelled' && r.message === 'Cancelled'));
             return (
@@ -407,6 +426,42 @@ export function GenerationBoard({
                       }}
                     />
                   </label>
+                  <input
+                    className="card-image-upload-input"
+                    type="file"
+                    accept="image/*"
+                    aria-label={t('components.generation.uploadImage')}
+                    onChange={(event) => {
+                      const file = event.currentTarget.files?.[0];
+                      event.currentTarget.value = '';
+                      if (file) {
+                        void act(async () => {
+                          const body = new FormData();
+                          body.append('file', file);
+                          await api(
+                            '/projects/' + project.id + '/cards/' + c.id + '/image',
+                            'POST',
+                            body,
+                          );
+                          await refresh(project.id);
+                        });
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="generation-card-upload"
+                    aria-label={t('components.generation.uploadImage')}
+                    title={t('components.generation.uploadImage')}
+                    disabled={busy}
+                    onClick={(event) =>
+                      event.currentTarget.parentElement
+                        ?.querySelector<HTMLInputElement>('.card-image-upload-input')
+                        ?.click()
+                    }
+                  >
+                    <Upload size={19} aria-hidden="true" />
+                  </button>
                   <span className="provider-badge">
                     {t(c.provider === 'openai' ? 'workspace.openaiImages' : 'workspace.comfyui')}
                   </span>
@@ -569,6 +624,19 @@ export function GenerationBoard({
                       imageId={img}
                       busy={busy}
                       availability={savedCardSettings}
+                      imageUpload={{
+                        save: async (file) => {
+                          const body = new FormData();
+                          body.append('file', file);
+                          const result: {asset_id: string} = await api(
+                            '/projects/' + project.id + '/cards/' + c.id + '/image',
+                            'POST',
+                            body,
+                          );
+                          return result.asset_id;
+                        },
+                        refresh: () => refresh(project.id),
+                      }}
                       onGenerate={() =>
                         cardAction(
                           '/projects/' + project.id + '/cards/' + c.id + '/generate',

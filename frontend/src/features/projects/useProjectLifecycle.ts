@@ -58,6 +58,7 @@ export function useProjectLifecycle({
   const navigation = useRef(0),
     activeProject = useRef<string | null>(null),
     projectListRequest = useRef(0),
+    projectListInvalidation = useRef(0),
     libraryInitRequest = useRef(0),
     openedTimestamps = useRef<Record<string, string>>({}),
     instructionDraft = useRef<{id: string; value: string} | null>(null),
@@ -161,8 +162,31 @@ export function useProjectLifecycle({
     }
     return true;
   }
-  async function refresh(id = project?.id): Promise<void> {
-    await refreshOnce(id);
+  const latestRefresh = useRef<Promise<void> | null>(null);
+  async function refresh(id = activeProject.current ?? undefined): Promise<void> {
+    const version = navigation.current;
+    const invalidation = projectListInvalidation.current;
+    const run = async () => {
+      while (
+        version === navigation.current &&
+        invalidation === projectListInvalidation.current &&
+        (activeProject.current ?? undefined) === id
+      ) {
+        if ((await refreshOnce(id)) || invalidation !== projectListInvalidation.current) return;
+        const newer = latestRefresh.current;
+        if (newer && newer !== pending) {
+          await newer;
+          return;
+        }
+      }
+    };
+    const pending = run();
+    latestRefresh.current = pending;
+    try {
+      await pending;
+    } finally {
+      if (latestRefresh.current === pending) latestRefresh.current = null;
+    }
   }
   async function openProject(id: string, confirmed = false) {
     if (!confirmed && !leaveLayout()) return;
@@ -320,6 +344,7 @@ export function useProjectLifecycle({
     navigation.current++;
   };
   const invalidateProjectList = () => {
+    projectListInvalidation.current++;
     projectListRequest.current++;
   };
   const markCharactersChanged = () => {

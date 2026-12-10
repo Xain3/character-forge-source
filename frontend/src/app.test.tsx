@@ -2134,7 +2134,8 @@ describe('character workspace', () => {
     );
     render(<App />);
     fireEvent.click(await screen.findByRole('button', {name: 'View image for Pose'}));
-    fireEvent.click(screen.getByRole('button', {name: 'Clear'}));
+    fireEvent.click(screen.getByRole('button', {name: 'More'}));
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Clear preview'}));
     fireEvent.click(screen.getByRole('button', {name: 'Clear preview'}));
     await waitFor(() => expect(screen.queryByRole('dialog', {name: 'Image: Pose'})).toBeNull());
     expect(screen.queryByRole('button', {name: 'View image for Pose'})).toBeNull();

@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Eraser, Grid2X2, Trash2, X} from '../../shared/icons';
+import {ChevronDown, X} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
 import i18n, {interfaceError} from '../../i18n/i18n';
 import '../../styles/image-viewer.css';
@@ -16,6 +16,7 @@ type Props = {
   onClose: () => void;
   onClear: () => Promise<void>;
   onDelete: () => Promise<void>;
+  onUpload?: (file: File) => Promise<void>;
 };
 
 export function ImageViewer({
@@ -28,13 +29,29 @@ export function ImageViewer({
   onClose,
   onClear,
   onDelete,
+  onUpload,
 }: Props) {
   const {t} = useTranslation(undefined, {i18n});
   const [confirm, setConfirm] = useState<'clear' | 'delete' | null>(null);
-  const [checkered, setCheckered] = useState(false);
+  const [background, setBackground] = useState<'checkered' | 'white' | 'black'>('black');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [transparency, setTransparency] = useState<{id: string; visible: boolean} | null>(null);
   const [pending, setPending] = useState(false),
     [error, setError] = useState<{value: unknown} | null>(null);
   const dialog = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (menuOpen) {
+      const items = dialog.current?.querySelectorAll<HTMLElement>('.image-viewer-menu button');
+      Array.from(items || [])
+        .find((item) => !item.matches(':disabled') && item.getClientRects().length > 0)
+        ?.focus();
+    }
+  }, [menuOpen]);
+  useEffect(() => {
+    setBackground('black');
+  }, [id]);
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dialog.current?.querySelector<HTMLButtonElement>('button')?.focus();
@@ -65,7 +82,10 @@ export function ImageViewer({
           if (!dialog.current?.contains(e.target as Node)) return;
           if (e.key === 'Escape' && !pending) {
             e.stopPropagation();
-            if (confirm) {
+            if (menuOpen) {
+              setMenuOpen(false);
+              menuTrigger.current?.focus();
+            } else if (confirm) {
               setConfirm(null);
               setError(null);
             } else onClose();
@@ -73,7 +93,7 @@ export function ImageViewer({
           if (e.key === 'Tab') {
             const buttons = Array.from(
               dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href]') || [],
-            );
+            ).filter((button) => button.getClientRects().length > 0);
             if (!buttons.length) return;
             if (e.shiftKey && document.activeElement === buttons[0]) {
               e.preventDefault();
@@ -91,43 +111,130 @@ export function ImageViewer({
             {titleAccessory}
           </div>
           <div className="actions">
-            <button
-              type="button"
-              aria-label={t('imageViewer.background')}
-              aria-pressed={checkered}
-              title={t(
-                checkered ? 'imageViewer.darkBackground' : 'imageViewer.checkeredBackground',
-              )}
-              onClick={() => setCheckered(!checkered)}
-            >
-              <Grid2X2 size={16} />
-              {t('imageViewer.background')}
-            </button>
-            {toolbarActions}
+            <div className="image-viewer-edit">{toolbarActions}</div>
             <ImageExport id={id} options={exportOptions} onConfigureExport={onConfigureExport} />
-            <button
-              type="button"
-              disabled={pending}
-              onClick={() => {
-                setError(null);
-                setConfirm('clear');
+            <div
+              className="image-viewer-more"
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setMenuOpen(false);
+              }}
+              onKeyDown={(e) => {
+                if (!menuOpen) return;
+                const items = Array.from(
+                  e.currentTarget.querySelectorAll<HTMLElement>('.image-viewer-menu button'),
+                ).filter((item) => !item.matches(':disabled') && item.getClientRects().length > 0);
+                if (
+                  e.key === 'ArrowDown' ||
+                  e.key === 'ArrowUp' ||
+                  e.key === 'Home' ||
+                  e.key === 'End'
+                ) {
+                  e.preventDefault();
+                  const current = items.indexOf(document.activeElement as HTMLElement);
+                  const next =
+                    e.key === 'Home'
+                      ? 0
+                      : e.key === 'End'
+                        ? items.length - 1
+                        : (current + (e.key === 'ArrowDown' ? 1 : -1) + items.length) %
+                          items.length;
+                  items[next]?.focus();
+                }
               }}
             >
-              <Eraser size={16} />
-              {t('imageViewer.clear')}
-            </button>
-            <button
-              type="button"
-              className="danger"
-              disabled={pending}
-              onClick={() => {
-                setError(null);
-                setConfirm('delete');
+              <button
+                ref={menuTrigger}
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen(!menuOpen)}
+              >
+                {t('imageViewer.more')} <ChevronDown size={16} />
+              </button>
+              <div className="image-viewer-menu" role="menu" hidden={!menuOpen}>
+                <div className="image-viewer-mobile-edit">
+                  {React.isValidElement<{menuItem?: boolean}>(toolbarActions)
+                    ? React.cloneElement(toolbarActions, {menuItem: true})
+                    : toolbarActions}
+                </div>
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={background === 'checkered'}
+                  disabled={transparency?.id !== id || !transparency.visible}
+                  onClick={() =>
+                    setBackground(
+                      background === 'black'
+                        ? 'checkered'
+                        : background === 'checkered'
+                          ? 'white'
+                          : 'black',
+                    )
+                  }
+                >
+                  {t('imageViewer.backgroundState', {background: t('imageViewer.' + background)})}{' '}
+                  <span aria-hidden="true">{background === 'checkered' ? '✓' : ''}</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={pending}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    menuTrigger.current?.focus();
+                    setError(null);
+                    setConfirm('clear');
+                  }}
+                >
+                  {t('imageViewer.clearPreview')}
+                </button>
+                {onUpload && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={pending}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      fileInput.current?.click();
+                    }}
+                  >
+                    {t('imageViewer.uploadImage')}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="danger"
+                  disabled={pending}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    menuTrigger.current?.focus();
+                    setError(null);
+                    setConfirm('delete');
+                  }}
+                >
+                  {t('imageViewer.deleteImageEllipsis')}
+                </button>
+              </div>
+            </div>
+            <input
+              ref={fileInput}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={(e) => {
+                const file = e.currentTarget.files?.[0];
+                e.currentTarget.value = '';
+                if (file && onUpload) {
+                  setPending(true);
+                  setError(null);
+                  void onUpload(file)
+                    .then(onClose)
+                    .catch((value) => setError({value}))
+                    .finally(() => setPending(false));
+                }
               }}
-            >
-              <Trash2 size={16} />
-              {t('imageViewer.delete')}
-            </button>
+            />
             <button
               type="button"
               className="icon"
@@ -139,6 +246,11 @@ export function ImageViewer({
             </button>
           </div>
         </div>
+        {error && !confirm && (
+          <div role="alert" className="alert">
+            {interfaceError(error.value, 'imageViewer.updateFailed')}
+          </div>
+        )}
         {confirm && (
           <div
             className="image-viewer-confirm"
@@ -181,8 +293,42 @@ export function ImageViewer({
             </div>
           </div>
         )}
-        <div className={'image-viewer-image' + (checkered ? ' checkered' : '')}>
-          <img src={'/api/assets/' + id + '/file'} alt={title} />
+        <div className={'image-viewer-image ' + background}>
+          <img
+            key={id}
+            src={'/api/assets/' + id + '/file'}
+            alt={title}
+            onLoad={(event) => {
+              const image = event.currentTarget;
+              try {
+                const canvas = document.createElement('canvas');
+                canvas.width = image.naturalWidth;
+                canvas.height = image.naturalHeight;
+                const context = canvas.getContext('2d', {willReadFrequently: true});
+                if (!context || !canvas.width || !canvas.height)
+                  throw new Error('Image inspection unavailable');
+                context.drawImage(image, 0, 0);
+                let visible = false;
+                for (let y = 0; y < canvas.height && !visible; y += 256) {
+                  const pixels = context.getImageData(
+                    0,
+                    y,
+                    canvas.width,
+                    Math.min(256, canvas.height - y),
+                  ).data;
+                  for (let alpha = 3; alpha < pixels.length; alpha += 4) {
+                    if (pixels[alpha] < 255) {
+                      visible = true;
+                      break;
+                    }
+                  }
+                }
+                setTransparency({id, visible});
+              } catch {
+                setTransparency({id, visible: true});
+              }
+            }}
+          />
         </div>
       </section>
     </div>

@@ -98,6 +98,8 @@ export type Run = {
   preview_version?: number;
   series_id?: string | null;
   source_asset_id?: string;
+  origin?: 'upload';
+  active_run_ids_at_upload?: string[];
 };
 export type Project = {
   id: string;

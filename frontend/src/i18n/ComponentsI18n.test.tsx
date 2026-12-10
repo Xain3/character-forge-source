@@ -363,7 +363,8 @@ describe('component interface localization', () => {
         onDelete={vi.fn().mockRejectedValue(new TypeError('Network'))}
       />,
     );
-    fireEvent.click(screen.getByRole('button', {name: 'Delete'}));
+    fireEvent.click(screen.getByRole('button', {name: 'More'}));
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Delete image…'}));
     fireEvent.click(screen.getByRole('button', {name: 'Delete image'}));
     await screen.findByRole('alert');
     await changeLanguage('en');

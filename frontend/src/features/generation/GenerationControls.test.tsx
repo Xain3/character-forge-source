@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
+/// <reference types="vite/client" />
 import React from 'react';
-import {afterEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, describe, expect, it, onTestFinished, vi} from 'vitest';
 import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import {GenerationControls, PromptPreview, VersionHistory} from './GenerationControls';
 import {cardMainImage, generationSeries, generationVersions} from './versions';
 import {App} from '../../main';
+import generationStyles from '../../styles/generation-controls.css?raw';
 
 afterEach(() => {
   cleanup();
@@ -198,6 +200,151 @@ describe('card version controls', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('Model does not support edits');
     expect(onEdit).toHaveBeenCalledWith('r1', 'i1', 'Change only the cloak');
   });
+  it('preserves the displayed image on cancellation or failure and retries refresh without uploading', async () => {
+    const save = vi.fn().mockRejectedValueOnce(new Error('Invalid image')).mockResolvedValue('new');
+    const refresh = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Offline'))
+      .mockResolvedValue(undefined);
+    render(
+      <GenerationControls
+        title="Pose"
+        runs={runs}
+        imageId="i1"
+        busy={false}
+        onGenerate={vi.fn()}
+        onEdit={vi.fn()}
+        imageUpload={{save, refresh}}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', {name: 'Regenerate'}));
+    const dialog = within(screen.getByRole('dialog'));
+    const input = dialog.getByLabelText('Upload image', {selector: 'input'});
+    const file = new File(['image'], 'portrait.png', {type: 'image/png'});
+    const uploadButton = dialog.getByRole('button', {name: 'Upload image'});
+    expect(uploadButton).toBeEnabled();
+    expect(uploadButton).toHaveAttribute('title', 'Upload image');
+    expect(dialog.getByRole('button', {name: 'Expand image: Pose'})).not.toContainElement(
+      uploadButton,
+    );
+    fireEvent.change(input, {target: {files: []}});
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.change(input, {target: {files: [file]}});
+    expect(dialog.getByRole('status')).toHaveTextContent('Uploading image');
+    expect(dialog.getByRole('button', {name: 'Start new series'})).toBeDisabled();
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Could not upload the image');
+    expect(dialog.getByRole('img', {name: 'Current image: Pose'})).toHaveAttribute(
+      'src',
+      '/api/assets/i1/file',
+    );
+
+    fireEvent.change(input, {target: {files: [file]}});
+    expect(await dialog.findByRole('alert')).toHaveTextContent('The image was saved');
+    expect(dialog.getByRole('img')).toHaveAttribute('src', '/api/assets/new/file');
+    fireEvent.click(dialog.getByRole('button', {name: 'Refresh card'}));
+    expect(await dialog.findByText('Image uploaded as a new version.')).toHaveAttribute(
+      'role',
+      'status',
+    );
+    expect(save.mock.calls).toEqual([[file], [file]]);
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+  it('reserves enough height for the upload button when the thumbnail is shallow', () => {
+    const styles = document.createElement('style');
+    styles.textContent = generationStyles;
+    document.head.append(styles);
+    onTestFinished(() => styles.remove());
+    render(
+      <GenerationControls
+        title="Pose"
+        runs={runs}
+        imageId="i1"
+        busy={false}
+        onGenerate={vi.fn()}
+        onEdit={vi.fn()}
+        imageUpload={{save: vi.fn(), refresh: vi.fn()}}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', {name: 'Regenerate'}));
+    const upload = screen.getByRole('button', {name: 'Upload image'});
+    const frame = upload.parentElement!;
+    const controlStyle = getComputedStyle(upload);
+    expect(controlStyle.position).toBe('absolute');
+    expect(parseFloat(controlStyle.right)).toBeGreaterThanOrEqual(0);
+    expect(parseFloat(controlStyle.bottom)).toBeGreaterThanOrEqual(0);
+    expect(parseFloat(getComputedStyle(frame).minHeight)).toBeGreaterThanOrEqual(
+      parseFloat(controlStyle.height) + parseFloat(controlStyle.bottom),
+    );
+  });
+
+  it.each(['Escape', 'backdrop', 'close button'])(
+    'dismisses the lightbox with %s and returns focus to the same image',
+    (dismissal) => {
+      // Emulate the native dialog methods that jsdom does not implement.
+      const prototype = HTMLDialogElement.prototype;
+      for (const [name, method] of Object.entries({
+        showModal(this: HTMLDialogElement) {
+          this.open = true;
+          this.querySelector('button')?.focus();
+        },
+        close(this: HTMLDialogElement) {
+          this.open = false;
+        },
+      })) {
+        const original = Object.getOwnPropertyDescriptor(prototype, name);
+        Object.defineProperty(prototype, name, {configurable: true, value: method});
+        onTestFinished(() => {
+          if (original) Object.defineProperty(prototype, name, original);
+          else Reflect.deleteProperty(prototype, name);
+        });
+      }
+      const save = vi.fn();
+      render(
+        <GenerationControls
+          title="Pose"
+          runs={runs}
+          imageId="i1"
+          busy={false}
+          onGenerate={vi.fn()}
+          onEdit={vi.fn()}
+          imageUpload={{save, refresh: vi.fn()}}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole('button', {name: 'Regenerate'}));
+      const guard = screen.getByRole('dialog', {name: 'Regenerate: Pose'});
+      const expand = within(guard).getByRole('button', {name: 'Expand image: Pose'});
+      const upload = within(guard).getByRole('button', {name: 'Upload image'});
+      fireEvent.click(upload);
+      expect(screen.queryByRole('dialog', {name: 'Expand image: Pose'})).toBeNull();
+
+      fireEvent.click(expand);
+      const lightbox = screen.getByRole('dialog', {name: 'Expand image: Pose'});
+      const close = within(lightbox).getByRole('button', {name: 'Close image preview'});
+      const image = within(lightbox).getByRole('img');
+      expect(close).toHaveFocus();
+      expect(image).toHaveAttribute('src', '/api/assets/i1/file');
+      fireEvent.click(image);
+      expect(lightbox).toBeInTheDocument();
+
+      if (dismissal === 'Escape') {
+        fireEvent.keyDown(close, {key: 'Escape'});
+        expect(guard).toBeInTheDocument();
+        const cancel = new Event('cancel', {cancelable: true});
+        fireEvent(lightbox, cancel);
+        expect(cancel.defaultPrevented).toBe(true);
+      } else {
+        fireEvent.click(dismissal === 'backdrop' ? lightbox : close);
+      }
+
+      expect(lightbox).not.toBeInTheDocument();
+      expect(screen.getByRole('dialog', {name: 'Regenerate: Pose'})).toBe(guard);
+      expect(expand).toHaveFocus();
+      expect(save).not.toHaveBeenCalled();
+    },
+  );
+
   it('warns that editing an existing image uses its original inactive model', () => {
     const source = {
       ...runs[0],
@@ -270,16 +417,33 @@ describe('card version controls', () => {
       },
     ];
     const requests: {url: string; body: unknown}[] = [];
+    const projectRuns: ((typeof runs)[number] & {
+      origin?: 'upload';
+      active_run_ids_at_upload?: string[];
+    })[] = [
+      {
+        ...runs[0],
+        id: 'blocked',
+        status: 'blocked',
+        outputs: [],
+        message: 'Parent did not complete',
+      },
+      ...runs,
+    ];
+    const projectAssets = [...assets];
+    let refreshProject: (() => void) | undefined;
     vi.stubGlobal(
       'EventSource',
       class {
         close() {}
-        onmessage: any;
+        set onmessage(handler: () => void) {
+          refreshProject = handler;
+        }
       },
     );
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (url: string, opts: {body?: string} = {}) => {
+      vi.fn(async (url: string, opts: {body?: string | FormData} = {}) => {
         let data: unknown = {};
         if (url === '/api/presets') data = {};
         else if (
@@ -297,12 +461,25 @@ describe('card version controls', () => {
             name: 'Hero',
             instructions: '',
             cards: structuredClone(cards),
-            assets,
-            runs,
+            assets: projectAssets,
+            runs: projectRuns,
           };
         else if (url === '/api/projects/p/open') data = {last_opened_at: '2026-01-01'};
-        else {
-          const body = opts.body ? JSON.parse(opts.body) : undefined;
+        else if (url === '/api/projects/p/cards/a/image' && opts.body instanceof FormData) {
+          requests.push({url, body: opts.body});
+          projectRuns.push({
+            ...runs[2],
+            id: 'upload-run',
+            outputs: ['uploaded'],
+            message: '',
+            origin: 'upload',
+            active_run_ids_at_upload: ['running'],
+          });
+          projectAssets.push({...assets[2], id: 'uploaded', run_id: 'upload-run'});
+          cards[0].main_image_id = 'uploaded';
+          data = {asset_id: 'uploaded'};
+        } else {
+          const body = typeof opts.body === 'string' ? JSON.parse(opts.body) : undefined;
           requests.push({url, body});
           if (url.endsWith('/main-image')) cards[0].main_image_id = body.asset_id;
         }
@@ -311,6 +488,8 @@ describe('card version controls', () => {
     );
     render(<App />);
     await screen.findByRole('heading', {name: 'Hero'});
+    expect(screen.getByRole('img', {name: /^completed$/i})).toBeVisible();
+    expect(screen.queryByText('Parent did not complete')).toBeNull();
     fireEvent.click(screen.getByRole('button', {name: 'Version history for Pose'}));
     fireEvent.click(screen.getAllByRole('button', {name: 'Use as main image'})[1]);
     await waitFor(() => expect(cards[0].main_image_id).toBe('i1'));
@@ -324,7 +503,7 @@ describe('card version controls', () => {
     );
     expect(historyTrigger.textContent).toBe('v1');
     const editGroup = within(viewer).getByRole('button', {name: 'Edit image'}).parentElement!;
-    expect(editGroup.nextElementSibling).toBe(
+    expect(editGroup.parentElement?.nextElementSibling).toBe(
       within(viewer).getByRole('link', {name: 'Download'}).parentElement,
     );
     expect(within(viewer).queryByRole('button', {name: 'Regenerate'})).toBeNull();
@@ -351,6 +530,74 @@ describe('card version controls', () => {
     fireEvent.click(screen.getByRole('button', {name: 'Start new series'}));
     await waitFor(() =>
       expect(requests[2]).toEqual({url: '/api/projects/p/cards/a/generate', body: undefined}),
+    );
+
+    const ongoingRun = {
+      ...runs[2],
+      id: 'running',
+      status: 'running',
+      outputs: [],
+      message: 'Rendering',
+    };
+    projectRuns.push(ongoingRun);
+    fireEvent.click(screen.getByRole('button', {name: 'Regenerate'}));
+    const guard = within(screen.getByRole('dialog', {name: 'Regenerate: Pose'}));
+    const upload = new File(['image'], 'portrait.png', {type: 'image/png'});
+    fireEvent.change(guard.getByLabelText('Upload image', {selector: 'input'}), {
+      target: {files: [upload]},
+    });
+    await guard.findByText('Image uploaded as a new version.');
+    expect((requests[3].body as FormData).get('file')).toEqual(upload);
+    expect(guard.getByRole('img')).toHaveAttribute('src', '/api/assets/uploaded/file');
+    fireEvent.click(guard.getByRole('button', {name: 'Cancel'}));
+    expect(screen.getByRole('img', {name: 'Pose'})).toHaveAttribute(
+      'src',
+      '/api/assets/uploaded/file',
+    );
+    expect(screen.getByText('Rendering')).toBeVisible();
+    ongoingRun.status = 'failed';
+    ongoingRun.message = 'Generation provider failed';
+    refreshProject?.();
+    expect(await screen.findByText('Generation provider failed')).toBeVisible();
+    expect(screen.getByRole('img', {name: /^failed$/i})).toBeVisible();
+    expect(screen.getByRole('img', {name: 'Pose'})).toHaveAttribute(
+      'src',
+      '/api/assets/uploaded/file',
+    );
+
+    ongoingRun.status = 'interrupted';
+    ongoingRun.message = 'Worker restarted. Retry explicitly.';
+    refreshProject?.();
+    expect(await screen.findByText('Worker restarted. Retry explicitly.')).toBeVisible();
+    expect(screen.getByRole('img', {name: /^interrupted$/i})).toBeVisible();
+    expect(screen.getByRole('img', {name: 'Pose'})).toHaveAttribute(
+      'src',
+      '/api/assets/uploaded/file',
+    );
+
+    ongoingRun.status = 'completed';
+    ongoingRun.message = 'Complete';
+    refreshProject?.();
+    await screen.findByRole('img', {name: /^completed$/i});
+    expect(screen.queryByText('Parent did not complete')).toBeNull();
+    fireEvent.click(screen.getByRole('button', {name: 'Edit image'}));
+    const edit = within(screen.getByRole('dialog', {name: 'Edit image: Pose'}));
+    expect(edit.getByRole('img')).toHaveAttribute('src', '/api/assets/uploaded/file');
+    fireEvent.change(edit.getByLabelText('Edit instructions'), {target: {value: 'Add a cloak'}});
+    fireEvent.click(edit.getByRole('button', {name: 'Apply edit'}));
+    await waitFor(() =>
+      expect(requests[4]).toEqual({
+        url: '/api/runs/upload-run/revise',
+        body: {asset_id: 'uploaded', feedback: 'Add a cloak', request_only: true},
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', {name: 'Version history for Pose'}));
+    const history = within(screen.getByRole('dialog', {name: 'Version history: Pose'}));
+    expect(history.getByRole('heading', {name: /Uploaded image/})).toBeVisible();
+    expect(history.getByRole('img', {name: 'Series 1 v1'})).toHaveAttribute(
+      'src',
+      '/api/assets/i1/file',
     );
   });
 });
