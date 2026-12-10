@@ -90,11 +90,16 @@ def reuse_gallery_asset(deps, project_id: str, asset_id: str, body):
             workflow_id = target_card.get('workflow_id')
             workflow = get(s, workflow_id, 'workflow') if workflow_id else None
             mappings = workflow.body.get('mappings', {}) if workflow else {}
+            character_limit = 0
+            for mapping_role in ('character1', 'character2', 'character3'):
+                if not mappings.get(mapping_role):
+                    break
+                character_limit += 1
             supported_roles = {
                 role
                 for role, mapping_roles in (
                     ('source', ('source',)),
-                    ('character', ('character1', 'character2', 'character3')),
+                    ('character', tuple(f'character{index}' for index in range(1, character_limit + 1))),
                     ('style', ('style',)),
                 )
                 if any(mappings.get(mapping_role) for mapping_role in mapping_roles)
@@ -106,8 +111,10 @@ def reuse_gallery_asset(deps, project_id: str, asset_id: str, body):
                 if model_metadata('openai', model_id).get('capabilities', {}).get('image_editing')
                 else set()
             )
+            character_limit = 3 if 'character' in supported_roles else 0
         else:
             supported_roles = set()
+            character_limit = 0
         if body.role not in supported_roles:
             raise HTTPException(400, 'This card model or workflow does not support that reference role.')
         source_is_gallery_image = (
@@ -133,8 +140,8 @@ def reuse_gallery_asset(deps, project_id: str, asset_id: str, body):
         ]
         matching_references = [(ref_id, reference) for ref_id, reference in applicable_references
                                if reference.get('role') == body.role]
-        if body.role == 'character' and len(matching_references) >= 3:
-            raise ValueError('At most three character references are allowed')
+        if body.role == 'character' and len(matching_references) >= character_limit:
+            raise ValueError(f'At most {character_limit} character references are supported by this card.')
         if body.role in ('source', 'style'):
             for existing_id, reference in matching_references:
                 if reference.get('card_id') != body.target_card_id:
