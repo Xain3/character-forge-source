@@ -32,9 +32,13 @@ export function ImageViewer({
   const {t} = useTranslation(undefined, {i18n});
   const [confirm, setConfirm] = useState<'clear' | 'delete' | null>(null);
   const [checkered, setCheckered] = useState(false);
+  const [transparency, setTransparency] = useState<{id: string; visible: boolean} | null>(null);
   const [pending, setPending] = useState(false),
     [error, setError] = useState<{value: unknown} | null>(null);
   const dialog = useRef<HTMLElement>(null);
+  useEffect(() => {
+    setCheckered(false);
+  }, [id]);
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dialog.current?.querySelector<HTMLButtonElement>('button')?.focus();
@@ -91,18 +95,20 @@ export function ImageViewer({
             {titleAccessory}
           </div>
           <div className="actions">
-            <button
-              type="button"
-              aria-label={t('imageViewer.background')}
-              aria-pressed={checkered}
-              title={t(
-                checkered ? 'imageViewer.darkBackground' : 'imageViewer.checkeredBackground',
-              )}
-              onClick={() => setCheckered(!checkered)}
-            >
-              <Grid2X2 size={16} />
-              {t('imageViewer.background')}
-            </button>
+            {transparency?.id === id && transparency.visible && (
+              <button
+                type="button"
+                aria-label={t('imageViewer.background')}
+                aria-pressed={checkered}
+                title={t(
+                  checkered ? 'imageViewer.darkBackground' : 'imageViewer.checkeredBackground',
+                )}
+                onClick={() => setCheckered(!checkered)}
+              >
+                <Grid2X2 size={16} />
+                {t('imageViewer.background')}
+              </button>
+            )}
             {toolbarActions}
             <ImageExport id={id} options={exportOptions} onConfigureExport={onConfigureExport} />
             <button
@@ -182,7 +188,41 @@ export function ImageViewer({
           </div>
         )}
         <div className={'image-viewer-image' + (checkered ? ' checkered' : '')}>
-          <img src={'/api/assets/' + id + '/file'} alt={title} />
+          <img
+            key={id}
+            src={'/api/assets/' + id + '/file'}
+            alt={title}
+            onLoad={(event) => {
+              const image = event.currentTarget;
+              try {
+                const canvas = document.createElement('canvas');
+                canvas.width = image.naturalWidth;
+                canvas.height = image.naturalHeight;
+                const context = canvas.getContext('2d', {willReadFrequently: true});
+                if (!context || !canvas.width || !canvas.height)
+                  throw new Error('Image inspection unavailable');
+                context.drawImage(image, 0, 0);
+                let visible = false;
+                for (let y = 0; y < canvas.height && !visible; y += 256) {
+                  const pixels = context.getImageData(
+                    0,
+                    y,
+                    canvas.width,
+                    Math.min(256, canvas.height - y),
+                  ).data;
+                  for (let alpha = 3; alpha < pixels.length; alpha += 4) {
+                    if (pixels[alpha] < 255) {
+                      visible = true;
+                      break;
+                    }
+                  }
+                }
+                setTransparency({id, visible});
+              } catch {
+                setTransparency({id, visible: true});
+              }
+            }}
+          />
         </div>
       </section>
     </div>

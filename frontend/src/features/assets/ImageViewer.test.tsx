@@ -7,6 +7,10 @@ import {ImageViewer} from './ImageViewer';
 afterEach(cleanup);
 describe('image viewer', () => {
   it('switches the preview background without changing the image', () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValueOnce({
+      drawImage: vi.fn(),
+      getImageData: () => ({data: new Uint8ClampedArray([0, 0, 0, 254])}),
+    } as unknown as CanvasRenderingContext2D);
     render(
       <ImageViewer
         id="image"
@@ -16,8 +20,10 @@ describe('image viewer', () => {
         onDelete={vi.fn()}
       />,
     );
-    const toggle = screen.getByRole('button', {name: 'Change background'});
     const image = screen.getByRole('img', {name: 'Pose'});
+    Object.defineProperties(image, {naturalWidth: {value: 1}, naturalHeight: {value: 1}});
+    fireEvent.load(image);
+    const toggle = screen.getByRole('button', {name: 'Change background'});
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(toggle);
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
@@ -26,6 +32,21 @@ describe('image viewer', () => {
     expect(image.getAttribute('src')).toBe('/api/assets/image/file');
     fireEvent.click(toggle);
     expect(image.parentElement?.classList.contains('checkered')).toBe(false);
+  });
+  it('hides the background control for fully opaque images and resets it for another image', () => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage: vi.fn(),
+      getImageData: () => ({data: new Uint8ClampedArray([0, 0, 0, 255])}),
+    } as unknown as CanvasRenderingContext2D);
+    const props = {title: 'Pose', onClose: vi.fn(), onClear: vi.fn(), onDelete: vi.fn()};
+    const {rerender} = render(<ImageViewer id="opaque" {...props} />);
+    const image = screen.getByRole('img');
+    Object.defineProperties(image, {naturalWidth: {value: 1}, naturalHeight: {value: 1}});
+    fireEvent.load(image);
+    expect(screen.queryByRole('button', {name: 'Change background'})).toBeNull();
+    rerender(<ImageViewer id="other" {...props} />);
+    expect(screen.queryByRole('button', {name: 'Change background'})).toBeNull();
+    getContext.mockRestore();
   });
   it('offers the full image, download, confirmation, cancel and close', async () => {
     const close = vi.fn(),
