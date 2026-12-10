@@ -206,19 +206,23 @@ def test_project_upload_checks_character_reference_capacity_per_card(studio):
     assert set(assets.iterdir()) == before
 
 
+def one_character_slot_workflow(client):
+    workflow = client.post('/api/workflows', json={
+        'name': 'One character slot',
+        'graph': {'1': {'class_type': 'Example', 'inputs': {'prompt': '', 'image': '', 'source': ''}}},
+        'mappings': {'prompt': ['1', 'prompt'], 'character1': ['1', 'image'], 'source': ['1', 'source']},
+        'outputs': ['1'],
+    })
+    assert workflow.status_code == 201, workflow.text
+    return workflow.json()['id']
+
+
 @pytest.mark.parametrize('linked', [False, True])
 def test_project_upload_respects_workflow_slots_on_cards_with_reused_references(studio, linked):
     client, _, assets = studio
     root = new_project(client)
-    workflow = client.post('/api/workflows', json={
-        'name': 'One character slot',
-        'graph': {'1': {'class_type': 'Example', 'inputs': {'prompt': '', 'image': ''}}},
-        'mappings': {'prompt': ['1', 'prompt'], 'character1': ['1', 'image']},
-        'outputs': ['1'],
-    })
-    assert workflow.status_code == 201, workflow.text
     card = client.post(f'/api/projects/{root}/cards', json={
-        'title': 'Portrait', 'provider': 'comfyui', 'workflow_id': workflow.json()['id'],
+        'title': 'Portrait', 'provider': 'comfyui', 'workflow_id': one_character_slot_workflow(client),
     }).json()['id']
     source = upload(client, root, 'source')
     owner = child(client, root, 'Linked') if linked else root
@@ -236,6 +240,43 @@ def test_project_upload_respects_workflow_slots_on_cards_with_reused_references(
     assert response.status_code == 409, response.text
     assert 'at most 1 character' in response.json()['detail']
     assert set(assets.iterdir()) == before
+
+
+@pytest.mark.parametrize('role', ['character', 'style'])
+def test_reuse_respects_descendant_workflow_capacity(studio, role):
+    client, _, _ = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    source = upload(client, root, 'source')
+    linked = child(client, root, 'Uses ComfyUI')
+    state = client.get(f'/api/projects/{linked}/linked-state').json()
+    linked_card = state['card_ids'][card]
+    edited = client.put(f'/api/projects/{linked}/linked-cards/{linked_card}', json={
+        'title': 'Portrait', 'provider': 'comfyui', 'parameters': {},
+        'workflow_id': one_character_slot_workflow(client), 'expected_version': state['version'],
+    })
+    assert edited.status_code == 200, edited.text
+    endpoint = f'/api/projects/{root}/assets/{source}/reference'
+    payload = {'role': role, 'target_card_id': card}
+    first = client.post(endpoint, json={**payload, 'role': 'character'})
+    assert first.status_code == 201, first.text
+    character_reference = first.json()['id']
+    before = client.get(f'/api/projects/{linked}/linked-state').json()['version']
+
+    rejected = client.post(endpoint, json=payload)
+
+    assert rejected.status_code == 409, rejected.text
+    reason = 'at most 1 character' if role == 'character' else 'no mapping for style'
+    assert reason in rejected.json()['detail']
+    assert [asset['id'] for asset in refs(client, root, role)] == (
+        [character_reference] if role == 'character' else []
+    )
+    assert client.get(f'/api/projects/{linked}/linked-state').json()['version'] == before
+    run = client.post(f'/api/projects/{linked}/cards/{linked_card}/generate')
+    assert run.status_code < 300, run.text
+    assert [ref['id'] for ref in run.json()[0]['snapshot']['references'] if ref['role'] != 'source'] == [
+        character_reference,
+    ]
 
 
 def test_branch_removal_preserves_reference_scope_on_the_descendant_card(studio):

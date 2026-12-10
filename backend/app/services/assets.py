@@ -35,15 +35,21 @@ def workflow_character_limit(mappings):
     return 3
 
 
-def validate_scoped_workflow_capacity(s, resolved):
+def validate_scoped_workflow_capacity(s, resolved, role, *, scoped_asset_id=None):
+    scopes = linked_persistence.reference_card_origins(resolved)
+    target_card_id = scopes.get(scoped_asset_id)
+    if scoped_asset_id is not None and target_card_id is None:
+        return
     project_count = 0
     card_counts = {}
-    for asset_id, card_id in linked_persistence.reference_card_origins(resolved).items():
-        if resolved.references[asset_id]['role'] != 'character':
+    for asset_id, card_id in scopes.items():
+        if resolved.references[asset_id]['role'] != role:
             continue
         if card_id is None:
             project_count += 1
-        elif isinstance(card_id, str) and card_id in resolved.cards:
+        elif isinstance(card_id, str) and card_id in resolved.cards and (
+            target_card_id is None or card_id == target_card_id
+        ):
             card_counts[card_id] = card_counts.get(card_id, 0) + 1
     for card_id, count in card_counts.items():
         card = resolved.cards[card_id]
@@ -52,11 +58,29 @@ def validate_scoped_workflow_capacity(s, resolved):
         workflow = s.get(Record, card['workflow_id'])
         if workflow is None or workflow.kind != 'workflow':
             continue
-        limit = workflow_character_limit(workflow.body.get('mappings', {}))
-        if project_count + count > limit:
+        mappings = workflow.body.get('mappings', {})
+        if role != 'character':
+            if not mappings.get(role):
+                raise linked_persistence.LinkedConflict(
+                    f"The workflow for {card['title']!r} has no mapping for {role}."
+                )
+        elif project_count + count > (limit := workflow_character_limit(mappings)):
             raise linked_persistence.LinkedConflict(
                 f"The workflow for {card['title']!r} supports at most {limit} character references."
             )
+
+
+def validate_reference_change(s, project_id, role, *, linked, scoped_asset_id=None):
+    try:
+        owners = linked_persistence.descendants(s, project_id)
+        if linked or role == 'character':
+            owners.insert(0, project_id)
+        for owner in owners:
+            view = linked_persistence.read(s, owner)
+            if role == 'character' or scoped_asset_id is not None:
+                validate_scoped_workflow_capacity(s, view.resolved, role, scoped_asset_id=scoped_asset_id)
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 def upload(deps, id: str, data, filename, role, expected_version):
@@ -85,18 +109,7 @@ def upload(deps, id: str, data, filename, role, expected_version):
             image.save(destination)
             deps.mark_edited(s, id)
             r=Record(id=aid,kind='asset',project_id=id,body={'role':role,'path':path,'name':filename or role}); s.add(r); s.flush()
-            try:
-                # Project-wide character references also count toward each card's limit.
-                if linked or role == 'character':
-                    view = linked_persistence.read(s, id)
-                    if role == 'character':
-                        validate_scoped_workflow_capacity(s, view.resolved)
-                for child in linked_persistence.descendants(s, id):
-                    view = linked_persistence.read(s, child)
-                    if role == 'character':
-                        validate_scoped_workflow_capacity(s, view.resolved)
-            except linked_persistence.LinkedConflict as exc:
-                raise HTTPException(409, str(exc)) from exc
+            validate_reference_change(s, id, role, linked=linked)
             result = serialize(r)
         return result
     except Exception:
@@ -204,13 +217,7 @@ def reuse_gallery_asset(deps, project_id: str, asset_id: str, body):
         s.add(reused)
         deps.mark_edited(s, project_id)
         s.flush()
-        try:
-            if linked:
-                linked_persistence.read(s, project_id)
-            for child in linked_persistence.descendants(s, project_id):
-                linked_persistence.read(s, child)
-        except linked_persistence.LinkedConflict as exc:
-            raise HTTPException(409, str(exc)) from exc
+        validate_reference_change(s, project_id, body.role, linked=linked, scoped_asset_id=reused.id)
         result = serialize(reused)
     return result
 
