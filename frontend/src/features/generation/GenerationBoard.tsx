@@ -347,15 +347,15 @@ export function GenerationBoard({
                       (run === latestGeneration && run.status === 'blocked'),
                   )
                 : undefined;
-            const failedRun =
+            const unsuccessfulRun =
               latestRun?.origin === 'upload' && !activeRun
                 ? cardRuns.find(
                     (run) =>
-                      run.status === 'failed' &&
+                      (run.status === 'failed' || run.status === 'interrupted') &&
                       latestRun.active_run_ids_at_upload?.includes(run.id),
                   )
                 : undefined;
-            const r = activeRun ?? failedRun ?? latestRun;
+            const r = activeRun ?? unsuccessfulRun ?? latestRun;
             const img = cardMainImage(c, project.runs, project.assets);
             const preview = r && cardShowsLivePreview(c, r) ? r : undefined;
             const status = r ? statusLabel(r.status) : t('workspace.readyToCreate');

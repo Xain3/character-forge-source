@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
+/// <reference types="vite/client" />
 import React from 'react';
-import {afterEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, describe, expect, it, onTestFinished, vi} from 'vitest';
 import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import {GenerationControls, PromptPreview, VersionHistory} from './GenerationControls';
 import {cardMainImage, generationSeries, generationVersions} from './versions';
 import {App} from '../../main';
+import generationStyles from '../../styles/generation-controls.css?raw';
 
 afterEach(() => {
   cleanup();
@@ -247,6 +249,102 @@ describe('card version controls', () => {
     expect(save.mock.calls).toEqual([[file], [file]]);
     expect(refresh).toHaveBeenCalledTimes(2);
   });
+  it('reserves enough height for the upload button when the thumbnail is shallow', () => {
+    const styles = document.createElement('style');
+    styles.textContent = generationStyles;
+    document.head.append(styles);
+    onTestFinished(() => styles.remove());
+    render(
+      <GenerationControls
+        title="Pose"
+        runs={runs}
+        imageId="i1"
+        busy={false}
+        onGenerate={vi.fn()}
+        onEdit={vi.fn()}
+        imageUpload={{save: vi.fn(), refresh: vi.fn()}}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', {name: 'Regenerate'}));
+    const upload = screen.getByRole('button', {name: 'Upload image'});
+    const frame = upload.parentElement!;
+    const controlStyle = getComputedStyle(upload);
+    expect(controlStyle.position).toBe('absolute');
+    expect(parseFloat(controlStyle.right)).toBeGreaterThanOrEqual(0);
+    expect(parseFloat(controlStyle.bottom)).toBeGreaterThanOrEqual(0);
+    expect(parseFloat(getComputedStyle(frame).minHeight)).toBeGreaterThanOrEqual(
+      parseFloat(controlStyle.height) + parseFloat(controlStyle.bottom),
+    );
+  });
+
+  it.each(['Escape', 'backdrop', 'close button'])(
+    'dismisses the lightbox with %s and returns focus to the same image',
+    (dismissal) => {
+      // Emulate the native dialog methods that jsdom does not implement.
+      const prototype = HTMLDialogElement.prototype;
+      for (const [name, method] of Object.entries({
+        showModal(this: HTMLDialogElement) {
+          this.open = true;
+          this.querySelector('button')?.focus();
+        },
+        close(this: HTMLDialogElement) {
+          this.open = false;
+        },
+      })) {
+        const original = Object.getOwnPropertyDescriptor(prototype, name);
+        Object.defineProperty(prototype, name, {configurable: true, value: method});
+        onTestFinished(() => {
+          if (original) Object.defineProperty(prototype, name, original);
+          else Reflect.deleteProperty(prototype, name);
+        });
+      }
+      const save = vi.fn();
+      render(
+        <GenerationControls
+          title="Pose"
+          runs={runs}
+          imageId="i1"
+          busy={false}
+          onGenerate={vi.fn()}
+          onEdit={vi.fn()}
+          imageUpload={{save, refresh: vi.fn()}}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole('button', {name: 'Regenerate'}));
+      const guard = screen.getByRole('dialog', {name: 'Regenerate: Pose'});
+      const expand = within(guard).getByRole('button', {name: 'Expand image: Pose'});
+      const upload = within(guard).getByRole('button', {name: 'Upload image'});
+      fireEvent.click(upload);
+      expect(screen.queryByRole('dialog', {name: 'Expand image: Pose'})).toBeNull();
+
+      fireEvent.click(expand);
+      const lightbox = screen.getByRole('dialog', {name: 'Expand image: Pose'});
+      const close = within(lightbox).getByRole('button', {name: 'Close image preview'});
+      const image = within(lightbox).getByRole('img');
+      expect(close).toHaveFocus();
+      expect(image).toHaveAttribute('src', '/api/assets/i1/file');
+      fireEvent.click(image);
+      expect(lightbox).toBeInTheDocument();
+
+      if (dismissal === 'Escape') {
+        fireEvent.keyDown(close, {key: 'Escape'});
+        expect(guard).toBeInTheDocument();
+        const cancel = new Event('cancel', {cancelable: true});
+        fireEvent(lightbox, cancel);
+        expect(cancel.defaultPrevented).toBe(true);
+      } else {
+        fireEvent.click(dismissal === 'backdrop' ? lightbox : close);
+      }
+
+      expect(lightbox).not.toBeInTheDocument();
+      expect(screen.getByRole('dialog', {name: 'Regenerate: Pose'})).toBe(guard);
+      expect(expand).toHaveFocus();
+      expect(save).not.toHaveBeenCalled();
+    },
+  );
+
   it('warns that editing an existing image uses its original inactive model', () => {
     const source = {
       ...runs[0],
@@ -462,6 +560,16 @@ describe('card version controls', () => {
     refreshProject?.();
     expect(await screen.findByText('Generation provider failed')).toBeVisible();
     expect(screen.getByRole('img', {name: /^failed$/i})).toBeVisible();
+    expect(screen.getByRole('img', {name: 'Pose'})).toHaveAttribute(
+      'src',
+      '/api/assets/uploaded/file',
+    );
+
+    ongoingRun.status = 'interrupted';
+    ongoingRun.message = 'Worker restarted. Retry explicitly.';
+    refreshProject?.();
+    expect(await screen.findByText('Worker restarted. Retry explicitly.')).toBeVisible();
+    expect(screen.getByRole('img', {name: /^interrupted$/i})).toBeVisible();
     expect(screen.getByRole('img', {name: 'Pose'})).toHaveAttribute(
       'src',
       '/api/assets/uploaded/file',

@@ -1,6 +1,7 @@
-import {defineConfig} from 'vite';
+import {defineConfig} from 'vitest/config';
 
 export default defineConfig({
+  test: {css: {include: [/generation-controls\.css\?raw$/]}},
   server: {proxy: {'/api': 'http://127.0.0.1:8000'}},
   build: {
     rollupOptions: {

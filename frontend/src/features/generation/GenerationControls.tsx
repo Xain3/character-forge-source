@@ -276,10 +276,12 @@ function ExpandedImage({
   src,
   title,
   onDismiss,
+  trigger,
 }: {
   src: string;
   title: string;
   onDismiss: () => void;
+  trigger: HTMLButtonElement;
 }) {
   const {t} = useTranslation(undefined, {i18n});
   const lightbox = useRef<HTMLDialogElement>(null);
@@ -287,8 +289,11 @@ function ExpandedImage({
   useLayoutEffect(() => {
     const element = lightbox.current!;
     element.showModal();
-    return () => element.close();
-  }, []);
+    return () => {
+      element.close();
+      if (trigger.isConnected) trigger.focus({preventScroll: true});
+    };
+  }, [trigger]);
 
   return (
     <dialog
@@ -357,7 +362,10 @@ export function GenerationControls({
       'pending' | 'failed' | 'refreshFailed' | 'saved' | null
     >(null),
     [uploadedImageId, setUploadedImageId] = useState<string>();
-  const [expandedImage, setExpandedImage] = useState<string>();
+  const [expandedImage, setExpandedImage] = useState<{
+    src: string;
+    trigger: HTMLButtonElement;
+  }>();
   const currentImage = uploadedImageId || imageId;
   const currentImageUrl = currentImage ? '/api/assets/' + currentImage + '/file' : undefined;
   const uploadLabel = t('components.generation.uploadImage');
@@ -475,7 +483,9 @@ export function GenerationControls({
                             type="button"
                             className="generation-preview-image"
                             aria-label={t('components.generation.expandImage', {title})}
-                            onClick={() => setExpandedImage(currentImageUrl)}
+                            onClick={(event) =>
+                              setExpandedImage({src: currentImageUrl, trigger: event.currentTarget})
+                            }
                           >
                             <img
                               className="edit-source"
@@ -516,7 +526,8 @@ export function GenerationControls({
                       </div>
                       {expandedImage && (
                         <ExpandedImage
-                          src={expandedImage}
+                          src={expandedImage.src}
+                          trigger={expandedImage.trigger}
                           title={title}
                           onDismiss={() => setExpandedImage(undefined)}
                         />
