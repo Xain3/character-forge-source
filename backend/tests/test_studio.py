@@ -1,3 +1,4 @@
+from card_routes import card_api_path
 import os
 import tempfile
 os.environ['DATA_DIR'] = tempfile.mkdtemp(prefix='forge-test-')
@@ -36,20 +37,20 @@ def test_main_image_selection_is_persistent_and_does_not_change_pipeline_selecti
     before = client.get(f'/api/projects/{p}').json()
     first, second = before['runs'][0]['outputs']
     client.post(f"/api/runs/{run['id']}/select/{first}")
-    assert client.post(f'/api/cards/{cid}/main-image', json={'asset_id':second}).status_code == 200
+    assert client.post(card_api_path(client, cid, '/main-image'), json={'asset_id':second}).status_code == 200
     after = client.get(f'/api/projects/{p}').json()
     assert after['cards'][0]['main_image_id'] == second
     assert after['cards'][0]['prompt'] == before['cards'][0]['prompt']
     assert after['runs'][0]['selected'] == first
     assert after['runs'][0]['outputs'] == [first, second]
-    assert client.post(f'/api/cards/{card(client,p)}/main-image', json={'asset_id':second}).status_code == 400
-    assert client.post(f'/api/cards/{cid}/main-image', json={'asset_id':asset(client,p)}).status_code == 400
-    client.post(f'/api/cards/{cid}/preview/clear', json={'output_ids':[first,second]})
+    assert client.post(card_api_path(client, card(client,p), '/main-image'), json={'asset_id':second}).status_code == 400
+    assert client.post(card_api_path(client, cid, '/main-image'), json={'asset_id':asset(client,p)}).status_code == 400
+    client.post(card_api_path(client, cid, '/preview/clear'), json={'output_ids':[first,second]})
     assert 'main_image_id' not in client.get(f'/api/projects/{p}').json()['cards'][0]
-    assert client.post(f'/api/cards/{cid}/main-image', json={'asset_id':second}).status_code == 200
+    assert client.post(card_api_path(client, cid, '/main-image'), json={'asset_id':second}).status_code == 200
     assert client.delete('/api/assets/'+second).status_code == 200
     assert 'main_image_id' not in client.get(f'/api/projects/{p}').json()['cards'][0]
-    assert client.post(f'/api/cards/{cid}/main-image', json={'asset_id':second}).status_code == 400
+    assert client.post(card_api_path(client, cid, '/main-image'), json={'asset_id':second}).status_code == 400
 
 def test_main_image_can_change_after_dependent_generation_started(client, monkeypatch):
     p = project(client); parent = card(client, p); child = card(client, p, parent_id=parent)
@@ -62,7 +63,7 @@ def test_main_image_can_change_after_dependent_generation_started(client, monkey
     assert tick()
     before = client.get(f'/api/projects/{p}').json()
     assert client.post(f"/api/runs/{root['id']}/select/{second}").status_code == 400
-    assert client.post(f'/api/cards/{parent}/main-image', json={'asset_id':second}).status_code == 200
+    assert client.post(card_api_path(client, parent, '/main-image'), json={'asset_id':second}).status_code == 200
     after = client.get(f'/api/projects/{p}').json()
     assert before['runs'] == after['runs']
     child_run = next(r for r in after['runs'] if r['card_id'] == child)
@@ -74,12 +75,12 @@ def test_rejected_new_generation_does_not_clear_the_main_image(client, monkeypat
     client.post(f'/api/projects/{p}/runs', json={'card_ids':[cid]})
     assert tick()
     image = client.get(f'/api/projects/{p}').json()['runs'][0]['outputs'][0]
-    client.post(f'/api/cards/{cid}/main-image', json={'asset_id':image})
+    client.post(card_api_path(client, cid, '/main-image'), json={'asset_id':image})
     def reject(_snapshot):
         raise ValueError('Invalid generation settings')
     monkeypatch.setattr('app.service.validate', reject)
     before = client.get(f'/api/projects/{p}').json()
-    assert client.post(f'/api/cards/{cid}/generate').status_code == 400
+    assert client.post(card_api_path(client, cid, '/generate')).status_code == 400
     after = client.get(f'/api/projects/{p}').json()
     assert before['cards'] == after['cards'] and before['runs'] == after['runs']
 
@@ -91,8 +92,8 @@ def test_new_series_preserves_old_images_and_request_only_edit_uses_only_feedbac
     assert tick()
     first = client.get(f'/api/projects/{p}').json()['runs'][0]
     previous = first['outputs'][0]
-    client.post(f'/api/cards/{cid}/main-image', json={'asset_id':previous})
-    fresh = client.post(f'/api/cards/{cid}/generate')
+    client.post(card_api_path(client, cid, '/main-image'), json={'asset_id':previous})
+    fresh = client.post(card_api_path(client, cid, '/generate'))
     assert fresh.status_code == 201
     fresh_run = fresh.json()[0]
     assert fresh_run['series_id'] == fresh_run['id']
@@ -103,7 +104,7 @@ def test_new_series_preserves_old_images_and_request_only_edit_uses_only_feedbac
     assert during['runs'][0] == first
     assert tick()
     newest = client.get(f'/api/projects/{p}').json()['runs'][-1]
-    assert client.post(f'/api/cards/{cid}/main-image', json={'asset_id':previous}).status_code == 200
+    assert client.post(card_api_path(client, cid, '/main-image'), json={'asset_id':previous}).status_code == 200
     edited = client.post(f"/api/runs/{first['id']}/revise", json={'asset_id':previous,'feedback':'  Change only the cloak to blue.  ','request_only':True})
     assert edited.status_code == 201
     revision = edited.json()
@@ -129,20 +130,20 @@ def test_clear_preview_and_delete_generated_image(client, monkeypatch):
     assert tick()
     run = client.get(f'/api/projects/{p}').json()['runs'][0]
     first, second = run['outputs']
-    assert client.post(f'/api/cards/{cid}/preview/clear', json={'output_ids':[first, second]}).status_code == 200
+    assert client.post(card_api_path(client, cid, '/preview/clear'), json={'output_ids':[first, second]}).status_code == 200
     data = client.get(f'/api/projects/{p}').json()
     assert data['cards'][0]['cleared_output_ids'] == sorted([first, second])
     assert client.get(f'/api/assets/{first}/file').status_code == 200
-    assert client.put(f'/api/cards/{cid}', json={'title':'Updated'}).status_code == 200
+    assert client.put(card_api_path(client, cid), json={'title':'Updated'}).status_code == 200
     assert client.get(f'/api/projects/{p}').json()['cards'][0]['cleared_output_ids'] == sorted([first, second])
     assert client.post('/api/saved-cards', json={'card_id':cid, 'include_connection':False}).status_code == 201
     assert client.post('/api/card-templates', json={'project_id':p, 'name':'Layout'}).status_code == 201
     client.post(f'/api/projects/{p}/runs', json={'card_ids':[cid]})
     assert tick()
     new_output = client.get(f'/api/projects/{p}').json()['runs'][1]['outputs'][0]
-    assert client.post(f'/api/cards/{cid}/preview/clear', json={'output_ids':[first, second]}).status_code == 200
+    assert client.post(card_api_path(client, cid, '/preview/clear'), json={'output_ids':[first, second]}).status_code == 200
     assert new_output not in client.get(f'/api/projects/{p}').json()['cards'][0]['cleared_output_ids']
-    assert client.post(f'/api/cards/{cid}/preview/clear', json={'output_ids':[new_output, 'not-an-output']}).status_code == 400
+    assert client.post(card_api_path(client, cid, '/preview/clear'), json={'output_ids':[new_output, 'not-an-output']}).status_code == 400
     with Session() as s:
         path = DATA / 'assets' / s.get(Record, first).body['path']
     assert client.delete(f'/api/assets/{first}').status_code == 200
@@ -265,7 +266,7 @@ def test_card_templates_persist_and_remap_dependencies(client):
     assert saved.status_code == 201
     template = saved.json()
     assert template['name'] == 'My pipeline' and template['card_count'] == 2
-    client.put(f'/api/cards/{root}', json={'title':'Changed'})
+    client.put(card_api_path(client, root), json={'title':'Changed'})
     assert client.get('/api/card-templates').json()[1] == template
     added = client.post(f"/api/projects/{p}/card-templates/{template['id']}").json()
     assert len(added) == 2 and added[0]['title'] == 'Pose'
@@ -302,7 +303,7 @@ def test_template_drafts_revisions_validation_and_legacy_templates(client):
     latest = client.post(f"/api/projects/{p}/card-templates/{old['id']}").json()
     assert latest[0]['title'] == 'Updated' and latest[1]['parent_id'] == latest[0]['id']
     assert latest[0]['provenance'] == {'template_id':old['id'], 'revision':2}
-    edited = client.put('/api/cards/'+latest[0]['id'], json={'title':'Independent'}).json()
+    edited = client.put(card_api_path(client, latest[0]['id']), json={'title':'Independent'}).json()
     assert edited['provenance'] == latest[0]['provenance']
     assert client.post(url+'/revisions/9/restore').status_code == 404
     restored = client.post(url+'/revisions/1/restore').json()
@@ -340,9 +341,9 @@ def test_template_provenance_survives_edit_save_duplicate_and_run(client):
     applied = client.post(f'/api/projects/{p}/card-templates/basic').json()[0]
     provenance = {'template_id':'basic', 'revision':1}
     assert applied['provenance'] == provenance
-    edited = client.put('/api/cards/'+applied['id'], json={'title':'Edited', 'prompt':'New'})
+    edited = client.put(card_api_path(client, applied['id']), json={'title':'Edited', 'prompt':'New'})
     assert edited.status_code == 200 and edited.json()['provenance'] == provenance
-    assert client.put('/api/cards/'+applied['id'], json={'title':'Bad', 'provenance':provenance}).status_code == 422
+    assert client.put(card_api_path(client, applied['id']), json={'title':'Bad', 'provenance':provenance}).status_code == 422
     saved = client.post('/api/saved-cards', json={'card_id':applied['id'], 'include_connection':True})
     assert saved.status_code == 201 and 'provenance' not in saved.json()['card']
     template = client.post('/api/card-templates', json={'name':'From basic', 'project_id':p})
@@ -391,7 +392,7 @@ def test_saved_cards_preserve_optional_connection_metadata_without_restoring_it(
     without = client.post('/api/saved-cards', json={'card_id':child, 'include_connection':False}).json()
     assert without['connection_metadata'] is None
     assert len(client.get('/api/saved-cards').json()) == 2
-    client.put(f'/api/cards/{root}', json={'title':'Changed'})
+    client.put(card_api_path(client, root), json={'title':'Changed'})
     other = project(client)
     added = client.post(f"/api/projects/{other}/saved-cards/{saved['id']}")
     assert added.status_code == 201
@@ -410,7 +411,7 @@ def test_references_and_snapshots(client,monkeypatch):
     r=client.post(f'/api/projects/{p}/runs',json={'card_ids':[cid]}).json()[0]
     assert len(r['snapshot']['references'])==5
     assert 'Six legs' in r['snapshot']['prompt']
-    client.put(f'/api/cards/{cid}',json={'title':'Changed','prompt':'New prompt'})
+    client.put(card_api_path(client, cid),json={'title':'Changed','prompt':'New prompt'})
     mock_provider(monkeypatch);assert tick()
     done=client.get(f'/api/projects/{p}').json()['runs'][0]
     assert done['status']=='completed' and done['selected']
@@ -624,9 +625,9 @@ def test_project_export_version_labels_and_individual_image_selection(client, mo
     assert tick()
     first = client.get(f'/api/projects/{p}').json()['runs'][0]['outputs'][0]
     finished = client.post(f'/api/assets/{first}/finish', json={'format':'png'}).json()['id']
-    client.post(f'/api/cards/{cid}/generate')
+    client.post(card_api_path(client, cid, '/generate'))
     assert tick()
-    assert client.post(f'/api/cards/{cid}/main-image', json={'asset_id':first}).status_code == 200
+    assert client.post(card_api_path(client, cid, '/main-image'), json={'asset_id':first}).status_code == 200
     data = client.get(f'/api/projects/{p}').json()
     newest = data['runs'][-1]['outputs'][0]
     options = {cid: {'format':'original'}}
@@ -642,7 +643,7 @@ def test_project_export_version_labels_and_individual_image_selection(client, mo
     assert len(names) == 2 and any(first[:8] in name for name in names) and any(finished[:8] in name for name in names)
     assert client.post(f'/api/projects/{p}/export', json={'card_options':options,'included_asset_ids':[]}).status_code == 200
     assert client.post(f'/api/projects/{p}/export', json={'card_options':options,'included_asset_ids':['unknown']}).status_code == 400
-    assert client.post(f'/api/cards/{cid}/preview/clear', json={'output_ids':data['runs'][0]['outputs']}).status_code == 200
+    assert client.post(card_api_path(client, cid, '/preview/clear'), json={'output_ids':data['runs'][0]['outputs']}).status_code == 200
     names = zipfile.ZipFile(io.BytesIO(client.get(f'/api/projects/{p}/export').content)).namelist()
     assert '-S2-v1-latest-shown' in next(name for name in names if newest[:8] in name)
     latest_finished = client.post(f'/api/assets/{newest}/finish', json={'format':'png'}).json()['id']
@@ -859,9 +860,9 @@ def test_last_edited_tracks_changes_not_views_or_noop_saves(client, monkeypatch)
     assert first
     client.get(f'/api/projects/{p}')
     client.put(f'/api/projects/{p}', json={'name':'Owlbear', 'instructions':'Six legs; same markings.'})
-    client.put(f'/api/cards/{cid}', json={'title':'Pose', 'prompt':'Rearing up'})
+    client.put(card_api_path(client, cid), json={'title':'Pose', 'prompt':'Rearing up'})
     assert edited() == first
-    client.put(f'/api/cards/{cid}', json={'title':'New pose'})
+    client.put(card_api_path(client, cid), json={'title':'New pose'})
     second = edited()
     assert second > first
     mock_provider(monkeypatch)
@@ -879,14 +880,14 @@ def test_last_edited_tracks_changes_not_views_or_noop_saves(client, monkeypatch)
     client.post(f'/api/projects/{p}/card-templates/basic')
     fifth = edited()
     assert fifth > fourth
-    client.delete(f'/api/cards/{cid}')
+    client.delete(card_api_path(client, cid))
     assert edited() > fifth
 
 def test_card_model_override_validation_and_clearing(client):
     p = project(client)
     assert client.post(f'/api/projects/{p}/cards', json={'title': 'Invalid', 'model_override': 'x' * 121}).status_code == 422
     cid = card(client, p, model_override='card-model')
-    updated = client.put(f'/api/cards/{cid}', json={'title': 'Pose', 'prompt': 'Updated', 'model_override': ' '})
+    updated = client.put(card_api_path(client, cid), json={'title': 'Pose', 'prompt': 'Updated', 'model_override': ' '})
     assert updated.json()['model_override'] is None
 
 def test_card_export_options_are_validated_and_persisted(client):
@@ -901,27 +902,27 @@ def test_card_export_options_are_validated_and_persisted(client):
         'format': 'webp', 'max_width': 512, 'max_height': 768,
         'quality': 75, 'lossless': True, 'background': '#112233',
     }
-    updated = client.put(f"/api/cards/{created['id']}", json=body)
+    updated = client.put(card_api_path(client, created['id']), json=body)
     assert updated.status_code == 200
     assert updated.json()['export_options'] == body['export_options']
 
     body['title'] = 'Changed title'
-    updated = client.put(f"/api/cards/{created['id']}", json=body)
+    updated = client.put(card_api_path(client, created['id']), json=body)
     options = {
         'format': 'jpeg', 'max_width': 300, 'max_height': None,
         'quality': 80, 'lossless': False, 'background': '#112233',
     }
-    saved = client.put(f"/api/cards/{created['id']}/export-options", json=options)
+    saved = client.put(card_api_path(client, created['id'], '/export-options'), json=options)
     assert saved.status_code == 200
     assert saved.json()['title'] == 'Changed title'
     assert saved.json()['export_options'] == options
     without_options = {key: value for key, value in body.items() if key != 'export_options'}
-    assert client.put(f"/api/cards/{created['id']}", json=without_options).json()['export_options'] == options
+    assert client.put(card_api_path(client, created['id']), json=without_options).json()['export_options'] == options
 
     options['max_width'] = 8193
-    assert client.put(f"/api/cards/{created['id']}/export-options", json=options).status_code == 422
+    assert client.put(card_api_path(client, created['id'], '/export-options'), json=options).status_code == 422
     body['export_options']['max_width'] = 8193
-    assert client.put(f"/api/cards/{created['id']}", json=body).status_code == 422
+    assert client.put(card_api_path(client, created['id']), json=body).status_code == 422
 
     batch_options = {
         'format': 'webp', 'max_width': 640, 'max_height': 640,

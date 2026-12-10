@@ -7,8 +7,8 @@ from fastapi import HTTPException
 
 from .. import saved_cards as library, linked_persistence
 from ..db import Record, records, serialize
-from ..domain import ArchivedCardActionIn, CardIn, CardEditIn, CardExportOptionsIn, ClearPreviewIn, MainImageIn, BatchTagIn, BatchCardsIn, BatchExportOptionsIn, validate_graph
-from ..service import ACTIVE, get, submit
+from ..domain import ArchivedCardActionIn, CardIn, CardEditIn, CardExportOptionsIn, BatchTagIn, BatchCardsIn, BatchExportOptionsIn, validate_graph
+from ..service import ACTIVE, get
 
 def create_card(deps, id: str, body: CardIn):
     with deps.session_factory.begin() as s:
@@ -23,10 +23,11 @@ def create_card(deps, id: str, body: CardIn):
         return serialize(r)
 
 
-def edit_card(deps, id: str, body: CardEditIn):
+def edit_card(deps, project_id: str, id: str, body: CardEditIn):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         r = get(s,id,'card')
+        if r.project_id != project_id: raise HTTPException(404, 'card not found')
         if linked_persistence._state(get(s, r.project_id, 'project')) is not None:
             raise HTTPException(409, 'Use the linked card endpoint for this character.')
         if body.base_version is not None: library.check_card(r, body.base_version)
@@ -55,11 +56,12 @@ def edit_card(deps, id: str, body: CardEditIn):
         return serialize(r)
 
 
-def edit_card_export_options(deps, id: str, body: CardExportOptionsIn):
+def edit_card_export_options(deps, project_id: str, id: str, body: CardExportOptionsIn):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         card = get(s, id, 'card')
-        deps.require_unlinked_card_operation(s, card.project_id)
+        if card.project_id != project_id: raise HTTPException(404, 'card not found')
+        deps.require_unlinked_card_operation(s, project_id)
         if body.base_version is not None: library.check_card(card, body.base_version)
         options = body.model_dump(exclude={'base_version'})
         if card.body.get('export_options') != options:
@@ -70,53 +72,11 @@ def edit_card_export_options(deps, id: str, body: CardExportOptionsIn):
                 'saved_status': library.status(card.body, sources)}
 
 
-def clear_card_preview(deps, id: str, body: ClearPreviewIn):
-    with deps.session_factory.begin() as s:
-        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        card = get(s, id, 'card')
-        outputs = {output for run in records(s, 'run', card.project_id) if run.body['card_id'] == id for output in run.body.get('outputs', [])}
-        if not set(body.output_ids).issubset(outputs): raise ValueError('The card images have changed. Reopen the image and try again.')
-        row = s.get(Record, 'cleared-preview-' + id)
-        hidden = set(row.body['output_ids']) if row else set()
-        data = {'card_id': id, 'output_ids': sorted(hidden | set(body.output_ids))}
-        if row: row.body = data
-        else: s.add(Record(id='cleared-preview-' + id, kind='cleared_preview', project_id=card.project_id, body=data))
-        main = s.get(Record, 'card-preview-' + id)
-        if main: s.delete(main)
-        deps.mark_edited(s, card.project_id)
-    return {'ok': True}
-
-
-def set_card_main_image(deps, id: str, body: MainImageIn):
-    with deps.session_factory.begin() as s:
-        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        card = get(s, id, 'card')
-        asset = get(s, body.asset_id, 'asset')
-        if not asset.body.get('run_id'):
-            raise ValueError('Choose an available image from this card.')
-        run = get(s, asset.body.get('run_id'), 'run')
-        if asset.project_id != card.project_id or run.body['card_id'] != id or asset.id not in run.body['outputs']:
-            raise ValueError('Choose an available image from this card.')
-        if asset.body['role'] != 'output' or not (deps.data_dir / 'assets' / asset.body['path']).is_file():
-            raise ValueError('This image is no longer available.')
-        row = s.get(Record, 'card-preview-' + id)
-        data = {'card_id': id, 'asset_id': asset.id}
-        if row: row.body = data
-        else: s.add(Record(id='card-preview-' + id, kind='card_preview', project_id=card.project_id, body=data))
-        deps.mark_edited(s, card.project_id)
-    return {'ok': True}
-
-
-def generate_card_from_scratch(deps, id: str):
-    with deps.session_factory() as s:
-        card = get(s, id, 'card')
-        return submit(s, card.project_id, [id], new_series=True)
-
-
-def delete_card(deps, id: str):
+def delete_card(deps, project_id: str, id: str):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         r = get(s,id,'card')
+        if r.project_id != project_id: raise HTTPException(404, 'card not found')
         if linked_persistence._state(get(s, r.project_id, 'project')) is not None:
             raise HTTPException(409, 'Use the linked card endpoint for this character.')
         if any(c.body.get('parent_id') == id for c in records(s,'card',r.project_id)): raise ValueError('Disconnect dependent cards first.')

@@ -107,17 +107,19 @@ def project_linked_state(deps, id: str):
             raise HTTPException(409, str(exc)) from exc
 
 
-def card_linked_dependents(deps, id: str):
+def card_linked_dependents(deps, project_id: str, id: str):
     with deps.session_factory() as s:
         s.connection().exec_driver_sql('BEGIN')
         card = get(s, id, 'card')
+        if card.project_id != project_id: raise HTTPException(404, 'card not found')
         return {'dependents': deps.linked_dependents(s, card.project_id, id, 'card')}
 
 
-def card_preservation_preview(deps, id: str):
+def card_preservation_preview(deps, project_id: str, id: str):
     with deps.session_factory() as s:
         s.connection().exec_driver_sql('BEGIN')
         card = get(s, id, 'card')
+        if card.project_id != project_id: raise HTTPException(404, 'card not found')
         try:
             ids = [card.project_id, *linked_persistence.descendants(s, card.project_id)]
             views = {project_id: linked_persistence.read(s, project_id) for project_id in ids}
@@ -136,13 +138,14 @@ def card_preservation_preview(deps, id: str):
             raise HTTPException(409, str(exc)) from exc
 
 
-def preserve_and_remove_card(deps, id: str, body: PreserveReferenceChoiceIn):
+def preserve_and_remove_card(deps, project_id: str, id: str, body: PreserveReferenceChoiceIn):
     if not body.confirmed:
         raise HTTPException(400, 'Confirm preserving and removing this card first.')
     try:
         with deps.session_factory.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-            get(s, id, 'card')
+            card = get(s, id, 'card')
+            if card.project_id != project_id: raise HTTPException(404, 'card not found')
             return linked_lifecycle.preserve_and_remove_card(s, id, body.expected_versions, choices=body.choices)
     except linked_persistence.LinkedConflict as exc:
         raise HTTPException(409, str(exc)) from exc

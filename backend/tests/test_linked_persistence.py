@@ -1303,23 +1303,6 @@ def test_snapshot_recovery_is_independent_and_requires_missing_tag_choices(datab
 
 
 
-def test_recovery_rejects_semantically_inconsistent_snapshot(database, tmp_path):
-    from app.recovery_snapshot import RecoverySnapshotError, _manifest_digest, store, validate_contents, verify
-
-    assets = tmp_path / 'assets'
-    assets.mkdir()
-    (assets / 'ref.png').write_bytes(b'reference')
-    child = linked(database, 'root', 'Child')
-    with database.begin() as s:
-        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        manifest = store(s, child, data_dir=tmp_path, created=[])
-    manifest['resolved']['fields']['instructions'] = 'different from captured chain'
-    manifest['manifest_sha256'] = _manifest_digest(manifest)
-    assert verify(manifest, data_dir=tmp_path)
-    with pytest.raises(RecoverySnapshotError, match='contents are inconsistent'):
-        validate_contents(manifest, child)
-
-
 def test_snapshot_recovery_remaps_local_and_archived_card_parents(database, tmp_path):
     from app.domain import BulkCharacterTrashApplyIn, RestoreSnapshotIn
     from app.linked_persistence import projected_card_id
@@ -1349,3 +1332,20 @@ def test_snapshot_recovery_remaps_local_and_archived_card_parents(database, tmp_
         from app.linked_persistence import include_trashed
         with include_trashed():
             assert read(s, leaf).resolved.cards['local']['parent_id'] == parent
+
+
+def test_recovery_rejects_semantically_inconsistent_snapshot(database, tmp_path):
+    from app.recovery_snapshot import RecoverySnapshotError, _manifest_digest, store, validate_contents, verify
+
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    (assets / 'ref.png').write_bytes(b'reference')
+    child = linked(database, 'root', 'Child')
+    with database.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        manifest = store(s, child, data_dir=tmp_path, created=[])
+    manifest['resolved']['fields']['instructions'] = 'different from captured chain'
+    manifest['manifest_sha256'] = _manifest_digest(manifest)
+    assert verify(manifest, data_dir=tmp_path)
+    with pytest.raises(RecoverySnapshotError, match='contents are inconsistent'):
+        validate_contents(manifest, child)

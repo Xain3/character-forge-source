@@ -1,3 +1,4 @@
+from card_routes import card_api_path
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 
@@ -37,7 +38,7 @@ def test_batch_review_applies_new_revision_and_skip_atomically(studio):
     saved = save(client, changed)
     save(client, unchanged)
     card = copy(client, project, changed)
-    assert client.put('/api/cards/'+changed, json={**content(card), 'prompt':'Updated'}).status_code == 200
+    assert client.put(card_api_path(client, changed), json={**content(card), 'prompt':'Updated'}).status_code == 200
     decisions = [review_decision(copy(client, project, fresh), 'new'),
                  review_decision(copy(client, project, changed), 'revision'),
                  review_decision(copy(client, project, unchanged), 'skip')]
@@ -125,14 +126,14 @@ def test_stale_copy_requires_confirmation_and_conflicts_preserve_edits(studio):
     stale_request = revise(client, latest, {**older, 'prompt': 'Keep these edits'}, allow_stale=True)
     assert stale_request.status_code == 409
     current = copy(client, project, cid)
-    client.put('/api/cards/' + cid, json={**content(current), 'prompt': 'Changed in another window'})
+    client.put(card_api_path(client, cid), json={**content(current), 'prompt': 'Changed in another window'})
     before = client.get('/api/saved-cards/' + saved['id']).json()
     conflict = revise(client, promoted.json(), {**current, 'prompt': 'Draft'}, card_id=cid,
                       base_card_version=current['edit_version'], allow_stale=True)
     assert conflict.status_code == 409
     assert client.get('/api/saved-cards/' + saved['id']).json() == before
     assert copy(client, project, cid)['prompt'] == 'Changed in another window'
-    assert client.put('/api/cards/' + cid, json={**content(current), 'base_version':current['edit_version']}).status_code == 409
+    assert client.put(card_api_path(client, cid), json={**content(current), 'base_version':current['edit_version']}).status_code == 409
 
 
 def test_parallel_writers_create_one_revision(studio):
@@ -160,7 +161,7 @@ def test_archived_sources_keep_history_and_can_be_restored(studio):
     assert copy(client, project, cid)['saved_status']['archived']
     assert revise(client, saved, {**card, 'title':'No'}).status_code == 409
     assert client.post(f"/api/saved-cards/{saved['id']}/revisions/1/restore", json={'base_revision':1}).status_code == 409
-    assert client.put('/api/cards/' + cid, json={**content(card), 'saved_revision':1}).status_code == 200
+    assert client.put(card_api_path(client, cid), json={**content(card), 'saved_revision':1}).status_code == 200
     separate = client.post('/api/saved-cards/drafts', json={'card':content(card), 'card_id':cid,
                             'base_card_version':copy(client,project,cid)['edit_version']})
     assert separate.status_code == 201
@@ -187,13 +188,13 @@ def test_restore_draft_preserves_connections_images_and_runs(studio, monkeypatch
     assert worker.tick() and worker.tick()
     before = client.get('/api/projects/' + project).json()
     current = copy(client, project, cid)
-    client.put('/api/cards/'+cid, json={**content(current), 'prompt':'Override'})
+    client.put(card_api_path(client, cid), json={**content(current), 'prompt':'Override'})
     overridden = copy(client,project,cid)
     assert overridden['saved_status']['overridden']
     # Inspecting a revision is read-only; restoring applies only on card Save.
     history = client.get('/api/saved-cards/'+saved['id']).json()
     assert copy(client,project,cid)['prompt'] == 'Override'
-    response = client.put('/api/cards/'+cid, json={**history['card'], 'parent_id':parent,
+    response = client.put(card_api_path(client, cid), json={**history['card'], 'parent_id':parent,
                            'saved_revision':1, 'base_version':overridden['edit_version']})
     assert response.status_code == 200
     after = client.get('/api/projects/'+project).json()
@@ -219,7 +220,7 @@ def test_template_provenance_survives_revisions_application_and_draft_cancellati
     assert applied['saved_source']['revision'] == 1 and applied['prompt'] == 'Original'
     assert applied['provenance'] == {'template_id':template['id'],'revision':1}
     c = copy(client,project,applied['id'])
-    client.put('/api/cards/'+c['id'],json={**content(c),'prompt':'Override'})
+    client.put(card_api_path(client, c['id']),json={**content(c),'prompt':'Override'})
     changed = copy(client,project,c['id'])
     assert changed['provenance'] == applied['provenance'] and changed['saved_source'] == applied['saved_source']
     draft_cards = [deepcopy(detail['cards'][0]), {**deepcopy(detail['cards'][0]),'id':'second',
@@ -285,7 +286,7 @@ def test_export_save_returns_current_token_without_bypassing_concurrent_edits(st
     cid = new_card(client, project, title='Original', prompt='Original prompt')
     save(client, cid)
     before = copy(client, project, cid)
-    exported = client.put('/api/cards/' + cid + '/export-options', json={
+    exported = client.put(card_api_path(client, cid) + '/export-options', json={
         'format': 'webp', 'max_width': 512, 'base_version': before['edit_version']})
     assert exported.status_code == 200
     exported = exported.json()
@@ -293,21 +294,21 @@ def test_export_save_returns_current_token_without_bypassing_concurrent_edits(st
     assert exported['edit_version'] == copy(client, project, cid)['edit_version']
     assert exported['saved_status']['overridden']
     assert 'base_version' not in exported['export_options']
-    unchanged = client.put('/api/cards/' + cid + '/export-options', json={
+    unchanged = client.put(card_api_path(client, cid) + '/export-options', json={
         **exported['export_options'], 'base_version': exported['edit_version']})
     assert unchanged.status_code == 200 and unchanged.json()['edit_version'] == exported['edit_version']
-    edited = client.put('/api/cards/' + cid, json={**content(before),
+    edited = client.put(card_api_path(client, cid), json={**content(before),
         'title': 'Draft title', 'prompt': 'Draft prompt', 'export_options': exported['export_options'],
         'base_version': exported['edit_version']})
     assert edited.status_code == 200
     current = copy(client, project, cid)
     assert current['title'] == 'Draft title' and current['prompt'] == 'Draft prompt'
     assert current['export_options']['max_width'] == 512
-    stale_export = client.put('/api/cards/' + cid + '/export-options', json={
+    stale_export = client.put(card_api_path(client, cid) + '/export-options', json={
         'format': 'jpeg', 'base_version': exported['edit_version']})
     assert stale_export.status_code == 409
     assert copy(client, project, cid) == current
-    stale_card = client.put('/api/cards/' + cid, json={**content(current),
+    stale_card = client.put(card_api_path(client, cid), json={**content(current),
         'title': 'Overwrite', 'base_version': exported['edit_version']})
     assert stale_card.status_code == 409
 
@@ -358,7 +359,7 @@ def test_character_draft_cards_save_atomically_and_preserve_sources(studio):
     linked = save(client, linked_id)
     changed = save(client, changed_id)
     character_changed = copy(client, project, changed_id)
-    assert client.put('/api/cards/'+changed_id, json={**content(character_changed), 'prompt':'Override'}).status_code == 200
+    assert client.put(card_api_path(client, changed_id), json={**content(character_changed), 'prompt':'Override'}).status_code == 200
     cards = [{**content(c), 'id':c['id'], 'saved_source':c.get('saved_source')} for c in (copy(client,project,linked_id), copy(client,project,changed_id))]
     before = len(client.get('/api/saved-cards').json())
     invalid = cards + [{**cards[0], 'id':'invalid', 'saved_source':{'saved_card_id':'missing','revision':1}}]

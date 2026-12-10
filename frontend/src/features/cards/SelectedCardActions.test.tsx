@@ -605,7 +605,7 @@ describe('selected card actions', () => {
             assets: [],
             runs: [],
           };
-        else if (url === '/api/cards/a' && opts.method === 'PUT') {
+        else if (url === '/api/projects/p/cards/a' && opts.method === 'PUT') {
           requests.push({url, body});
           cards = cards.map((card) => (card.id === 'a' ? {...card, ...body} : card));
         } else if (url.endsWith('/batch-tags')) {

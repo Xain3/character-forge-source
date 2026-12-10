@@ -153,7 +153,7 @@ describe('card options', () => {
           };
         else if (url === '/api/saved-cards') {
           requests.push({url, method, body: JSON.parse(opts.body)});
-        } else if (url === '/api/cards/a' && method === 'DELETE') {
+        } else if (url === '/api/projects/p/cards/a' && method === 'DELETE') {
           requests.push({url, method, body: null});
           cards = [];
         }
@@ -188,7 +188,7 @@ describe('card options', () => {
         method: 'POST',
         body: {card_id: 'a', include_connection: false, title: 'Reusable portrait'},
       },
-      {url: '/api/cards/a', method: 'DELETE', body: null},
+      {url: '/api/projects/p/cards/a', method: 'DELETE', body: null},
     ]);
   });
 });

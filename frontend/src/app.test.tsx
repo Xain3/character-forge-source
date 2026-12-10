@@ -951,7 +951,7 @@ describe('character workspace', () => {
         if (url === '/api/providers') return {ok: true, json: async () => []};
         if (url === '/api/assets/output/export')
           return {ok: false, status: 503, json: async () => ({detail: 'Export busy'})};
-        if (url === '/api/cards/c/export-options' && options.method === 'PUT') {
+        if (url === '/api/projects/p/cards/c/export-options' && options.method === 'PUT') {
           card = {...card, export_options: JSON.parse(options.body)};
           return {ok: true, json: async () => card};
         }
@@ -975,7 +975,8 @@ describe('character workspace', () => {
     expect(
       requests.some(
         (request) =>
-          request.url === '/api/cards/c/export-options' && request.options.method === 'PUT',
+          request.url === '/api/projects/p/cards/c/export-options' &&
+          request.options.method === 'PUT',
       ),
     ).toBe(false);
     fireEvent.click(screen.getByRole('button', {name: 'Export options'}));
@@ -999,13 +1000,14 @@ describe('character workspace', () => {
     );
     const saveRequest = requests.find(
       (request) =>
-        request.url === '/api/cards/c/export-options' && request.options.method === 'PUT',
+        request.url === '/api/projects/p/cards/c/export-options' &&
+        request.options.method === 'PUT',
     );
     expect(saveRequest).toBeTruthy();
     expect(JSON.parse(saveRequest!.options.body)).toEqual(card.export_options);
     expect(
       requests.some(
-        (request) => request.url === '/api/cards/c' && request.options.method === 'PUT',
+        (request) => request.url === '/api/projects/p/cards/c' && request.options.method === 'PUT',
       ),
     ).toBe(false);
     fireEvent.click(screen.getByRole('button', {name: 'Download Pose.png'}));
@@ -1097,7 +1099,7 @@ describe('character workspace', () => {
           return {ok: true, json: async () => [{id: 'p', name: 'Thalia'}]};
         if (url === '/api/projects/p') return {ok: true, json: async () => projectData()};
         if (url === '/api/providers') return {ok: true, json: async () => []};
-        if (url === '/api/cards/c/export-options' && options.method === 'PUT') {
+        if (url === '/api/projects/p/cards/c/export-options' && options.method === 'PUT') {
           const {base_version, ...export_options} = JSON.parse(options.body);
           if (base_version !== version)
             return {ok: false, json: async () => ({detail: 'Concurrent card edit'})};
@@ -1105,7 +1107,7 @@ describe('character workspace', () => {
           card = {...card, export_options};
           return {ok: true, json: async () => ({...card, edit_version: version})};
         }
-        if (url === '/api/cards/c' && options.method === 'PUT') {
+        if (url === '/api/projects/p/cards/c' && options.method === 'PUT') {
           const {base_version, ...draft} = JSON.parse(options.body);
           if (base_version !== version)
             return {ok: false, json: async () => ({detail: 'Concurrent card edit'})};
@@ -1157,14 +1159,14 @@ describe('character workspace', () => {
     expect(cardTitle.value).toBe('Unsaved title');
     expect(
       requests.some(
-        (request) => request.url === '/api/cards/c' && request.options.method === 'PUT',
+        (request) => request.url === '/api/projects/p/cards/c' && request.options.method === 'PUT',
       ),
     ).toBe(false);
     fireEvent.click(within(cardDialog).getByRole('button', {name: 'Save card'}));
     await waitFor(() => expect(screen.queryByRole('dialog', {name: 'Card settings'})).toBeNull());
     const submitted = JSON.parse(
       requests.find(
-        (request) => request.url === '/api/cards/c' && request.options.method === 'PUT',
+        (request) => request.url === '/api/projects/p/cards/c' && request.options.method === 'PUT',
       )!.options.body,
     );
     expect(submitted.base_version).toBe('after-export');
@@ -2125,7 +2127,7 @@ describe('character workspace', () => {
           data = assets.map((asset) => ({...asset, project_id: 'p'}));
         else if (url === '/api/projects/p')
           data = {id: 'p', name: 'Thalia', instructions: '', cards, assets, runs};
-        else if (url === '/api/cards/a/preview/clear')
+        else if (url === '/api/projects/p/cards/a/preview/clear')
           cards[0].cleared_output_ids = JSON.parse(opts.body).output_ids;
         return {ok: true, json: async () => data};
       }),
