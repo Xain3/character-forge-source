@@ -344,7 +344,9 @@ export function GenerationControls({
   imageUpload,
   onEdit,
   availability,
+  menuItem,
 }: Pick<Props, 'title' | 'runs' | 'imageId' | 'busy' | 'onEdit'> & {
+  menuItem?: boolean;
   onGenerate?: Props['onGenerate'];
   imageUpload?: {save: (file: File) => Promise<string>; refresh: () => Promise<void>};
   availability?: {
@@ -434,7 +436,12 @@ export function GenerationControls({
             {generateLabel}
           </button>
         )}
-        <button type="button" disabled={busy || !source} onClick={() => open('edit')}>
+        <button
+          type="button"
+          role={menuItem ? 'menuitem' : undefined}
+          disabled={busy || !source}
+          onClick={() => open('edit')}
+        >
           <Pencil size={14} />
           {t('components.generation.edit')}
         </button>

@@ -23,11 +23,12 @@ describe('image viewer', () => {
     const image = screen.getByRole('img', {name: 'Pose'});
     Object.defineProperties(image, {naturalWidth: {value: 1}, naturalHeight: {value: 1}});
     fireEvent.load(image);
-    const toggle = screen.getByRole('button', {name: 'Change background'});
-    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(screen.getByRole('button', {name: 'More'}));
+    const toggle = screen.getByRole('menuitemcheckbox');
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
     fireEvent.click(toggle);
-    expect(toggle.getAttribute('aria-pressed')).toBe('true');
-    expect(toggle.textContent).toBe('Change background');
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(toggle.textContent).toContain('checkered');
     expect(image.parentElement?.classList.contains('checkered')).toBe(true);
     expect(image.getAttribute('src')).toBe('/api/assets/image/file');
     fireEvent.click(toggle);
@@ -43,9 +44,10 @@ describe('image viewer', () => {
     const image = screen.getByRole('img');
     Object.defineProperties(image, {naturalWidth: {value: 1}, naturalHeight: {value: 1}});
     fireEvent.load(image);
-    expect(screen.queryByRole('button', {name: 'Change background'})).toBeNull();
+    fireEvent.click(screen.getByRole('button', {name: 'More'}));
+    expect((screen.getByRole('menuitemcheckbox') as HTMLButtonElement).disabled).toBe(true);
     rerender(<ImageViewer id="other" {...props} />);
-    expect(screen.queryByRole('button', {name: 'Change background'})).toBeNull();
+    expect((screen.getByRole('menuitemcheckbox') as HTMLButtonElement).disabled).toBe(true);
     getContext.mockRestore();
   });
   it('offers the full image, download, confirmation, cancel and close', async () => {
@@ -62,10 +64,12 @@ describe('image viewer', () => {
     expect(within(dialog).getByRole('link', {name: 'Download'}).getAttribute('href')).toBe(
       '/api/assets/image/file?download=true',
     );
-    fireEvent.click(within(dialog).getByRole('button', {name: 'Clear'}));
+    fireEvent.click(within(dialog).getByRole('button', {name: 'More'}));
+    fireEvent.click(within(dialog).getByRole('menuitem', {name: 'Clear preview'}));
     expect(clear).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', {name: 'Cancel'}));
-    fireEvent.click(within(dialog).getByRole('button', {name: 'Delete'}));
+    fireEvent.click(within(dialog).getByRole('button', {name: 'More'}));
+    fireEvent.click(within(dialog).getByRole('menuitem', {name: 'Delete image…'}));
     expect(remove).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', {name: 'Delete image'}));
     await waitFor(() => expect(remove).toHaveBeenCalledOnce());
@@ -86,7 +90,8 @@ describe('image viewer', () => {
         onDelete={async () => {}}
       />,
     );
-    fireEvent.click(screen.getByRole('button', {name: 'Clear'}));
+    fireEvent.click(screen.getByRole('button', {name: 'More'}));
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Clear preview'}));
     fireEvent.click(screen.getByRole('button', {name: 'Clear preview'}));
     expect((await screen.findByRole('alert')).textContent).toContain('Could not clear');
     expect(close).not.toHaveBeenCalled();
@@ -105,7 +110,8 @@ describe('image viewer', () => {
       />,
     );
     const dialog = screen.getByRole('dialog');
-    fireEvent.click(screen.getByRole('button', {name: 'Delete'}));
+    fireEvent.click(screen.getByRole('button', {name: 'More'}));
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Delete image…'}));
     fireEvent.keyDown(dialog, {key: 'Escape'});
     expect(screen.queryByRole('group', {name: 'Confirm delete'})).toBeNull();
     fireEvent.keyDown(dialog, {key: 'Escape'});

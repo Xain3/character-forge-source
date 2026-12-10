@@ -503,7 +503,7 @@ describe('card version controls', () => {
     );
     expect(historyTrigger.textContent).toBe('v1');
     const editGroup = within(viewer).getByRole('button', {name: 'Edit image'}).parentElement!;
-    expect(editGroup.nextElementSibling).toBe(
+    expect(editGroup.parentElement?.nextElementSibling).toBe(
       within(viewer).getByRole('link', {name: 'Download'}).parentElement,
     );
     expect(within(viewer).queryByRole('button', {name: 'Regenerate'})).toBeNull();

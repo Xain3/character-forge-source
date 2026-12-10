@@ -35,8 +35,23 @@
   background-image: conic-gradient(#bbb 25%, #eee 0 50%, #bbb 0 75%, #eee 0);
   background-size: 24px 24px;
 }
+.image-viewer-image.white { background: white; }
+.image-viewer-image.black { background: black; }
+.image-viewer-more { position: relative; }
+.image-viewer-menu { position: absolute; z-index: 200; top: calc(100% + 6px); right: 0; min-width: max-content; display: grid; gap: 4px; padding: 5px; background: var(--menu-background); border: 1px solid var(--menu-border); border-radius: var(--menu-radius); box-shadow: var(--menu-shadow); }
+.image-viewer-menu[hidden] { display: none; }
+.image-viewer-menu button { width: 100%; justify-content: flex-start; text-align: left; border-color: transparent; background: transparent; }
+.image-viewer-menu button[role="menuitemcheckbox"] { justify-content: space-between; gap: 12px; }
+.image-viewer-mobile-edit { display: none; }
 .image-viewer-toolbar .generation-actions { width: auto; }
 .image-viewer-image img { display: block; max-width: none; height: auto; margin: auto; }
+@media (max-width: 800px) {
+  .image-viewer-edit { display: none; }
+  .image-viewer-mobile-edit { display: block; }
+}
 @media (max-width: 600px) {
   .image-viewer-toolbar { align-items: flex-start; flex-direction: column; }
+}
+@media (max-width: 380px) {
+  .image-viewer-toolbar .image-download-primary span { display: none; }
 }

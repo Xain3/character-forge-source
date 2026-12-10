@@ -1997,6 +1997,16 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 exportOptions={{...studioExportOptions, ...viewingCard?.export_options}}
                 onConfigureExport={() => editCardExportOptions(viewing.cardId)}
                 onClose={() => setViewing(null)}
+                onUpload={async (file) => {
+                  const body = new FormData();
+                  body.append('file', file);
+                  await api(
+                    '/projects/' + viewing.projectId + '/cards/' + viewing.cardId + '/image',
+                    'POST',
+                    body,
+                  );
+                  await refresh(viewing.projectId);
+                }}
                 onClear={async () => {
                   await api(
                     '/projects/' +

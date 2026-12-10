@@ -114,6 +114,13 @@
   },
   "imageViewer": {
     "label": "Image: {{title}}",
+    "more": "More",
+    "backgroundState": "Show {{background}} background",
+    "checkered": "checkered",
+    "white": "white",
+    "black": "black",
+    "uploadImage": "Upload image…",
+    "deleteImageEllipsis": "Delete image…",
     "background": "Change background",
     "darkBackground": "Switch to dark background",
     "checkeredBackground": "Show transparency on a checkered background",
