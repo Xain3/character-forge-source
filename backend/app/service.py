@@ -92,8 +92,10 @@ def snapshot(s, card, source=None, feedback='', linked_view=None):
         if target_card_id is None and role in scoped_overrides: continue
         if role == 'source' and source: continue
         if role == 'character': counters['character'] += 1; role = f"character{counters['character']}"
-        refs.append({'id': asset_id, 'source_asset_id': asset.get('origin_asset_id'),
-                     'role': role, 'path': asset['path']})
+        reference = {'id': asset_id, 'role': role, 'path': asset['path']}
+        if asset.get('origin_asset_id'):
+            reference['source_asset_id'] = asset['origin_asset_id']
+        refs.append(reference)
     if source:
         a = get(s, source, 'asset')
         if a.project_id != project.id: raise HTTPException(400, 'Source belongs to another project')

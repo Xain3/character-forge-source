@@ -184,7 +184,7 @@ def project_cards(s: DBSession, project_id: str, view: LinkedView) -> tuple[Link
     references = deepcopy(result.references)
     for reference in references.values():
         card_id = reference.get('card_id')
-        if card_id in ids:
+        if isinstance(card_id, str) and card_id in ids:
             reference['card_id'] = ids[card_id]
     return LinkedView(Resolved(deepcopy(result.fields), cards, references,
                                deepcopy(result.provenance)), view.version), ids
