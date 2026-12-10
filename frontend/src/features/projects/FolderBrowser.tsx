@@ -1,3 +1,4 @@
+import {BulkCharacterTrash, type CharacterFolderReview} from './BulkCharacterTrash';
 import React, {useEffect, useRef, useState} from 'react';
 import {Folder as FolderIcon} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
@@ -64,6 +65,10 @@ export function FolderBrowser<T extends Item>({
       expected_version: string;
     };
   } | null>(null);
+  const [characterReview, setCharacterReview] = useState<{
+    ids: string[];
+    folder: CharacterFolderReview;
+  } | null>(null);
   const [sharedChoices, setSharedChoices] = useState<Record<string, 'retain' | 'delete'>>({});
   const dialogRef = useRef<HTMLElement>(null),
     viewRef = useRef<HTMLSelectElement>(null),
@@ -102,6 +107,8 @@ export function FolderBrowser<T extends Item>({
     setLoaded(false);
     setPending(false);
     setDialog(null);
+    setCharacterReview(null);
+    setBulkReview(null);
     setError(null);
     void load()
       .then((result) => {
@@ -148,6 +155,7 @@ export function FolderBrowser<T extends Item>({
     };
   }, [scope, dialog?.kind, pending]);
   useEffect(() => {
+    if (bulkReview || characterReview) return;
     if (!dialog) {
       if (pending) return;
       if (returnFocus.current) {
@@ -196,7 +204,7 @@ export function FolderBrowser<T extends Item>({
     };
     document.addEventListener('keydown', keydown);
     return () => document.removeEventListener('keydown', keydown);
-  }, [!!dialog, pending]);
+  }, [dialog, pending, bulkReview, characterReview]);
   function open(next: Dialog, trigger?: HTMLElement | null) {
     returnFocus.current =
       trigger || (document.activeElement instanceof HTMLElement ? document.activeElement : null);
@@ -338,6 +346,28 @@ export function FolderBrowser<T extends Item>({
               expected_versions: preview.versions,
               choices: Object.fromEntries(references.map((reference) => [reference.id, {}])),
               confirmed: true,
+            });
+          } else if (deletions.length) {
+            const folderReview = {
+              folder_id: target.id,
+              expected_members: members,
+              expected_shared: shared,
+              delete_item_ids: deletions,
+              retain_item_ids: members.filter((id) => !deletions.includes(id)),
+            };
+            const preview = await request('/projects/bulk-trash/preview', 'POST', {
+              project_ids: deletions,
+              folder_review: folderReview,
+            });
+            if (preview.requires_review || preview.boundary.length || preview.blockers.length) {
+              setCharacterReview({ids: deletions, folder: folderReview});
+              return;
+            }
+            await request(base + '/' + encodeURIComponent(target.id) + '/delete', 'POST', {
+              expected_members: members,
+              expected_shared: shared,
+              delete_item_ids: deletions,
+              retain_item_ids: members.filter((id) => !deletions.includes(id)),
             });
           } else {
             await request(base + '/' + encodeURIComponent(target.id) + '/delete', 'POST', {
@@ -502,7 +532,11 @@ export function FolderBrowser<T extends Item>({
         reload,
       )}
       {dialog && (
-        <div className="overlay">
+        <div
+          className="overlay"
+          aria-hidden={!!characterReview || !!bulkReview}
+          inert={!!characterReview || !!bulkReview}
+        >
           <section
             className="modal folder-dialog"
             role="dialog"
@@ -707,6 +741,20 @@ export function FolderBrowser<T extends Item>({
             </form>
           </section>
         </div>
+      )}
+      {characterReview && (
+        <BulkCharacterTrash
+          ids={characterReview.ids}
+          folderReview={characterReview.folder}
+          request={request}
+          onClose={() => setCharacterReview(null)}
+          onDone={async () => {
+            setCharacterReview(null);
+            setDialog(null);
+            setView('all');
+            await reload();
+          }}
+        />
       )}
       {bulkReview && (
         <BulkReferencePreservationDialog

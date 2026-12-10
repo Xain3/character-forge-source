@@ -1,3 +1,4 @@
+from card_routes import card_api_path
 import asyncio
 import io
 import json
@@ -903,8 +904,8 @@ def test_preset_source_survives_card_and_saved_layout_copies(studio):
     assert response.status_code == 201
     card = response.json()
     assert card['preset_source'] == source
-    assert client.put('/api/cards/' + card['id'], json={'title': 'Edited again', 'prompt': 'My prompt'}).json()['preset_source'] == source
-    assert client.put('/api/cards/' + card['id'], json={'title': 'Edited', 'preset_source': {'preset_id': 'builtin:Pose', 'revision': 1}}).status_code == 400
+    assert client.put(card_api_path(client, card['id']), json={'title': 'Edited again', 'prompt': 'My prompt'}).json()['preset_source'] == source
+    assert client.put(card_api_path(client, card['id']), json={'title': 'Edited', 'preset_source': {'preset_id': 'builtin:Pose', 'revision': 1}}).status_code == 400
     saved = client.post('/api/saved-cards', json={'card_id': card['id'], 'include_connection': False}).json()
     assert saved['card']['preset_source'] == source
     changed_source = {'preset_id': 'builtin:Pose', 'revision': 1}
@@ -1001,9 +1002,9 @@ def test_verified_preset_revisions_flow_between_board_saved_cards_and_templates(
     assert revised.status_code == 200 and revised.json()['card']['preset_source']['revision'] == 2
     current = next(item for item in client.get('/api/projects/' + project).json()['cards'] if item['id'] == other['id'])
     updated = {**revised.json()['card'], 'base_version': current['edit_version'], 'saved_revision': 2}
-    assert client.put('/api/cards/' + other['id'], json={**updated, 'base_version': 'stale'}).status_code == 409
-    assert client.put('/api/cards/' + other['id'], json={**updated, 'saved_revision': 1}).status_code == 400
-    assert client.put('/api/cards/' + other['id'], json=updated).json()['preset_source']['revision'] == 2
+    assert client.put(card_api_path(client, other['id']), json={**updated, 'base_version': 'stale'}).status_code == 409
+    assert client.put(card_api_path(client, other['id']), json={**updated, 'saved_revision': 1}).status_code == 400
+    assert client.put(card_api_path(client, other['id']), json=updated).json()['preset_source']['revision'] == 2
     detail = client.get('/api/card-templates/' + template['id']).json()
     cards = detail['cards']
     item = next(item for item in cards if item['id'] == card['id'])
@@ -1280,8 +1281,8 @@ def test_duplicate_and_create_from_preserve_graph_without_history(studio, monkey
     run = client.post(f'/api/projects/{project}/runs', json={'card_ids': [parent]}).json()[0]
     assert worker.tick()
     output = client.get(f'/api/projects/{project}').json()['runs'][0]['outputs'][0]
-    client.post(f'/api/cards/{parent}/main-image', json={'asset_id': output})
-    client.post(f'/api/cards/{parent}/preview/clear', json={'output_ids': [output]})
+    client.post(card_api_path(client, parent, '/main-image'), json={'asset_id': output})
+    client.post(card_api_path(client, parent, '/preview/clear'), json={'output_ids': [output]})
     before = client.get(f'/api/projects/{project}').json()
 
     for include in (True, False):
@@ -1320,7 +1321,7 @@ def test_lifecycle_rejects_access_without_destroying_saved_data(studio, monkeypa
     assert [p['id'] for p in client.get('/api/projects/trash').json()] == [project]
     assert client.get(f'/api/projects/{project}').status_code == 404
     assert client.get(f'/api/assets/{source["id"]}/file').status_code == 404
-    assert client.post(f'/api/cards/{card}/generate').status_code == 404
+    assert client.post(f'/api/projects/{project}/cards/{card}/generate').status_code == 404
     assert client.post(f'/api/runs/{run["id"]}/revise', json={'asset_id': before['runs'][0]['outputs'][0], 'feedback': 'edit'}).status_code == 404
     assert client.post(f'/api/runs/{run["id"]}/retry').status_code == 404
     assert client.get(f'/api/events/{project}').status_code == 404
@@ -1770,9 +1771,9 @@ def test_linked_dependents_guard_removal_and_detach_preserves_work(studio):
                      body={'role': 'character', 'path': 'linked-ref.png', 'name': 'Reference'}))
         s.flush()
         child = create(s, root, 'Child').id
-    assert client.get(f'/api/cards/{card}/linked-dependents').json()['dependents'] == [{'id': child, 'name': 'Child'}]
+    assert client.get(card_api_path(client, card, '/linked-dependents')).json()['dependents'] == [{'id': child, 'name': 'Child'}]
     assert client.get('/api/assets/linked-ref/linked-dependents').json()['dependents'][0]['id'] == child
-    assert client.delete(f'/api/cards/{card}').status_code == 409
+    assert client.delete(card_api_path(client, card)).status_code == 409
     assert client.delete('/api/assets/linked-ref/reference').status_code == 409
     assert client.delete(f'/api/projects/{root}').status_code == 409
     version = client.get(f'/api/projects/{child}/linked-state').json()['version']
@@ -1782,7 +1783,7 @@ def test_linked_dependents_guard_removal_and_detach_preserves_work(studio):
     with session() as s:
         copy = s.get(Record, copied)
         assert (assets / copy.body['path']).read_bytes() == b'reference'
-    assert client.delete(f'/api/cards/{card}').status_code == 200
+    assert client.delete(card_api_path(client, card)).status_code == 200
     assert client.delete('/api/assets/linked-ref/reference').status_code == 200
     assert client.delete(f'/api/projects/{root}').status_code == 200
 
@@ -2082,7 +2083,7 @@ def test_source_card_edit_cannot_break_descendant_graph(studio):
         state = dict(s.get(Record, child).body['variant'])
         state['cards'] = {'hidden': [], 'overrides': {a: {'parent_id': {'mode': 'override', 'value': b}}}}
         replace_state(s, child, read(s, child).version, state)
-    response = client.put(f'/api/cards/{b}', json={'title': 'B', 'parent_id': a})
+    response = client.put(card_api_path(client, b), json={'title': 'B', 'parent_id': a})
     assert response.status_code == 409
     with session() as s:
         assert s.get(Record, b).body['parent_id'] is None
@@ -2355,7 +2356,7 @@ def test_linked_api_card_override_create_edit_and_generate(studio):
     local_id = local.json()['id']
     detail = client.get(f'/api/projects/{child}').json()
     assert next(c for c in detail['cards'] if c['id'] == local_id)['parent_id'] == inherited
-    assert client.put(f'/api/cards/{local_id}', json={'title': 'Unsafe'}).status_code == 409
+    assert client.put(card_api_path(client, local_id), json={'title': 'Unsafe'}).status_code == 409
     update = client.put(f'/api/projects/{child}/linked-cards/{local_id}',
                         json={'title': 'New pose', 'parent_id': inherited, 'expected_version': detail['linked_version']})
     assert update.status_code == 200, update.text
@@ -2401,7 +2402,7 @@ def test_linked_card_freeze_reset_and_stale_changes(studio):
     endpoint = f'/api/projects/{child}/linked-cards/{projected}/fields/prompt'
     frozen = client.post(endpoint, json={'expected_version': detail['linked_version'], 'action': 'freeze'})
     assert frozen.status_code == 200
-    assert client.put(f'/api/cards/{original}', json={'title': 'Portrait', 'prompt': 'Blue'}).status_code == 200
+    assert client.put(card_api_path(client, original), json={'title': 'Portrait', 'prompt': 'Blue'}).status_code == 200
     current = client.get(f'/api/projects/{child}').json()
     assert current['cards'][0]['prompt'] == 'Red'
     assert client.post(endpoint, json={'expected_version': frozen.json()['version'], 'action': 'reset'}).status_code == 409
@@ -2428,7 +2429,7 @@ def test_linked_api_detach_single_card_preserves_descendants_and_local_edges(stu
     materialized = next(c for c in current['cards'] if c['id'] == projected)
     assert not materialized['linked']['inherited']
     assert next(c for c in current['cards'] if c['title'] == 'Pose')['parent_id'] == projected
-    assert client.put(f'/api/cards/{source}', json={'title': 'Portrait', 'prompt': 'Blue'}).status_code == 200
+    assert client.put(card_api_path(client, source), json={'title': 'Portrait', 'prompt': 'Blue'}).status_code == 200
     assert next(c for c in client.get(f'/api/projects/{grandchild}').json()['cards'] if c['title'] == 'Portrait')['prompt'] == 'Red'
 
 
@@ -2513,7 +2514,7 @@ def test_linked_inherited_card_editor_saves_atomically_without_freezing_unchange
     result = client.put(f'/api/projects/{child}/linked-cards/{card["id"]}',
                         json={'title': 'Portrait', 'prompt': '', 'expected_version': before['linked_version']})
     assert result.status_code == 200, result.text
-    assert client.put(f'/api/cards/{original}', json={'title': 'Changed', 'prompt': 'Blue'}).status_code == 200
+    assert client.put(card_api_path(client, original), json={'title': 'Changed', 'prompt': 'Blue'}).status_code == 200
     current = client.get(f'/api/projects/{child}').json()['cards'][0]
     assert current['title'] == 'Changed' and current['prompt'] == ''
 
@@ -2537,10 +2538,10 @@ def test_source_card_preservation_keeps_linked_descendants_and_history(studio):
     assert override.status_code == 200
     grand = client.get(f'/api/projects/{grandchild}').json()['cards'][0]['id']
     run = client.post(f'/api/projects/{grandchild}/cards/{grand}/generate').json()[0]
-    preview = client.get(f'/api/cards/{source}/preservation')
+    preview = client.get(card_api_path(client, source, '/preservation'))
     assert preview.status_code == 200
     versions = preview.json()['versions']
-    endpoint = f'/api/cards/{source}/preserve-and-remove'
+    endpoint = card_api_path(client, source, '/preserve-and-remove')
     assert client.post(endpoint, json={'expected_versions': versions, 'confirmed': False}).status_code == 400
     assert client.post(endpoint, json={'expected_versions': {**versions, root: 'stale'}, 'confirmed': True}).status_code == 409
     result = client.post(endpoint, json={'expected_versions': versions, 'confirmed': True})
@@ -2561,8 +2562,8 @@ def test_source_card_preservation_rejects_source_graph_dependencies(studio):
     source = client.post(f'/api/projects/{root}/cards', json={'title': 'Parent'}).json()['id']
     client.post(f'/api/projects/{root}/cards', json={'title': 'Dependent', 'parent_id': source})
     child = client.post(f'/api/projects/{root}/linked-variants', json={'name': 'Child'}).json()['id']
-    versions = client.get(f'/api/cards/{source}/preservation').json()['versions']
-    result = client.post(f'/api/cards/{source}/preserve-and-remove', json={'expected_versions': versions, 'confirmed': True})
+    versions = client.get(card_api_path(client, source, '/preservation')).json()['versions']
+    result = client.post(card_api_path(client, source, '/preserve-and-remove'), json={'expected_versions': versions, 'confirmed': True})
     assert result.status_code == 409
     assert len(client.get(f'/api/projects/{root}').json()['cards']) == 2
     assert len(client.get(f'/api/projects/{child}').json()['cards']) == 2
@@ -2582,8 +2583,8 @@ def test_source_card_preservation_archives_hidden_overrides(studio):
         state['cards'] = {'hidden': [], 'overrides': {source: {'prompt': {'mode': 'override', 'value': 'Mine'}}}}
         version = replace_state(s, hidden, read(s, hidden).version, state).version
         set_item_hidden(s, hidden, version, 'cards', source, hidden=True)
-    versions = client.get(f'/api/cards/{source}/preservation').json()['versions']
-    response = client.post(f'/api/cards/{source}/preserve-and-remove', json={'expected_versions': versions, 'confirmed': True})
+    versions = client.get(card_api_path(client, source, '/preservation')).json()['versions']
+    response = client.post(card_api_path(client, source, '/preserve-and-remove'), json={'expected_versions': versions, 'confirmed': True})
     assert response.status_code == 200, response.text
     assert client.get(f'/api/projects/{root}').json()['cards'] == []
     result = client.get(f'/api/projects/{visible}').json()
@@ -2695,3 +2696,142 @@ def test_hidden_frame_detachment_failure_leaves_linked_character_unchanged(studi
     with session() as s:
         assert s.get(Record, child).body['variant']['mode'] == 'linked'
         assert s.get(Record, 'history-image').body['finish']['frame_id'] == 'missing-hidden-frame'
+
+
+def test_bulk_character_trash_review_and_apply_routes(studio):
+    client, session, _ = studio
+    source = new_project(client)
+    response = client.post(f'/api/projects/{source}/linked-variants', json={'name': 'Child'})
+    assert response.status_code == 201, response.text
+    child = response.json()['id']
+    response = client.post('/api/projects/bulk-trash/preview', json={'project_ids': [source]})
+    assert response.status_code == 200, response.text
+    preview = response.json()
+    assert [item['id'] for item in preview['boundary']] == [child]
+    assert client.post('/api/projects/bulk-trash/apply', json={
+        'project_ids': [source], 'expected_version': preview['version'],
+        'detach_ids': [child], 'confirmed': True, 'unexpected': True,
+    }).status_code == 422
+    response = client.post('/api/projects/bulk-trash/apply', json={
+        'project_ids': [source], 'expected_version': preview['version'],
+        'detach_ids': [child], 'confirmed': True,
+    })
+    assert response.status_code == 200, response.text
+    with session() as s:
+        assert s.get(Record, source).body['trashed_at']
+        assert s.get(Record, child).body['variant']['mode'] == 'independent'
+
+
+def test_bulk_character_trash_folder_review_is_atomic_and_checks_membership(studio):
+    client, session, _ = studio
+    source = new_project(client)
+    child = client.post(f'/api/projects/{source}/linked-variants', json={'name': 'Child'}).json()['id']
+    with session.begin() as s:
+        s.add(Record(id='folder', kind='character_folder',
+                     body={'name': 'Folder', 'item_ids': [source, child]}))
+    folder = {'folder_id': 'folder', 'expected_members': [source, child], 'expected_shared': [],
+              'delete_item_ids': [source], 'retain_item_ids': [child]}
+    review = client.post('/api/projects/bulk-trash/preview',
+                         json={'project_ids': [source], 'folder_review': folder})
+    assert review.status_code == 200, review.text
+    payload = {'project_ids': [source], 'folder_review': folder, 'confirmed': True,
+               'expected_version': review.json()['version'], 'detach_ids': [child]}
+    with session.begin() as s:
+        row = s.get(Record, 'folder')
+        row.body = {**row.body, 'item_ids': [source]}
+    assert client.post('/api/projects/bulk-trash/apply', json=payload).status_code == 409
+    with session() as s:
+        assert not s.get(Record, source).body.get('trashed_at')
+        assert s.get(Record, child).body['variant']['mode'] == 'linked'
+        assert s.get(Record, 'folder')
+    with session.begin() as s:
+        row = s.get(Record, 'folder')
+        row.body = {**row.body, 'item_ids': [source, child]}
+    review = client.post('/api/projects/bulk-trash/preview',
+                         json={'project_ids': [source], 'folder_review': folder})
+    payload['expected_version'] = review.json()['version']
+    response = client.post('/api/projects/bulk-trash/apply', json=payload)
+    assert response.status_code == 200, response.text
+    with session() as s:
+        assert s.get(Record, source).body.get('trashed_at')
+        assert s.get(Record, child).body['variant']['mode'] == 'independent'
+        assert s.get(Record, 'folder') is None
+
+
+def test_bulk_character_trash_preview_blocks_missing_inherited_reference(studio):
+    client, session, _ = studio
+    source = new_project(client)
+    with session.begin() as s:
+        s.add(Record(id='missing-reference', kind='asset', project_id=source,
+                     body={'role': 'character', 'path': 'missing.png'}))
+    child = client.post(f'/api/projects/{source}/linked-variants', json={'name': 'Child'}).json()['id']
+    response = client.post('/api/projects/bulk-trash/preview', json={'project_ids': [source]})
+    assert response.status_code == 200
+    assert response.json()['blockers'] == [
+        {'id': child, 'name': 'Child', 'reason': 'missing_reference'},
+    ]
+    preview = response.json()
+    response = client.post('/api/projects/bulk-trash/apply', json={
+        'project_ids': [source], 'expected_version': preview['version'],
+        'detach_ids': [child], 'confirmed': True,
+    })
+    assert response.status_code == 409
+    with session() as s:
+        assert not s.get(Record, source).body.get('trashed_at')
+        assert s.get(Record, child).body['variant']['mode'] == 'linked'
+
+
+def test_bulk_character_trash_restore_trashed_child_after_source(studio):
+    client, session, _ = studio
+    source = new_project(client)
+    child = client.post(f'/api/projects/{source}/linked-variants', json={'name': 'Child'}).json()['id']
+    assert client.delete(f'/api/projects/{child}').status_code == 200
+    review = client.post('/api/projects/bulk-trash/preview', json={'project_ids': [source]}).json()
+    assert not review['blockers'] and review['boundary'] == []
+    response = client.post('/api/projects/bulk-trash/apply', json={
+        'project_ids': [source], 'expected_version': review['version'],
+        'detach_ids': [], 'confirmed': True,
+    })
+    assert response.status_code == 200, response.text
+    assert client.post(f'/api/projects/{child}/restore').status_code == 409
+    assert client.post(f'/api/projects/{source}/restore').status_code == 200
+    assert client.post(f'/api/projects/{child}/restore').status_code == 200
+    with session() as s:
+        assert s.get(Record, child).body['variant']['parent_id'] == source
+
+
+
+def test_single_and_folder_character_trash_capture_linked_snapshots(studio):
+    client, session, _ = studio
+    source = new_project(client)
+    first = client.post(f'/api/projects/{source}/linked-variants', json={'name': 'First'}).json()['id']
+    second = client.post(f'/api/projects/{source}/linked-variants', json={'name': 'Second'}).json()['id']
+    folder = client.post('/api/folders/characters', json={'name': 'Folder'}).json()['id']
+    assert client.put(f'/api/folders/characters/items/{second}', json={'folder_ids': [folder]}).status_code == 200
+    assert client.delete(f'/api/projects/{first}').status_code == 200
+    assert client.post(f'/api/folders/characters/{folder}/delete',
+                       json=delete_review([second], [second], [])).status_code == 200
+    with session() as s:
+        assert s.get(Record, 'recovery-' + first).body['project']['id'] == first
+        snapshot = s.get(Record, 'recovery-' + second).body
+        assert snapshot['project']['id'] == second
+        assert snapshot['character_folder_ids'] == [folder]
+
+
+def test_source_chain_recovery_routes_require_review_and_restore_in_place(studio):
+    client, session, _ = studio
+    source = new_project(client)
+    child = client.post(f'/api/projects/{source}/linked-variants', json={'name': 'Child'}).json()['id']
+    review = client.post('/api/projects/bulk-trash/preview', json={'project_ids': [source, child]}).json()
+    response = client.post('/api/projects/bulk-trash/apply', json={
+        'project_ids': [source, child], 'expected_version': review['version'],
+        'detach_ids': [], 'confirmed': True})
+    assert response.status_code == 200, response.text
+    preview = client.get(f'/api/projects/{child}/restore/source-chain/preview')
+    assert preview.status_code == 200, preview.text
+    payload = {'expected_version': preview.json()['version'], 'folder_ids': [], 'confirmed': True}
+    assert client.post(f'/api/projects/{child}/restore/source-chain', json=payload).status_code == 200
+    with session() as s:
+        assert not s.get(Record, source).body.get('trashed_at')
+        assert not s.get(Record, child).body.get('trashed_at')
+        assert s.get(Record, child).body['variant']['parent_id'] == source

@@ -431,7 +431,7 @@ describe('card version controls', () => {
     fireEvent.click(screen.getByRole('button', {name: 'Regenerate'}));
     fireEvent.click(screen.getByRole('button', {name: 'Start new series'}));
     await waitFor(() =>
-      expect(requests[2]).toEqual({url: '/api/cards/a/generate', body: undefined}),
+      expect(requests[2]).toEqual({url: '/api/projects/p/cards/a/generate', body: undefined}),
     );
 
     const ongoingRun = {

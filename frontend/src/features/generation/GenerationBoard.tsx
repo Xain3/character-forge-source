@@ -408,11 +408,7 @@ export function GenerationBoard({
                       busy={busy}
                       onMainImage={(id) =>
                         cardAction(
-                          (project.variant?.mode === 'linked'
-                            ? '/projects/' + project.id + '/cards/'
-                            : '/cards/') +
-                            c.id +
-                            '/main-image',
+                          '/projects/' + project.id + '/cards/' + c.id + '/main-image',
                           {asset_id: id},
                           'workspace.mainImageChanged',
                         )
@@ -607,11 +603,7 @@ export function GenerationBoard({
                       }}
                       onGenerate={() =>
                         cardAction(
-                          (project.variant?.mode === 'linked'
-                            ? '/projects/' + project.id + '/cards/'
-                            : '/cards/') +
-                            c.id +
-                            '/generate',
+                          '/projects/' + project.id + '/cards/' + c.id + '/generate',
                           undefined,
                           'workspace.newSeriesQueued',
                         )

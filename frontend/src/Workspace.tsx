@@ -614,10 +614,14 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       return;
     }
     if (cardId) {
-      const saved: Card = await api('/cards/' + cardId + '/export-options', 'PUT', {
-        ...options,
-        ...(baseVersion ? {base_version: baseVersion} : {}),
-      });
+      const saved: Card = await api(
+        '/projects/' + project!.id + '/cards/' + cardId + '/export-options',
+        'PUT',
+        {
+          ...options,
+          ...(baseVersion ? {base_version: baseVersion} : {}),
+        },
+      );
       const savedOptions = saved.export_options || options;
       setProject((current) =>
         current && current.id === project?.id
@@ -1331,12 +1335,14 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               request={api}
               onContentsChanged={() => refresh()}
             >
-              {(items, membership, view) => (
+              {(items, membership, view, reload) => (
                 <CharacterLibrary
                   full
                   characters={items}
                   folderAction={membership}
                   folderFiltered={view !== 'all'}
+                  onBulkTrashDone={reload}
+                  onRecoveryDone={() => refresh()}
                   busy={busy}
                   loading={libraryStatus === 'loading'}
                   loadError={libraryStatus === 'error' ? libraryError : null}
@@ -1921,7 +1927,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 await api(
                   linked
                     ? '/projects/' + project.id + '/linked-cards/' + savedEditing.id
-                    : '/cards/' + savedEditing.id,
+                    : '/projects/' + project!.id + '/cards/' + savedEditing.id,
                   'PUT',
                   {
                     ...cardContent(draft),
@@ -1962,11 +1968,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                       busy={busy}
                       onMainImage={(id) =>
                         cardAction(
-                          (project.variant?.mode === 'linked'
-                            ? '/projects/' + project.id + '/cards/'
-                            : '/cards/') +
-                            viewing.cardId +
-                            '/main-image',
+                          '/projects/' + project.id + '/cards/' + viewing.cardId + '/main-image',
                           {asset_id: id},
                           'workspace.mainImageChanged',
                         )
@@ -1997,9 +1999,9 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 onClose={() => setViewing(null)}
                 onClear={async () => {
                   await api(
-                    (project?.variant?.mode === 'linked'
-                      ? '/projects/' + viewing.projectId + '/cards/'
-                      : '/cards/') +
+                    '/projects/' +
+                      viewing.projectId +
+                      '/cards/' +
                       viewing.cardId +
                       '/preview/clear',
                     'POST',
@@ -2217,7 +2219,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                       );
                     } else
                       await api(
-                        id ? '/cards/' + id : '/projects/' + project!.id + '/cards',
+                        '/projects/' + project!.id + '/cards' + (id ? '/' + id : ''),
                         id ? 'PUT' : 'POST',
                         id
                           ? {...data, ...(edit_version ? {base_version: edit_version} : {})}
@@ -2415,11 +2417,15 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
             setCardReview(null);
           }}
           onConfirm={async (choices) => {
-            await api('/cards/' + cardReview.card.id + '/preserve-and-remove', 'POST', {
-              expected_versions: cardReview.preview.versions,
-              confirmed: true,
-              choices,
-            });
+            await api(
+              '/projects/' + project!.id + '/cards/' + cardReview.card.id + '/preserve-and-remove',
+              'POST',
+              {
+                expected_versions: cardReview.preview.versions,
+                confirmed: true,
+                choices,
+              },
+            );
             cardReview.resolve(true);
             setCardReview(null);
           }}

@@ -1,8 +1,8 @@
 """HTTP endpoints for project lifecycle and views."""
 from fastapi import APIRouter
 
-from ..domain import CharacterCoverIn, DuplicateProjectIn, ProjectIn, ProjectInstructionsIn, ProjectNameIn
-from ..services import projects as project_service
+from ..domain import BulkCharacterTrashApplyIn, BulkCharacterTrashPreviewIn, CharacterCoverIn, DuplicateProjectIn, ProjectIn, ProjectInstructionsIn, ProjectNameIn, RestoreCurrentSourceIn, RestoreSnapshotIn, RestoreSourceChainIn
+from ..services import projects as project_service, linked_recovery
 
 
 def create_router(session_factory, data_dir, mark_edited, require_no_linked_dependents):
@@ -15,6 +15,14 @@ def create_router(session_factory, data_dir, mark_edited, require_no_linked_depe
     @router.get('/api/projects/trash')
     def trashed_projects():
         return project_service.trashed_projects(session_factory(), data_dir(), mark_edited())
+
+    @router.post('/api/projects/bulk-trash/preview')
+    def preview_bulk_trash(body: BulkCharacterTrashPreviewIn):
+        return project_service.preview_bulk_trash(session_factory(), body.project_ids, body.folder_review, data_dir())
+
+    @router.post('/api/projects/bulk-trash/apply')
+    def apply_bulk_trash(body: BulkCharacterTrashApplyIn):
+        return project_service.apply_bulk_trash(session_factory(), data_dir(), body)
 
     @router.post('/api/projects', status_code=201)
     def create_project(body: ProjectIn):
@@ -39,6 +47,26 @@ def create_router(session_factory, data_dir, mark_edited, require_no_linked_depe
     @router.delete('/api/projects/{id}')
     def trash_project(id: str):
         return project_service.trash_project(session_factory(), data_dir(), mark_edited(), require_no_linked_dependents(), id)
+
+    @router.get('/api/projects/{id}/restore/source-chain/preview')
+    def preview_source_chain(id: str):
+        return linked_recovery.preview_source_chain(session_factory(), data_dir(), id)
+
+    @router.get('/api/projects/{id}/restore/preview')
+    def preview_recovery(id: str):
+        return linked_recovery.preview_recovery(session_factory(), data_dir(), id)
+
+    @router.post('/api/projects/{id}/restore/source-chain')
+    def restore_source_chain(id: str, body: RestoreSourceChainIn):
+        return linked_recovery.restore_source_chain(session_factory(), data_dir(), id, body)
+
+    @router.post('/api/projects/{id}/restore/current-source')
+    def restore_current_source(id: str, body: RestoreCurrentSourceIn):
+        return linked_recovery.restore_from_current_source(session_factory(), data_dir(), id, body)
+
+    @router.post('/api/projects/{id}/restore/snapshot')
+    def restore_snapshot(id: str, body: RestoreSnapshotIn):
+        return linked_recovery.restore_from_snapshot(session_factory(), data_dir(), id, body)
 
     @router.post('/api/projects/{id}/restore')
     def restore_project(id: str):

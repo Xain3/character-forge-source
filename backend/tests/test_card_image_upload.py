@@ -53,7 +53,7 @@ def test_upload_preserves_versions_and_supplies_edit_reference(studio):
         assert unchanged[key] == current[key]
     assert {file.name for file in assets.iterdir()} == {old_id + '.png', new_id + '.png'}
 
-    main_path = f'/api/cards/{card_id}/main-image'
+    main_path = f'{project_path}/cards/{card_id}/main-image'
     assert client.post(main_path, json={'asset_id': old_id}).status_code == 200
     assert client.get(project_path).json()['cards'][0]['main_image_id'] == old_id
     assert client.post(main_path, json={'asset_id': new_id}).status_code == 200
@@ -145,7 +145,7 @@ def test_upload_records_pending_generations_for_later_status_updates(studio):
     project_id = new_project(client)
     project_path = f'/api/projects/{project_id}'
     card_id = client.post(project_path + '/cards', json={'title': 'Portrait'}).json()['id']
-    generate_path = f'/api/cards/{card_id}/generate'
+    generate_path = f'{project_path}/cards/{card_id}/generate'
     old_run, = client.post(generate_path).json()
     with session.begin() as s:
         old = s.get(Record, old_run['id'])

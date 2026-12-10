@@ -268,7 +268,9 @@ describe('size control', () => {
     fireEvent.change(screen.getByLabelText('Card title'), {target: {value: 'New title'}});
     fireEvent.click(screen.getByRole('button', {name: 'Save card'}));
     await waitFor(() =>
-      expect(requests.find((request) => request.url === '/api/cards/c')?.body).toMatchObject({
+      expect(
+        requests.find((request) => request.url === '/api/projects/p/cards/c')?.body,
+      ).toMatchObject({
         title: 'New title',
         parameters: {size: '1023x1024', n: 1},
       }),
@@ -281,11 +283,13 @@ describe('size control', () => {
       target: {value: '{"size":"1x1024","n":1}'},
     });
     fireEvent.click(screen.getByRole('button', {name: 'Save card'}));
-    expect(requests.find((request) => request.url === '/api/cards/c')).toBeUndefined();
+    expect(requests.find((request) => request.url === '/api/projects/p/cards/c')).toBeUndefined();
     fireEvent.change(screen.getByLabelText('Width (px)'), {target: {value: '768'}});
     fireEvent.click(screen.getByRole('button', {name: 'Save card'}));
     await waitFor(() =>
-      expect(requests.find((request) => request.url === '/api/cards/c')?.body.parameters).toEqual({
+      expect(
+        requests.find((request) => request.url === '/api/projects/p/cards/c')?.body.parameters,
+      ).toEqual({
         size: '768x1024',
         n: 1,
       }),

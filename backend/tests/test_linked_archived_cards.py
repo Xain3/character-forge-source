@@ -1,3 +1,4 @@
+from card_routes import card_api_path
 from test_project_lifecycle import new_project
 from test_project_lifecycle import studio as studio
 from app.linked_persistence import create
@@ -118,8 +119,8 @@ def test_archived_descendant_connections_follow_parent_preservation(request):
     }).json()['id']
     grand_state = client.get(f'/api/projects/{grandchild}/linked-state').json()
     assert client.post(f'/api/projects/{grandchild}/linked-cards/{second}/remove', json={'expected_version': grand_state['version']}).status_code == 200
-    preview = client.get(f'/api/cards/{parent}/preservation').json()
-    result = client.post(f'/api/cards/{parent}/preserve-and-remove', json={'expected_versions': preview['versions'], 'confirmed': True})
+    preview = client.get(card_api_path(client, parent, '/preservation')).json()
+    result = client.post(card_api_path(client, parent, '/preserve-and-remove'), json={'expected_versions': preview['versions'], 'confirmed': True})
     assert result.status_code == 200, result.text
     for owner, archived_id in [(child, local), (grandchild, second)]:
         detail, payload = archived_payload(client, owner)
@@ -136,7 +137,7 @@ def test_stale_source_change_cannot_restore_an_old_archive_review(request):
     root, child, parent, local = family(client, session)
     _, payload = archived_payload(client, child)
     source = client.get(f'/api/projects/{root}').json()['cards'][0]
-    assert client.put(f'/api/cards/{parent}', json={
+    assert client.put(card_api_path(client, parent), json={
         'title': 'Changed parent', 'base_version': source['edit_version'],
     }).status_code == 200
     result = client.post(f'/api/projects/{child}/archived-cards/{local}/restore', json=payload)

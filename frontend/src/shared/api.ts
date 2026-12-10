@@ -1,5 +1,12 @@
 import {InterfaceError} from '../i18n/i18n';
 
+export class ApiError extends Error {
+  constructor(public readonly detail: unknown) {
+    super(typeof detail === 'string' ? detail : JSON.stringify(detail));
+    this.name = 'ApiError';
+  }
+}
+
 export async function api(path: string, method = 'GET', body?: unknown) {
   const res = await fetch('/api' + path, {
     method,
@@ -12,7 +19,7 @@ export async function api(path: string, method = 'GET', body?: unknown) {
   if (!res.ok) {
     const e = await res.json().catch(() => ({}));
     if (e?.detail == null) throw new InterfaceError('errors.requestFailed');
-    throw new Error(typeof e.detail === 'string' ? e.detail : JSON.stringify(e.detail));
+    throw new ApiError(e.detail);
   }
   return res.status === 204 ? null : res.json();
 }

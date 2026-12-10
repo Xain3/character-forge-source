@@ -4,6 +4,7 @@ from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from .db import Session, DATA, ROOT
 from .service import mark_project_edited
+from . import recovery_snapshot
 from .config import developer_mode_enabled, load_config
 from .services import preset_sources, folder_support, linked_support, card_support, template_support, gallery_support, projects as project_service
 from .routes import events as event_routes, image_tags as image_tag_routes, developer_samples as developer_routes
@@ -22,6 +23,7 @@ async def lifespan(app):
     command.upgrade(Config(str(ROOT / 'backend' / 'alembic.ini')), 'head')
     cleanup_incomplete_project_copies()
     cleanup_deleted_folder_assets()
+    recovery_snapshot.cleanup_after_commit(session_factory=Session, data_dir=DATA)
     yield
 app = FastAPI(title='Character Forge', lifespan=lifespan)
 
@@ -200,7 +202,7 @@ app.include_router(project_routes.create_router(lambda: Session, lambda: DATA, l
 app.include_router(project_export_routes.create_router(lambda: Session, lambda: DATA, lambda: datetime))
 app.include_router(finish_routes.create_router(lambda: Session, lambda: DATA, lambda: mark_project_edited))
 app.include_router(folder_routes.create_router(lambda: SimpleNamespace(
-    session_factory=Session, folder_scope=folder_scope, folder_by_id=folder_by_id,
+    session_factory=Session, data_dir=DATA, folder_scope=folder_scope, folder_by_id=folder_by_id,
     folder_name_available=folder_name_available, scoped_folders=scoped_folders,
     delete_gallery_assets=delete_gallery_assets, cleanup_deleted_folder_assets=cleanup_deleted_folder_assets,
     require_no_linked_dependents=require_no_linked_dependents,
