@@ -206,6 +206,68 @@ def test_project_upload_checks_character_reference_capacity_per_card(studio):
     assert set(assets.iterdir()) == before
 
 
+@pytest.mark.parametrize('linked', [False, True])
+def test_project_upload_respects_workflow_slots_on_cards_with_reused_references(studio, linked):
+    client, _, assets = studio
+    root = new_project(client)
+    workflow = client.post('/api/workflows', json={
+        'name': 'One character slot',
+        'graph': {'1': {'class_type': 'Example', 'inputs': {'prompt': '', 'image': ''}}},
+        'mappings': {'prompt': ['1', 'prompt'], 'character1': ['1', 'image']},
+        'outputs': ['1'],
+    })
+    assert workflow.status_code == 201, workflow.text
+    card = client.post(f'/api/projects/{root}/cards', json={
+        'title': 'Portrait', 'provider': 'comfyui', 'workflow_id': workflow.json()['id'],
+    }).json()['id']
+    source = upload(client, root, 'source')
+    owner = child(client, root, 'Linked') if linked else root
+    payload = {'role': 'character', 'target_card_id': card}
+    if linked:
+        state = client.get(f'/api/projects/{owner}/linked-state').json()
+        payload.update(target_card_id=state['card_ids'][card], expected_version=state['version'])
+    reuse = client.post(f'/api/projects/{owner}/assets/{source}/reference', json=payload)
+    assert reuse.status_code == 201, reuse.text
+    before = set(assets.iterdir())
+
+    response = client.post(f'/api/projects/{root}/assets', data={'role': 'character'},
+                           files={'file': ('extra.png', png('blue'), 'image/png')})
+
+    assert response.status_code == 409, response.text
+    assert 'at most 1 character' in response.json()['detail']
+    assert set(assets.iterdir()) == before
+
+
+def test_branch_removal_preserves_reference_scope_on_the_descendant_card(studio):
+    client, _, _ = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    source = upload(client, root, 'source')
+    owner = child(client, root, 'Owner')
+    keep = child(client, owner, 'Keep')
+    state = client.get(f'/api/projects/{owner}/linked-state').json()
+    reuse = client.post(f'/api/projects/{owner}/assets/{source}/reference', json={
+        'role': 'style', 'target_card_id': state['card_ids'][card], 'expected_version': state['version'],
+    })
+    assert reuse.status_code == 201, reuse.text
+    ref = reuse.json()['id']
+    endpoint = f'/api/projects/{owner}/references/{ref}'
+    preview = client.get(f'{endpoint}/preservation')
+    assert preview.status_code == 200, preview.text
+
+    removal = client.post(f'{endpoint}/preserve-and-remove', json={
+        'expected_versions': preview.json()['versions'], 'confirmed': True,
+        'choices': {keep: 'preserve'},
+    })
+
+    assert removal.status_code == 200, removal.text
+    assert refs(client, owner, 'style') == []
+    detail = client.get(f'/api/projects/{keep}').json()
+    assert [asset['card_id'] for asset in detail['assets'] if asset['role'] == 'style'] == [
+        detail['cards'][0]['id'],
+    ]
+
+
 def test_replace_source_offers_branch_choices_and_keeps_run_snapshots(request):
     client, session, assets = request.getfixturevalue('studio')
     root = new_project(client)

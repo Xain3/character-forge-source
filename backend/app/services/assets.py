@@ -28,6 +28,37 @@ def normalize_uploaded_image(data):
     return image
 
 
+def workflow_character_limit(mappings):
+    for index in range(1, 4):
+        if not mappings.get(f'character{index}'):
+            return index - 1
+    return 3
+
+
+def validate_scoped_workflow_capacity(s, resolved):
+    project_count = 0
+    card_counts = {}
+    for asset_id, card_id in linked_persistence.reference_card_origins(resolved).items():
+        if resolved.references[asset_id]['role'] != 'character':
+            continue
+        if card_id is None:
+            project_count += 1
+        elif isinstance(card_id, str) and card_id in resolved.cards:
+            card_counts[card_id] = card_counts.get(card_id, 0) + 1
+    for card_id, count in card_counts.items():
+        card = resolved.cards[card_id]
+        if card.get('provider') != 'comfyui' or not card.get('workflow_id'):
+            continue
+        workflow = s.get(Record, card['workflow_id'])
+        if workflow is None or workflow.kind != 'workflow':
+            continue
+        limit = workflow_character_limit(workflow.body.get('mappings', {}))
+        if project_count + count > limit:
+            raise linked_persistence.LinkedConflict(
+                f"The workflow for {card['title']!r} supports at most {limit} character references."
+            )
+
+
 def upload(deps, id: str, data, filename, role, expected_version):
     image = normalize_uploaded_image(data)
     destination = None
@@ -57,9 +88,13 @@ def upload(deps, id: str, data, filename, role, expected_version):
             try:
                 # Project-wide character references also count toward each card's limit.
                 if linked or role == 'character':
-                    linked_persistence.read(s, id)
+                    view = linked_persistence.read(s, id)
+                    if role == 'character':
+                        validate_scoped_workflow_capacity(s, view.resolved)
                 for child in linked_persistence.descendants(s, id):
-                    linked_persistence.read(s, child)
+                    view = linked_persistence.read(s, child)
+                    if role == 'character':
+                        validate_scoped_workflow_capacity(s, view.resolved)
             except linked_persistence.LinkedConflict as exc:
                 raise HTTPException(409, str(exc)) from exc
             result = serialize(r)
@@ -96,20 +131,10 @@ def reuse_gallery_asset(deps, project_id: str, asset_id: str, body):
             workflow_id = target_card.get('workflow_id')
             workflow = get(s, workflow_id, 'workflow') if workflow_id else None
             mappings = workflow.body.get('mappings', {}) if workflow else {}
-            character_limit = 0
-            for mapping_role in ('character1', 'character2', 'character3'):
-                if not mappings.get(mapping_role):
-                    break
-                character_limit += 1
-            supported_roles = {
-                role
-                for role, mapping_roles in (
-                    ('source', ('source',)),
-                    ('character', tuple(f'character{index}' for index in range(1, character_limit + 1))),
-                    ('style', ('style',)),
-                )
-                if any(mappings.get(mapping_role) for mapping_role in mapping_roles)
-            }
+            character_limit = workflow_character_limit(mappings)
+            supported_roles = {role for role in ('source', 'style') if mappings.get(role)}
+            if character_limit:
+                supported_roles.add('character')
         elif target_card.get('provider') == 'openai':
             model_id = target_card.get('model_override') or settings(s).get('openai_model') or effective_openai_default(s)
             supported_roles = (
