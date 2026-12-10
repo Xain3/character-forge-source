@@ -29,7 +29,7 @@ type Asset = {
   trashed?: boolean;
   image_tag_ids?: string[];
 };
-type Request = (path: string, method?: string, body?: unknown) => Promise<any>;
+type Request = (path: string, method?: string, body?: unknown) => Promise<unknown>;
 function ImageTagEditor({
   asset,
   tags,
@@ -186,7 +186,9 @@ function GalleryBulkActions({
     setError(null);
     try {
       const base = '/projects/' + encodeURIComponent(projectId) + '/assets/batch-delete';
-      const preview = await request(base + '/preview', 'POST', {asset_ids: ids});
+      const preview = (await request(base + '/preview', 'POST', {
+        asset_ids: ids,
+      })) as {references?: BulkReferenceReview; versions: Record<string, string>};
       const references = (preview.references || []) as BulkReferenceReview;
       if (references.some((reference) => reference.branches.length > 0)) {
         setBulkReview({ids, references, versions: preview.versions});
@@ -746,9 +748,11 @@ export function ImageTags({
     setTags(a);
     setAssets(projectId ? b.filter((x: Asset) => x.project_id === projectId) : b);
   }
+  const loadRef = useRef(load);
+  loadRef.current = load;
   useEffect(() => {
     const versionRef = loadVersion;
-    void load().catch(setError);
+    void loadRef.current().catch(setError);
     return () => {
       versionRef.current++;
     };

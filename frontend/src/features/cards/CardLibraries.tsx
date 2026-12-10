@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {ChevronRight, Plus} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
 import i18n, {formatNumber, InterfaceError} from '../../i18n/i18n';
@@ -19,7 +19,7 @@ type Props = {
   filterTags?: (tags: string[]) => boolean;
   project: Project;
   busy: boolean;
-  api: (path: string, method?: string, body?: unknown) => Promise<any>;
+  api: (path: string, method?: string, body?: unknown) => Promise<unknown>;
   act: (fn: () => Promise<unknown>) => Promise<void>;
   refresh: () => Promise<void>;
   notify: (message: InterfaceError) => void;
@@ -60,14 +60,18 @@ export function SavedCards({
       filterTags(item.card.tags || []),
   );
   async function load() {
-    const items: SavedCard[] = await api(
+    const items = (await api(
       includeArchived ? '/saved-cards?include_archived=true' : '/saved-cards',
-    );
+    )) as SavedCard[];
     setSaved(items);
     setLoaded(true);
   }
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  const actRef = useRef(act);
+  actRef.current = act;
   useEffect(() => {
-    void act(load);
+    void actRef.current(() => loadRef.current());
   }, [includeArchived]);
   return (
     <section className="template-controls">

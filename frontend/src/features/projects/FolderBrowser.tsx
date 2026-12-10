@@ -12,7 +12,7 @@ import {
 
 export type Folder = {id: string; name: string; item_ids: string[]};
 type Item = {id: string; name: string};
-type Request = (path: string, method?: string, body?: unknown) => Promise<any>;
+type Request = (path: string, method?: string, body?: unknown) => Promise<unknown>;
 type Dialog =
   {kind: 'create' | 'rename' | 'delete'; folder?: Folder} | {kind: 'membership'; item: Item};
 type Props<T extends Item> = {
@@ -76,10 +76,12 @@ export function FolderBrowser<T extends Item>({
     generation = useRef(0);
   const base = '/folders/' + encodeURIComponent(scope);
   async function load() {
-    const result: Folder[] = await request(base);
+    const result = (await request(base)) as Folder[];
     if (!Array.isArray(result)) throw new InterfaceError('workspace.folders.invalidResponse');
     return result;
   }
+  const loadRef = useRef(load);
+  loadRef.current = load;
   async function reload() {
     const version = generation.current;
     setError(null);
@@ -110,7 +112,8 @@ export function FolderBrowser<T extends Item>({
     setCharacterReview(null);
     setBulkReview(null);
     setError(null);
-    void load()
+    void loadRef
+      .current()
       .then((result) => {
         if (generation.current === version) {
           setFolders(result);
@@ -121,7 +124,8 @@ export function FolderBrowser<T extends Item>({
         if (generation.current === version) setError(e);
       });
     return () => {
-      generation.current++;
+      const requestGeneration = generation.current;
+      if (requestGeneration === version) generation.current = requestGeneration + 1;
     };
   }, [scope]);
   useEffect(() => {
@@ -129,7 +133,8 @@ export function FolderBrowser<T extends Item>({
     const refresh = () => {
       if (dialog?.kind === 'membership' || pending) return;
       const version = generation.current;
-      void load()
+      void loadRef
+        .current()
         .then((result) => {
           if (!active || generation.current !== version) return;
           setFolders(result);
@@ -322,10 +327,14 @@ export function FolderBrowser<T extends Item>({
               retain_item_ids: members.filter((id) => !deletions.includes(id)),
             };
             const batch = '/projects/' + encodeURIComponent(scope) + '/assets/batch-delete';
-            const preview = await request(batch + '/preview', 'POST', {
+            const preview = (await request(batch + '/preview', 'POST', {
               asset_ids: deletions,
               folder_review: folderReview,
-            });
+            })) as {
+              references?: BulkReferenceReview;
+              folder_version: string;
+              versions: Record<string, string>;
+            };
             const references = (preview.references || []) as BulkReferenceReview;
             const reviewedFolder = {
               ...folderReview,
@@ -355,10 +364,10 @@ export function FolderBrowser<T extends Item>({
               delete_item_ids: deletions,
               retain_item_ids: members.filter((id) => !deletions.includes(id)),
             };
-            const preview = await request('/projects/bulk-trash/preview', 'POST', {
+            const preview = (await request('/projects/bulk-trash/preview', 'POST', {
               project_ids: deletions,
               folder_review: folderReview,
-            });
+            })) as {requires_review: boolean; boundary: unknown[]; blockers: unknown[]};
             if (preview.requires_review || preview.boundary.length || preview.blockers.length) {
               setCharacterReview({ids: deletions, folder: folderReview});
               return;

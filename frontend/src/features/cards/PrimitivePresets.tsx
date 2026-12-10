@@ -104,14 +104,14 @@ export function PrimitivePresets({
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
   async function load() {
-    const result: PrimitivePreset[] = await api('/primitive-presets?include_archived=true');
+    const result = (await api('/primitive-presets?include_archived=true')) as PrimitivePreset[];
     setItems(result);
     setLoaded(true);
   }
   useEffect(() => {
     let active = true;
-    api('/primitive-presets?include_archived=true')
-      .then((result: PrimitivePreset[]) => {
+    (api('/primitive-presets?include_archived=true') as Promise<PrimitivePreset[]>)
+      .then((result) => {
         if (active) {
           setItems(result);
           setLoaded(true);

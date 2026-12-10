@@ -114,7 +114,9 @@ export function SavedCardEditor({
     if (!card.saved_source) return;
     setLoading(true);
     try {
-      const item = await api('/saved-cards/' + encodeURIComponent(card.saved_source.saved_card_id));
+      const item = (await api(
+        '/saved-cards/' + encodeURIComponent(card.saved_source.saved_card_id),
+      )) as SavedDetail;
       setSource(item);
     } catch (e) {
       setError(e);
@@ -122,11 +124,14 @@ export function SavedCardEditor({
       setLoading(false);
     }
   }
+  const loadSourceRef = useRef(loadSource);
+  loadSourceRef.current = loadSource;
   useEffect(() => {
-    void loadSource();
+    const focusTarget = returnFocus.current;
+    void loadSourceRef.current();
     dialog.current?.focus();
     return () => {
-      returnFocus.current?.focus();
+      focusTarget?.focus();
     };
   }, []);
   useEffect(() => {
@@ -219,7 +224,7 @@ export function SavedCardEditor({
         include_connection: connection === 'include' || (libraryMode && action === 'revision'),
         ...(templateDraft ? {parent_title: parentTitle} : {}),
       };
-      const result: SavedDetail = await api(
+      const result = (await api(
         action === 'new' ? '/saved-cards/drafts' : '/saved-cards/' + source!.id,
         action === 'new' ? 'POST' : 'PUT',
         action === 'new'
@@ -230,7 +235,7 @@ export function SavedCardEditor({
               source_revision: next.saved_source!.revision,
               allow_stale: stale,
             },
-      );
+      )) as SavedDetail;
       await onSaved({...next, saved_source: {saved_card_id: result.id, revision: result.revision}});
       onClose();
     } catch (e) {
