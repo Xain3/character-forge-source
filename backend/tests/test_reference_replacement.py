@@ -235,6 +235,46 @@ def test_configured_limits_apply_to_each_card_and_linked_descendants(studio, mon
     assert client.get(f'/api/projects/{linked}/linked-state').json()['version'] == before
 
 
+def test_hidden_card_references_do_not_count_toward_effective_limits(studio, monkeypatch):
+    client, _, _ = studio
+    root = new_project(client)
+    hidden_card = client.post(f'/api/projects/{root}/cards', json={'title': 'Hidden'}).json()['id']
+    visible_card = client.post(f'/api/projects/{root}/cards', json={'title': 'Visible'}).json()['id']
+    source = upload(client, root, 'source')
+    scoped = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+        'role': 'character', 'target_card_id': hidden_card,
+    })
+    assert scoped.status_code == 201, scoped.text
+    assert client.delete(f'/api/assets/{source}/reference').status_code == 200
+    linked = child(client, root, 'Linked')
+    state = client.get(f'/api/projects/{linked}/linked-state').json()
+    response = client.post(f'/api/projects/{linked}/linked-items/cards/visibility', json={
+        'origin_id': hidden_card, 'hidden': True, 'expected_version': state['version'],
+    })
+    assert response.status_code == 200, response.text
+
+    limits = {'source': 1, 'style': 1, 'character': 3, 'total': 1}
+    monkeypatch.setattr(linked_persistence, 'get_reference_limits', lambda: limits)
+    monkeypatch.setattr(reference_limits, 'get_reference_limits', lambda: limits)
+    state = client.get(f'/api/projects/{linked}/linked-state').json()
+    uploaded = client.post(
+        f'/api/projects/{linked}/assets',
+        data={'role': 'style', 'expected_version': state['version']},
+        files={'file': ('new.png', png('blue'), 'image/png')},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+
+    state = client.get(f'/api/projects/{linked}/linked-state').json()
+    run = client.post(f"/api/projects/{linked}/cards/{state['card_ids'][visible_card]}/generate")
+    assert run.status_code < 300, run.text
+    assert [ref['id'] for ref in run.json()[0]['snapshot']['references']] == [uploaded.json()['id']]
+
+    unhide = client.post(f'/api/projects/{linked}/linked-items/cards/visibility', json={
+        'origin_id': hidden_card, 'hidden': False, 'expected_version': state['version'],
+    })
+    assert unhide.status_code == 409, unhide.text
+
+
 def test_reuse_requires_explicit_removal_above_singleton_limit(studio, monkeypatch):
     client, _, _ = studio
     limits = {'source': 1, 'style': 1, 'character': 2, 'total': 5}

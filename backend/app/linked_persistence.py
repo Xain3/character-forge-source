@@ -182,7 +182,7 @@ def read(s: DBSession, project_id: str) -> LinkedView:
             CardIn.model_validate({key: value[key] for key in CARD_FIELDS if key in value})
         references_by_scope = {None: []}
         for ref_id, card_id in reference_card_origins(result).items():
-            if card_id is not None and not isinstance(card_id, str):
+            if card_id is not None and (not isinstance(card_id, str) or card_id not in result.cards):
                 continue
             references_by_scope.setdefault(card_id, []).append(result.references[ref_id])
         for card_id in result.cards:
