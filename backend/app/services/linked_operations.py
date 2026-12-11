@@ -8,6 +8,7 @@ from typing import Literal
 from uuid import uuid4
 from fastapi import HTTPException
 from .. import character_variants, linked_lifecycle, linked_persistence, preset_updates, builtin_presets
+from ..reference_limits import limit_for_role
 from .. import saved_cards as library
 from ..db import Record, records, serialize
 from ..domain import CardIn, LinkedCardCreateIn, LinkedCardEditIn, ClearPreviewIn, IndependentVariantIn, LinkedDetachIn, LinkedItemVisibilityIn, LinkedFieldOperationIn, LinkedClearIn, GalleryDeleteApplyIn, GalleryDeletePreviewIn, MainImageIn, PresetUpdateIn, PreserveCardChoiceIn, PreserveReferenceChoiceIn, ProjectNameIn
@@ -192,7 +193,7 @@ def reference_replacement_preview(deps, id: str, asset_id: str):
             direct = [owner for owner in owners[1:]
                       if linked_persistence._state(get(s, owner, 'project'))['parent_id'] == id]
             role = asset.body['role']
-            limit = {'source': 1, 'style': 1, 'character': 3}.get(role)
+            limit = limit_for_role(role)
             branches = []
             for child in direct:
                 blockers = []

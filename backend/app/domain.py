@@ -451,6 +451,20 @@ class SettingsIn(Strict):
     startup_page: Literal['home', 'last_opened', 'last_edited'] | None = None
     default_export_format: Literal['original', 'png', 'jpeg', 'webp'] = 'original'
     template_count_placement: Literal['right', 'below'] = 'right'
+    reference_limits: dict[Literal['source', 'character', 'style'], int | None] | None = Field(
+        default=None, exclude=True
+    )
+    total_reference_limit: int | None = Field(default=None, ge=0, exclude=True)
+
+    @field_validator('reference_limits')
+    @classmethod
+    def nonnegative_reference_limits(cls, value):
+        if value is not None and any(
+            limit is not None and limit < 0 for limit in value.values()
+        ):
+            raise ValueError('Reference limits must be non-negative.')
+        return value
+
     @field_validator('openai_model', mode='before')
     @classmethod
     def normalize_model(cls, value):

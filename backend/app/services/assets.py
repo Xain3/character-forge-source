@@ -12,6 +12,7 @@ from fastapi import Body, HTTPException
 from PIL import Image, ImageOps
 from pydantic import ValidationError
 from .. import linked_persistence
+from ..reference_limits import limit_for_role, total_reference_limit
 from ..db import Record, records, serialize
 from ..domain import GalleryBatchIn, GalleryExportIn
 from ..image_export import ExportSettings, ImageExportError, ImageExportBusy, export_image
@@ -34,16 +35,33 @@ def upload(deps, id: str, data, filename, role, expected_version):
         with deps.session_factory.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
             project = get(s,id,'project'); existing = [a for a in records(s,'asset',id) if a.body['role']==role]
+            linked_view = None
             if linked_persistence._state(project) is not None:
                 try:
-                    if not expected_version or linked_persistence.read(s, id).version != expected_version:
+                    linked_view = linked_persistence.read(s, id)
+                    if not expected_version or linked_view.version != expected_version:
                         raise HTTPException(409, 'Linked character changed. Reload and try again.')
                 except linked_persistence.LinkedConflict as exc:
                     raise HTTPException(409, str(exc)) from exc
-            if role == 'character' and len(existing)>=3: raise ValueError('At most three character references are allowed')
-            if role in ['source','style']:
-                for a in existing: deps.require_no_linked_dependents(s, id, a.id, 'reference')
-                for a in existing: a.body = {**a.body, 'role': 'archived'}
+            active_count = (
+                len(linked_view.resolved.references)
+                if linked_view is not None
+                else sum(a.body['role'] in ['source', 'character', 'style'] for a in records(s, 'asset', id))
+            )
+            role_limit = limit_for_role(role)
+            if role_limit is not None and len(existing) >= role_limit:
+                # Preserve the current replace-on-upload behavior for singleton
+                # source and style roles. Other role capacities are strict.
+                if role in ['source', 'style'] and role_limit == 1:
+                    for a in existing: deps.require_no_linked_dependents(s, id, a.id, 'reference')
+                    for a in existing: a.body = {**a.body, 'role': 'archived'}
+                else:
+                    raise ValueError(f'The {role} reference limit ({role_limit}) has been reached.')
+            total_limit = total_reference_limit()
+            replacing_singleton = role in ['source', 'style'] and role_limit == 1 and bool(existing)
+            after_upload_count = active_count - (len(existing) if replacing_singleton else 0) + 1
+            if total_limit is not None and after_upload_count > total_limit:
+                raise ValueError(f'The overall reference limit ({total_limit}) has been reached.')
             aid = uuid4().hex; path=aid+'.png'; destination = deps.data_dir/'assets'/path
             image.save(destination)
             deps.mark_edited(s, id)

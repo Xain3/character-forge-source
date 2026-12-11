@@ -37,6 +37,8 @@ export type StudioSettings = {
   startup_page?: StartupPage | null;
   default_export_format?: ImageExportOptions['format'];
   template_count_placement?: 'right' | 'below';
+  reference_limits?: Record<'source' | 'character' | 'style', number | null>;
+  total_reference_limit?: number | null;
 };
 export type ModelInfo = {
   id: string;

@@ -20,7 +20,8 @@ def save_settings(session_factory, body):
         row = s.get(Record, 'settings')
         if row: row.body = body.model_dump()
         else: s.add(Record(id='settings', kind='settings', body=body.model_dump()))
-    return body
+    with session_factory() as s:
+        return settings(s)
 
 
 def provider_info(session_factory):

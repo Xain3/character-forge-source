@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session as DBSession
 from .db import Record, records
 from .domain import CardIn, SavedSource, validate_graph
 from .linked_resolution import Resolved, ResolutionError, freeze, resolve
+from .reference_limits import get_reference_limits
 
 SCHEMA_VERSION = 1
 REFERENCE_ROLES = frozenset({'source', 'character', 'style', 'frame'})
@@ -138,8 +139,10 @@ def read(s: DBSession, project_id: str) -> LinkedView:
             CardIn.model_validate({key: value[key] for key in CARD_FIELDS if key in value})
         counts = {role: sum(ref.get('role') == role for ref in result.references.values())
                   for role in ('source', 'style', 'character')}
-        if counts['source'] > 1 or counts['style'] > 1 or counts['character'] > 3:
-            raise LinkedConflict('Effective references exceed the character reference limits.')
+        limits = get_reference_limits()
+        if (any(limits[role] is not None and counts[role] > limits[role] for role in counts)
+                or limits['total'] is not None and len(result.references) > limits['total']):
+            raise LinkedConflict('Effective references exceed the configured reference limits.')
     except (ResolutionError, ValueError) as exc:
         raise LinkedConflict(str(exc)) from exc
     # Item order affects the effective card and reference order. JSON key sorting
