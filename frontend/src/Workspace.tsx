@@ -2148,6 +2148,10 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 }
                 exportOptions={{...studioExportOptions, ...viewingCard?.export_options}}
                 onConfigureExport={() => editCardExportOptions(viewing.cardId)}
+                onUseAsReference={() => {
+                  const asset = project?.assets.find((item) => item.id === viewing.id);
+                  if (asset) setReferenceSelection({asset, defaultTargetCardId: viewing.cardId});
+                }}
                 onClose={() => setViewing(null)}
                 onUpload={async (file) => {
                   const body = new FormData();
