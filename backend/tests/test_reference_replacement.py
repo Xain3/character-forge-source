@@ -268,6 +268,28 @@ def test_reuse_requires_explicit_removal_above_singleton_limit(studio, monkeypat
     }
 
 
+def test_project_upload_at_capacity_requires_explicit_removal_without_cards(studio):
+    client, _, assets = studio
+    root = new_project(client)
+    original = [upload(client, root, 'character') for _ in range(3)]
+    before = set(assets.iterdir())
+    rejected = client.post(f'/api/projects/{root}/assets', data={'role': 'character'},
+                           files={'file': ('extra.png', png('blue'), 'image/png')})
+    assert rejected.status_code == 400
+    assert {asset['id'] for asset in refs(client, root, 'character')} == set(original)
+    assert set(assets.iterdir()) == before
+
+    replacement = client.post(
+        f'/api/projects/{root}/assets',
+        data={'role': 'character', 'remove_reference_ids': original[0]},
+        files={'file': ('new.png', png('blue'), 'image/png')},
+    )
+    assert replacement.status_code == 201, replacement.text
+    assert {asset['id'] for asset in refs(client, root, 'character')} == {
+        *original[1:], replacement.json()['id'],
+    }
+
+
 def one_character_slot_workflow(client):
     workflow = client.post('/api/workflows', json={
         'name': 'One character slot',
@@ -280,11 +302,12 @@ def one_character_slot_workflow(client):
 
 
 @pytest.mark.parametrize('linked', [False, True])
-def test_project_upload_respects_workflow_slots_on_cards_with_reused_references(studio, linked):
+def test_project_upload_preserves_single_slot_card_override(studio, linked):
     client, _, assets = studio
     root = new_project(client)
     card = client.post(f'/api/projects/{root}/cards', json={
-        'title': 'Portrait', 'provider': 'comfyui', 'workflow_id': one_character_slot_workflow(client),
+        'title': 'Portrait', 'provider': 'comfyui', 'parameters': {},
+        'workflow_id': one_character_slot_workflow(client),
     }).json()['id']
     source = upload(client, root, 'source')
     owner = child(client, root, 'Linked') if linked else root
@@ -299,9 +322,13 @@ def test_project_upload_respects_workflow_slots_on_cards_with_reused_references(
     response = client.post(f'/api/projects/{root}/assets', data={'role': 'character'},
                            files={'file': ('extra.png', png('blue'), 'image/png')})
 
-    assert response.status_code == 409, response.text
-    assert 'at most 1 character' in response.json()['detail']
-    assert set(assets.iterdir()) == before
+    assert response.status_code == 201, response.text
+    assert set(assets.iterdir()) == before | {assets / response.json()['path']}
+    owner_card = payload['target_card_id']
+    run = client.post(f'/api/projects/{owner}/cards/{owner_card}/generate')
+    assert run.status_code < 300, run.text
+    assert [ref['id'] for ref in run.json()[0]['snapshot']['references']
+            if ref['role'] == 'character1'] == [reuse.json()['id']]
 
 
 @pytest.mark.parametrize('role', ['character', 'style'])

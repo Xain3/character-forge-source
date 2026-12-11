@@ -134,6 +134,12 @@ def upload(deps, id: str, data, filename, role, expected_version, remove_referen
                 raise HTTPException(409, 'Choose references that are currently used by this character.')
             remove_reference_selection(deps, s, id, remove_ids, linked_view)
             role_limit = limit_for_role(role)
+            if not linked and not cards and role_limit is not None and role_limit != 1:
+                count = sum(reference.get('role') == role and reference.get('card_id') is None
+                            and reference_id not in remove_ids
+                            for reference_id, reference in reference_items)
+                if count >= role_limit:
+                    raise ValueError(f'The {role} reference limit ({role_limit}) has been reached.')
             if role in ('source', 'character', 'style') and cards:
                 card_limits = [
                     linked_persistence._card_reference_limit(s, card, role, role_limit)

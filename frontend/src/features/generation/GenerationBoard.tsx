@@ -365,11 +365,11 @@ export function GenerationBoard({
             const img = cardMainImage(c, project.runs, project.assets);
             const cardReferenceRoles = new Set(
               project.assets
-                .filter((asset) =>
-                  asset.card_id === c.id && (
-                    ['source', 'style'].includes(asset.role) ||
-                    (characterSingletonCardIds.includes(c.id) && asset.role === 'character')
-                  ),
+                .filter(
+                  (asset) =>
+                    asset.card_id === c.id &&
+                    (['source', 'style'].includes(asset.role) ||
+                      (characterSingletonCardIds.includes(c.id) && asset.role === 'character')),
                 )
                 .map((asset) => asset.role),
             );

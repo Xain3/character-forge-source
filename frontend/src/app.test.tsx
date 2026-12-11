@@ -2424,6 +2424,15 @@ describe('character workspace', () => {
     ).toBe('webp');
   });
   it('offers explained reference image slots and preserves upload behavior and limits', async () => {
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static createObjectURL() {
+          return 'blob:reference';
+        }
+        static revokeObjectURL() {}
+      },
+    );
     let assets = [
       {id: 's', role: 'source', name: 'source.png', path: 's.png'},
       {id: 'c', role: 'character', name: 'character.png', path: 'c.png'},
@@ -2513,7 +2522,8 @@ describe('character workspace', () => {
     fireEvent.change(screen.getByLabelText('Add reference'), {
       target: {files: [new File(['image'], 'new.png', {type: 'image/png'})]},
     });
-    await waitFor(() => expect(screen.queryByLabelText('Add reference')).toBeNull());
+    await screen.findByAltText('character-new.png');
+    expect(screen.getByLabelText('Add reference')).toBeTruthy();
     expect(
       requests
         .filter((r) => r.url === '/api/projects/p/assets')
@@ -2521,6 +2531,30 @@ describe('character workspace', () => {
         ?.body.get('role'),
     ).toBe('character');
     expect(screen.getByAltText('character-new.png')).toBeTruthy();
+    const uploadsBeforeSelection = requests.filter(
+      (r) => r.url === '/api/projects/p/assets',
+    ).length;
+    fireEvent.change(screen.getByLabelText('Add reference'), {
+      target: {files: [new File(['image'], 'another.png', {type: 'image/png'})]},
+    });
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('heading', {name: 'References to remove'})).toBeTruthy();
+    expect(requests.filter((r) => r.url === '/api/projects/p/assets')).toHaveLength(
+      uploadsBeforeSelection,
+    );
+    fireEvent.click(within(dialog).getByRole('button', {name: /character\.png/}));
+    fireEvent.click(within(dialog).getByRole('button', {name: 'Use reference'}));
+    await waitFor(() =>
+      expect(requests.filter((r) => r.url === '/api/projects/p/assets')).toHaveLength(
+        uploadsBeforeSelection + 1,
+      ),
+    );
+    expect(
+      requests
+        .filter((r) => r.url === '/api/projects/p/assets')
+        .at(-1)
+        ?.body.getAll('remove_reference_ids'),
+    ).toEqual(['c']);
   });
   it('keeps the previous model selected when saving fails', async () => {
     vi.stubGlobal(

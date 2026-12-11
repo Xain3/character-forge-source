@@ -74,12 +74,12 @@ export function ReuseReferenceDialog({
   const projectRoles = fixedRole
     ? [fixedRole]
     : cards.length
-    ? cards.reduce<ReferenceRole[]>(
-        (supported, card) =>
-          supported.filter((role) => supportedRolesForCard(card.id).includes(role)),
-        referenceRoles,
-      )
-    : [];
+      ? cards.reduce<ReferenceRole[]>(
+          (supported, card) =>
+            supported.filter((role) => supportedRolesForCard(card.id).includes(role)),
+          referenceRoles,
+        )
+      : [];
   const [role, setRole] = useState<ReferenceRole>(() => {
     if (fixedRole) return fixedRole;
     const supported = supportedRolesForCard(targetCardId);
@@ -97,40 +97,43 @@ export function ReuseReferenceDialog({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<{value: unknown} | null>(null);
 
-  const activeCards = scope === 'project' ? cards : cards.filter((card) => card.id === targetCardId);
+  const activeCards =
+    scope === 'project' ? cards : cards.filter((card) => card.id === targetCardId);
   const roleLimit =
     activeCards.length > 0
       ? Math.min(...activeCards.map((card) => referenceLimitForCard(card.id, role)))
       : scope === 'project'
-        ? projectRoleLimits?.[role] ?? Infinity
+        ? (projectRoleLimits?.[role] ?? Infinity)
         : 0;
-  const countRows = activeCards.length > 0
-    ? activeCards.map((card) => {
-      const current = effectiveReferences(references, card.id, referenceLimitForCard);
-      return {
-        cardId: card.id,
-        role: current.filter((reference) => reference.role === role).length,
-        total: current.length,
-      };
-    })
-    : scope === 'project'
-      ? (() => {
-          const current = references.filter((reference) => !reference.card_id);
-          return [{
-            cardId: null,
+  const countRows =
+    activeCards.length > 0
+      ? activeCards.map((card) => {
+          const current = effectiveReferences(references, card.id, referenceLimitForCard);
+          return {
+            cardId: card.id,
             role: current.filter((reference) => reference.role === role).length,
             total: current.length,
-          }];
-        })()
-      : [];
+          };
+        })
+      : scope === 'project'
+        ? (() => {
+            const current = references.filter((reference) => !reference.card_id);
+            return [
+              {
+                cardId: null,
+                role: current.filter((reference) => reference.role === role).length,
+                total: current.length,
+              },
+            ];
+          })()
+        : [];
   const roleDeficit =
     roleLimit === Infinity
       ? 0
       : Math.max(
           0,
           ...countRows.map((count) => {
-            const replacesCurrent = count.role > 0 &&
-              (role !== 'character' || roleLimit === 1);
+            const replacesCurrent = count.role > 0 && (role !== 'character' || roleLimit === 1);
             return count.role + (replacesCurrent ? 0 : 1) - roleLimit;
           }),
         );
@@ -140,8 +143,7 @@ export function ReuseReferenceDialog({
       : Math.max(
           0,
           ...countRows.map((count) => {
-            const replacesCurrent = count.role > 0 &&
-              (role !== 'character' || roleLimit === 1);
+            const replacesCurrent = count.role > 0 && (role !== 'character' || roleLimit === 1);
             return count.total + (replacesCurrent ? 0 : 1) - totalLimit;
           }),
         );
@@ -183,10 +185,14 @@ export function ReuseReferenceDialog({
     countRows.every((count) => {
       const selectedForCard = selectedRemovalIds.filter((id) => {
         const reference = candidateReferences.find((item) => item.id === id);
-        return reference &&
+        return (
+          reference &&
           (!reference.card_id || reference.card_id === count.cardId) &&
-          (!count.cardId || effectiveReferences(references, count.cardId, referenceLimitForCard)
-            .some((item) => item.id === id));
+          (!count.cardId ||
+            effectiveReferences(references, count.cardId, referenceLimitForCard).some(
+              (item) => item.id === id,
+            ))
+        );
       });
       const selectedRoleCount = selectedForCard.filter((id) =>
         candidateReferences.some((reference) => reference.id === id && reference.role === role),
@@ -208,10 +214,12 @@ export function ReuseReferenceDialog({
     const hasGeneral = references.some(
       (reference) => reference.role === role && !reference.card_id,
     );
-    const ownReference = references.find((reference) =>
-      reference.role === role && (scope === 'project'
-        ? !!reference.card_id && cards.some((card) => card.id === reference.card_id)
-        : reference.card_id === targetCardId),
+    const ownReference = references.find(
+      (reference) =>
+        reference.role === role &&
+        (scope === 'project'
+          ? !!reference.card_id && cards.some((card) => card.id === reference.card_id)
+          : reference.card_id === targetCardId),
     );
     if (!hasGeneral && ownReference) setSelectedRemovalIds([ownReference.id]);
   }, [scope, targetCardId, role, needsRemovalPrompt, references, cards]);
@@ -237,11 +245,7 @@ export function ReuseReferenceDialog({
     setError(null);
     setPending(true);
     try {
-      await onConfirm(
-        role,
-            scope === 'project' ? null : targetCardId,
-        selectedRemovalIds,
-      );
+      await onConfirm(role, scope === 'project' ? null : targetCardId, selectedRemovalIds);
       onClose();
     } catch (value) {
       setError({value});
@@ -266,14 +270,12 @@ export function ReuseReferenceDialog({
           : value === 'character'
             ? 'generationDetails.referenceCharacterHelp'
             : 'generationDetails.referenceStyleHelp',
-        value === 'character'
-          ? {count: roleLimit === Infinity ? '∞' : roleLimit}
-          : undefined,
+        value === 'character' ? {count: roleLimit === Infinity ? '∞' : roleLimit} : undefined,
       ),
       limit: activeCards.length
         ? Math.min(...activeCards.map((card) => referenceLimitForCard(card.id, value)))
         : scope === 'project'
-          ? projectRoleLimits?.[value] ?? Infinity
+          ? (projectRoleLimits?.[value] ?? Infinity)
           : 0,
     }))
     .filter((item) =>
@@ -284,7 +286,9 @@ export function ReuseReferenceDialog({
     .filter((item) => item.limit > 0 && (!fixedRole || item.value === fixedRole));
   const canSubmit =
     !pending &&
-    (scope === 'project' ? cards.length > 0 || !!fixedRole : cards.some((card) => card.id === targetCardId)) &&
+    (scope === 'project'
+      ? cards.length > 0 || !!fixedRole
+      : cards.some((card) => card.id === targetCardId)) &&
     roles.some((item) => item.value === role) &&
     (!needsRemovalPrompt || enoughSelections);
 
@@ -336,33 +340,35 @@ export function ReuseReferenceDialog({
             )}
           </p>
         </div>
-        {!fixedRole && <fieldset className="reference-reuse-scope" disabled={pending}>
-          <legend>{t('generationDetails.referenceScope')}</legend>
-          <label>
-            <input
-              type="radio"
-              name="reference-scope"
-              checked={scope === 'project'}
-              onChange={() => changeScope('project')}
-            />
-            <span>
-              <strong>{t('generationDetails.referenceProjectScope')}</strong>
-              <small className="muted">{t('generationDetails.referenceProjectScopeHelp')}</small>
-            </span>
-          </label>
-          <label>
-            <input
-              type="radio"
-              name="reference-scope"
-              checked={scope === 'card'}
-              onChange={() => changeScope('card')}
-            />
-            <span>
-              <strong>{t('generationDetails.referenceCardScope')}</strong>
-              <small className="muted">{t('generationDetails.referenceCardScopeHelp')}</small>
-            </span>
-          </label>
-        </fieldset>}
+        {!fixedRole && (
+          <fieldset className="reference-reuse-scope" disabled={pending}>
+            <legend>{t('generationDetails.referenceScope')}</legend>
+            <label>
+              <input
+                type="radio"
+                name="reference-scope"
+                checked={scope === 'project'}
+                onChange={() => changeScope('project')}
+              />
+              <span>
+                <strong>{t('generationDetails.referenceProjectScope')}</strong>
+                <small className="muted">{t('generationDetails.referenceProjectScopeHelp')}</small>
+              </span>
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="reference-scope"
+                checked={scope === 'card'}
+                onChange={() => changeScope('card')}
+              />
+              <span>
+                <strong>{t('generationDetails.referenceCardScope')}</strong>
+                <small className="muted">{t('generationDetails.referenceCardScopeHelp')}</small>
+              </span>
+            </label>
+          </fieldset>
+        )}
         {!fixedRole && scope === 'card' && (
           <label className="reference-reuse-target">
             {t('generationDetails.referenceTargetCard')}
@@ -385,7 +391,9 @@ export function ReuseReferenceDialog({
             </select>
           </label>
         )}
-        {!cards.length && !fixedRole && <p className="muted">{t('generationDetails.noReferenceTarget')}</p>}
+        {!cards.length && !fixedRole && (
+          <p className="muted">{t('generationDetails.noReferenceTarget')}</p>
+        )}
         {cards.length > 0 && !roles.length && (
           <p className="muted" role="status">
             {t('generationDetails.noSupportedReferenceRole')}
@@ -397,34 +405,36 @@ export function ReuseReferenceDialog({
           </div>
         )}
         <form onSubmit={(event) => void submit(event)}>
-          {fixedRole ? null : <fieldset className="reference-reuse-roles" disabled={pending}>
-            <legend>{t('generationDetails.referenceRole')}</legend>
-            {roles.map((item) => (
-              <label key={item.value}>
-                <input
-                  type="radio"
-                  name="reference-role"
-                  value={item.value}
-                  autoFocus={role === item.value}
-                  checked={role === item.value}
-                  onChange={() => {
-                    setRole(item.value);
-                    setSelectedRemovalIds([]);
-                  }}
-                />
-                <span>
-                  <strong>{item.title}</strong>
-                  <small className="muted">{item.help}</small>
-                  {item.limit === 1 &&
-                    candidateReferences.some((reference) => reference.role === item.value) && (
-                      <small className="reference-replace-cue">
-                        {t('generationDetails.referenceReplaceCue')}
-                      </small>
-                    )}
-                </span>
-              </label>
-            ))}
-          </fieldset>}
+          {fixedRole ? null : (
+            <fieldset className="reference-reuse-roles" disabled={pending}>
+              <legend>{t('generationDetails.referenceRole')}</legend>
+              {roles.map((item) => (
+                <label key={item.value}>
+                  <input
+                    type="radio"
+                    name="reference-role"
+                    value={item.value}
+                    autoFocus={role === item.value}
+                    checked={role === item.value}
+                    onChange={() => {
+                      setRole(item.value);
+                      setSelectedRemovalIds([]);
+                    }}
+                  />
+                  <span>
+                    <strong>{item.title}</strong>
+                    <small className="muted">{item.help}</small>
+                    {item.limit === 1 &&
+                      candidateReferences.some((reference) => reference.role === item.value) && (
+                        <small className="reference-replace-cue">
+                          {t('generationDetails.referenceReplaceCue')}
+                        </small>
+                      )}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
           {needsRemovalPrompt && (
             <section className="reference-removal" aria-labelledby={titleId + '-removals'}>
               <div className="reference-removal-heading">

@@ -204,6 +204,10 @@ def read(s: DBSession, project_id: str) -> LinkedView:
                             raise LinkedConflict(
                                 f"The workflow for {card.get('title', 'this card')!r} has no mapping for {role}."
                             )
+                        if card.get('provider') == 'comfyui' and provider_limit is not None and counts[role] > provider_limit:
+                            raise LinkedConflict(
+                                f"The workflow for {card.get('title', 'this card')!r} supports at most {provider_limit} {role} references."
+                            )
                         raise LinkedConflict('Effective references exceed the configured reference limits for this card or workflow.')
             if (any(limits[role] is not None and counts[role] > limits[role] for role in counts)
                     or limits['total'] is not None and sum(counts.values()) > limits['total']):

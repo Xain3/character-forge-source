@@ -751,16 +751,20 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       const roleCount = references.filter((asset) => asset.role === role).length;
       const roleLimit = settings.reference_limits?.[role] ?? Infinity;
       const replaces = roleCount > 0 && (role !== 'character' || roleLimit === 1);
-      return (roleLimit > 1 && roleCount + (replaces ? 0 : 1) > roleLimit) ||
-        references.length + (replaces ? 0 : 1) > totalLimit;
+      return (
+        (roleLimit > 1 && roleCount + (replaces ? 0 : 1) > roleLimit) ||
+        references.length + (replaces ? 0 : 1) > totalLimit
+      );
     }
     return cards.some((card) => {
       const current = effectiveReferencesForCard(card.id);
       const count = current.filter((asset) => asset.role === role).length;
       const limit = referenceLimitForCard(card.id, role);
       const replaces = count > 0 && (role !== 'character' || limit === 1);
-      return (limit > 1 && count + (replaces ? 0 : 1) > limit) ||
-        current.length + (replaces ? 0 : 1) > totalLimit;
+      return (
+        (limit > 1 && count + (replaces ? 0 : 1) > limit) ||
+        current.length + (replaces ? 0 : 1) > totalLimit
+      );
     });
   }
 
@@ -1329,11 +1333,19 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                       {(limit == null || limit > 0) && (
                         <label
                           className="upload"
-                          title={singletonReplacement ? t('generationDetails.referenceReplaceCue') : action}
+                          title={
+                            singletonReplacement
+                              ? t('generationDetails.referenceReplaceCue')
+                              : action
+                          }
                         >
                           {singletonReplacement ? <RefreshCw size={17} /> : <Plus size={20} />}
                           <input
-                            aria-label={singletonReplacement ? t('generationDetails.referenceReplaceCue') : action}
+                            aria-label={
+                              singletonReplacement
+                                ? t('generationDetails.referenceReplaceCue')
+                                : action
+                            }
                             type="file"
                             accept="image/*"
                             onChange={(e) => {
@@ -2581,8 +2593,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           referenceLimitForCard={referenceLimitForCard}
           totalLimit={settings.total_reference_limit ?? Infinity}
           onClose={() => {
-            if (referenceSelection.previewUrl)
-              URL.revokeObjectURL(referenceSelection.previewUrl);
+            if (referenceSelection.previewUrl) URL.revokeObjectURL(referenceSelection.previewUrl);
             setReferenceSelection(null);
           }}
           onConfirm={async (
