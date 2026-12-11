@@ -137,3 +137,33 @@ it('requires removals for each card when project-wide workflow limits differ', (
   fireEvent.click(submit);
   expect(onConfirm).toHaveBeenCalledWith('character', null, ['one']);
 });
+
+it('allows removing an override and the project reference it hides', () => {
+  const onConfirm = vi.fn(async () => {});
+  render(
+    <ReuseReferenceDialog
+      asset={{id: 'image', role: 'output', name: 'Image', path: 'image.png'}}
+      cards={[{id: 'card', title: 'Card'}]}
+      references={[
+        {id: 'shared', role: 'source', name: 'Shared source', path: 'a.png'},
+        {id: 'local', role: 'source', name: 'Card source', path: 'b.png', card_id: 'card'},
+      ]}
+      fixedRole="style"
+      supportedRolesForCard={() => ['source', 'style']}
+      referenceLimitForCard={() => 1}
+      totalLimit={1}
+      onClose={vi.fn()}
+      onConfirm={onConfirm}
+    />,
+  );
+  const submit = screen.getByRole<HTMLButtonElement>('button', {name: 'Use reference'});
+  fireEvent.click(screen.getByRole('button', {name: /Card source/}));
+  expect(submit.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', {name: /Shared source/}));
+  expect(submit.disabled).toBe(false);
+  expect(
+    screen.queryByText(/extra selected references will also be removed/i),
+  ).not.toBeInTheDocument();
+  fireEvent.click(submit);
+  expect(onConfirm).toHaveBeenCalledWith('style', null, ['local', 'shared']);
+});

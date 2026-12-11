@@ -154,9 +154,15 @@ export function ReuseReferenceDialog({
 
   const candidateReferences = (() => {
     const candidates = activeCards.length
-      ? activeCards.flatMap((card) =>
-          effectiveReferences(references, card.id, referenceLimitForCard),
-        )
+      ? activeCards.flatMap((card) => [
+          ...effectiveReferences(references, card.id, referenceLimitForCard),
+          ...effectiveReferences(
+            references.filter((reference) => !selectedRemovalIds.includes(reference.id)),
+            card.id,
+            referenceLimitForCard,
+          ),
+          ...references.filter((reference) => selectedRemovalIds.includes(reference.id)),
+        ])
       : scope === 'project'
         ? references.filter((reference) => !reference.card_id)
         : [];
@@ -179,7 +185,13 @@ export function ReuseReferenceDialog({
   const enoughSelections = resultingCounts(selectedRemovalIds).every(
     (count) => count.role <= count.limit && count.total <= totalLimit,
   );
-  const overSelection = selectedRemovalIds.length > minimumRemovalCount;
+  const overSelection =
+    enoughSelections &&
+    selectedRemovalIds.some((id) =>
+      resultingCounts(selectedRemovalIds.filter((item) => item !== id)).every(
+        (count) => count.role <= count.limit && count.total <= totalLimit,
+      ),
+    );
 
   useEffect(() => {
     if (!needsRemovalPrompt) return;

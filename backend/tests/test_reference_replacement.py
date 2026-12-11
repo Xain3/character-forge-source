@@ -655,3 +655,44 @@ def test_simultaneous_replacement_reviews_serialize_and_only_one_succeeds(reques
     current = {item.name for item in assets.iterdir()}
     assert len(current - before) in (1, 2)  # replacement and, if preserved, one copy
     assert len(refs(client, root)) == 1
+
+
+@pytest.mark.parametrize('operation', ['upload', 'reuse'])
+@pytest.mark.parametrize('linked', [False, True])
+def test_removing_override_and_shadowed_reference_allows_new_reference(studio, monkeypatch, operation, linked):
+    client, session, _ = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    shared = upload(client, root, 'source')
+    local = client.post(f'/api/projects/{root}/assets/{shared}/reference', json={
+        'role': 'source', 'target_card_id': card,
+    })
+    assert local.status_code == 201, local.text
+    local_id = local.json()['id']
+    project = child(client, root, 'Linked') if linked else root
+    state = client.get(f'/api/projects/{project}/linked-state').json() if linked else None
+    target_card = state['card_ids'][card] if linked else card
+    image = 'gallery-output'
+    with session.begin() as s:
+        s.add(Record(id=image, kind='asset', project_id=project, body={
+            'role': 'output', 'path': s.get(Record, shared).body['path'], 'name': 'Output',
+        }))
+    limits = {'source': 1, 'style': 1, 'character': 3, 'total': 1}
+    monkeypatch.setattr(linked_persistence, 'get_reference_limits', lambda: limits)
+    monkeypatch.setattr(reference_limits, 'get_reference_limits', lambda: limits)
+
+    if operation == 'upload':
+        response = client.post(f'/api/projects/{project}/assets',
+            data={'role': 'style', 'remove_reference_ids': [local_id, shared],
+                  **({'expected_version': state['version']} if linked else {})},
+            files={'file': ('new.png', png('blue'), 'image/png')})
+    else:
+        response = client.post(f'/api/projects/{project}/assets/{image}/reference', json={
+            'role': 'style', 'target_card_id': target_card, 'remove_reference_ids': [local_id, shared],
+            **({'expected_version': state['version']} if linked else {}),
+        })
+    assert response.status_code == 201, response.text
+    assert not refs(client, project, 'source')
+    assert [ref['id'] for ref in refs(client, project, 'style')] == [response.json()['id']]
+    if linked:
+        assert {ref['id'] for ref in refs(client, root, 'source')} == {shared, local_id}

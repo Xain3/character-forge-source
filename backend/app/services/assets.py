@@ -118,20 +118,9 @@ def upload(deps, id: str, data, filename, role, expected_version, remove_referen
             cards = card_view.resolved.cards if card_view else {
                 card.id: card.body for card in records(s, 'card', id)
             }
-            candidates = {}
-            for card_id in cards:
-                candidates.update(effective_references_for_card(
-                    s, reference_items, card_id, cards[card_id], linked_persistence.get_reference_limits()
-                ))
-            if not cards:
-                candidates.update(
-                    (reference_id, reference)
-                    for reference_id, reference in reference_items
-                    if reference.get('card_id') is None
-                )
             remove_ids = set(remove_reference_ids or [])
-            if not remove_ids.issubset(candidates):
-                raise HTTPException(409, 'Choose references that are currently used by this character.')
+            if not valid_removal_selection(reference_items, cards, remove_ids):
+                raise HTTPException(409, 'Choose references available to this character.')
             remove_reference_selection(deps, s, id, remove_ids, linked_view)
             role_limit = limit_for_role(role)
             if not linked and not cards and role_limit is not None and role_limit != 1:
@@ -171,25 +160,13 @@ def upload(deps, id: str, data, filename, role, expected_version, remove_referen
         raise
 
 
-def effective_references_for_card(s, references, card_id, card, limits):
-    applicable = [
-        (ref_id, reference)
-        for ref_id, reference in references
-        if reference.get('card_id') in (None, card_id)
-    ]
-    effective = []
-    for role in ('source', 'character', 'style'):
-        general = [(ref_id, reference) for ref_id, reference in applicable
-                   if reference.get('role') == role and reference.get('card_id') is None]
-        scoped = [(ref_id, reference) for ref_id, reference in applicable
-                  if reference.get('role') == role and reference.get('card_id') == card_id]
-        card_limit = linked_persistence._card_reference_limit(s, card, role, limits[role])
-        if role in ('source', 'style') or card_limit == 1:
-            effective.extend(scoped if scoped else general)
-        else:
-            effective.extend(general)
-            effective.extend(scoped)
-    return effective
+def valid_removal_selection(references, cards, remove_ids):
+    """Allow shared and card references in the affected scopes, including overrides."""
+    candidates = {
+        ref_id for ref_id, reference in references
+        if reference.get('card_id') is None or reference.get('card_id') in cards
+    }
+    return remove_ids.issubset(candidates)
 
 
 def remove_reference_selection(deps, s, project_id, reference_ids, linked_view):
@@ -288,25 +265,9 @@ def reuse_gallery_asset(deps, project_id: str, asset_id: str, body):
             else [(asset.id, asset.body) for asset in records(s, 'asset', project_id)
                   if asset.body.get('role') in linked_persistence.REFERENCE_ROLES]
         )
-        if body.target_card_id is None:
-            candidates = {}
-            for card_id in cards:
-                candidates.update(effective_references_for_card(
-                    s, reference_items, card_id, cards[card_id], limits
-                ))
-            if not cards:
-                candidates.update(
-                    (reference_id, reference)
-                    for reference_id, reference in reference_items
-                    if reference.get('card_id') is None
-                )
-        else:
-            candidates = dict(effective_references_for_card(
-                s, reference_items, body.target_card_id, cards[body.target_card_id], limits
-            ))
         remove_ids = set(body.remove_reference_ids)
-        if not remove_ids.issubset(candidates):
-            raise HTTPException(409, 'Choose references that are currently used by the selected cards.')
+        if not valid_removal_selection(reference_items, dict(affected_cards), remove_ids):
+            raise HTTPException(409, 'Choose references available to the selected cards.')
         if asset_id in remove_ids:
             raise HTTPException(409, 'The image being reused cannot also be removed.')
 
