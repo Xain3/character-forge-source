@@ -108,13 +108,13 @@ def upload(deps, id: str, data, filename, role, expected_version, remove_referen
                         raise HTTPException(409, 'Linked character changed. Reload and try again.')
                 except linked_persistence.LinkedConflict as exc:
                     raise HTTPException(409, str(exc)) from exc
+            card_view = linked_persistence.project_cards(s, id, linked_view)[0] if linked_view else None
             reference_items = (
-                list(linked_view.resolved.references.items())
-                if linked_view is not None
+                list(card_view.resolved.references.items())
+                if card_view is not None
                 else [(asset.id, asset.body) for asset in records(s, 'asset', id)
                       if asset.body.get('role') in linked_persistence.REFERENCE_ROLES]
             )
-            card_view = linked_persistence.project_cards(s, id, linked_view)[0] if linked_view else None
             cards = card_view.resolved.cards if card_view else {
                 card.id: card.body for card in records(s, 'card', id)
             }

@@ -319,6 +319,30 @@ def test_linked_card_edit_rejects_workflow_without_project_reference_mapping(stu
     assert client.get(f'/api/projects/{linked}/linked-state').json()['version'] == state['version']
 
 
+def test_linked_project_upload_can_remove_inherited_card_reference(studio):
+    client, _, _ = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    source = upload(client, root, 'source')
+    reused = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+        'role': 'character', 'target_card_id': card,
+    })
+    assert reused.status_code == 201, reused.text
+    inherited_id = reused.json()['id']
+    linked = child(client, root, 'Linked')
+    state = client.get(f'/api/projects/{linked}/linked-state').json()
+
+    response = client.post(
+        f'/api/projects/{linked}/assets',
+        data={'role': 'character', 'expected_version': state['version'], 'remove_reference_ids': inherited_id},
+        files={'file': ('new.png', png('blue'), 'image/png')},
+    )
+
+    assert response.status_code == 201, response.text
+    assert [asset['id'] for asset in refs(client, linked, 'character')] == [response.json()['id']]
+    assert [asset['id'] for asset in refs(client, root, 'character')] == [inherited_id]
+
+
 @pytest.mark.parametrize('linked', [False, True])
 def test_project_upload_preserves_single_slot_card_override(studio, linked):
     client, _, assets = studio
