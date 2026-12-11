@@ -100,3 +100,40 @@ it('shows separate role galleries when only the overall cap is reached', () => {
   expect(screen.getByRole('heading', {name: 'Character reference'})).toBeInTheDocument();
   expect(screen.getByRole('heading', {name: 'Style reference'})).toBeInTheDocument();
 });
+
+it('requires removals for each card when project-wide workflow limits differ', () => {
+  const onConfirm = vi.fn(async () => {});
+  render(
+    <ReuseReferenceDialog
+      asset={{id: 'image', role: 'output', name: 'Image', path: 'image.png'}}
+      cards={[
+        {id: 'single', title: 'Single'},
+        {id: 'multiple', title: 'Multiple'},
+      ]}
+      references={[
+        {id: 'single-ref', role: 'character', name: 'Single ref', path: 'a.png', card_id: 'single'},
+        {id: 'one', role: 'character', name: 'One', path: 'b.png', card_id: 'multiple'},
+        {id: 'two', role: 'character', name: 'Two', path: 'c.png', card_id: 'multiple'},
+        {id: 'three', role: 'character', name: 'Three', path: 'd.png', card_id: 'multiple'},
+      ]}
+      supportedRolesForCard={() => ['character']}
+      referenceLimitForCard={(cardId) => (cardId === 'single' ? 1 : 3)}
+      totalLimit={10}
+      onClose={vi.fn()}
+      onConfirm={onConfirm}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole('radio', {name: /Project-wide/}));
+  expect(screen.getByRole('heading', {name: 'References to remove'})).toBeInTheDocument();
+  const submit = screen.getByRole<HTMLButtonElement>('button', {name: 'Use reference'});
+  expect(submit.disabled).toBe(true);
+  const singleRef = screen.getByRole('button', {name: /Single ref/});
+  if (singleRef.getAttribute('aria-pressed') !== 'true') fireEvent.click(singleRef);
+  expect(submit.disabled).toBe(true);
+  fireEvent.click(singleRef);
+  fireEvent.click(screen.getByRole('button', {name: /One/}));
+  expect(submit.disabled).toBe(false);
+  fireEvent.click(submit);
+  expect(onConfirm).toHaveBeenCalledWith('character', null, ['one']);
+});

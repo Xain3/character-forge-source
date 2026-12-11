@@ -105,50 +105,50 @@ export function ReuseReferenceDialog({
       : scope === 'project'
         ? (projectRoleLimits?.[role] ?? Infinity)
         : 0;
-  const countRows =
-    activeCards.length > 0
+  // Mirror the server's automatic replacement before evaluating each card.
+  // A project-wide singleton replaces only a project-wide reference; a
+  // card-scoped override may still coexist on a card with a larger limit.
+  function resultingCounts(removals: string[]) {
+    const remaining = references.filter(
+      (reference) =>
+        !removals.includes(reference.id) &&
+        !(
+          roleLimit === 1 &&
+          reference.role === role &&
+          (scope === 'project' ? !reference.card_id : reference.card_id === targetCardId)
+        ),
+    );
+    const added: Asset = {
+      id: '__pending_reference__',
+      role,
+      name: '',
+      path: '',
+      ...(scope === 'card' ? {card_id: targetCardId} : {}),
+    };
+    const after = [...remaining, added];
+    return activeCards.length
       ? activeCards.map((card) => {
-          const current = effectiveReferences(references, card.id, referenceLimitForCard);
+          const effective = effectiveReferences(after, card.id, referenceLimitForCard);
           return {
-            cardId: card.id,
-            role: current.filter((reference) => reference.role === role).length,
-            total: current.length,
+            role: effective.filter((reference) => reference.role === role).length,
+            total: effective.length,
+            limit: referenceLimitForCard(card.id, role),
           };
         })
       : scope === 'project'
-        ? (() => {
-            const current = references.filter((reference) => !reference.card_id);
-            return [
-              {
-                cardId: null,
-                role: current.filter((reference) => reference.role === role).length,
-                total: current.length,
-              },
-            ];
-          })()
+        ? [
+            {
+              role: after.filter((reference) => !reference.card_id && reference.role === role)
+                .length,
+              total: after.filter((reference) => !reference.card_id).length,
+              limit: roleLimit,
+            },
+          ]
         : [];
-  const roleDeficit =
-    roleLimit === Infinity
-      ? 0
-      : Math.max(
-          0,
-          ...countRows.map((count) => {
-            const replacesCurrent = count.role > 0 && (role !== 'character' || roleLimit === 1);
-            return count.role + (replacesCurrent ? 0 : 1) - roleLimit;
-          }),
-        );
-  const totalDeficit =
-    totalLimit === Infinity
-      ? 0
-      : Math.max(
-          0,
-          ...countRows.map((count) => {
-            const replacesCurrent = count.role > 0 && (role !== 'character' || roleLimit === 1);
-            return count.total + (replacesCurrent ? 0 : 1) - totalLimit;
-          }),
-        );
-  const requiredRoleRemovals = roleLimit === 1 ? 0 : roleDeficit;
-  const requiredTotalRemovals = totalDeficit;
+  }
+  const countRows = resultingCounts([]);
+  const requiredRoleRemovals = Math.max(0, ...countRows.map((count) => count.role - count.limit));
+  const requiredTotalRemovals = Math.max(0, ...countRows.map((count) => count.total - totalLimit));
   const minimumRemovalCount = Math.max(requiredRoleRemovals, requiredTotalRemovals);
   const needsRemovalPrompt = minimumRemovalCount > 0;
 
@@ -165,7 +165,7 @@ export function ReuseReferenceDialog({
     );
   })();
   const galleries =
-    totalDeficit > 0
+    requiredTotalRemovals > 0
       ? referenceRoles.map((item) => ({
           role: item,
           items: candidateReferences.filter((reference) => reference.role === item),
@@ -176,34 +176,9 @@ export function ReuseReferenceDialog({
             items: candidateReferences.filter((reference) => reference.role === role),
           },
         ];
-  const selectedRoleRemovalCount = selectedRemovalIds.filter((id) =>
-    candidateReferences.some((reference) => reference.id === id && reference.role === role),
-  ).length;
-  const enoughSelections =
-    selectedRemovalIds.length >= minimumRemovalCount &&
-    selectedRoleRemovalCount >= requiredRoleRemovals &&
-    countRows.every((count) => {
-      const selectedForCard = selectedRemovalIds.filter((id) => {
-        const reference = candidateReferences.find((item) => item.id === id);
-        return (
-          reference &&
-          (!reference.card_id || reference.card_id === count.cardId) &&
-          (!count.cardId ||
-            effectiveReferences(references, count.cardId, referenceLimitForCard).some(
-              (item) => item.id === id,
-            ))
-        );
-      });
-      const selectedRoleCount = selectedForCard.filter((id) =>
-        candidateReferences.some((reference) => reference.id === id && reference.role === role),
-      ).length;
-      const selectedTotalCount = selectedForCard.length;
-      const singletonReplacement = count.role > 0 && roleLimit === 1;
-      return (
-        count.role - selectedRoleCount + (singletonReplacement ? 0 : 1) <= roleLimit &&
-        count.total - selectedTotalCount + (singletonReplacement ? 0 : 1) <= totalLimit
-      );
-    });
+  const enoughSelections = resultingCounts(selectedRemovalIds).every(
+    (count) => count.role <= count.limit && count.total <= totalLimit,
+  );
   const overSelection = selectedRemovalIds.length > minimumRemovalCount;
 
   useEffect(() => {
