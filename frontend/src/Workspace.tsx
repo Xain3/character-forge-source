@@ -1305,16 +1305,13 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                               {t('workspace.variant.referenceInherited')}
                             </span>
                           )}
-                          <label
-                            className="ref-replace"
-                            title={t('workspace.replaceAsset', {name: a.name})}
-                          >
+                          <label className="ref-replace" title={t('workspace.replaceAsset')}>
                             <RefreshCw size={13} aria-hidden="true" />
                             <input
                               type="file"
                               accept="image/*"
                               disabled={busy}
-                              aria-label={t('workspace.replaceAsset', {name: a.name})}
+                              aria-label={t('workspace.replaceAsset')}
                               onChange={(e) => {
                                 const next = e.target.files?.[0];
                                 if (next) void act(() => replaceReference(a, next));

@@ -296,7 +296,7 @@
     "upToReferences": "UP TO {{number}}",
     "optional": "OPTIONAL",
     "removeAsset": "Remove {{name}}",
-    "replaceAsset": "Replace {{name}}",
+    "replaceAsset": "Replace source image",
     "characterInstructions": "Character instructions",
     "appearancePlaceholder": "Appearance, anatomy, details to preserve…",
     "sharedInstructionsHelp": "Applied to every generation card.",

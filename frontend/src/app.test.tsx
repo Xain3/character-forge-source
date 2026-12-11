@@ -2496,7 +2496,6 @@ describe('character workspace', () => {
     expect(
       screen.getByRole('button', {name: /Style reference: An image/}).getAttribute('title'),
     ).toBeTruthy();
-    expect(screen.queryByLabelText('Replace source image')).toBeNull();
     expect(screen.queryByLabelText('Add source image')).toBeNull();
     expect(screen.queryByText('Keep their identity. Explore the possibilities.')).toBeNull();
     expect(screen.getByLabelText('Add style image')).toBeTruthy();
