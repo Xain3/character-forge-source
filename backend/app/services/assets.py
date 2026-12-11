@@ -3,6 +3,7 @@ import io
 import logging
 import tempfile
 import zipfile
+from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -36,58 +37,11 @@ def workflow_character_limit(mappings):
     return 3
 
 
-def validate_scoped_workflow_capacity(s, resolved, role, *, scoped_asset_id=None):
-    if role not in ('source', 'character', 'style'):
-        return
-    scopes = linked_persistence.reference_card_origins(resolved)
-    target_card_id = scopes.get(scoped_asset_id)
-    if scoped_asset_id is not None and target_card_id is None:
-        return
-    limits = linked_persistence.get_reference_limits()
-    project_count = sum(
-        resolved.references[asset_id].get('role') == role
-        for asset_id, card_id in scopes.items()
-        if card_id is None
-    )
-    card_ids = [target_card_id] if target_card_id is not None else list(resolved.cards)
-    for card_id in card_ids:
-        scoped_count = sum(
-            resolved.references[asset_id].get('role') == role and scoped_card_id == card_id
-            for asset_id, scoped_card_id in scopes.items()
-        )
-        card = resolved.cards[card_id]
-        if card.get('provider') != 'comfyui' or not card.get('workflow_id'):
-            continue
-        workflow = s.get(Record, card['workflow_id'])
-        if workflow is None or workflow.kind != 'workflow':
-            continue
-        mappings = workflow.body.get('mappings', {})
-        workflow_limit = workflow_character_limit(mappings) if role == 'character' else (
-            1 if mappings.get(role) else 0
-        )
-        configured_limit = limits[role]
-        limit = min(workflow_limit, configured_limit) if configured_limit is not None else workflow_limit
-        count = scoped_count
-        if count == 0 or (role == 'character' and limit != 1):
-            count += project_count
-        if count > limit:
-            if workflow_limit == 0:
-                reason = f"has no mapping for {role}"
-            else:
-                reason = f"supports at most {limit} {role} references"
-            raise linked_persistence.LinkedConflict(
-                f"The workflow for {card['title']!r} {reason}."
-            )
-
-
-def validate_reference_change(s, project_id, role, *, linked, scoped_asset_id=None):
+def validate_reference_change(s, project_id):
     try:
-        owners = linked_persistence.descendants(s, project_id)
-        owners.insert(0, project_id)
-        for owner in owners:
-            view = linked_persistence.read(s, owner)
-            if role in ('source', 'character', 'style'):
-                validate_scoped_workflow_capacity(s, view.resolved, role, scoped_asset_id=scoped_asset_id)
+        linked_persistence.read(s, project_id)
+        for child in linked_persistence.descendants(s, project_id):
+            linked_persistence.read(s, child)
     except linked_persistence.LinkedConflict as exc:
         raise HTTPException(409, str(exc)) from exc
 
@@ -121,7 +75,6 @@ def upload(deps, id: str, data, filename, role, expected_version, remove_referen
             remove_ids = set(remove_reference_ids or [])
             if not valid_removal_selection(reference_items, cards, remove_ids):
                 raise HTTPException(409, 'Choose references available to this character.')
-            remove_reference_selection(deps, s, id, remove_ids, linked_view)
             role_limit = limit_for_role(role)
             if not linked and not cards and role_limit is not None and role_limit != 1:
                 count = sum(reference.get('role') == role and reference.get('card_id') is None
@@ -137,21 +90,16 @@ def upload(deps, id: str, data, filename, role, expected_version, remove_referen
                 configured_card_limits = [limit for limit in card_limits if limit is not None]
                 role_limit = min(configured_card_limits) if configured_card_limits else None
             if role_limit == 1:
-                current_items = (
-                    list(linked_persistence.read(s, id).resolved.references.items())
-                    if linked else [(asset.id, asset.body) for asset in records(s, 'asset', id)
-                                    if asset.body.get('role') in linked_persistence.REFERENCE_ROLES]
-                )
-                automatic = [
-                    ref_id for ref_id, reference in current_items
+                remove_ids.update(
+                    ref_id for ref_id, reference in reference_items
                     if reference.get('role') == role and reference.get('card_id') is None
-                ]
-                remove_reference_selection(deps, s, id, automatic, linked_view)
+                )
+            stage_reference_removals(deps, s, project, remove_ids, linked_view)
             aid = uuid4().hex; path=aid+'.png'; destination = deps.data_dir/'assets'/path
             image.save(destination)
             deps.mark_edited(s, id)
             r=Record(id=aid,kind='asset',project_id=id,body={'role':role,'path':path,'name':filename or role}); s.add(r); s.flush()
-            validate_reference_change(s, id, role, linked=linked)
+            validate_reference_change(s, id)
             result = serialize(r)
         return result
     except Exception:
@@ -169,23 +117,26 @@ def valid_removal_selection(references, cards, remove_ids):
     return remove_ids.issubset(candidates)
 
 
-def remove_reference_selection(deps, s, project_id, reference_ids, linked_view):
-    for reference_id in sorted(set(reference_ids)):
+def stage_reference_removals(deps, s, project, reference_ids, linked_view):
+    """Stage removals in the caller's transaction for validation with the new reference."""
+    local = []
+    inherited = []
+    for reference_id in sorted(reference_ids):
         row = s.get(Record, reference_id)
-        if row is not None and row.kind == 'asset' and row.project_id == project_id:
-            deps.require_no_linked_dependents(s, project_id, row.id, 'reference')
-            row.body = {**row.body, 'role': 'archived'}
-            continue
-        if linked_view is not None and reference_id in linked_view.resolved.references:
-            try:
-                current_version = linked_persistence.read(s, project_id).version
-                linked_persistence.set_item_hidden(
-                    s, project_id, current_version, 'references', reference_id, hidden=True
-                )
-            except linked_persistence.LinkedConflict as exc:
-                raise HTTPException(409, str(exc)) from exc
-            continue
-        raise HTTPException(409, 'A selected reference is no longer available.')
+        if row is not None and row.kind == 'asset' and row.project_id == project.id:
+            deps.require_no_linked_dependents(s, project.id, row.id, 'reference')
+            local.append(row)
+        elif linked_view is not None and reference_id in linked_view.resolved.references:
+            inherited.append(reference_id)
+        else:
+            raise HTTPException(409, 'A selected reference is no longer available.')
+
+    for row in local:
+        row.body = {**row.body, 'role': 'archived'}
+    if inherited:
+        state = deepcopy(linked_persistence._state(project))
+        state['references']['hidden'].extend(inherited)
+        project.body = {**project.body, 'variant': state}
 
 
 def reuse_gallery_asset(deps, project_id: str, asset_id: str, body):
@@ -271,34 +222,13 @@ def reuse_gallery_asset(deps, project_id: str, asset_id: str, body):
         if asset_id in remove_ids:
             raise HTTPException(409, 'The image being reused cannot also be removed.')
 
-        remove_reference_selection(deps, s, project_id, remove_ids, linked_view)
-
-        # A role with a single slot keeps its established replace-on-select
-        # behavior. Card-scoped references shadow project-wide references for
-        # that card; removing the shared reference would affect other cards.
-        role_limit = effective_role_limit
-        if role_limit == 1:
-            current_items = (
-                list(linked_persistence.project_cards(
-                    s, project_id, linked_persistence.read(s, project_id)
-                )[0].resolved.references.items())
-                if linked else [(asset.id, asset.body) for asset in records(s, 'asset', project_id)
-                                if asset.body.get('role') in linked_persistence.REFERENCE_ROLES]
+        # Singleton replacement only removes references in the new reference's scope.
+        if effective_role_limit == 1:
+            remove_ids.update(
+                ref_id for ref_id, reference in reference_items
+                if reference.get('role') == body.role and reference.get('card_id') == body.target_card_id
             )
-            if body.target_card_id is None:
-                automatic = [
-                    ref_id for ref_id, reference in current_items
-                    if reference.get('role') == body.role and reference.get('card_id') is None
-                ]
-            else:
-                automatic = [
-                    ref_id for ref_id, reference in current_items
-                    if reference.get('role') == body.role
-                    and reference.get('card_id') == body.target_card_id
-                ]
-            for reference_id in automatic:
-                if reference_id not in remove_ids:
-                    remove_reference_selection(deps, s, project_id, [reference_id], linked_view)
+        stage_reference_removals(deps, s, project, remove_ids, linked_view)
 
         reused = Record(
             id=uuid4().hex,
@@ -315,10 +245,7 @@ def reuse_gallery_asset(deps, project_id: str, asset_id: str, body):
         s.add(reused)
         deps.mark_edited(s, project_id)
         s.flush()
-        validate_reference_change(
-            s, project_id, body.role, linked=linked,
-            scoped_asset_id=reused.id if body.target_card_id is not None else None,
-        )
+        validate_reference_change(s, project_id)
         return serialize(reused)
 def detach(deps, id: str):
     with deps.session_factory.begin() as s:

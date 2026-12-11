@@ -129,8 +129,9 @@ def _read_chain(s: DBSession, project_id: str):
     return chain
 
 
-def reference_card_origins(resolved: Resolved) -> dict[str, str | None]:
-    """Translate a reference owner's projected card ID back to its origin."""
+def reference_card_origins(resolved: Resolved, *, additional_card_origins=()) -> dict[str, str | None]:
+    """Translate projected card IDs, including known hidden cards during remapping."""
+    card_origins = set(resolved.cards).union(additional_card_origins)
     projected_origins = {}
     scopes = {}
     for ref_id, reference in resolved.references.items():
@@ -139,7 +140,7 @@ def reference_card_origins(resolved: Resolved) -> dict[str, str | None]:
             owner = resolved.provenance['references'][ref_id]['owner']
             if owner not in projected_origins:
                 projected_origins[owner] = {
-                    projected_card_id(owner, origin): origin for origin in resolved.cards
+                    projected_card_id(owner, origin): origin for origin in card_origins
                 }
             card_id = projected_origins[owner].get(card_id, card_id)
         scopes[ref_id] = card_id

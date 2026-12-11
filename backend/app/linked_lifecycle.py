@@ -129,7 +129,8 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
         _, projected = project_cards(s, owner, child_view)
         _migrate_card_history(s, owner, {projected.get(key, projected_card_id(owner, key)): projected_card_id(owner, card_map[key])
                                         for key in inherited})
-        for ref_id, origin in reference_card_origins(child_view.resolved).items():
+        scopes = reference_card_origins(child_view.resolved, additional_card_origins=inherited)
+        for ref_id, origin in scopes.items():
             if not isinstance(origin, str) or origin not in inherited:
                 continue
             if child_view.resolved.provenance['references'][ref_id]['owner'] == owner:
@@ -145,7 +146,7 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
         else:
             s.add(Record(id=card_map[key], kind='card', project_id=project_id, body=data))
     asset_dir = Path(data_dir) / 'assets'
-    scopes = reference_card_origins(view.resolved)
+    scopes = reference_card_origins(view.resolved, additional_card_origins=card_map)
     for key, body in view.resolved.references.items():
         target = scopes[key]
         target = card_map.get(target, target) if isinstance(target, str) else target

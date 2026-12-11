@@ -95,7 +95,8 @@ import {
 } from './features/cards/ReferencePreservationDialog';
 import {removeSourceCard, type CardPreservationPreview} from './features/cards/sourceCardRemoval';
 import {CardPreservationDialog} from './features/cards/CardPreservationDialog';
-import {ReuseReferenceDialog, type ReferenceRole} from './features/assets/ReuseReferenceDialog';
+import {ReuseReferenceDialog} from './features/assets/ReuseReferenceDialog';
+import {referenceCapacityAfterAdd, type ReferenceRole} from './features/assets/referenceCapacity';
 
 import {workspaceSearchResults} from './workspace/workspaceSearchResults';
 import {useProjectLifecycle} from './features/projects/useProjectLifecycle';
@@ -722,50 +723,20 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       );
   }
 
-  function effectiveReferencesForCard(cardId: string) {
-    if (!project) return [];
-    const active = project.assets.filter((asset) =>
-      ['source', 'character', 'style'].includes(asset.role),
-    );
-    const general = active.filter((asset) => !asset.card_id);
-    const local = active.filter((asset) => asset.card_id === cardId);
-    return (['source', 'character', 'style'] as const).flatMap((role) => {
-      const shared = general.filter((asset) => asset.role === role);
-      const overrides = local.filter((asset) => asset.role === role);
-      return role !== 'character' || referenceLimitForCard(cardId, role) === 1
-        ? overrides.length
-          ? overrides
-          : shared
-        : [...shared, ...overrides];
-    });
-  }
-
   function uploadNeedsRemoval(role: ReferenceRole) {
     if (!project) return false;
-    const totalLimit = settings.total_reference_limit ?? Infinity;
-    const cards = project.cards;
-    if (!cards.length) {
-      const references = project.assets.filter((asset) =>
+    const capacity = referenceCapacityAfterAdd({
+      references: project.assets.filter((asset) =>
         ['source', 'character', 'style'].includes(asset.role),
-      );
-      const roleCount = references.filter((asset) => asset.role === role).length;
-      const roleLimit = settings.reference_limits?.[role] ?? Infinity;
-      const replaces = roleCount > 0 && (role !== 'character' || roleLimit === 1);
-      return (
-        (roleLimit > 1 && roleCount + (replaces ? 0 : 1) > roleLimit) ||
-        references.length + (replaces ? 0 : 1) > totalLimit
-      );
-    }
-    return cards.some((card) => {
-      const current = effectiveReferencesForCard(card.id);
-      const count = current.filter((asset) => asset.role === role).length;
-      const limit = referenceLimitForCard(card.id, role);
-      const replaces = count > 0 && (role !== 'character' || limit === 1);
-      return (
-        (limit > 1 && count + (replaces ? 0 : 1) > limit) ||
-        current.length + (replaces ? 0 : 1) > totalLimit
-      );
+      ),
+      cardIds: project.cards.map((card) => card.id),
+      targetCardId: null,
+      role,
+      projectLimits: settings.reference_limits,
+      limitForCard: referenceLimitForCard,
+      totalLimit: settings.total_reference_limit ?? Infinity,
     });
+    return capacity.roleOverflow > 0 || capacity.totalOverflow > 0;
   }
 
   async function upload(role: string, f: File, removeReferenceIds: string[] = []) {

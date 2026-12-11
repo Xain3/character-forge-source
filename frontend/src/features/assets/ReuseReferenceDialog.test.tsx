@@ -167,3 +167,30 @@ it('allows removing an override and the project reference it hides', () => {
   fireEvent.click(submit);
   expect(onConfirm).toHaveBeenCalledWith('style', null, ['local', 'shared']);
 });
+
+it('offers shared references when the project is full but overrides keep each card below the cap', () => {
+  const onConfirm = vi.fn(async () => {});
+  render(
+    <ReuseReferenceDialog
+      asset={{id: 'image', role: 'output', name: 'Image', path: 'image.png'}}
+      cards={[{id: 'card', title: 'Card'}]}
+      references={[
+        {id: 'shared-one', role: 'character', name: 'Shared one', path: 'a.png'},
+        {id: 'shared-two', role: 'character', name: 'Shared two', path: 'b.png'},
+        {id: 'local', role: 'character', name: 'Override', path: 'c.png', card_id: 'card'},
+      ]}
+      fixedRole="style"
+      supportedRolesForCard={() => ['character', 'style']}
+      referenceLimitForCard={() => 1}
+      totalLimit={2}
+      onClose={vi.fn()}
+      onConfirm={onConfirm}
+    />,
+  );
+  const submit = screen.getByRole<HTMLButtonElement>('button', {name: 'Use reference'});
+  expect(submit.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', {name: /Shared one/}));
+  expect(submit.disabled).toBe(false);
+  fireEvent.click(submit);
+  expect(onConfirm).toHaveBeenCalledWith('style', null, ['shared-one']);
+});
