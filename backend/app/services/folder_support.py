@@ -32,7 +32,7 @@ def retains_asset_file(asset, path):
     if body.get('path') != path or body.get('role') == 'deleted':
         return False
     # Archived reuse records are associations. Saved snapshots protect their files separately.
-    return not (body.get('role') == 'archived' and body.get('card_id') and body.get('origin_asset_id'))
+    return not (body.get('role') == 'archived' and body.get('origin_asset_id'))
 
 
 def delete_gallery_assets(mark_edited, require_no_linked_dependents, s, project_id, items, additional_deleting=()):
