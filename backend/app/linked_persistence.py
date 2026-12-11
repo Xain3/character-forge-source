@@ -185,6 +185,8 @@ def read(s: DBSession, project_id: str) -> LinkedView:
             if card_id is not None and not isinstance(card_id, str):
                 continue
             references_by_scope.setdefault(card_id, []).append(result.references[ref_id])
+        for card_id in result.cards:
+            references_by_scope.setdefault(card_id, [])
         limits = get_reference_limits()
         for card_id, references in references_by_scope.items():
             counts = {role: sum(ref.get('role') == role for ref in references)

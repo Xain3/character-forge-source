@@ -301,6 +301,24 @@ def one_character_slot_workflow(client):
     return workflow.json()['id']
 
 
+def test_linked_card_edit_rejects_workflow_without_project_reference_mapping(studio):
+    client, _, _ = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    upload(client, root, 'style')
+    linked = child(client, root, 'Linked')
+    state = client.get(f'/api/projects/{linked}/linked-state').json()
+
+    response = client.put(f"/api/projects/{linked}/linked-cards/{state['card_ids'][card]}", json={
+        'title': 'Portrait', 'provider': 'comfyui', 'parameters': {},
+        'workflow_id': one_character_slot_workflow(client), 'expected_version': state['version'],
+    })
+
+    assert response.status_code == 409, response.text
+    assert 'no mapping for style' in response.json()['detail']
+    assert client.get(f'/api/projects/{linked}/linked-state').json()['version'] == state['version']
+
+
 @pytest.mark.parametrize('linked', [False, True])
 def test_project_upload_preserves_single_slot_card_override(studio, linked):
     client, _, assets = studio
