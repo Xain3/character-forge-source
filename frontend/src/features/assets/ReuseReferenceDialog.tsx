@@ -224,7 +224,14 @@ export function ReuseReferenceDialog({
     if (!hasGeneral && ownReference) setSelectedRemovalIds([ownReference.id]);
   }, [scope, targetCardId, role, needsRemovalPrompt, references, cards]);
 
-  useEffect(() => () => restoreFocus.current?.focus(), []);
+  useEffect(() => {
+    dialog.current
+      ?.querySelector<HTMLElement>('input[name="reference-role"]:checked')
+      ?.focus({preventScroll: true});
+    if (dialog.current) dialog.current.scrollTop = 0;
+    const opener = restoreFocus.current;
+    return () => opener?.focus();
+  }, []);
 
   function toggleRemoval(id: string) {
     setSelectedRemovalIds((current) =>
@@ -332,65 +339,64 @@ export function ReuseReferenceDialog({
         </div>
         <div className="reference-reuse-preview">
           <img src={previewSrc || file(asset.id)} alt={asset.name} />
-          <p className="muted">
-            {t(
-              scope === 'project'
-                ? 'generationDetails.referenceDialogProjectHelp'
-                : 'generationDetails.referenceDialogHelp',
+          <div className="reference-reuse-options">
+            <p className="muted">
+              {t(
+                scope === 'project'
+                  ? 'generationDetails.referenceDialogProjectHelp'
+                  : 'generationDetails.referenceDialogHelp',
+              )}
+            </p>
+            {!fixedRole && (
+              <fieldset className="reference-reuse-scope" disabled={pending}>
+                <legend>{t('generationDetails.referenceScope')}</legend>
+                <label title={t('generationDetails.referenceProjectScopeHelp')}>
+                  <input
+                    type="radio"
+                    name="reference-scope"
+                    checked={scope === 'project'}
+                    onChange={() => changeScope('project')}
+                  />
+                  <span>{t('generationDetails.referenceProjectScope')}</span>
+                </label>
+                <label title={t('generationDetails.referenceCardScopeHelp')}>
+                  <input
+                    type="radio"
+                    name="reference-scope"
+                    checked={scope === 'card'}
+                    onChange={() => changeScope('card')}
+                  />
+                  <span>{t('generationDetails.referenceCardScope')}</span>
+                </label>
+              </fieldset>
             )}
-          </p>
+            {!fixedRole && (
+              <label
+                className="reference-reuse-target"
+                style={scope === 'card' ? undefined : {visibility: 'hidden'}}
+              >
+                {t('generationDetails.referenceTargetCard')}
+                <select
+                  value={targetCardId}
+                  disabled={pending || scope !== 'card' || !cards.length}
+                  onChange={(event) => {
+                    const nextTarget = event.target.value;
+                    setTargetCardId(nextTarget);
+                    const supported = supportedRolesForCard(nextTarget);
+                    if (!supported.includes(role)) setRole(supported[0] || 'character');
+                    setSelectedRemovalIds([]);
+                  }}
+                >
+                  {cards.map((card) => (
+                    <option key={card.id} value={card.id}>
+                      {card.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
         </div>
-        {!fixedRole && (
-          <fieldset className="reference-reuse-scope" disabled={pending}>
-            <legend>{t('generationDetails.referenceScope')}</legend>
-            <label>
-              <input
-                type="radio"
-                name="reference-scope"
-                checked={scope === 'project'}
-                onChange={() => changeScope('project')}
-              />
-              <span>
-                <strong>{t('generationDetails.referenceProjectScope')}</strong>
-                <small className="muted">{t('generationDetails.referenceProjectScopeHelp')}</small>
-              </span>
-            </label>
-            <label>
-              <input
-                type="radio"
-                name="reference-scope"
-                checked={scope === 'card'}
-                onChange={() => changeScope('card')}
-              />
-              <span>
-                <strong>{t('generationDetails.referenceCardScope')}</strong>
-                <small className="muted">{t('generationDetails.referenceCardScopeHelp')}</small>
-              </span>
-            </label>
-          </fieldset>
-        )}
-        {!fixedRole && scope === 'card' && (
-          <label className="reference-reuse-target">
-            {t('generationDetails.referenceTargetCard')}
-            <select
-              value={targetCardId}
-              disabled={pending || !cards.length}
-              onChange={(event) => {
-                const nextTarget = event.target.value;
-                setTargetCardId(nextTarget);
-                const supported = supportedRolesForCard(nextTarget);
-                if (!supported.includes(role)) setRole(supported[0] || 'character');
-                setSelectedRemovalIds([]);
-              }}
-            >
-              {cards.map((card) => (
-                <option key={card.id} value={card.id}>
-                  {card.title}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
         {!cards.length && !fixedRole && (
           <p className="muted">{t('generationDetails.noReferenceTarget')}</p>
         )}
