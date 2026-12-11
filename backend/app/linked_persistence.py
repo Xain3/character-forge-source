@@ -146,6 +146,32 @@ def reference_card_origins(resolved: Resolved) -> dict[str, str | None]:
     return scopes
 
 
+def _card_provider_reference_limit(s: DBSession, card, role):
+    if card.get('provider') == 'comfyui' and card.get('workflow_id'):
+        workflow = s.get(Record, card['workflow_id'])
+        mappings = workflow.body.get('mappings', {}) if workflow and workflow.kind == 'workflow' else {}
+        if role == 'character':
+            provider_limit = 0
+            for index in range(1, 4):
+                if not mappings.get(f'character{index}'):
+                    break
+                provider_limit += 1
+        else:
+            provider_limit = 1 if mappings.get(role) else 0
+    elif card.get('provider') == 'openai':
+        provider_limit = 3 if role == 'character' else 1
+    else:
+        provider_limit = None
+    return provider_limit
+
+
+def _card_reference_limit(s: DBSession, card, role, configured_limit):
+    provider_limit = _card_provider_reference_limit(s, card, role)
+    if configured_limit is None:
+        return provider_limit
+    return min(configured_limit, provider_limit) if provider_limit is not None else configured_limit
+
+
 def read(s: DBSession, project_id: str) -> LinkedView:
     """Read a chain and version; callers must begin a transaction before reading."""
     chain = _read_chain(s, project_id)
@@ -164,9 +190,21 @@ def read(s: DBSession, project_id: str) -> LinkedView:
             counts = {role: sum(ref.get('role') == role for ref in references)
                       for role in ('source', 'style', 'character')}
             if card_id is not None:
+                card = result.cards.get(card_id, {})
                 for role in counts:
-                    if role == 'character' or counts[role] == 0:
+                    provider_limit = _card_provider_reference_limit(s, card, role)
+                    effective_limit = _card_reference_limit(s, card, role, limits[role])
+                    # Singleton card references replace the project-wide
+                    # reference for that card. Larger character limits remain
+                    # additive so projects can share a base character reference.
+                    if counts[role] == 0 or (role == 'character' and effective_limit != 1):
                         counts[role] += sum(ref.get('role') == role for ref in references_by_scope[None])
+                    if effective_limit is not None and counts[role] > effective_limit:
+                        if provider_limit == 0:
+                            raise LinkedConflict(
+                                f"The workflow for {card.get('title', 'this card')!r} has no mapping for {role}."
+                            )
+                        raise LinkedConflict('Effective references exceed the configured reference limits for this card or workflow.')
             if (any(limits[role] is not None and counts[role] > limits[role] for role in counts)
                     or limits['total'] is not None and sum(counts.values()) > limits['total']):
                 raise LinkedConflict('Effective references exceed the configured reference limits.')

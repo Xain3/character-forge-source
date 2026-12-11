@@ -83,10 +83,26 @@ def snapshot(s, card, source=None, feedback='', linked_view=None):
     reference_items = list(linked_view.resolved.references.items()) if linked_view is not None else [
         (a.id, a.body) for a in records(s, 'asset', project.id)
     ]
+    config = settings(s)
+    card_body = linked_view.resolved.cards[card.id] if linked_view is not None else card.body
+    character_limit = config['reference_limits']['character']
+    if card_body.get('provider') == 'comfyui' and card_body.get('workflow_id'):
+        workflow = s.get(Record, card_body['workflow_id'])
+        mappings = workflow.body.get('mappings', {}) if workflow and workflow.kind == 'workflow' else {}
+        workflow_limit = 0
+        for index in range(1, 4):
+            if not mappings.get(f'character{index}'):
+                break
+            workflow_limit += 1
+        character_limit = min(character_limit, workflow_limit) if character_limit is not None else workflow_limit
     scoped_overrides = {
         asset.get('role')
         for _, asset in reference_items
-        if asset.get('card_id') == card.id and asset.get('role') in ('source', 'style')
+        if asset.get('card_id') == card.id and (
+            asset.get('role') in ('source', 'style')
+            or asset.get('role') == 'character'
+            and character_limit == 1
+        )
     }
     for asset_id, asset in reference_items:
         role = asset.get('role')
@@ -104,8 +120,6 @@ def snapshot(s, card, source=None, feedback='', linked_view=None):
         a = get(s, source, 'asset')
         if a.project_id != project.id: raise HTTPException(400, 'Source belongs to another project')
         refs.insert(0, {'id': a.id, 'role': 'source', 'path': a.body['path']})
-    config = settings(s)
-    card_body = linked_view.resolved.cards[card.id] if linked_view is not None else card.body
     project_body = deepcopy(project.body)
     if linked_view is not None:
         project_body['instructions'] = linked_view.resolved.fields['instructions']

@@ -234,6 +234,40 @@ def test_configured_limits_apply_to_each_card_and_linked_descendants(studio, mon
     assert client.get(f'/api/projects/{linked}/linked-state').json()['version'] == before
 
 
+def test_reuse_requires_explicit_removal_above_singleton_limit(studio, monkeypatch):
+    client, _, _ = studio
+    limits = {'source': 1, 'style': 1, 'character': 2, 'total': 5}
+    monkeypatch.setattr(reference_limits, 'get_reference_limits', lambda: limits)
+    monkeypatch.setattr(linked_persistence, 'get_reference_limits', lambda: limits)
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    source = upload(client, root, 'source')
+    first = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+        'role': 'character', 'target_card_id': card,
+    })
+    second = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+        'role': 'character', 'target_card_id': card,
+    })
+    assert first.status_code == second.status_code == 201
+
+    rejected = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+        'role': 'character', 'target_card_id': card,
+    })
+    assert rejected.status_code == 409
+    assert {asset['id'] for asset in refs(client, root, 'character')} == {
+        first.json()['id'], second.json()['id'],
+    }
+
+    replaced = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+        'role': 'character', 'target_card_id': card,
+        'remove_reference_ids': [first.json()['id']],
+    })
+    assert replaced.status_code == 201, replaced.text
+    assert {asset['id'] for asset in refs(client, root, 'character')} == {
+        second.json()['id'], replaced.json()['id'],
+    }
+
+
 def one_character_slot_workflow(client):
     workflow = client.post('/api/workflows', json={
         'name': 'One character slot',

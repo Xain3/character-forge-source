@@ -145,3 +145,137 @@
   border-radius: 999px;
 }
 
+.reference-replace-cue {
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.reference-removal {
+  display: grid;
+  gap: 14px;
+  padding: 14px;
+  margin: 0 0 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+}
+
+.reference-removal-heading h3,
+.reference-removal-gallery h4 {
+  margin: 0;
+}
+
+.reference-removal-heading p {
+  margin: 5px 0 0;
+}
+
+.reference-removal-galleries {
+  display: grid;
+  gap: 16px;
+}
+
+.reference-removal-gallery {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+
+.reference-required-label {
+  margin-left: 9px;
+  color: var(--color-danger);
+  font-size: 0.72rem;
+  font-weight: 500;
+}
+
+.reference-removal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 10px;
+  max-height: 255px;
+  overflow: auto;
+  padding: 2px;
+}
+
+.reference-removal-card {
+  display: grid;
+  grid-template-rows: 88px auto auto;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+  padding: 6px;
+  color: var(--color-text-primary);
+  text-align: left;
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
+.reference-removal-card img {
+  width: 100%;
+  height: 88px;
+  object-fit: cover;
+  border-radius: calc(var(--radius-card) - 3px);
+  background: var(--color-background);
+}
+
+.reference-removal-card-title {
+  overflow: hidden;
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reference-removal-scope {
+  width: fit-content;
+  padding: 2px 5px;
+  border-radius: 999px;
+  color: var(--color-text-secondary);
+  background: var(--color-background);
+  font-size: 0.65rem;
+}
+
+.reference-removal-card.is-card-scoped {
+  border-width: 2px;
+  background: var(--color-surface-raised);
+}
+
+.reference-removal-card.is-inherited {
+  border-style: dashed;
+}
+
+.reference-removal-card.is-selected {
+  border-color: var(--color-focus);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-focus) 24%, transparent);
+}
+
+.reference-removal-card:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.reference-removal-status,
+.reference-removal-warning {
+  margin: 0;
+  font-size: 0.82rem;
+}
+
+.reference-removal-warning {
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 480px) {
+  .reference-removal-grid {
+    grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+    gap: 7px;
+  }
+
+  .reference-removal-card {
+    grid-template-rows: 72px auto auto;
+  }
+
+  .reference-removal-card img {
+    height: 72px;
+  }
+}

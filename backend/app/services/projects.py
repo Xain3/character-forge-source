@@ -468,5 +468,3 @@ def project(session_factory, data_dir, mark_edited, id: str):
                                      'linked': {'inherited': row.project_id != id, 'origin_id': origin}})
             result['assets'] = local_assets
         return result
-
-

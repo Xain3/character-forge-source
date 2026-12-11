@@ -226,7 +226,18 @@
     "noSupportedReferenceRole": "This card's model or workflow does not support reference images.",
     "referenceFailed": "Could not use this image as a reference.",
     "referenceConfirm": "Use reference",
-    "referenceAdded": "Reference added to the selected card."
+    "referenceAdded": "Reference added to the selected card.",
+    "referenceReplaceCue": "This replaces the current reference for this role.",
+    "referencesToRemove": "References to remove",
+    "referenceRoleRemovalRequired": "Choose at least {{count}} {{role}} reference(s) to remove.",
+    "referenceRemovalRequired": "Choose at least {{count}} reference(s) to remove.",
+    "requiredRemoval": "Required for this role",
+    "noReferencesInRole": "No references in this role are available to remove.",
+    "selectReferencesToRemove": "Select the references to remove before continuing.",
+    "moreReferencesThanNeeded": "You selected {{selected}} references and only {{needed}} are needed. The extra selected references will also be removed.",
+    "referenceInheritedBadge": "Inherited",
+    "referenceCardOverrideBadge": "Card override",
+    "referenceProjectBadge": "Project-wide"
   },
   "modelManager": {
     "explanation": "Manage catalogued OpenAI models. Changes apply when saved; existing run snapshots are unchanged.",

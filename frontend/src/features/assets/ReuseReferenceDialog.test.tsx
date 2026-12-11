@@ -5,7 +5,7 @@ import {ReuseReferenceDialog} from './ReuseReferenceDialog';
 
 afterEach(cleanup);
 
-it('blocks submission when the only supported reference role is full', () => {
+it('replaces a singleton role without a removal prompt', async () => {
   const onConfirm = vi.fn();
   render(
     <ReuseReferenceDialog
@@ -13,15 +13,17 @@ it('blocks submission when the only supported reference role is full', () => {
       cards={[{id: 'portrait', title: 'Portrait'}]}
       references={[{id: 'existing', role: 'character', name: 'Existing', path: 'existing.png'}]}
       supportedRolesForCard={() => ['character']}
-      characterLimitForCard={() => 1}
+      referenceLimitForCard={() => 1}
+      totalLimit={5}
       onClose={vi.fn()}
       onConfirm={onConfirm}
     />,
   );
   const button = screen.getByRole<HTMLButtonElement>('button', {name: 'Use reference'});
-  expect(button.disabled).toBe(true);
+  expect(button.disabled).toBe(false);
+  expect(screen.queryByRole('heading', {name: 'References to remove'})).not.toBeInTheDocument();
   fireEvent.submit(button.form!);
-  expect(onConfirm).not.toHaveBeenCalled();
+  expect(onConfirm).toHaveBeenCalledWith('character', 'portrait', []);
 });
 
 it('can submit a project-wide reference', () => {
@@ -32,7 +34,8 @@ it('can submit a project-wide reference', () => {
       cards={[{id: 'portrait', title: 'Portrait'}]}
       references={[]}
       supportedRolesForCard={() => ['source', 'character', 'style']}
-      characterLimitForCard={() => 3}
+      referenceLimitForCard={() => 3}
+      totalLimit={5}
       onClose={vi.fn()}
       onConfirm={onConfirm}
     />,
@@ -41,5 +44,58 @@ it('can submit a project-wide reference', () => {
   fireEvent.click(screen.getByRole('radio', {name: /Project-wide/}));
   fireEvent.submit(screen.getByRole<HTMLButtonElement>('button', {name: 'Use reference'}).form!);
 
-  expect(onConfirm).toHaveBeenCalledWith('character', null);
+  expect(onConfirm).toHaveBeenCalledWith('character', null, []);
+});
+
+it('requires a removal at a higher role cap and warns when selecting extra references', () => {
+  const onConfirm = vi.fn();
+  render(
+    <ReuseReferenceDialog
+      asset={{id: 'new-image', role: 'output', name: 'New image', path: 'new.png'}}
+      cards={[{id: 'portrait', title: 'Portrait'}]}
+      references={[
+        {id: 'one', role: 'character', name: 'One', path: 'one.png'},
+        {id: 'two', role: 'character', name: 'Two', path: 'two.png'},
+      ]}
+      supportedRolesForCard={() => ['character']}
+      referenceLimitForCard={() => 2}
+      totalLimit={5}
+      onClose={vi.fn()}
+      onConfirm={onConfirm}
+    />,
+  );
+
+  const submit = screen.getByRole<HTMLButtonElement>('button', {name: 'Use reference'});
+  expect(submit.disabled).toBe(true);
+  const choices = screen.getAllByRole('button', {name: /One|Two/});
+  fireEvent.click(choices[0]);
+  expect(submit.disabled).toBe(false);
+  fireEvent.click(choices[1]);
+  expect(screen.getByText(/extra selected references will also be removed/i)).toBeInTheDocument();
+  expect(onConfirm).not.toHaveBeenCalled();
+  fireEvent.click(submit);
+  expect(onConfirm).toHaveBeenCalledWith('character', 'portrait', ['one', 'two']);
+});
+
+it('shows separate role galleries when only the overall cap is reached', () => {
+  render(
+    <ReuseReferenceDialog
+      asset={{id: 'new-image', role: 'output', name: 'New image', path: 'new.png'}}
+      cards={[{id: 'portrait', title: 'Portrait'}]}
+      references={[
+        {id: 'source', role: 'source', name: 'Source', path: 'source.png'},
+        {id: 'style', role: 'style', name: 'Style', path: 'style.png'},
+      ]}
+      supportedRolesForCard={() => ['source', 'character', 'style']}
+      referenceLimitForCard={() => 3}
+      totalLimit={2}
+      onClose={vi.fn()}
+      onConfirm={vi.fn()}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole('radio', {name: /Project-wide/}));
+  expect(screen.getByRole('heading', {name: 'Generation source'})).toBeInTheDocument();
+  expect(screen.getByRole('heading', {name: 'Character reference'})).toBeInTheDocument();
+  expect(screen.getByRole('heading', {name: 'Style reference'})).toBeInTheDocument();
 });

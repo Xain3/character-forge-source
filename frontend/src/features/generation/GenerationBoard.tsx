@@ -30,6 +30,7 @@ type ExportEditor = SelectedExport & {
 type Viewing = {id: string; title: string; cardId: string; projectId: string; outputIds: string[]};
 type Props = {
   project: Project;
+  characterSingletonCardIds: string[];
   searchQuery: string;
   searchFields: WorkspaceSearchFields;
   filterTags: (tags: string[]) => boolean;
@@ -68,6 +69,7 @@ type Props = {
 
 export function GenerationBoard({
   project,
+  characterSingletonCardIds,
   searchQuery,
   searchFields,
   filterTags,
@@ -363,8 +365,11 @@ export function GenerationBoard({
             const img = cardMainImage(c, project.runs, project.assets);
             const cardReferenceRoles = new Set(
               project.assets
-                .filter(
-                  (asset) => asset.card_id === c.id && ['source', 'style'].includes(asset.role),
+                .filter((asset) =>
+                  asset.card_id === c.id && (
+                    ['source', 'style'].includes(asset.role) ||
+                    (characterSingletonCardIds.includes(c.id) && asset.role === 'character')
+                  ),
                 )
                 .map((asset) => asset.role),
             );
