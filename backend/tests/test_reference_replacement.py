@@ -2,6 +2,7 @@ import io
 import json
 import pytest
 from PIL import Image
+from app import linked_persistence, reference_limits
 from app.db import Record
 from test_project_lifecycle import new_project
 from test_project_lifecycle import studio as studio
@@ -204,6 +205,33 @@ def test_project_upload_checks_character_reference_capacity_per_card(studio):
     assert response.status_code == 409, response.text
     assert len(refs(client, root, 'character')) == 5
     assert set(assets.iterdir()) == before
+
+
+@pytest.mark.parametrize('limited_role', ['character', 'total'])
+def test_configured_limits_apply_to_each_card_and_linked_descendants(studio, monkeypatch, limited_role):
+    client, _, _ = studio
+    limits = {'source': 1, 'style': 1, 'character': 3, 'total': 5}
+    limits[limited_role] = 1 if limited_role == 'character' else 2
+    monkeypatch.setattr(reference_limits, 'get_reference_limits', lambda: limits)
+    monkeypatch.setattr(linked_persistence, 'get_reference_limits', lambda: limits)
+    root = new_project(client)
+    cards = [client.post(f'/api/projects/{root}/cards', json={'title': title}).json()['id']
+             for title in ('Portrait', 'Pose')]
+    source = upload(client, root, 'source')
+    linked = child(client, root, 'Linked')
+    for card in cards:
+        response = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+            'role': 'character', 'target_card_id': card,
+        })
+        assert response.status_code == 201, response.text
+
+    before = client.get(f'/api/projects/{linked}/linked-state').json()['version']
+    response = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+        'role': 'character', 'target_card_id': cards[0],
+    })
+    assert response.status_code == 409, response.text
+    assert len(refs(client, root, 'character')) == 2
+    assert client.get(f'/api/projects/{linked}/linked-state').json()['version'] == before
 
 
 def one_character_slot_workflow(client):

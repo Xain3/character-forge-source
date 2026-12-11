@@ -847,9 +847,11 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
         if (!mappings[role]?.length) break;
         limit += 1;
       }
-      return limit;
+      return Math.min(limit, settings.reference_limits?.character ?? limit);
     }
-    return supportedReferenceRolesForCard(cardId).includes('character') ? 3 : 0;
+    return supportedReferenceRolesForCard(cardId).includes('character')
+      ? Math.min(3, settings.reference_limits?.character ?? 3)
+      : 0;
   }
   const outputs = project?.assets.filter((a) => ['output', 'finished'].includes(a.role)) || [];
   const versions = generationVersions(project?.assets || [], project?.runs || []);
