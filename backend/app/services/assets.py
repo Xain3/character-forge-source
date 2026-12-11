@@ -12,6 +12,7 @@ from fastapi import Body, HTTPException
 from PIL import Image, ImageOps
 from pydantic import ValidationError
 from .. import linked_persistence
+from ..reference_limits import limit_for_role, total_reference_limit
 from ..db import Record, records, serialize
 from ..domain import GalleryBatchIn, GalleryExportIn
 from ..image_export import ExportSettings, ImageExportError, ImageExportBusy, export_image
@@ -73,8 +74,7 @@ def validate_scoped_workflow_capacity(s, resolved, role, *, scoped_asset_id=None
 def validate_reference_change(s, project_id, role, *, linked, scoped_asset_id=None):
     try:
         owners = linked_persistence.descendants(s, project_id)
-        if linked or role == 'character':
-            owners.insert(0, project_id)
+        owners.insert(0, project_id)
         for owner in owners:
             view = linked_persistence.read(s, owner)
             if role == 'character' or scoped_asset_id is not None:
@@ -91,20 +91,39 @@ def upload(deps, id: str, data, filename, role, expected_version):
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
             project = get(s, id, 'project')
             linked = linked_persistence._state(project) is not None
+            linked_view = None
             existing = [
                 asset for asset in records(s, 'asset', id)
                 if asset.body['role'] == role and asset.body.get('card_id') is None
             ]
             if linked:
                 try:
-                    if not expected_version or linked_persistence.read(s, id).version != expected_version:
+                    linked_view = linked_persistence.read(s, id)
+                    if not expected_version or linked_view.version != expected_version:
                         raise HTTPException(409, 'Linked character changed. Reload and try again.')
                 except linked_persistence.LinkedConflict as exc:
                     raise HTTPException(409, str(exc)) from exc
-            if role == 'character' and len(existing)>=3: raise ValueError('At most three character references are allowed')
-            if role in ['source','style']:
-                for a in existing: deps.require_no_linked_dependents(s, id, a.id, 'reference')
-                for a in existing: a.body = {**a.body, 'role': 'archived'}
+            active_count = (
+                sum(ref.get('card_id') is None and ref.get('role') in ('source', 'character', 'style')
+                    for ref in linked_view.resolved.references.values())
+                if linked_view is not None
+                else sum(a.body['role'] in ['source', 'character', 'style'] and not a.body.get('card_id')
+                         for a in records(s, 'asset', id))
+            )
+            role_limit = limit_for_role(role)
+            if role_limit is not None and len(existing) >= role_limit:
+                # Preserve the current replace-on-upload behavior for singleton
+                # source and style roles. Other role capacities are strict.
+                if role in ['source', 'style'] and role_limit == 1:
+                    for a in existing: deps.require_no_linked_dependents(s, id, a.id, 'reference')
+                    for a in existing: a.body = {**a.body, 'role': 'archived'}
+                else:
+                    raise ValueError(f'The {role} reference limit ({role_limit}) has been reached.')
+            total_limit = total_reference_limit()
+            replacing_singleton = role in ['source', 'style'] and role_limit == 1 and bool(existing)
+            after_upload_count = active_count - (len(existing) if replacing_singleton else 0) + 1
+            if total_limit is not None and after_upload_count > total_limit:
+                raise ValueError(f'The overall reference limit ({total_limit}) has been reached.')
             aid = uuid4().hex; path=aid+'.png'; destination = deps.data_dir/'assets'/path
             image.save(destination)
             deps.mark_edited(s, id)
@@ -161,13 +180,7 @@ def reuse_gallery_asset(deps, project_id: str, asset_id: str, body):
                     and asset.body.get('card_id') is None
                 ]
             )
-            if body.role == 'character':
-                matching_project_references = [
-                    item for item in project_references if item[1].get('role') == 'character'
-                ]
-                if len(matching_project_references) >= 3:
-                    raise ValueError('At most three character references are allowed')
-            elif body.role in ('source', 'style'):
+            if body.role in ('source', 'style') and limit_for_role(body.role) == 1:
                 for existing_id, reference in project_references:
                     if reference.get('role') != body.role:
                         continue
@@ -267,7 +280,7 @@ def reuse_gallery_asset(deps, project_id: str, asset_id: str, body):
                                if reference.get('role') == body.role]
         if body.role == 'character' and len(matching_references) >= character_limit:
             raise ValueError(f'At most {character_limit} character references are supported by this card.')
-        if body.role in ('source', 'style'):
+        if body.role in ('source', 'style') and limit_for_role(body.role) == 1:
             for existing_id, reference in matching_references:
                 if reference.get('card_id') != body.target_card_id:
                     continue

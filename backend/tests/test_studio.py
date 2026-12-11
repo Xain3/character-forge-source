@@ -795,6 +795,29 @@ def test_startup_preference_persists_with_settings(client):
     settings['startup_page'] = 'invalid'
     assert client.put('/api/settings', json=settings).status_code == 422
 
+def test_reference_limits_are_read_only_settings(client):
+    settings = client.get('/api/settings').json()
+    expected_limits = settings['reference_limits']
+    expected_total = settings['total_reference_limit']
+    assert set(expected_limits) == {'source', 'character', 'style'}
+    settings['reference_limits'] = {
+        role: limit + 1 if limit is not None else 0
+        for role, limit in expected_limits.items()
+    }
+    settings['total_reference_limit'] = (
+        expected_total + 1 if expected_total is not None else 0
+    )
+
+    response = client.put('/api/settings', json=settings)
+
+    assert response.status_code == 200
+    assert response.json()['reference_limits'] == expected_limits
+    assert response.json()['total_reference_limit'] == expected_total
+    with Session() as session:
+        saved = session.get(Record, 'settings')
+        assert 'reference_limits' not in saved.body
+        assert 'total_reference_limit' not in saved.body
+
 def test_default_export_format_persists_and_validates(client):
     settings = client.get('/api/settings').json()
     assert settings['default_export_format'] == 'original'

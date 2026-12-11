@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session as DBSession
 from .db import Record, records
 from .domain import CardIn, SavedSource, validate_graph
 from .linked_resolution import Resolved, ResolutionError, freeze, resolve
+from .reference_limits import get_reference_limits
 
 SCHEMA_VERSION = 1
 REFERENCE_ROLES = frozenset({'source', 'character', 'style', 'frame'})
@@ -158,13 +159,17 @@ def read(s: DBSession, project_id: str) -> LinkedView:
             if card_id is not None and not isinstance(card_id, str):
                 continue
             references_by_scope.setdefault(card_id, []).append(result.references[ref_id])
+        limits = get_reference_limits()
         for card_id, references in references_by_scope.items():
-            for role, limit in (('source', 1), ('style', 1), ('character', 3)):
-                count = sum(ref.get('role') == role for ref in references)
-                if card_id is not None and (role == 'character' or count == 0):
-                    count += sum(ref.get('role') == role for ref in references_by_scope[None])
-                if count > limit:
-                    raise LinkedConflict('Effective references exceed the character reference limits.')
+            counts = {role: sum(ref.get('role') == role for ref in references)
+                      for role in ('source', 'style', 'character')}
+            if card_id is not None:
+                for role in counts:
+                    if role == 'character' or counts[role] == 0:
+                        counts[role] += sum(ref.get('role') == role for ref in references_by_scope[None])
+            if (any(limits[role] is not None and counts[role] > limits[role] for role in counts)
+                    or limits['total'] is not None and sum(counts.values()) > limits['total']):
+                raise LinkedConflict('Effective references exceed the configured reference limits.')
     except (ResolutionError, ValueError) as exc:
         raise LinkedConflict(str(exc)) from exc
     # Item order affects the effective card and reference order. JSON key sorting

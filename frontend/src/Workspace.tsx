@@ -160,6 +160,13 @@ const WorkspaceGallery = lazy(() =>
   import('./workspace/WorkspaceGallery').then((module) => ({default: module.WorkspaceGallery})),
 );
 
+const settingsPayload = (settings: StudioSettings) => {
+  const payload = {...settings};
+  delete payload.reference_limits;
+  delete payload.total_reference_limit;
+  return payload;
+};
+
 export function App({developerMode: initialDeveloperMode = false}: {developerMode?: boolean} = {}) {
   const {t} = useTranslation();
   const [developerMode, setDeveloperMode] = useState(initialDeveloperMode);
@@ -258,12 +265,14 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       comfyui_url: '',
       openai_model: null,
       open_character_on_startup: true,
+      total_reference_limit: null,
     }),
     [settingsDraft, setSettingsDraft] = useState<StudioSettings>({
       instructions: '',
       comfyui_url: '',
       openai_model: null,
       open_character_on_startup: true,
+      total_reference_limit: null,
     }),
     [name, setName] = useState('');
   const [referenceReview, setReferenceReview] = useState<{
@@ -1080,7 +1089,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               const openai_model = e.target.value || null;
               void act(async () => {
                 const saved: StudioSettings = await api('/settings', 'PUT', {
-                  ...settings,
+                  ...settingsPayload(settings),
                   openai_model,
                 });
                 setSettings(saved);
@@ -1199,12 +1208,16 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                         (a) => !a.card_id && ['source', 'character', 'style'].includes(a.role),
                       ).length,
                     ),
-                    limit: formatNumber(5),
+                    limit:
+                      settings.total_reference_limit == null
+                        ? '∞'
+                        : formatNumber(settings.total_reference_limit),
                   })}
                 </span>
               </div>
               {(['source', 'character', 'style'] as const).map((role) => {
                 const images = project.assets.filter((a) => a.role === role && !a.card_id);
+                const limit = settings.reference_limits?.[role];
                 const title = t(referenceKeys[role].title);
                 const help = t(referenceKeys[role].help);
                 const action = t(referenceKeys[role].action);
@@ -1223,8 +1236,11 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                         </button>
                       </div>
                       <span>
-                        {role === 'character'
-                          ? t('workspace.upToReferences', {count: 3, number: formatNumber(3)})
+                        {limit != null && limit > 1
+                          ? t('workspace.upToReferences', {
+                              count: limit,
+                              number: formatNumber(limit),
+                            })
                           : t('workspace.optional')}
                       </span>
                     </div>
@@ -1262,7 +1278,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                           </button>
                         </div>
                       ))}
-                      {images.length < (role === 'character' ? 3 : 1) && (
+                      {(limit == null || images.length < limit) && (
                         <label className="upload" title={action}>
                           <Plus size={20} />
                           <input
@@ -2343,7 +2359,11 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   busy={busy}
                   onSave={() =>
                     void act(async () => {
-                      const saved: StudioSettings = await api('/settings', 'PUT', settingsDraft);
+                      const saved: StudioSettings = await api(
+                        '/settings',
+                        'PUT',
+                        settingsPayload(settingsDraft),
+                      );
                       setSettings(saved);
                       setModal(null);
                       setNotice(new InterfaceError('workspace.studioSettingsSaved'));

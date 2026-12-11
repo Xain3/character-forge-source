@@ -2445,7 +2445,13 @@ describe('character workspace', () => {
         if (url === '/api/presets') data = {};
         else if (url === '/api/workflows' || url === '/api/providers') data = [];
         else if (url === '/api/settings')
-          data = {instructions: '', comfyui_url: '', openai_model: null};
+          data = {
+            instructions: '',
+            comfyui_url: '',
+            openai_model: null,
+            reference_limits: {source: 1, character: 3, style: 1},
+            total_reference_limit: 5,
+          };
         else if (url === '/api/projects') data = [{id: 'p', name: 'Thalia'}];
         else if (
           url.startsWith('/api/assets/') &&
