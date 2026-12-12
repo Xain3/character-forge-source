@@ -43,8 +43,11 @@ Grandchild's Portrait, then remove Portrait from Source.
    choices and preview versions together.
 2. The [service](../../../backend/app/services/linked_operations.py) calls
    [preserve_and_remove_card](../../../backend/app/linked_lifecycle.py).
-   Plain `remove` conflicts when local edits or active or archived connections
-   depend on the card. Choosing `preserve` keeps a visible card at the direct
+   Plain `remove` conflicts if a descendant has an override, a frozen field
+   or an active or archived connection to the card. Even an unchanged frozen
+   value counts as local work: [update_card_field](../../../backend/app/linked_persistence.py)
+   stores it in the overrides checked by `card_branch_removal_blockers`.
+   Choosing `preserve` keeps a visible card at the direct
    child. Choosing `remove_preserving` instead localises the work at each
    blocked descendant, processing ancestors first so deeper connections can
    follow the new identities.

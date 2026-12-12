@@ -21,8 +21,10 @@ comments, open issues or pull requests, or save the report. Return it in chat.
    the repository. State which expectations you inferred.
 3. **Trace current behaviour.** Use supplied changes or commit ranges to find
    starting points. Check which changes are present in the reviewed revision.
-   If history is inaccessible, continue from the available files and flag the
-   gap. Follow dependencies beyond the diff where they affect the outcome.
+   Separate behaviour in the checkout from proposals in supplied diffs. If
+   history is inaccessible, continue from the available files and flag the gap.
+   A PR number alone is not evidence of what it changes or whether it merged.
+   Follow dependencies beyond the diff where they affect the outcome.
    Apply the [review checklist](references/review-checklist.md) to a realistic
    sequence and a failure or recovery path.
 4. **Report the evidence.** Use the [report template](references/report-template.md).

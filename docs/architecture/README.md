@@ -14,10 +14,14 @@ time to check assumptions.
 ## Run a review
 
 Open the repository root in VS Code. In Copilot Chat, select **Architecture
-Reviewer** from the agent picker, choose an available model and paste the
-following request. Supply the checkout SHA or relevant diffs as context if
-needed. The [agent](../../.github/agents/architecture-reviewer.agent.md) has
-only read and search tools, so it may lack access to Git history or PRs.
+Reviewer** from the agent picker and choose an available model. The
+[agent](../../.github/agents/architecture-reviewer.agent.md) can read and
+search the checkout but cannot run Git or fetch PRs. Include the output of
+`git rev-parse HEAD` and note any relevant local edits. To compare a PR or
+commit range with the checkout, supply the relevant diff or excerpts as
+chat context. Without them, the reviewer can still assess the checkout.
+
+Paste this request:
 
 > Review character and card inheritance across deletion, detachment and recovery.
 > Use #118, #120 and #121 as starting points. Check override propagation,
@@ -26,15 +30,21 @@ only read and search tools, so it may lack access to Git history or PRs.
 > is removed and a descendant is preserved.
 
 Compare the chat report with the [worked trace](subsystems/inheritance.md#worked-trace).
-Look for evidence about visible and hidden cards, what a restore actually
-does, and any unanswered questions. The maintainer chooses what to archive.
+For example, it should explain why Grandchild keeps its edited prompt while
+a hidden override goes to the archive, and distinguish restoring one card
+from undoing the branch operation. Check that the tool calls only read or
+search and that `git status --short` matches its output before the review.
+The maintainer chooses what to archive.
 
-To try a review without a dedicated guide, change the request alone.
+For a journey without a dedicated guide, use the same reviewer. If #125 is
+not in the checkout, include the relevant parts of `gh pr diff 125` to
+compare its proposal with the current implementation.
 
 > Review image versioning and gallery reuse starting from #122 and #125.
-> Upload two images to a card, select the older version, then try using it as
-> a reference. Which asset is displayed and which reaches the next generation?
-> Identify any steps that only exist in a proposed change.
+> Trace what happens when a user uploads two images to a card, selects the
+> older version and tries to use it as a reference. Which asset is displayed
+> and which reaches the next generation? Distinguish steps supported by the
+> checkout from those shown only in the supplied diff. Flag missing evidence.
 
 In Codex, invoke `$architecture-reviewer` with the same request. For other
 tools, open the [skill and copyable prompt](../../.agents/skills/architecture-reviewer/SKILL.md)
@@ -64,11 +74,13 @@ Follow dependencies only as far as they affect the outcome. Add a
 ## Optional passes
 
 Use the same reviewer and [report template](../../.agents/skills/architecture-reviewer/references/report-template.md)
-for each pass you need. Model choices are suggestions when available.
+for each pass you need. Choose any available model for each role; see the
+[suggested assignments on #130](https://github.com/Xain3/character-forge-source/issues/130#issuecomment-7658681495)
+for examples.
 
-- **GPT-6.1 Terra (Medium)** can scope recent changes or consolidate supplied reports.
-- **GPT-6.3 Astra (High)** can trace behaviour, integrity, recovery and trade-offs.
-- **Gemini 4 Neon** can look for simplifications and propose how to measure performance changes.
+- **Scoping:** Identify the journey and relevant changes.
+- **Architecture:** Trace behaviour, data integrity, recovery and trade-offs.
+- **Simplification and performance:** Look for redundant work and explain how to measure any predicted speed-up.
 
 For consolidation, supply the reports for the same revision and ask the reviewer
 to resolve conflicting claims against the implementation. Keep the dated

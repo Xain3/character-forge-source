@@ -3,7 +3,9 @@
 The reviewer returns a [report](../../../.agents/skills/architecture-reviewer/references/report-template.md)
 in chat. After checking the evidence, a maintainer can save the assessment
 here as `YYYY-MM-DD-<journey>.md` and link it from the
-[subsystem guide](../subsystems/TEMPLATE.md) for that area.
+[relevant guide in the subsystem index](../README.md#choose-one-journey).
+If the area has no guide yet, create one from the
+[subsystem template](../subsystems/TEMPLATE.md).
 
 Record the date, reviewed commit, scope, limitations, readiness, findings
 and gaps. If the revision was unavailable during review, confirm the SHA
