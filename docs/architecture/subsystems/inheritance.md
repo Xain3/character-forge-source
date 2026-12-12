@@ -27,16 +27,19 @@ for the original trade-offs. Check current code when those plans differ.
 
 ## Worked trace
 
-This example reads the code and assertions at `43fdb67`. Start with bulk
+This example follows application behaviour at `43fdb67`. Start with bulk
 trash and recovery (#118), removal blockers (#120) and descendant preservation
-(#121). Give a grandchild its own Portrait prompt, connect another card to it,
-generate once and remove Portrait from the source.
+(#121). Create a Portrait card on the source character, then create a chain of
+linked characters: Source, then Branch, then Middle, then Grandchild. In Middle,
+connect a new card to the inherited Portrait. In Grandchild, override Portrait's
+prompt and connect a new local card to Portrait. Submit a generation for
+Grandchild's Portrait, then remove Portrait from Source.
 
 1. The [removal helper](../../../frontend/src/features/cards/sourceCardRemoval.ts)
    requests a preview. The [dialog](../../../frontend/src/features/cards/CardPreservationDialog.tsx)
    defaults a branch with blockers to `remove_preserving` and an unblocked one
    to `preserve`. [Dialog assertions](../../../frontend/src/features/cards/CardPreservationDialog.test.tsx)
-   cover the default. [Workspace](../../../frontend/src/Workspace.tsx) submits
+   cover both defaults. [Workspace](../../../frontend/src/Workspace.tsx) submits
    choices and preview versions together.
 2. The [service](../../../backend/app/services/linked_operations.py) calls
    [preserve_and_remove_card](../../../backend/app/linked_lifecycle.py).
@@ -46,10 +49,10 @@ generate once and remove Portrait from the source.
    blocked descendant, processing ancestors first so deeper connections can
    follow the new identities.
 3. In [test_remove_preserving_materializes_blocked_cards_down_the_branch_and_keeps_history](../../../backend/tests/test_card_branch_choices.py),
-   plain removal returns 409. With independent preservation, the middle card
-   keeps the source prompt and the grandchild keeps its edited prompt. Each
-   dependent card points to its local copy. The run follows the grandchild's
-   copy and its snapshot stays equal to the original.
+   plain removal returns 409. With independent preservation, Middle keeps the
+   source prompt because its connection makes it a blocker. Grandchild keeps
+   its edited prompt. Each dependent card points to its local copy of Portrait.
+   The run follows Grandchild's copy and its snapshot stays equal to the original.
 4. Repeat with a hidden override. In the same file,
    `test_remove_preserving_archives_hidden_override_and_clears_linked_override`
    finds the edited prompt in the child's archive, with no visible card or

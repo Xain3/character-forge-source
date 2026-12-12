@@ -289,18 +289,21 @@ child that hides the source while retaining overrides receives an archived local
 copy with its effective values and stable projected identity; descendant history
 and archived parent connections are remapped. Hidden cards without local edits
 remain hidden and are not materialized.
-The preview identifies each direct branch, its descendants and any removal
-blockers. The user chooses preservation or removal for each branch. Removal is
-available only when no character in that branch has a local override, frozen
-value, active card edge or archived-card connection to the source card; this
-prevents losing local work or connections. The transaction rechecks those
-conditions and all reviewed chain versions before changing any branch. A removed
-branch has its inherited card and obsolete hidden masks removed, while snapshots
-and existing run history remain untouched. The dialog defaults to **Preserve**
-for unblocked branches. For blocked branches it defaults to `remove_preserving`
-(PR #121), which removes the inherited card while keeping blocked versions
-independently. Visible blocked cards become local and hidden blocked cards go
-to the archive. See the [worked trace](architecture/subsystems/inheritance.md#worked-trace).
+
+The preview identifies blockers in each direct branch: local overrides, frozen
+fields, and active or archived cards connected to the source card. **Preserve
+the card** is always available. The other choices depend on the blockers:
+
+- **No blockers:** The dialog defaults to **Preserve the card**. Choosing
+  **Remove the card** (`remove`) instead removes the inherited card and obsolete
+  hidden masks without changing run history.
+- **Blockers:** Plain removal is disabled. The default is **Remove the inherited
+  card and preserve blocked versions** (`remove_preserving`). Visible blocked
+  cards become local copies and hidden blocked cards go to the archive. Run
+  associations follow the copies without changing the submitted snapshots.
+
+The transaction rechecks blockers and reviewed versions before applying removal
+choices. See the [worked trace](architecture/subsystems/inheritance.md#worked-trace).
 
 ## Bulk character trash
 
