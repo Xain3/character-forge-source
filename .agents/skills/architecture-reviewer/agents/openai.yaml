@@ -1,2 +1,6 @@
 policy:
   allow_implicit_invocation: false
+interface:
+  display_name: "Architecture Reviewer"
+  short_description: "Assess a subsystem or user journey across changes"
+  default_prompt: "Use $architecture-reviewer to review this subsystem or user journey in read-only mode and return the assessment in chat."
