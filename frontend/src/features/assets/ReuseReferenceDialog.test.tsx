@@ -194,3 +194,33 @@ it('offers shared references when the project is full but overrides keep each ca
   fireEvent.click(submit);
   expect(onConfirm).toHaveBeenCalledWith('style', null, ['shared-one']);
 });
+
+it('requires an explicit shared removal when a single-slot card uses its own override', () => {
+  const onConfirm = vi.fn();
+  render(
+    <ReuseReferenceDialog
+      asset={{id: 'image', role: 'output', name: 'Image', path: 'image.png'}}
+      cards={[
+        {id: 'single', title: 'Single'},
+        {id: 'multi', title: 'Multi'},
+      ]}
+      references={[
+        {id: 'local', role: 'character', name: 'Override', path: 'a.png', card_id: 'single'},
+        ...['One', 'Two', 'Three'].map((name) => ({id: name, role: 'character', name, path: name})),
+      ]}
+      supportedRolesForCard={() => ['character']}
+      referenceLimitForCard={(id) => (id === 'single' ? 1 : 3)}
+      projectRoleLimits={{character: 3}}
+      totalLimit={5}
+      onClose={vi.fn()}
+      onConfirm={onConfirm}
+    />,
+  );
+  fireEvent.click(screen.getByRole('radio', {name: /Project-wide/}));
+  const submit = screen.getByRole('button', {name: 'Use reference'});
+  expect(submit).toBeDisabled();
+  expect(screen.queryByText(/This replaces the current reference/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', {name: /One/}));
+  fireEvent.click(submit);
+  expect(onConfirm).toHaveBeenCalledWith('character', null, ['One']);
+});

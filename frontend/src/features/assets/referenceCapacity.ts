@@ -14,6 +14,23 @@ export function effectiveReferences(references: Asset[], cardId: string, limitFo
   });
 }
 
+export function sharedRoleLimit(
+  role: ReferenceRole,
+  references: Asset[],
+  cardIds: string[],
+  limitForCard: CardLimit,
+  projectLimits?: ProjectLimits,
+) {
+  const overrides = new Set(
+    references.filter((ref) => ref.role === role).map((ref) => ref.card_id),
+  );
+  const limits = cardIds.flatMap((id) => {
+    const limit = limitForCard(id, role);
+    return role === 'character' && limit === 1 && overrides.has(id) ? [] : [limit];
+  });
+  return Math.min(projectLimits?.[role] ?? Infinity, ...limits);
+}
+
 export function referenceCapacityAfterAdd({
   references,
   cardIds,
@@ -35,9 +52,10 @@ export function referenceCapacityAfterAdd({
 }) {
   const affected = targetCardId === null ? cardIds : cardIds.filter((id) => id === targetCardId);
   const projectLimit = (item: ReferenceRole) => projectLimits?.[item] ?? Infinity;
-  const replacementLimit = affected.length
-    ? Math.min(...affected.map((id) => limitForCard(id, role)))
-    : projectLimit(role);
+  const replacementLimit =
+    targetCardId === null
+      ? sharedRoleLimit(role, references, cardIds, limitForCard, projectLimits)
+      : limitForCard(targetCardId, role);
   const remaining = references.filter(
     (ref) =>
       !removals.includes(ref.id) &&

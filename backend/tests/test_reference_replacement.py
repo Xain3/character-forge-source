@@ -901,3 +901,99 @@ def test_detaching_with_hidden_card_preserves_inherited_reference_for_archive_re
     styles = [ref for ref in run.json()[0]['snapshot']['references'] if ref['role'] == 'style']
     assert len(styles) == 1
     assert styles[0]['id'] != scoped.json()['id']
+
+
+@pytest.mark.parametrize('operation', ['upload', 'reuse'])
+@pytest.mark.parametrize('linked', [False, True])
+@pytest.mark.parametrize('shared_count', [2, 3])
+def test_shared_character_add_ignores_overridden_single_slot(studio, operation, linked, shared_count):
+    client, _, files = studio
+    root = new_project(client)
+    source = upload(client, root, 'source')
+    shared = [upload(client, root, 'character') for _ in range(shared_count)]
+    single = client.post(f'/api/projects/{root}/cards', json={'title': 'Single'}).json()['id']
+    multiple = client.post(f'/api/projects/{root}/cards', json={'title': 'Multiple'}).json()['id']
+    project = child(client, root, 'Linked') if linked else root
+    endpoint = f'/api/projects/{project}'
+
+    def version():
+        if not linked:
+            return {}
+        return {'expected_version': client.get(f'{endpoint}/linked-state').json()['version']}
+
+    if linked:
+        ids = client.get(f'{endpoint}/linked-state').json()['card_ids']
+        single, multiple = ids[single], ids[multiple]
+    # Linked workflow edits validate immediately, so mask the shared set until the override exists.
+    if linked:
+        for ref in shared:
+            hidden = client.post(f'{endpoint}/linked-items/references/visibility', json={
+                'origin_id': ref, 'hidden': True, **version(),
+            })
+            assert hidden.status_code == 200, hidden.text
+    route = 'linked-cards' if linked else 'cards'
+    edited = client.put(f'{endpoint}/{route}/{single}', json={
+        'title': 'Single', 'provider': 'comfyui', 'parameters': {},
+        'workflow_id': one_character_slot_workflow(client), **version(),
+    })
+    assert edited.status_code == 200, edited.text
+    local = client.post(f'{endpoint}/assets/{source}/reference', json={
+        'role': 'character', 'target_card_id': single, **version(),
+    })
+    assert local.status_code == 201, local.text
+    if linked:
+        for ref in shared:
+            restored = client.post(f'{endpoint}/linked-items/references/visibility', json={
+                'origin_id': ref, 'hidden': False, **version(),
+            })
+            assert restored.status_code == 200, restored.text
+
+    def add(removals):
+        payload = {'role': 'character', 'remove_reference_ids': removals, **version()}
+        if operation == 'upload':
+            return client.post(f'{endpoint}/assets', data=payload,
+                               files={'file': ('new.png', png('blue'), 'image/png')})
+        return client.post(f'{endpoint}/assets/{source}/reference', json=payload)
+
+    before = set(files.iterdir())
+    added = add([])
+    if shared_count == 3:
+        assert added.status_code == 409, added.text
+        assert set(files.iterdir()) == before
+        assert {ref['id'] for ref in refs(client, project, 'character')} == {*shared, local.json()['id']}
+        added = add([shared[0]])
+    assert added.status_code == 201, added.text
+    for card, expected in [(single, {local.json()['id']}), (multiple, {*shared[-2:], added.json()['id']})]:
+        run = client.post(f'{endpoint}/cards/{card}/generate')
+        assert run.status_code < 300, run.text
+        assert {ref['id'] for ref in run.json()[0]['snapshot']['references']
+                if ref['role'].startswith('character')} == expected
+    if linked:
+        assert {ref['id'] for ref in refs(client, root, 'character')} == set(shared)
+
+
+@pytest.mark.parametrize('operation', ['upload', 'reuse'])
+@pytest.mark.parametrize('overridden', [False, True])
+def test_single_slot_only_replaces_shared_character_when_consumed(studio, operation, overridden):
+    client, _, _ = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={
+        'title': 'Single', 'provider': 'comfyui', 'parameters': {},
+        'workflow_id': one_character_slot_workflow(client),
+    }).json()['id']
+    source = upload(client, root, 'source')
+    first = upload(client, root, 'character')
+    endpoint = f'/api/projects/{root}/assets/{source}/reference'
+    if overridden:
+        override = client.post(endpoint, json={'role': 'character', 'target_card_id': card})
+        assert override.status_code == 201, override.text
+
+    if operation == 'upload':
+        added = upload(client, root, 'character', 'blue')
+    else:
+        response = client.post(endpoint, json={'role': 'character'})
+        assert response.status_code == 201, response.text
+        added = response.json()['id']
+
+    expected = {first, added, override.json()['id']} if overridden else {added}
+    assert {ref['id'] for ref in refs(client, root, 'character')} == expected

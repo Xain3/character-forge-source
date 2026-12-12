@@ -10,6 +10,7 @@ import {
   effectiveReferences,
   referenceCapacityAfterAdd,
   referenceRoles,
+  sharedRoleLimit,
   type ReferenceRole,
 } from './referenceCapacity';
 
@@ -85,16 +86,18 @@ export function ReuseReferenceDialog({
 
   const activeCards =
     scope === 'project' ? cards : cards.filter((card) => card.id === targetCardId);
-  const roleLimit =
-    activeCards.length > 0
-      ? Math.min(...activeCards.map((card) => referenceLimitForCard(card.id, role)))
-      : scope === 'project'
-        ? (projectRoleLimits?.[role] ?? Infinity)
+  const cardIds = cards.map((card) => card.id);
+  function roleLimit(value: ReferenceRole) {
+    return scope === 'project'
+      ? sharedRoleLimit(value, references, cardIds, referenceLimitForCard, projectRoleLimits)
+      : targetCardId
+        ? referenceLimitForCard(targetCardId, value)
         : 0;
+  }
   function capacity(removals: string[]) {
     return referenceCapacityAfterAdd({
       references,
-      cardIds: cards.map((card) => card.id),
+      cardIds,
       targetCardId: scope === 'card' ? targetCardId : null,
       role,
       projectLimits: projectRoleLimits,
@@ -195,6 +198,7 @@ export function ReuseReferenceDialog({
     }
   }
 
+  const characterLimit = roleLimit('character');
   const roles = referenceRoles
     .map((value) => ({
       value,
@@ -211,13 +215,11 @@ export function ReuseReferenceDialog({
           : value === 'character'
             ? 'generationDetails.referenceCharacterHelp'
             : 'generationDetails.referenceStyleHelp',
-        value === 'character' ? {count: roleLimit === Infinity ? '∞' : roleLimit} : undefined,
+        value === 'character'
+          ? {count: characterLimit === Infinity ? '∞' : characterLimit}
+          : undefined,
       ),
-      limit: activeCards.length
-        ? Math.min(...activeCards.map((card) => referenceLimitForCard(card.id, value)))
-        : scope === 'project'
-          ? (projectRoleLimits?.[value] ?? Infinity)
-          : 0,
+      limit: roleLimit(value),
     }))
     .filter((item) =>
       scope === 'project'

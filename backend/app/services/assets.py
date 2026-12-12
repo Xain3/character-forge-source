@@ -46,6 +46,17 @@ def validate_reference_change(s, project_id):
         raise HTTPException(409, str(exc)) from exc
 
 
+def shared_role_limit(role, configured_limit, card_limits, references):
+    # A single-slot character override hides the shared set. Removing that
+    # override must not implicitly authorize deleting the shared set too.
+    overrides = {ref.get('card_id') for _, ref in references if ref.get('role') == role}
+    consumers = [
+        limit for card_id, limit in card_limits.items()
+        if limit is not None and not (role == 'character' and limit == 1 and card_id in overrides)
+    ]
+    return min(consumers, default=configured_limit)
+
+
 def upload(deps, id: str, data, filename, role, expected_version, remove_reference_ids=None):
     image = normalize_uploaded_image(data)
     destination = None
@@ -83,12 +94,11 @@ def upload(deps, id: str, data, filename, role, expected_version, remove_referen
                 if count >= role_limit:
                     raise ValueError(f'The {role} reference limit ({role_limit}) has been reached.')
             if role in ('source', 'character', 'style') and cards:
-                card_limits = [
-                    linked_persistence._card_reference_limit(s, card, role, role_limit)
-                    for card in cards.values()
-                ]
-                configured_card_limits = [limit for limit in card_limits if limit is not None]
-                role_limit = min(configured_card_limits) if configured_card_limits else None
+                card_limits = {
+                    card_id: linked_persistence._card_reference_limit(s, card, role, role_limit)
+                    for card_id, card in cards.items()
+                }
+                role_limit = shared_role_limit(role, role_limit, card_limits, reference_items)
             if role_limit == 1:
                 remove_ids.update(
                     ref_id for ref_id, reference in reference_items
@@ -178,7 +188,7 @@ def reuse_gallery_asset(deps, project_id: str, asset_id: str, body):
             else [(body.target_card_id, cards[body.target_card_id])]
         )
         limits = linked_persistence.get_reference_limits()
-        effective_role_limits = []
+        effective_role_limits = {}
         for card_id, card in affected_cards:
             if card.get('provider') == 'comfyui':
                 workflow_id = card.get('workflow_id')
@@ -203,12 +213,11 @@ def reuse_gallery_asset(deps, project_id: str, asset_id: str, body):
             if body.role not in roles:
                 raise HTTPException(400, 'This card model or workflow does not support that reference role.')
             configured_limit = limits[body.role]
-            effective_role_limits.append(
+            effective_role_limits[card_id] = (
                 min(configured_limit, workflow_role_limit)
                 if configured_limit is not None
                 else workflow_role_limit
             )
-        effective_role_limit = min(effective_role_limits) if effective_role_limits else 0
 
         reference_items = (
             list(linked_view.resolved.references.items())
@@ -223,6 +232,10 @@ def reuse_gallery_asset(deps, project_id: str, asset_id: str, body):
             raise HTTPException(409, 'The image being reused cannot also be removed.')
 
         # Singleton replacement only removes references in the new reference's scope.
+        effective_role_limit = (
+            shared_role_limit(body.role, limits[body.role], effective_role_limits, reference_items)
+            if body.target_card_id is None else effective_role_limits[body.target_card_id]
+        )
         if effective_role_limit == 1:
             remove_ids.update(
                 ref_id for ref_id, reference in reference_items
