@@ -8,7 +8,6 @@ from typing import Literal
 from uuid import uuid4
 from fastapi import HTTPException
 from .. import character_variants, linked_lifecycle, linked_persistence, preset_updates, builtin_presets
-from ..reference_limits import limit_for_role
 from .. import saved_cards as library
 from ..db import Record, records, serialize
 from ..domain import CardIn, LinkedCardCreateIn, LinkedCardEditIn, ClearPreviewIn, IndependentVariantIn, LinkedDetachIn, LinkedItemVisibilityIn, LinkedFieldOperationIn, LinkedClearIn, GalleryDeleteApplyIn, GalleryDeletePreviewIn, MainImageIn, PresetUpdateIn, PreserveCardChoiceIn, PreserveReferenceChoiceIn, ProjectNameIn
@@ -192,14 +191,24 @@ def reference_replacement_preview(deps, id: str, asset_id: str):
                 raise linked_persistence.LinkedConflict('The active reference is no longer available in this character.')
             direct = [owner for owner in owners[1:]
                       if linked_persistence._state(get(s, owner, 'project'))['parent_id'] == id]
-            role = asset.body['role']
-            limit = limit_for_role(role)
+            origin_scope = linked_persistence.reference_card_origins(views[id].resolved)[asset_id]
             branches = []
             for child in direct:
                 blockers = []
                 for owner in [child, *linked_persistence.descendants(s, child)]:
-                    others = sum(ref.get('role') == role for key, ref in views[owner].resolved.references.items() if key != asset_id)
-                    if limit is not None and others >= limit:
+                    view = views[owner]
+                    projected, card_ids = linked_persistence.project_cards(s, owner, view)
+                    candidate = projected.resolved
+                    candidate.references.pop(asset_id, None)
+                    replacement_card = card_ids.get(origin_scope) if origin_scope is not None else None
+                    if origin_scope is None or replacement_card is not None:
+                        candidate.references['__replacement_preview__'] = {
+                            **asset.body,
+                            'card_id': replacement_card,
+                        }
+                    try:
+                        linked_persistence.validate_reference_limits(s, candidate)
+                    except linked_persistence.LinkedConflict:
                         blockers.append({'id': owner, 'name': get(s, owner, 'project').body['name']})
                 branches.append({'id': child, 'name': get(s, child, 'project').body['name'],
                                  'visible': asset_id in views[child].resolved.references, 'replacement_blockers': blockers})

@@ -531,6 +531,63 @@ def test_replace_inherited_source_keeps_ancestor_and_validates_descendant_limits
     assert refs(client, blocked)[0]['id'] == local
 
 
+@pytest.mark.parametrize('visibility', ['override', 'hidden_card'])
+def test_replacement_preview_uses_effective_card_references(request, monkeypatch, visibility):
+    client, _, _ = request.getfixturevalue('studio')
+    limits = {'source': 1, 'style': 1, 'character': 3, 'total': 5}
+    monkeypatch.setattr(reference_limits, 'get_reference_limits', lambda: limits)
+    monkeypatch.setattr(linked_persistence, 'get_reference_limits', lambda: limits)
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    old = upload(client, root, 'source')
+    target = child(client, root, 'Target')
+
+    if visibility == 'override':
+        state = client.get(f'/api/projects/{target}/linked-state').json()
+        response = client.post(f'/api/projects/{target}/assets/{old}/reference', json={
+            'role': 'source', 'target_card_id': state['card_ids'][card],
+            'expected_version': state['version'],
+        })
+        assert response.status_code == 201, response.text
+    else:
+        response = client.post(f'/api/projects/{root}/assets/{old}/reference', json={
+            'role': 'source', 'target_card_id': card,
+        })
+        assert response.status_code == 201, response.text
+        state = client.get(f'/api/projects/{target}/linked-state').json()
+        hidden = client.post(f'/api/projects/{target}/linked-items/cards/visibility', json={
+            'origin_id': card, 'hidden': True, 'expected_version': state['version'],
+        })
+        assert hidden.status_code == 200, hidden.text
+
+    preview = client.get(f'/api/projects/{root}/references/{old}/replacement')
+    assert preview.status_code == 200, preview.text
+    blockers = preview.json()['branches'][0]['replacement_blockers']
+    assert blockers == []
+
+
+def test_replacement_preview_keeps_card_scope_for_replacement_candidate(studio, monkeypatch):
+    client, _, _ = studio
+    limits = {'source': 1, 'style': 1, 'character': 3, 'total': 5}
+    monkeypatch.setattr(reference_limits, 'get_reference_limits', lambda: limits)
+    monkeypatch.setattr(linked_persistence, 'get_reference_limits', lambda: limits)
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    shared = upload(client, root, 'source')
+    scoped = client.post(f'/api/projects/{root}/assets/{shared}/reference', json={
+        'role': 'source', 'target_card_id': card,
+    })
+    assert scoped.status_code == 201, scoped.text
+    target = child(client, root, 'Target')
+
+    preview = client.get(f"/api/projects/{root}/references/{scoped.json()['id']}/replacement")
+
+    assert preview.status_code == 200, preview.text
+    branch = preview.json()['branches'][0]
+    assert branch['id'] == target
+    assert branch['replacement_blockers'] == []
+
+
 def test_replacement_failure_and_stale_review_do_not_change_files_or_state(request, monkeypatch):
     from app import linked_lifecycle
 
