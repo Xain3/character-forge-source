@@ -279,7 +279,7 @@ active-card edges, so a later restore can retain its connection.
 ## Source-card preservation
 
 A source-card preservation preview returns affected descendants and a version
-for each character in the chain. After confirmation, removal materializes the
+for each character in the chain. Choosing **Preserve** materializes the
 resolved card in each visible direct child, preserving its local overrides and
 projected identity. Descendant edges and history associations are remapped in the
 same transaction, while run snapshots remain unchanged. Hidden branches remain
@@ -296,8 +296,11 @@ value, active card edge or archived-card connection to the source card; this
 prevents losing local work or connections. The transaction rechecks those
 conditions and all reviewed chain versions before changing any branch. A removed
 branch has its inherited card and obsolete hidden masks removed, while snapshots
-and existing run history remain untouched. Preserve remains the default and
-continues to archive hidden local work.
+and existing run history remain untouched. The dialog defaults to **Preserve**
+for unblocked branches. For blocked branches it defaults to `remove_preserving`
+(PR #121), which removes the inherited card while keeping blocked versions
+independently. Visible blocked cards become local and hidden blocked cards go
+to the archive. See the [worked trace](architecture/subsystems/inheritance.md#worked-trace).
 
 ## Bulk character trash
 
@@ -313,4 +316,5 @@ Individual trash still blocks a source with linked children until detachment.
 Legacy unscoped card mutations reject linked characters; linked-aware individual
 card actions use project-scoped routes. Removing a source card from a branch is
 blocked when local edits, frozen fields, or active or archived card connections
-would be lost; preserve the branch or resolve those dependencies first.
+would be lost. Preserve the branch, keep the blocked versions independently
+or resolve those dependencies first.
