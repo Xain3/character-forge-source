@@ -22,3 +22,15 @@
   decisions and test assertions. Look for gaps between individually tested
   steps. Distinguish an undocumented choice from a demonstrated defect.
   State which additional observation would settle each uncertainty.
+
+## Before returning the report
+
+- Compare the draft with the [report template](report-template.md). Check
+  the journey table, matching finding IDs and all six fields per finding.
+- Check each material claim against its citation. Would a reader who copied
+  only the visible text find the exact decision, code, assertion or run?
+- Check the evidence level for each conclusion, especially across steps.
+  Look for counterexamples and narrow or qualify claims they contradict.
+  Never report a test as passed just because its assertions match.
+- Justify severity and confidence separately. For each recommendation, name
+  a regression risk, how to check it and what would change the conclusion.

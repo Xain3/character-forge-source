@@ -25,12 +25,14 @@ comments, open issues or pull requests, or save the report. Return it in chat.
    gap. Follow dependencies beyond the diff where they affect the outcome.
    Apply the [review checklist](references/review-checklist.md) to a realistic
    sequence and a failure or recovery path.
-4. **Report the evidence.** Use the [report template](references/report-template.md).
-   Cite paths and symbols or lines, including relevant test assertions. Separate
-   behaviour inferred from reading code from results actually observed. Explain
-   what to preserve and rank recommendations by practical impact on the next
-   change. If multiple passes were supplied, merge overlapping findings and
-   resolve disagreements against the evidence or leave them explicitly open.
+4. **Report the evidence.** Follow the [report template](references/report-template.md).
+   Keep its headings, journey table and all six labelled fields per finding.
+   Use its evidence levels and citations even when summarising multiple passes.
+   Resolve conflicting claims against the evidence or leave them explicitly
+   open. Rank recommendations by practical impact on the next change.
+5. **Check the report.** Apply the [final checks](references/review-checklist.md#before-returning-the-report)
+   before replying in chat. State what is missing rather than dropping a
+   required field or presenting an inference as an observation.
 
 ## Reusable prompt
 
