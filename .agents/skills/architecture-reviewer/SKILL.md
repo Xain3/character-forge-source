@@ -16,9 +16,10 @@ comments, open issues or pull requests, or save the report. Return it in chat.
    that affect the assessment. If the revision is unavailable, say so.
 2. **Find the evidence.** Read repository instructions, relevant folder guides,
    prior reviews and accepted decisions. Look for an architecture index such as
-   `docs/architecture/README.md`. When guides are absent, start at a user action
-   or public API and locate its callers, data owners and tests by searching
-   the repository. State which expectations you inferred.
+   `docs/architecture/README.md`. Check for a review storage preference as
+   described below. When guides are absent, start at a user action or public
+   API and locate its callers, data owners and tests by searching the repository.
+   State which expectations you inferred.
 3. **Trace current behaviour.** Use supplied changes or commit ranges to find
    starting points. Check which changes are present in the reviewed revision.
    If history is inaccessible, continue from the available files and flag the
@@ -33,6 +34,32 @@ comments, open issues or pull requests, or save the report. Return it in chat.
 5. **Check the report.** Apply the [final checks](references/review-checklist.md#before-returning-the-report)
    before replying in chat. State what is missing rather than dropping a
    required field or presenting an inference as an observation.
+
+## First use in a project
+
+Look for a standalone `Review storage:` line or an established archive
+convention in the project's instructions, architecture index or review guide.
+Respect a choice already made in this chat, including chat only. Examples,
+empty directories and unused templates do not count as choices.
+
+If no choice is known, include a short **Review storage** note in the report's
+final section on the first review. Do not delay the assessment.
+Recommend the best fit and explain the trade-off with the best alternative:
+
+- For a shared project with a suitable issue tracker, suggest one issue per
+  approved assessment plus a lightweight index of dates, revisions and links.
+  On GitHub, use an `architecture-review` label. Tracker-only storage avoids
+  repository edits but makes history harder to find offline.
+- For offline work or when tracker access or visibility is unknown or unsuitable, prefer
+  dated Markdown assessments in an approved project location. They are easy
+  to search locally but add files. Keep sensitive results in chat if no
+  approved destination is known.
+
+Offer a copyable line for a maintainer to add to the project instructions or
+architecture index, e.g. `Review storage: GitHub Issues + docs/architecture/reviews/README.md`
+or `Review storage: chat only`. Do not repeat the note in the same conversation.
+Without a recorded choice it may recur in a new chat. Never save the choice,
+publish a report or treat a preference as permission to write.
 
 ## Reusable prompt
 

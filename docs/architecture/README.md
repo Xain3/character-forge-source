@@ -41,7 +41,18 @@ tools, open the [skill and copyable prompt](../../.agents/skills/architecture-re
 and ask the model to follow it with read-only permissions. The host controls
 tool access. To reuse the method elsewhere, copy the whole
 `.agents/skills/architecture-reviewer/` directory. It works from local source
-and tests without GitHub access or an existing architecture index.
+and tests without GitHub access or an existing architecture index. To use the
+VS Code agent too, copy its definition to `.github/agents/` alongside that setup.
+
+## First use in another project
+
+If the project has no review storage convention, the reviewer suggests a
+destination and an alternative at the end of the first assessment. To skip
+future suggestions across chats, a maintainer can record a `Review storage:`
+line in the project's instructions or architecture index, including
+`Review storage: chat only` to opt out. The reviewer never writes that line
+or publishes an assessment. Without a recorded choice, a new chat may offer
+the suggestion again.
 
 ## Choose one journey
 
