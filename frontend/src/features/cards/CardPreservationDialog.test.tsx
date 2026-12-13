@@ -65,14 +65,17 @@ it('defaults to independent preservation for blocked branches and submits per-br
   await waitFor(() => expect(confirm).toHaveBeenCalledWith({a: 'preserve', b: 'remove'}));
 });
 
-it('submits the default independent-preservation choice for blocked branches', async () => {
+it('submits the default choices for blocked and unblocked branches', async () => {
   const confirm = vi.fn(async () => {});
   render(
     <CardPreservationDialog
       name="Portrait"
       preview={{
         versions: {root: 'r'},
-        dependents: [{id: 'a', name: 'Alpha'}],
+        dependents: [
+          {id: 'a', name: 'Alpha'},
+          {id: 'b', name: 'Beta'},
+        ],
         branches: [
           {
             id: 'a',
@@ -80,6 +83,7 @@ it('submits the default independent-preservation choice for blocked branches', a
             visible: true,
             blockers: [{id: 'grand', name: 'Grandchild', reasons: ['local_changes']}],
           },
+          {id: 'b', name: 'Beta', visible: true, blockers: []},
         ],
       }}
       onConfirm={confirm}
@@ -87,7 +91,9 @@ it('submits the default independent-preservation choice for blocked branches', a
     />,
   );
   fireEvent.click(screen.getByRole('button', {name: 'Apply choices and remove'}));
-  await waitFor(() => expect(confirm).toHaveBeenCalledWith({a: 'remove_preserving'}));
+  await waitFor(() =>
+    expect(confirm).toHaveBeenCalledWith({a: 'remove_preserving', b: 'preserve'}),
+  );
 });
 
 it('keeps choices visible if the reviewed state is stale', async () => {
