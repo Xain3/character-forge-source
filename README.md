@@ -181,6 +181,8 @@ The JSON model catalog at `backend/app/model_catalog.json` records OpenAI model 
 
 In **Settings → Manage models**, search catalogued OpenAI models by name, alias, ID, or maker, filter by capability, and save their order, visibility, and friendly aliases. These preferences are stored in the studio database, independently of the catalog, and survive catalog updates. At least one catalogued OpenAI model must remain active. If the studio or environment default is hidden, the next available default is used; existing card overrides and saved run snapshots are not changed. Custom model IDs and ComfyUI workflows are configured separately and are not managed in this submenu.
 
+Reference uploads, gallery reuse, and generation allow OpenAI models with unknown editing support. An explicit `image_editing: false` blocks image inputs, and `max_reference_images` limits the combined inputs for each affected card in addition to the application limits. A catalog change does not prevent opening an existing character. If its references are no longer compatible, change the model or remove references before generating.
+
 The application and worker read the same environment file at startup; restart both after changes. OpenAI requests use the standard hosted API, not a ChatGPT subscription. Image generation incurs provider usage charges. No live calls are made by the test suite.
 
 ## Workflow

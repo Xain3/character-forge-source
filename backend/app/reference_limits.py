@@ -1,7 +1,8 @@
-"""Application-level reference limits, independent of provider capabilities."""
+"""Application reference policy and provider constraints."""
 import json
 from functools import lru_cache
 from pathlib import Path
+from .db import Record
 
 ROLES = ('source', 'character', 'style')
 CONFIG_PATH = Path(__file__).resolve().parents[2] / 'common' / 'config' / 'reference_limits.json'
@@ -9,7 +10,7 @@ CONFIG_PATH = Path(__file__).resolve().parents[2] / 'common' / 'config' / 'refer
 
 @lru_cache(maxsize=1)
 def get_reference_limits():
-    """Return the app policy; provider-specific limits can be layered here later."""
+    """Return the app policy independent of provider capabilities."""
     data = json.loads(CONFIG_PATH.read_text(encoding='utf-8'))
     if not isinstance(data, dict) or set(data) != {*ROLES, 'total'} or any(
         value is not None and (type(value) is not int or value < 0)
@@ -25,3 +26,36 @@ def limit_for_role(role):
 
 def total_reference_limit():
     return get_reference_limits()['total']
+
+
+def provider_limits(s, card):
+    if card.get('provider') == 'openai':
+        return {'character': 3, 'source': 1, 'style': 1}
+    if card.get('provider') != 'comfyui' or not card.get('workflow_id'):
+        return {}
+    workflow = s.get(Record, card['workflow_id'])
+    mappings = workflow.body.get('mappings', {}) if workflow and workflow.kind == 'workflow' else {}
+    slots = 0
+    for index in range(1, 4):
+        if not mappings.get(f'character{index}'):
+            break
+        slots += 1
+    return {'character': slots, 'source': int(bool(mappings.get('source'))), 'style': int(bool(mappings.get('style')))}
+
+
+def effective_limit(configured, provider):
+    if configured is None:
+        return provider
+    return min(configured, provider) if provider is not None else configured
+
+
+def replaces_shared(role, character_limit):
+    return role in ('source', 'style') or role == 'character' and character_limit == 1
+
+
+def validate_model_references(model_id, capabilities, count):
+    if count and not capabilities.get('image_editing', True):
+        raise ValueError(f'Model {model_id!r} does not support image editing.')
+    maximum = capabilities.get('max_reference_images')
+    if maximum is not None and count > maximum:
+        raise ValueError(f'Model {model_id!r} supports at most {maximum} reference images.')

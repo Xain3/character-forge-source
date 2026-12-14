@@ -10,6 +10,7 @@ import httpx
 from .db import DATA
 from .domain import map_workflow
 from .model_catalog import default_openai_model, model_metadata, validate_parameters
+from .reference_limits import validate_model_references
 
 class Cancelled(Exception): pass
 class ProviderError(Exception): pass
@@ -21,11 +22,7 @@ def validate(snapshot):
         metadata = snapshot.get('model_metadata') or model_metadata('openai', model_id)
         capabilities = metadata.get('capabilities', {})
         references = snapshot['references']
-        if references and not capabilities.get('image_editing', True):
-            raise ValueError(f'Model {model_id!r} does not support image editing.')
-        max_references = capabilities.get('max_reference_images')
-        if max_references is not None and len(references) > max_references:
-            raise ValueError(f'Model {model_id!r} supports at most {max_references} reference images.')
+        validate_model_references(model_id, capabilities, len(references))
         if not references and not capabilities.get('text_to_image', True):
             raise ValueError(f'Model {model_id!r} does not support text-to-image generation.')
         validate_parameters('openai', model_id, p, metadata.get('parameters', {}))
