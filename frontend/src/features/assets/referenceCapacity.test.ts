@@ -1,6 +1,54 @@
 import {expect, it} from 'vitest';
-import {referenceCapacityAfterAdd} from './referenceCapacity';
+import {referenceCapacityAfterAdd, referencePolicy} from './referenceCapacity';
 import type {Asset} from '../../workspace/workspaceTypes';
+
+it('allows unknown models, honors disabled editing and applies model totals across roles', () => {
+  const policy = referencePolicy(
+    ['custom', 'disabled', 'limited'].map((id) => ({
+      id,
+      provider: 'openai',
+      workflow_id: null,
+      model_override: id,
+    })),
+    {openai_model: null},
+    [
+      {
+        id: 'openai',
+        name: 'OpenAI',
+        configured: true,
+        models: [
+          {
+            id: 'disabled',
+            label: 'Disabled',
+            catalogued: true,
+            capabilities: {image_editing: false},
+            parameters: {},
+          },
+          {
+            id: 'limited',
+            label: 'Limited',
+            catalogued: true,
+            capabilities: {max_reference_images: 1},
+            parameters: {},
+          },
+        ],
+      },
+    ],
+    [],
+  );
+  expect(policy.supportedReferenceRolesForCard('custom')).toContain('style');
+  expect(policy.supportedReferenceRolesForCard('disabled')).toEqual([]);
+  const capacity = referenceCapacityAfterAdd({
+    references: [{id: 'original', role: 'source', name: 'Source', path: 'original.png'}],
+    cardIds: ['limited'],
+    targetCardId: null,
+    role: 'style',
+    limitForCard: policy.referenceLimitForCard,
+    totalLimitForCard: policy.totalLimitForCard,
+    totalLimit: 5,
+  });
+  expect(capacity).toMatchObject({fits: false, roleOverflow: 0, totalOverflow: 1});
+});
 
 it('checks the exposed role after removing a singleton override even when the total fits', () => {
   const references: Asset[] = [

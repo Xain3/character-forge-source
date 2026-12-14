@@ -1,9 +1,60 @@
-import type {Asset} from '../../workspace/workspaceTypes';
+import type {
+  Asset,
+  Card,
+  ProviderInfo,
+  StudioSettings,
+  Workflow,
+} from '../../workspace/workspaceTypes';
 
 export type ReferenceRole = 'source' | 'character' | 'style';
 export const referenceRoles: ReferenceRole[] = ['source', 'character', 'style'];
 type CardLimit = (cardId: string, role: ReferenceRole) => number;
 type ProjectLimits = Partial<Record<ReferenceRole, number | null>>;
+
+export function referencePolicy(
+  cards: Pick<Card, 'id' | 'provider' | 'workflow_id' | 'model_override'>[],
+  settings: Pick<StudioSettings, 'reference_limits' | 'openai_model'>,
+  providers: ProviderInfo[],
+  workflows: Workflow[],
+) {
+  const openai = providers.find((provider) => provider.id === 'openai');
+  const byId = new Map(cards.map((card) => [card.id, card]));
+  function capabilities(id: string) {
+    const card = byId.get(id);
+    if (card?.provider !== 'openai') return;
+    const modelId =
+      card.model_override || settings.openai_model || openai?.model || openai?.default_model;
+    return openai?.models?.find((model) => model.id === modelId)?.capabilities;
+  }
+  function totalLimitForCard(id: string) {
+    const max = capabilities(id)?.max_reference_images;
+    return typeof max === 'number' ? max : Infinity;
+  }
+  function referenceLimitForCard(id: string, role: ReferenceRole) {
+    const card = byId.get(id);
+    let limit = 0;
+    if (card?.provider === 'comfyui') {
+      const mappings = workflows.find((workflow) => workflow.id === card.workflow_id)?.mappings;
+      if (role === 'character') {
+        for (const slot of ['character1', 'character2', 'character3']) {
+          if (!mappings?.[slot]?.length) break;
+          limit++;
+        }
+      } else if (mappings?.[role]?.length) limit = 1;
+    } else if (
+      card?.provider === 'openai' &&
+      capabilities(id)?.image_editing !== false &&
+      totalLimitForCard(id) > 0
+    ) {
+      limit = role === 'character' ? 3 : 1;
+    }
+    return Math.min(limit, settings.reference_limits?.[role] ?? Infinity);
+  }
+  function supportedReferenceRolesForCard(id: string) {
+    return referenceRoles.filter((role) => referenceLimitForCard(id, role) > 0);
+  }
+  return {referenceLimitForCard, totalLimitForCard, supportedReferenceRolesForCard};
+}
 
 export function effectiveReferences(references: Asset[], cardId: string, limitForCard: CardLimit) {
   return referenceRoles.flatMap((role) => {
@@ -39,6 +90,7 @@ export function referenceCapacityAfterAdd({
   projectLimits,
   limitForCard,
   totalLimit,
+  totalLimitForCard,
   removals = [],
 }: {
   references: Asset[];
@@ -48,6 +100,7 @@ export function referenceCapacityAfterAdd({
   projectLimits?: ProjectLimits;
   limitForCard: CardLimit;
   totalLimit: number;
+  totalLimitForCard?: (id: string) => number;
   removals?: string[];
 }) {
   const affected = targetCardId === null ? cardIds : cardIds.filter((id) => id === targetCardId);
@@ -70,10 +123,10 @@ export function referenceCapacityAfterAdd({
   };
   const after = [...remaining, added];
 
-  function overflow(items: Asset[], limit: (item: ReferenceRole) => number) {
+  function overflow(items: Asset[], limit: (item: ReferenceRole) => number, total = totalLimit) {
     return {
       role: Math.max(0, items.filter((ref) => ref.role === role).length - limit(role)),
-      total: Math.max(0, items.length - totalLimit),
+      total: Math.max(0, items.length - total),
       exceedsAnyRole: referenceRoles.some(
         (item) => items.filter((ref) => ref.role === item).length > limit(item),
       ),
@@ -87,7 +140,11 @@ export function referenceCapacityAfterAdd({
   const rows = [
     project,
     ...affected.map((id) =>
-      overflow(effectiveReferences(after, id, limitForCard), (item) => limitForCard(id, item)),
+      overflow(
+        effectiveReferences(after, id, limitForCard),
+        (item) => limitForCard(id, item),
+        Math.min(totalLimit, totalLimitForCard?.(id) ?? Infinity),
+      ),
     ),
   ];
   return {
