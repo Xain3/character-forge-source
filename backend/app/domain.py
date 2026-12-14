@@ -300,6 +300,20 @@ class GalleryBatchIn(Strict):
         if any(not value for value in values) or len(set(values)) != len(values):
             raise ValueError('Select distinct, non-empty image IDs.')
         return values
+
+class ReuseGalleryAssetIn(Strict):
+    role: Literal['source', 'character', 'style']
+    target_card_id: str | None = None
+    expected_version: str | None = None
+    remove_reference_ids: list[str] = Field(default_factory=list, max_length=100)
+
+    @field_validator('remove_reference_ids')
+    @classmethod
+    def unique_removal_ids(cls, values):
+        if any(not value for value in values) or len(set(values)) != len(values):
+            raise ValueError('Choose distinct references to remove.')
+        return values
+
 class GalleryExportIn(GalleryBatchIn):
     options: ExportSettings | None = None
 class TemplateIn(Strict):

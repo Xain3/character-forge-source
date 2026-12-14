@@ -129,6 +129,89 @@ def _read_chain(s: DBSession, project_id: str):
     return chain
 
 
+def reference_card_origins(resolved: Resolved, *, additional_card_origins=()) -> dict[str, str | None]:
+    """Translate projected card IDs, including known hidden cards during remapping."""
+    card_origins = set(resolved.cards).union(additional_card_origins)
+    projected_origins = {}
+    scopes = {}
+    for ref_id, reference in resolved.references.items():
+        card_id = reference.get('card_id')
+        if isinstance(card_id, str) and card_id not in resolved.cards:
+            owner = resolved.provenance['references'][ref_id]['owner']
+            if owner not in projected_origins:
+                projected_origins[owner] = {
+                    projected_card_id(owner, origin): origin for origin in card_origins
+                }
+            card_id = projected_origins[owner].get(card_id, card_id)
+        scopes[ref_id] = card_id
+    return scopes
+
+
+def _card_provider_reference_limit(s: DBSession, card, role):
+    if card.get('provider') == 'comfyui' and card.get('workflow_id'):
+        workflow = s.get(Record, card['workflow_id'])
+        mappings = workflow.body.get('mappings', {}) if workflow and workflow.kind == 'workflow' else {}
+        if role == 'character':
+            provider_limit = 0
+            for index in range(1, 4):
+                if not mappings.get(f'character{index}'):
+                    break
+                provider_limit += 1
+        else:
+            provider_limit = 1 if mappings.get(role) else 0
+    elif card.get('provider') == 'openai':
+        provider_limit = 3 if role == 'character' else 1
+    else:
+        provider_limit = None
+    return provider_limit
+
+
+def _card_reference_limit(s: DBSession, card, role, configured_limit):
+    provider_limit = _card_provider_reference_limit(s, card, role)
+    if configured_limit is None:
+        return provider_limit
+    return min(configured_limit, provider_limit) if provider_limit is not None else configured_limit
+
+
+def validate_reference_limits(s: DBSession, result: Resolved) -> None:
+    """Validate effective references using the same scopes as linked reads."""
+    references_by_scope = {None: []}
+    for ref_id, card_id in reference_card_origins(result).items():
+        if card_id is not None and (not isinstance(card_id, str) or card_id not in result.cards):
+            continue
+        references_by_scope.setdefault(card_id, []).append(result.references[ref_id])
+    for card_id in result.cards:
+        references_by_scope.setdefault(card_id, [])
+
+    limits = get_reference_limits()
+    for card_id, references in references_by_scope.items():
+        counts = {role: sum(ref.get('role') == role for ref in references)
+                  for role in ('source', 'style', 'character')}
+        if card_id is not None:
+            card = result.cards.get(card_id, {})
+            for role in counts:
+                provider_limit = _card_provider_reference_limit(s, card, role)
+                effective_limit = _card_reference_limit(s, card, role, limits[role])
+                # Singleton card references replace the project-wide
+                # reference for that card. Larger character limits remain
+                # additive so projects can share a base character reference.
+                if counts[role] == 0 or (role == 'character' and effective_limit != 1):
+                    counts[role] += sum(ref.get('role') == role for ref in references_by_scope[None])
+                if effective_limit is not None and counts[role] > effective_limit:
+                    if provider_limit == 0:
+                        raise LinkedConflict(
+                            f"The workflow for {card.get('title', 'this card')!r} has no mapping for {role}."
+                        )
+                    if card.get('provider') == 'comfyui' and provider_limit is not None and counts[role] > provider_limit:
+                        raise LinkedConflict(
+                            f"The workflow for {card.get('title', 'this card')!r} supports at most {provider_limit} {role} references."
+                        )
+                    raise LinkedConflict('Effective references exceed the configured reference limits for this card or workflow.')
+        if (any(limits[role] is not None and counts[role] > limits[role] for role in counts)
+                or limits['total'] is not None and sum(counts.values()) > limits['total']):
+            raise LinkedConflict('Effective references exceed the configured reference limits.')
+
+
 def read(s: DBSession, project_id: str) -> LinkedView:
     """Read a chain and version; callers must begin a transaction before reading."""
     chain = _read_chain(s, project_id)
@@ -137,12 +220,7 @@ def read(s: DBSession, project_id: str) -> LinkedView:
         validate_graph([{**value, 'id': key} for key, value in result.cards.items()])
         for value in result.cards.values():
             CardIn.model_validate({key: value[key] for key in CARD_FIELDS if key in value})
-        counts = {role: sum(ref.get('role') == role for ref in result.references.values())
-                  for role in ('source', 'style', 'character')}
-        limits = get_reference_limits()
-        if (any(limits[role] is not None and counts[role] > limits[role] for role in counts)
-                or limits['total'] is not None and len(result.references) > limits['total']):
-            raise LinkedConflict('Effective references exceed the configured reference limits.')
+        validate_reference_limits(s, result)
     except (ResolutionError, ValueError) as exc:
         raise LinkedConflict(str(exc)) from exc
     # Item order affects the effective card and reference order. JSON key sorting
@@ -175,7 +253,11 @@ def project_cards(s: DBSession, project_id: str, view: LinkedView) -> tuple[Link
             body['parent_id'] = ids[body['parent_id']]
         cards[ids[origin]] = body
     result = view.resolved
-    return LinkedView(Resolved(deepcopy(result.fields), cards, deepcopy(result.references),
+    references = deepcopy(result.references)
+    for ref_id, card_id in reference_card_origins(result).items():
+        if isinstance(card_id, str) and card_id in ids:
+            references[ref_id]['card_id'] = ids[card_id]
+    return LinkedView(Resolved(deepcopy(result.fields), cards, references,
                                deepcopy(result.provenance)), view.version), ids
 
 

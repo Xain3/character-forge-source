@@ -3,6 +3,7 @@ import io
 import logging
 import tempfile
 import zipfile
+from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -12,11 +13,12 @@ from fastapi import Body, HTTPException
 from PIL import Image, ImageOps
 from pydantic import ValidationError
 from .. import linked_persistence
-from ..reference_limits import limit_for_role, total_reference_limit
+from ..reference_limits import limit_for_role
 from ..db import Record, records, serialize
 from ..domain import GalleryBatchIn, GalleryExportIn
 from ..image_export import ExportSettings, ImageExportError, ImageExportBusy, export_image
-from ..service import get
+from ..service import get, settings, effective_openai_default
+from ..model_catalog import model_metadata
 from .project_export import safe
 
 def normalize_uploaded_image(data):
@@ -28,51 +30,86 @@ def normalize_uploaded_image(data):
     return image
 
 
-def upload(deps, id: str, data, filename, role, expected_version):
+def workflow_character_limit(mappings):
+    for index in range(1, 4):
+        if not mappings.get(f'character{index}'):
+            return index - 1
+    return 3
+
+
+def validate_reference_change(s, project_id):
+    try:
+        linked_persistence.read(s, project_id)
+        for child in linked_persistence.descendants(s, project_id):
+            linked_persistence.read(s, child)
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+def shared_role_limit(role, configured_limit, card_limits, references):
+    # A single-slot character override hides the shared set. Removing that
+    # override must not implicitly authorize deleting the shared set too.
+    overrides = {ref.get('card_id') for _, ref in references if ref.get('role') == role}
+    consumers = [
+        limit for card_id, limit in card_limits.items()
+        if limit is not None and not (role == 'character' and limit == 1 and card_id in overrides)
+    ]
+    return min(consumers, default=configured_limit)
+
+
+def upload(deps, id: str, data, filename, role, expected_version, remove_reference_ids=None):
     image = normalize_uploaded_image(data)
     destination = None
     try:
         with deps.session_factory.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-            project = get(s,id,'project'); existing = [a for a in records(s,'asset',id) if a.body['role']==role]
+            project = get(s, id, 'project')
+            linked = linked_persistence._state(project) is not None
             linked_view = None
-            if linked_persistence._state(project) is not None:
+            if linked:
                 try:
                     linked_view = linked_persistence.read(s, id)
                     if not expected_version or linked_view.version != expected_version:
                         raise HTTPException(409, 'Linked character changed. Reload and try again.')
                 except linked_persistence.LinkedConflict as exc:
                     raise HTTPException(409, str(exc)) from exc
-            active_count = (
-                len(linked_view.resolved.references)
-                if linked_view is not None
-                else sum(a.body['role'] in ['source', 'character', 'style'] for a in records(s, 'asset', id))
+            card_view = linked_persistence.project_cards(s, id, linked_view)[0] if linked_view else None
+            reference_items = (
+                list(card_view.resolved.references.items())
+                if card_view is not None
+                else [(asset.id, asset.body) for asset in records(s, 'asset', id)
+                      if asset.body.get('role') in linked_persistence.REFERENCE_ROLES]
             )
+            cards = card_view.resolved.cards if card_view else {
+                card.id: card.body for card in records(s, 'card', id)
+            }
+            remove_ids = set(remove_reference_ids or [])
+            if not valid_removal_selection(reference_items, cards, remove_ids):
+                raise HTTPException(409, 'Choose references available to this character.')
             role_limit = limit_for_role(role)
-            if role_limit is not None and len(existing) >= role_limit:
-                # Preserve the current replace-on-upload behavior for singleton
-                # source and style roles. Other role capacities are strict.
-                if role in ['source', 'style'] and role_limit == 1:
-                    for a in existing: deps.require_no_linked_dependents(s, id, a.id, 'reference')
-                    for a in existing: a.body = {**a.body, 'role': 'archived'}
-                else:
+            if not linked and not cards and role_limit is not None and role_limit != 1:
+                count = sum(reference.get('role') == role and reference.get('card_id') is None
+                            and reference_id not in remove_ids
+                            for reference_id, reference in reference_items)
+                if count >= role_limit:
                     raise ValueError(f'The {role} reference limit ({role_limit}) has been reached.')
-            total_limit = total_reference_limit()
-            replacing_singleton = role in ['source', 'style'] and role_limit == 1 and bool(existing)
-            after_upload_count = active_count - (len(existing) if replacing_singleton else 0) + 1
-            if total_limit is not None and after_upload_count > total_limit:
-                raise ValueError(f'The overall reference limit ({total_limit}) has been reached.')
+            if role in ('source', 'character', 'style') and cards:
+                card_limits = {
+                    card_id: linked_persistence._card_reference_limit(s, card, role, role_limit)
+                    for card_id, card in cards.items()
+                }
+                role_limit = shared_role_limit(role, role_limit, card_limits, reference_items)
+            if role_limit == 1:
+                remove_ids.update(
+                    ref_id for ref_id, reference in reference_items
+                    if reference.get('role') == role and reference.get('card_id') is None
+                )
+            stage_reference_removals(deps, s, project, remove_ids, linked_view)
             aid = uuid4().hex; path=aid+'.png'; destination = deps.data_dir/'assets'/path
             image.save(destination)
             deps.mark_edited(s, id)
             r=Record(id=aid,kind='asset',project_id=id,body={'role':role,'path':path,'name':filename or role}); s.add(r); s.flush()
-            try:
-                if linked_persistence._state(project) is not None:
-                    linked_persistence.read(s, id)
-                for child in linked_persistence.descendants(s, id):
-                    linked_persistence.read(s, child)
-            except linked_persistence.LinkedConflict as exc:
-                raise HTTPException(409, str(exc)) from exc
+            validate_reference_change(s, id)
             result = serialize(r)
         return result
     except Exception:
@@ -81,6 +118,148 @@ def upload(deps, id: str, data, filename, role, expected_version):
         raise
 
 
+def valid_removal_selection(references, cards, remove_ids):
+    """Allow shared and card references in the affected scopes, including overrides."""
+    candidates = {
+        ref_id for ref_id, reference in references
+        if reference.get('card_id') is None or reference.get('card_id') in cards
+    }
+    return remove_ids.issubset(candidates)
+
+
+def stage_reference_removals(deps, s, project, reference_ids, linked_view):
+    """Stage removals in the caller's transaction for validation with the new reference."""
+    local = []
+    inherited = []
+    for reference_id in sorted(reference_ids):
+        row = s.get(Record, reference_id)
+        if row is not None and row.kind == 'asset' and row.project_id == project.id:
+            deps.require_no_linked_dependents(s, project.id, row.id, 'reference')
+            local.append(row)
+        elif linked_view is not None and reference_id in linked_view.resolved.references:
+            inherited.append(reference_id)
+        else:
+            raise HTTPException(409, 'A selected reference is no longer available.')
+
+    for row in local:
+        row.body = {**row.body, 'role': 'archived'}
+    if inherited:
+        state = deepcopy(linked_persistence._state(project))
+        state['references']['hidden'].extend(inherited)
+        project.body = {**project.body, 'variant': state}
+
+
+def reuse_gallery_asset(deps, project_id: str, asset_id: str, body):
+    with deps.session_factory.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        project = get(s, project_id, 'project')
+        source = get(s, asset_id, 'asset')
+        linked = linked_persistence._state(project) is not None
+        linked_view = None
+        if linked:
+            try:
+                linked_view, _ = linked_persistence.project_cards(
+                    s, project_id, linked_persistence.read(s, project_id)
+                )
+                if not body.expected_version or linked_view.version != body.expected_version:
+                    raise HTTPException(409, 'Linked character changed. Reload and try again.')
+            except linked_persistence.LinkedConflict as exc:
+                raise HTTPException(409, str(exc)) from exc
+
+        cards = linked_view.resolved.cards if linked_view is not None else {
+            card.id: card.body for card in records(s, 'card', project_id)
+        }
+        source_is_gallery_image = (
+            source.project_id == project_id and source.body.get('role') in ('source', 'output', 'finished')
+        )
+        source_is_inherited_reference = linked_view is not None and asset_id in linked_view.resolved.references
+        if not source_is_gallery_image and not source_is_inherited_reference:
+            raise HTTPException(409, 'Choose an image that is still available in this gallery.')
+        source_path = deps.data_dir / 'assets' / source.body.get('path', '')
+        if source_path.resolve().parent != (deps.data_dir / 'assets').resolve() or not source_path.is_file():
+            raise HTTPException(409, 'This image is no longer available. Reload the gallery and try again.')
+        if body.target_card_id is None and not cards:
+            raise HTTPException(409, 'Create a card before adding a project reference.')
+        if body.target_card_id is not None and body.target_card_id not in cards:
+            raise HTTPException(409, 'Choose a card that is still available in this character.')
+
+        affected_cards = (
+            list(cards.items()) if body.target_card_id is None
+            else [(body.target_card_id, cards[body.target_card_id])]
+        )
+        limits = linked_persistence.get_reference_limits()
+        effective_role_limits = {}
+        for card_id, card in affected_cards:
+            if card.get('provider') == 'comfyui':
+                workflow_id = card.get('workflow_id')
+                workflow = get(s, workflow_id, 'workflow') if workflow_id else None
+                mappings = workflow.body.get('mappings', {}) if workflow else {}
+                roles = {role for role in ('source', 'style') if mappings.get(role)}
+                workflow_role_limit = (
+                    workflow_character_limit(mappings)
+                    if body.role == 'character'
+                    else 1 if mappings.get(body.role) else 0
+                )
+                if workflow_character_limit(mappings):
+                    roles.add('character')
+            elif card.get('provider') == 'openai':
+                model_id = card.get('model_override') or settings(s).get('openai_model') or effective_openai_default(s)
+                editable = model_metadata('openai', model_id).get('capabilities', {}).get('image_editing')
+                roles = {'source', 'character', 'style'} if editable else set()
+                workflow_role_limit = 3 if body.role == 'character' else 1
+            else:
+                roles = set()
+                workflow_role_limit = 0
+            if body.role not in roles:
+                raise HTTPException(400, 'This card model or workflow does not support that reference role.')
+            configured_limit = limits[body.role]
+            effective_role_limits[card_id] = (
+                min(configured_limit, workflow_role_limit)
+                if configured_limit is not None
+                else workflow_role_limit
+            )
+
+        reference_items = (
+            list(linked_view.resolved.references.items())
+            if linked_view is not None
+            else [(asset.id, asset.body) for asset in records(s, 'asset', project_id)
+                  if asset.body.get('role') in linked_persistence.REFERENCE_ROLES]
+        )
+        remove_ids = set(body.remove_reference_ids)
+        if not valid_removal_selection(reference_items, dict(affected_cards), remove_ids):
+            raise HTTPException(409, 'Choose references available to the selected cards.')
+        if asset_id in remove_ids:
+            raise HTTPException(409, 'The image being reused cannot also be removed.')
+
+        # Singleton replacement only removes references in the new reference's scope.
+        effective_role_limit = (
+            shared_role_limit(body.role, limits[body.role], effective_role_limits, reference_items)
+            if body.target_card_id is None else effective_role_limits[body.target_card_id]
+        )
+        if effective_role_limit == 1:
+            remove_ids.update(
+                ref_id for ref_id, reference in reference_items
+                if reference.get('role') == body.role and reference.get('card_id') == body.target_card_id
+            )
+        stage_reference_removals(deps, s, project, remove_ids, linked_view)
+
+        reused = Record(
+            id=uuid4().hex,
+            kind='asset',
+            project_id=project_id,
+            body={
+                'role': body.role,
+                'path': source.body['path'],
+                'name': source.body.get('name') or body.role,
+                'card_id': body.target_card_id,
+                'origin_asset_id': source.body.get('origin_asset_id') or asset_id,
+            },
+        )
+        s.add(reused)
+        deps.mark_edited(s, project_id)
+        s.flush()
+        validate_reference_change(s, project_id)
+        return serialize(reused)
 def detach(deps, id: str):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
@@ -202,5 +381,3 @@ def export_selected_gallery_assets(deps, id: str, body: GalleryExportIn):
             archive_file.close()
 
     return stream_archive(), disposition
-
-

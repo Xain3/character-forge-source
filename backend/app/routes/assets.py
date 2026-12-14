@@ -2,7 +2,7 @@
 from typing import Any
 from fastapi import APIRouter, Body, File, Form, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
-from ..domain import GalleryBatchIn, GalleryExportIn
+from ..domain import GalleryBatchIn, GalleryExportIn, ReuseGalleryAssetIn
 from ..services import assets
 
 
@@ -10,10 +10,22 @@ def create_router(dependencies):
     router = APIRouter()
 
     @router.post('/api/projects/{id}/assets', status_code=201)
-    async def upload(id: str, file: UploadFile = File(...), role: str = Form(...), expected_version: str | None = Form(None)):
+    async def upload(
+        id: str,
+        file: UploadFile = File(...),
+        role: str = Form(...),
+        expected_version: str | None = Form(None),
+        remove_reference_ids: list[str] | None = Form(None),
+    ):
         if role not in ['source','character','style','frame']: raise ValueError('Unknown image role')
         data = await file.read(20*1024*1024+1)
-        return assets.upload(dependencies(), id, data, file.filename, role, expected_version)
+        return assets.upload(
+            dependencies(), id, data, file.filename, role, expected_version, remove_reference_ids
+        )
+
+    @router.post('/api/projects/{id}/assets/{asset_id}/reference', status_code=201)
+    def reuse_gallery_asset(id: str, asset_id: str, body: ReuseGalleryAssetIn):
+        return assets.reuse_gallery_asset(dependencies(), id, asset_id, body)
 
     @router.delete('/api/assets/{id}/reference')
     def detach(id: str):

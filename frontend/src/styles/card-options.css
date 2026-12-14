@@ -1,5 +1,4 @@
-.generation-card{overflow:visible}
-.generation-card:has(.card-options-menu){position:relative;z-index:2}
+.generation-card:has(.card-options-menu){overflow:visible;position:relative;z-index:2}
 .card-art{border-radius:var(--radius-card) var(--radius-card) 0 0}
 .card-title-actions{display:flex;align-items:center}
 .card-options{position:relative}

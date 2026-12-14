@@ -161,8 +161,12 @@ def duplicate_project(session_factory, data_dir, mark_edited, id: str, body):
             if body.include_references:
                 assets = (records(s, 'asset', id) if resolved is None else
                           [s.get(Record, key) for key in resolved.references])
+                reference_scopes = linked_persistence.reference_card_origins(resolved) if resolved is not None else {}
                 for asset in assets:
                     if asset.body.get('role') not in ('source', 'character', 'style', 'frame'): continue
+                    card_id = reference_scopes.get(asset.id, asset.body.get('card_id'))
+                    if card_id is not None and (not isinstance(card_id, str) or card_id not in ids):
+                        continue
                     aid = uuid4().hex
                     path = 'project-copy-' + aid + Path(asset.body['path']).suffix
                     destination = data_dir / 'assets' / path
@@ -174,6 +178,9 @@ def duplicate_project(session_factory, data_dir, mark_edited, id: str, body):
                         copied.append(destination)
                         shutil.copyfileobj(src, dst)
                     data = {**deepcopy(asset.body), 'path': path}
+                    if card_id is not None:
+                        data['card_id'] = ids[card_id]
+                    data.pop('origin_asset_id', None)
                     s.add(Record(id=aid, kind='asset', project_id=project.id, body=data))
             s.flush()
             mark_edited(s, project.id)
@@ -455,11 +462,9 @@ def project(session_factory, data_dir, mark_edited, id: str):
                 if projected_id in main_images: card['main_image_id'] = main_images[projected_id]
                 result['cards'].append(card)
             local_assets = [asset for asset in data['assets'] if asset.get('role') not in linked_persistence.REFERENCE_ROLES]
-            for origin, content in view.resolved.references.items():
+            for origin, content in projected.resolved.references.items():
                 row = s.get(Record, origin)
                 local_assets.append({'id': origin, 'created': row.created.isoformat(), **content,
                                      'linked': {'inherited': row.project_id != id, 'origin_id': origin}})
             result['assets'] = local_assets
         return result
-
-

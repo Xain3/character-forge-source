@@ -17,6 +17,7 @@ type Props = {
   onClear: () => Promise<void>;
   onDelete: () => Promise<void>;
   onUpload?: (file: File) => Promise<void>;
+  onUseAsReference?: () => void;
 };
 
 export function ImageViewer({
@@ -30,6 +31,7 @@ export function ImageViewer({
   onClear,
   onDelete,
   onUpload,
+  onUseAsReference,
 }: Props) {
   const {t} = useTranslation(undefined, {i18n});
   const [confirm, setConfirm] = useState<'clear' | 'delete' | null>(null);
@@ -175,6 +177,20 @@ export function ImageViewer({
                   {t('imageViewer.backgroundState', {background: t('imageViewer.' + background)})}{' '}
                   <span aria-hidden="true">{background === 'checkered' ? '✓' : ''}</span>
                 </button>
+                {onUseAsReference && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={pending}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      menuTrigger.current?.focus();
+                      onUseAsReference();
+                    }}
+                  >
+                    {t('generationDetails.useAsReference')}
+                  </button>
+                )}
                 <button
                   type="button"
                   role="menuitem"

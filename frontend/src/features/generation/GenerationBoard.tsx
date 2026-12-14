@@ -9,6 +9,7 @@ import {SelectedCardActions} from '../cards/SelectedCardActions';
 import {CardOptions} from '../cards/CardOptions';
 import {SavedIndicators} from '../cards/SavedCardEditor';
 import {cardContent} from '../cards/savedCards';
+import {CardReferenceStrip} from './CardReferenceStrip';
 import {GenerationControls, PromptPreview, VersionHistory} from './GenerationControls';
 import {PresetUpdate} from '../cards/PresetUpdate';
 import {ArchivedCards} from '../cards/ArchivedCards';
@@ -30,6 +31,7 @@ type ExportEditor = SelectedExport & {
 type Viewing = {id: string; title: string; cardId: string; projectId: string; outputIds: string[]};
 type Props = {
   project: Project;
+  characterSingletonCardIds: string[];
   searchQuery: string;
   searchFields: WorkspaceSearchFields;
   filterTags: (tags: string[]) => boolean;
@@ -52,6 +54,8 @@ type Props = {
   setSelectedExportEditor: (value: ExportEditor | null) => void;
   studioExportOptions: ImageExportOptions;
   setViewing: (value: Viewing | null) => void;
+  onUseAsReference: (assetId: string, targetCardId?: string) => void;
+  onRemoveReference: (asset: Project['assets'][number]) => void;
   cardAction: (path: string, body: unknown, message: string) => Promise<void>;
   presetCatalogReady: boolean;
   customPresets: PrimitivePreset[];
@@ -66,6 +70,7 @@ type Props = {
 
 export function GenerationBoard({
   project,
+  characterSingletonCardIds,
   searchQuery,
   searchFields,
   filterTags,
@@ -88,6 +93,8 @@ export function GenerationBoard({
   setSelectedExportEditor,
   studioExportOptions,
   setViewing,
+  onUseAsReference,
+  onRemoveReference,
   cardAction,
   presetCatalogReady,
   customPresets,
@@ -357,6 +364,22 @@ export function GenerationBoard({
                 : undefined;
             const r = activeRun ?? unsuccessfulRun ?? latestRun;
             const img = cardMainImage(c, project.runs, project.assets);
+            const cardReferenceRoles = new Set(
+              project.assets
+                .filter(
+                  (asset) =>
+                    asset.card_id === c.id &&
+                    (['source', 'style'].includes(asset.role) ||
+                      (characterSingletonCardIds.includes(c.id) && asset.role === 'character')),
+                )
+                .map((asset) => asset.role),
+            );
+            const cardReferences = project.assets.filter(
+              (asset) =>
+                ['source', 'character', 'style'].includes(asset.role) &&
+                (!asset.card_id || asset.card_id === c.id) &&
+                (asset.card_id === c.id || !cardReferenceRoles.has(asset.role)),
+            );
             const preview = r && cardShowsLivePreview(c, r) ? r : undefined;
             const status = r ? statusLabel(r.status) : t('workspace.readyToCreate');
             const statusOnlyMessage =
@@ -490,6 +513,16 @@ export function GenerationBoard({
                       </button>
                       <CardOptions
                         inherited={!!c.linked?.inherited}
+                        onUseAsReference={
+                          img &&
+                          project.assets.some(
+                            (asset) =>
+                              asset.id === img &&
+                              ['source', 'output', 'finished'].includes(asset.role),
+                          )
+                            ? () => onUseAsReference(img, c.id)
+                            : undefined
+                        }
                         onDuplicate={presetCatalogReady ? () => duplicateCard(c) : undefined}
                         onManage={() => setSavedEditing(c)}
                         onSaveRevision={() => setSavedEditing(c)}
@@ -555,6 +588,23 @@ export function GenerationBoard({
                       />
                     </div>
                   </div>
+                  <CardReferenceStrip
+                    cardId={c.id}
+                    references={cardReferences}
+                    busy={busy}
+                    onRemoveReference={onRemoveReference}
+                    onViewReference={(asset) =>
+                      setViewing({
+                        id: asset.id,
+                        title: asset.name,
+                        cardId: c.id,
+                        projectId: project.id,
+                        outputIds: runs
+                          .filter((run) => run.card_id === c.id)
+                          .flatMap((run) => run.outputs),
+                      })
+                    }
+                  />
                   <PresetUpdate
                     card={c}
                     kind="card"

@@ -95,6 +95,8 @@ import {
 } from './features/cards/ReferencePreservationDialog';
 import {removeSourceCard, type CardPreservationPreview} from './features/cards/sourceCardRemoval';
 import {CardPreservationDialog} from './features/cards/CardPreservationDialog';
+import {ReuseReferenceDialog} from './features/assets/ReuseReferenceDialog';
+import {referenceCapacityAfterAdd, type ReferenceRole} from './features/assets/referenceCapacity';
 
 import {workspaceSearchResults} from './workspace/workspaceSearchResults';
 import {useProjectLifecycle} from './features/projects/useProjectLifecycle';
@@ -280,6 +282,13 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     projectId: string;
     replacementFile?: File;
     scopedRemoval?: boolean;
+  } | null>(null);
+  const [referenceSelection, setReferenceSelection] = useState<{
+    asset: Asset;
+    defaultTargetCardId?: string;
+    fixedRole?: ReferenceRole;
+    uploadedFile?: File;
+    previewUrl?: string;
   } | null>(null);
   const [cardReview, setCardReview] = useState<{
     card: Card;
@@ -714,11 +723,28 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       );
   }
 
-  async function upload(role: string, f: File) {
+  function uploadNeedsRemoval(role: ReferenceRole) {
+    if (!project) return false;
+    const capacity = referenceCapacityAfterAdd({
+      references: project.assets.filter((asset) =>
+        ['source', 'character', 'style'].includes(asset.role),
+      ),
+      cardIds: project.cards.map((card) => card.id),
+      targetCardId: null,
+      role,
+      projectLimits: settings.reference_limits,
+      limitForCard: referenceLimitForCard,
+      totalLimit: settings.total_reference_limit ?? Infinity,
+    });
+    return capacity.roleOverflow > 0 || capacity.totalOverflow > 0;
+  }
+
+  async function upload(role: string, f: File, removeReferenceIds: string[] = []) {
     if (!project) return;
     const body = new FormData();
     body.append('file', f);
     body.append('role', role);
+    for (const referenceId of removeReferenceIds) body.append('remove_reference_ids', referenceId);
     if (project.variant?.mode === 'linked') {
       await saveBeforeNavigation();
       const state: {version: string} = await api('/projects/' + project.id + '/linked-state');
@@ -812,6 +838,40 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     } finally {
       setBusy(false);
     }
+  }
+  function supportedReferenceRolesForCard(cardId: string): ReferenceRole[] {
+    const target = project?.cards.find((card) => card.id === cardId);
+    if (!target) return [];
+    return (['source', 'character', 'style'] as const).filter(
+      (role) => referenceLimitForCard(cardId, role) > 0,
+    );
+  }
+  function referenceLimitForCard(cardId: string, role: ReferenceRole): number {
+    const target = project?.cards.find((card) => card.id === cardId);
+    if (!target) return 0;
+    let providerLimit = 0;
+    if (target.provider === 'comfyui') {
+      const mappings =
+        workflows.find((workflow) => workflow.id === target.workflow_id)?.mappings || {};
+      if (role === 'character') {
+        for (const slot of ['character1', 'character2', 'character3']) {
+          if (!mappings[slot]?.length) break;
+          providerLimit += 1;
+        }
+      } else if (mappings[role]?.length) {
+        providerLimit = 1;
+      }
+    } else if (target.provider === 'openai') {
+      const openai = providers.find((provider) => provider.id === 'openai');
+      const modelId =
+        target.model_override || settings.openai_model || openai?.model || openai?.default_model;
+      const model = openai?.models?.find((item) => item.id === modelId);
+      if (model?.capabilities.image_editing === true) {
+        providerLimit = role === 'character' ? 3 : 1;
+      }
+    }
+    const policyLimit = settings.reference_limits?.[role];
+    return Math.min(providerLimit, policyLimit ?? Infinity);
   }
   const outputs = project?.assets.filter((a) => ['output', 'finished'].includes(a.role)) || [];
   const versions = generationVersions(project?.assets || [], project?.runs || []);
@@ -1162,12 +1222,12 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 {t('workspace.referenceImages')}{' '}
                 <span>
                   {t('workspace.referenceLimit', {
-                    count: project.assets.filter((a) =>
-                      ['source', 'character', 'style'].includes(a.role),
+                    count: project.assets.filter(
+                      (a) => !a.card_id && ['source', 'character', 'style'].includes(a.role),
                     ).length,
                     number: formatNumber(
-                      project.assets.filter((a) =>
-                        ['source', 'character', 'style'].includes(a.role),
+                      project.assets.filter(
+                        (a) => !a.card_id && ['source', 'character', 'style'].includes(a.role),
                       ).length,
                     ),
                     limit:
@@ -1178,11 +1238,12 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 </span>
               </div>
               {(['source', 'character', 'style'] as const).map((role) => {
-                const images = project.assets.filter((a) => a.role === role);
+                const images = project.assets.filter((a) => a.role === role && !a.card_id);
                 const limit = settings.reference_limits?.[role];
                 const title = t(referenceKeys[role].title);
                 const help = t(referenceKeys[role].help);
                 const action = t(referenceKeys[role].action);
+                const singletonReplacement = limit === 1 && images.length > 0;
                 return (
                   <section className="reference-group" key={role}>
                     <div className="ref-label">
@@ -1215,16 +1276,13 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                               {t('workspace.variant.referenceInherited')}
                             </span>
                           )}
-                          <label
-                            className="ref-replace"
-                            title={t('workspace.replaceAsset', {name: a.name})}
-                          >
+                          <label className="ref-replace" title={t('workspace.replaceAsset')}>
                             <RefreshCw size={13} aria-hidden="true" />
                             <input
                               type="file"
                               accept="image/*"
                               disabled={busy}
-                              aria-label={t('workspace.replaceAsset', {name: a.name})}
+                              aria-label={t('workspace.replaceAsset')}
                               onChange={(e) => {
                                 const next = e.target.files?.[0];
                                 if (next) void act(() => replaceReference(a, next));
@@ -1240,7 +1298,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                           </button>
                         </div>
                       ))}
-                      {(limit == null || images.length < limit) && (
+                      {!singletonReplacement && !uploadNeedsRemoval(role) && (
                         <label className="upload" title={action}>
                           <Plus size={20} />
                           <input
@@ -1735,6 +1793,9 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               {!searchAll && tab === 'board' && (
                 <GenerationBoard
                   project={project}
+                  characterSingletonCardIds={project.cards
+                    .filter((card) => referenceLimitForCard(card.id, 'character') === 1)
+                    .map((card) => card.id)}
                   searchQuery={searchQuery}
                   searchFields={searchFields}
                   filterTags={filterTags}
@@ -1757,6 +1818,11 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   setSelectedExportEditor={setSelectedExportEditor}
                   studioExportOptions={studioExportOptions}
                   setViewing={setViewing}
+                  onUseAsReference={(assetId, targetCardId) => {
+                    const asset = project.assets.find((item) => item.id === assetId);
+                    if (asset) setReferenceSelection({asset, defaultTargetCardId: targetCardId});
+                  }}
+                  onRemoveReference={(asset) => void act(() => removeReference(asset))}
                   cardAction={cardAction}
                   presetCatalogReady={presetCatalogReady}
                   customPresets={customPresets}
@@ -1792,6 +1858,9 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     upload={upload}
                     setNotice={setNotice}
                     setFinishing={setFinishing}
+                    onUseAsReference={(asset, targetCardId) =>
+                      setReferenceSelection({asset, defaultTargetCardId: targetCardId})
+                    }
                     editCardExportOptions={editCardExportOptions}
                     afterBulkDelete={async (ids, reloadFolders) => {
                       if (getActiveProject() !== project.id) return;
@@ -2022,6 +2091,10 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 }
                 exportOptions={{...studioExportOptions, ...viewingCard?.export_options}}
                 onConfigureExport={() => editCardExportOptions(viewing.cardId)}
+                onUseAsReference={() => {
+                  const asset = project?.assets.find((item) => item.id === viewing.id);
+                  if (asset) setReferenceSelection({asset, defaultTargetCardId: viewing.cardId});
+                }}
                 onClose={() => setViewing(null)}
                 onUpload={async (file) => {
                   const body = new FormData();
@@ -2445,6 +2518,61 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
             }
             await refresh(referenceReview.projectId);
             setReferenceReview(null);
+          }}
+        />
+      )}
+      {referenceSelection && project && (
+        <ReuseReferenceDialog
+          key={referenceSelection.asset.id}
+          asset={referenceSelection.asset}
+          cards={project.cards.map((card) => ({id: card.id, title: card.title}))}
+          references={project.assets.filter((asset) =>
+            ['source', 'character', 'style'].includes(asset.role),
+          )}
+          defaultTargetCardId={referenceSelection.defaultTargetCardId}
+          fixedRole={referenceSelection.fixedRole}
+          previewSrc={referenceSelection.previewUrl}
+          projectRoleLimits={settings.reference_limits}
+          supportedRolesForCard={supportedReferenceRolesForCard}
+          referenceLimitForCard={referenceLimitForCard}
+          totalLimit={settings.total_reference_limit ?? Infinity}
+          onClose={() => {
+            if (referenceSelection.previewUrl) URL.revokeObjectURL(referenceSelection.previewUrl);
+            setReferenceSelection(null);
+          }}
+          onConfirm={async (
+            role: ReferenceRole,
+            targetCardId: string | null,
+            removeReferenceIds: string[],
+          ) => {
+            setBusy(true);
+            try {
+              if (referenceSelection.uploadedFile) {
+                await upload(role, referenceSelection.uploadedFile, removeReferenceIds);
+                setNotice(new InterfaceError('generationDetails.referenceAdded'));
+                return;
+              }
+              await api(
+                '/projects/' +
+                  project.id +
+                  '/assets/' +
+                  encodeURIComponent(referenceSelection.asset.id) +
+                  '/reference',
+                'POST',
+                {
+                  role,
+                  target_card_id: targetCardId,
+                  remove_reference_ids: removeReferenceIds,
+                  ...(project.variant?.mode === 'linked'
+                    ? {expected_version: project.linked_version}
+                    : {}),
+                },
+              );
+              await refresh(project.id);
+              setNotice(new InterfaceError('generationDetails.referenceAdded'));
+            } finally {
+              setBusy(false);
+            }
           }}
         />
       )}

@@ -83,6 +83,7 @@ export type Asset = {
   run_id?: string;
   source_id?: string;
   image_tag_ids?: string[];
+  card_id?: string;
   linked?: {origin_id: string; inherited: boolean};
 };
 export type Run = {
