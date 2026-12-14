@@ -2461,7 +2461,7 @@ describe('character workspace', () => {
             instructions: '',
             comfyui_url: '',
             openai_model: null,
-            reference_limits: {source: 1, character: 3, style: 1},
+            reference_limits: {source: 1, character: 3, style: 1, composition: 1},
             total_reference_limit: 5,
           };
         else if (url === '/api/projects') data = [{id: 'p', name: 'Thalia'}];
@@ -2533,6 +2533,17 @@ describe('character workspace', () => {
     ).toBe('character');
     expect(screen.getByAltText('character-new.png')).toBeTruthy();
     expect(screen.queryByLabelText('Add reference')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Add composition image'), {
+      target: {files: [new File(['image'], 'layout.png', {type: 'image/png'})]},
+    });
+    await screen.findByAltText('composition-new.png');
+    expect(screen.getByText('5/5')).toBeTruthy();
+    expect(screen.queryByLabelText('Add composition image')).toBeNull();
+    expect(screen.queryByLabelText('Add style image')).toBeNull();
+    expect(screen.getByLabelText('Replace composition image')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', {name: 'Remove composition-new.png'}));
+    await screen.findByLabelText('Add composition image');
+    expect(screen.getByLabelText('Add style image')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
   });
   it('keeps the previous model selected when saving fails', async () => {

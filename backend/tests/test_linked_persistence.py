@@ -674,7 +674,7 @@ def test_recovery_capture_copies_resolved_state_outputs_and_historical_inputs(da
 
     assets = tmp_path / 'assets'
     assets.mkdir()
-    for name in ('ref.png', 'output.png', 'historical.png', 'preview.png', 'frame.png'):
+    for name in ('ref.png', 'output.png', 'historical.png', 'preview.png', 'frame.png', 'layout.png'):
         (assets / name).write_bytes(name.encode())
     child = linked(database, 'root', 'Child')
     with database.begin() as s:
@@ -682,6 +682,8 @@ def test_recovery_capture_copies_resolved_state_outputs_and_historical_inputs(da
             Record(id='tag', kind='image_tag', body={'name': 'portrait'}),
             Record(id='frame', kind='asset', project_id='root',
                    body={'role': 'frame', 'path': 'frame.png'}),
+            Record(id='layout', kind='asset', project_id='root',
+                   body={'role': 'composition', 'path': 'layout.png'}),
             Record(id='output', kind='asset', project_id=child,
                    body={'role': 'output', 'path': 'output.png', 'image_tag_ids': ['tag']}),
             Record(id='finished', kind='asset', project_id=child,
@@ -702,7 +704,9 @@ def test_recovery_capture_copies_resolved_state_outputs_and_historical_inputs(da
         assert result['character_folder_ids'] == ['folder']
         assert result['tags'][0]['body']['name'] == 'portrait'
         assert result['records']['run'][0]['id'] == 'run'
-        assert set(result['files']) == {'ref.png', 'output.png', 'historical.png', 'preview.png', 'frame.png'}
+        assert result['resolved']['references']['layout']['role'] == 'composition'
+        assert 'layout' in {ref['id'] for ref in result['chain_records']['root']['references']}
+        assert set(result['files']) == {'ref.png', 'output.png', 'historical.png', 'preview.png', 'frame.png', 'layout.png'}
         for original, info in result['files'].items():
             copy = created[0] / info['name']
             assert copy.read_bytes() == original.encode()

@@ -33,7 +33,7 @@ visible edge pointing to it unless the user also resolves that dependency.
 Local cards and overrides must never be discarded when their origin disappears.
 
 Reference inheritance uses stable origin identity, including role and ordering.
-Active source, character and style references are resolved, subject to existing
+Active source, character, style and composition references are resolved, subject to existing
 role limits; frame references must also be accounted for where used. A local
 reference or mask is distinct from an inherited reference. Preserving one must
 retain accessible image bytes, not just an ID or a path whose owner may later be

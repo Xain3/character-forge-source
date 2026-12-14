@@ -14,7 +14,7 @@ import shutil
 from uuid import uuid4
 
 from .db import Record, records
-from .linked_persistence import LinkedConflict, _read_chain, _state, read
+from .linked_persistence import REFERENCE_ROLES, LinkedConflict, _read_chain, _state, read
 from .service import ACTIVE
 
 
@@ -73,7 +73,7 @@ def capture(s, project_id, *, data_dir, created):
         parent = s.get(Record, owner)
         cards = records(s, 'card', owner)
         references = [row for row in records(s, 'asset', owner)
-                      if row.body.get('role') in ('source', 'character', 'style', 'frame')]
+                      if row.body.get('role') in REFERENCE_ROLES]
         chain_records[owner] = {
             'project': _record_data(parent),
             'cards': [_record_data(row) for row in cards],
