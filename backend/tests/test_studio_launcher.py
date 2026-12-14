@@ -2,6 +2,7 @@ import importlib.util
 import json
 import logging
 import os
+import shutil
 import signal
 import socket
 import subprocess
@@ -156,6 +157,32 @@ def test_make_accepts_backend_boolean_spellings(project, value, flag):
         cwd=project, env=env, capture_output=True, text=True, check=True,
     )
     assert flag in result.stdout.split()
+
+
+@pytest.mark.parametrize(
+    ("missing", "message"),
+    [
+        ("python", "Missing this worktree’s Python environment (.venv)."),
+        ("frontend", "Missing this worktree’s frontend dependencies (frontend/node_modules)."),
+    ],
+)
+def test_make_start_build_reports_missing_worktree_dependencies(project, missing, message):
+    shutil.copy(ROOT / "Makefile", project / "Makefile")
+    if missing == "python":
+        (project / ".venv/bin/python").unlink()
+        (project / "frontend/node_modules").mkdir()
+
+    env = os.environ.copy()
+    env["TEST_LOG"] = str(project / "calls")
+    result = subprocess.run(
+        ["make", "--no-print-directory", "-f", str(project / "Makefile"), "start-build"],
+        cwd=project, env=env, capture_output=True, text=True,
+    )
+
+    assert result.returncode != 0
+    assert message in result.stderr
+    assert 'Run "make worktree-setup"' in result.stderr
+    assert not (project / "calls").exists()
 
 
 def test_make_mode_override_takes_precedence_over_export(project):
