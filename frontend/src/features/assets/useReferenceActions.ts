@@ -10,7 +10,13 @@ import type {
   Workflow,
 } from '../../workspace/workspaceTypes';
 import type {ReferencePreview} from '../cards/ReferencePreservationDialog';
-import {referenceCapacityAfterAdd, referencePolicy, type ReferenceRole} from './referenceCapacity';
+import {
+  effectiveReferences,
+  isReferenceRole,
+  referenceCapacityAfterAdd,
+  referencePolicy,
+  type ReferenceRole,
+} from './referenceCapacity';
 
 type Review = {asset: Asset; preview: ReferencePreview; projectId: string; replacementFile?: File};
 type Selection = {asset: Asset; defaultTargetCardId?: string; projectId: string};
@@ -47,9 +53,7 @@ export function useReferenceActions({
     [project?.cards, settings, providers, workflows],
   );
   const references = useMemo(
-    () =>
-      project?.assets.filter((asset) => ['source', 'character', 'style'].includes(asset.role)) ||
-      [],
+    () => project?.assets.filter((asset) => isReferenceRole(asset.role)) || [],
     [project?.assets],
   );
   const totalLimit = settings.total_reference_limit ?? Infinity;
@@ -156,7 +160,11 @@ export function useReferenceActions({
   return {
     upload,
     uploadNeedsRemoval,
-    referenceLimitForCard,
+    sharedReferences: references.filter((asset) => !asset.card_id),
+    referencesForCard: (id: string) => effectiveReferences(references, id, referenceLimitForCard),
+    supportsSharedComposition:
+      settings.reference_limits?.composition !== 0 &&
+      project?.cards.every((card) => referenceLimitForCard(card.id, 'composition') > 0),
     removeReference: (asset: Asset) => reviewChange(asset),
     replaceReference: (asset: Asset, file: File) => reviewChange(asset, file),
     selectReference: (asset: Asset, defaultTargetCardId?: string) => {

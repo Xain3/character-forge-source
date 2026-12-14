@@ -134,7 +134,8 @@ def test_removed_reuse_only_retains_file_for_saved_generations(studio, generated
 
 @pytest.mark.parametrize('hidden', [False, True])
 @pytest.mark.parametrize('create_path', ['duplicate', 'independent-variants'])
-def test_copy_linked_character_keeps_reference_card_scope(studio, hidden, create_path):
+@pytest.mark.parametrize('role', ['style', 'composition'])
+def test_copy_linked_character_keeps_reference_card_scope(studio, hidden, create_path, role):
     client, _, _ = studio
     root = new_project(client)
     card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
@@ -143,7 +144,7 @@ def test_copy_linked_character_keeps_reference_card_scope(studio, hidden, create
     linked = child(client, root, 'Linked')
     state = client.get(f'/api/projects/{linked}/linked-state').json()
     reuse = client.post(f'/api/projects/{linked}/assets/{source}/reference', json={
-        'role': 'style', 'target_card_id': state['card_ids'][card], 'expected_version': state['version'],
+        'role': role, 'target_card_id': state['card_ids'][card], 'expected_version': state['version'],
     })
     assert reuse.status_code == 201, reuse.text
     descendant = child(client, linked, 'Descendant')
@@ -161,12 +162,12 @@ def test_copy_linked_character_keeps_reference_card_scope(studio, hidden, create
 
     assert copy.status_code == 201, copy.text
     copied = client.get(f"/api/projects/{copy.json()['id']}").json()
-    styles = [asset for asset in copied['assets'] if asset['role'] == 'style']
+    copied_refs = [asset for asset in copied['assets'] if asset['role'] == role]
     if hidden:
-        assert styles == []
+        assert copied_refs == []
     else:
         portrait = next(card for card in copied['cards'] if card['title'] == 'Portrait')
-        assert [asset.get('card_id') for asset in styles] == [portrait['id']]
+        assert [asset.get('card_id') for asset in copied_refs] == [portrait['id']]
 
 
 @pytest.mark.parametrize('detach_level', [None, 'owner', 'descendant'])
@@ -234,17 +235,14 @@ def test_reuse_on_root_rejects_reference_overflow_in_linked_child(studio, scoped
     assert client.get(f'/api/projects/{linked}/linked-state').json()['version'] == before
 
 
-@pytest.mark.parametrize('role', ['source', 'style'])
+@pytest.mark.parametrize('role', ['source', 'style', 'composition'])
 def test_project_upload_only_replaces_project_reference(studio, role):
     client, _, _ = studio
     root = new_project(client)
     card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
-    original = upload(client, root, 'source')
-    if role == 'style':
-        original = upload(client, root, 'style')
-        source = refs(client, root)[0]['id']
-    else:
-        source = original
+    source = upload(client, root, 'source')
+    if role != 'source':
+        upload(client, root, role)
     reuse = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
         'role': role, 'target_card_id': card,
     })
@@ -255,6 +253,33 @@ def test_project_upload_only_replaces_project_reference(studio, role):
     assert {asset['id']: asset.get('card_id') for asset in refs(client, root, role)} == {
         replacement: None, reuse.json()['id']: card,
     }
+
+
+def test_composition_counts_against_total_and_overrides_only_its_role(studio):
+    client, _, _ = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    source = upload(client, root, 'source')
+    style = upload(client, root, 'style')
+    characters = [upload(client, root, 'character') for _ in range(3)]
+    endpoint = f'/api/projects/{root}/assets/{source}/reference'
+    payload = {'role': 'composition', 'target_card_id': card}
+    assert client.post(endpoint, json=payload).status_code == 409
+    assert not refs(client, root, 'composition')
+
+    client.delete(f'/api/assets/{characters.pop()}/reference').raise_for_status()
+    shared = upload(client, root, 'composition')
+    scoped = client.post(endpoint, json=payload)
+    assert scoped.status_code == 201, scoped.text
+    run = client.post(f'/api/projects/{root}/cards/{card}/generate')
+    run.raise_for_status()
+    expected = {'source': source, 'style': style, 'character1': characters[0],
+                'character2': characters[1], 'composition': scoped.json()['id']}
+    assert {ref['role']: ref['id'] for ref in run.json()[0]['snapshot']['references']} == expected
+    client.delete(f"/api/assets/{scoped.json()['id']}/reference").raise_for_status()
+    assert [ref['id'] for ref in refs(client, root, 'composition')] == [shared]
+    saved = client.get(f'/api/projects/{root}').json()['runs'][0]['snapshot']
+    assert {ref['role']: ref['id'] for ref in saved['references']} == expected
 
 
 def test_project_upload_checks_character_reference_capacity_per_card(studio):
@@ -282,7 +307,7 @@ def test_project_upload_checks_character_reference_capacity_per_card(studio):
 @pytest.mark.parametrize('limited_role', ['character', 'total'])
 def test_configured_limits_apply_to_each_card_and_linked_descendants(studio, monkeypatch, limited_role):
     client, _, _ = studio
-    limits = {'source': 1, 'style': 1, 'character': 3, 'total': 5}
+    limits = reference_limits.get_reference_limits().copy()
     limits[limited_role] = 1 if limited_role == 'character' else 2
     monkeypatch.setattr(reference_limits, 'get_reference_limits', lambda: limits)
     monkeypatch.setattr(linked_persistence, 'get_reference_limits', lambda: limits)
@@ -324,7 +349,7 @@ def test_hidden_card_references_do_not_count_toward_effective_limits(studio, mon
     })
     assert response.status_code == 200, response.text
 
-    limits = {'source': 1, 'style': 1, 'character': 3, 'total': 1}
+    limits = {**reference_limits.get_reference_limits(), 'total': 1}
     monkeypatch.setattr(linked_persistence, 'get_reference_limits', lambda: limits)
     monkeypatch.setattr(reference_limits, 'get_reference_limits', lambda: limits)
     state = client.get(f'/api/projects/{linked}/linked-state').json()
@@ -348,7 +373,7 @@ def test_hidden_card_references_do_not_count_toward_effective_limits(studio, mon
 
 def test_reuse_requires_explicit_removal_above_singleton_limit(studio, monkeypatch):
     client, _, _ = studio
-    limits = {'source': 1, 'style': 1, 'character': 2, 'total': 5}
+    limits = {**reference_limits.get_reference_limits(), 'character': 2}
     monkeypatch.setattr(reference_limits, 'get_reference_limits', lambda: limits)
     monkeypatch.setattr(linked_persistence, 'get_reference_limits', lambda: limits)
     root = new_project(client)
@@ -400,6 +425,32 @@ def test_project_upload_at_capacity_requires_explicit_removal_without_cards(stud
     assert {asset['id'] for asset in refs(client, root, 'character')} == {
         *original[1:], replacement.json()['id'],
     }
+
+
+def test_composition_workflow_exposes_mapping_and_requires_image(studio):
+    client, _, _ = studio
+    root = new_project(client)
+    workflow = client.post('/api/workflows', json={
+        'name': 'Layout',
+        'graph': {'1': {'class_type': 'Example', 'inputs': {'prompt': '', 'layout': ''}}},
+        'mappings': {'prompt': ['1', 'prompt'], 'composition': ['1', 'layout']},
+        'outputs': ['1'],
+    })
+    workflow.raise_for_status()
+    comfy = next(p for p in client.get('/api/providers').json() if p['id'] == 'comfyui')
+    capabilities = comfy['workflows'][0]['capabilities']
+    assert capabilities['image_editing'] and capabilities['reference_roles'] == ['composition']
+    card = client.post(f'/api/projects/{root}/cards', json={
+        'title': 'Portrait', 'provider': 'comfyui', 'parameters': {}, 'workflow_id': workflow.json()['id'],
+    }).json()['id']
+    endpoint = f'/api/projects/{root}/cards/{card}/generate'
+    assert 'requires an image for composition' in client.post(endpoint).json()['detail']
+    layout = upload(client, root, 'composition')
+    run = client.post(endpoint)
+    run.raise_for_status()
+    snapshot = run.json()[0]['snapshot']
+    assert snapshot['workflow']['mappings']['composition'] == ['1', 'layout']
+    assert [(ref['role'], ref['id']) for ref in snapshot['references']] == [('composition', layout)]
 
 
 def one_character_slot_workflow(client):
@@ -485,7 +536,7 @@ def test_project_upload_preserves_single_slot_card_override(studio, linked):
             if ref['role'] == 'character1'] == [reuse.json()['id']]
 
 
-@pytest.mark.parametrize('role', ['character', 'style'])
+@pytest.mark.parametrize('role', ['character', 'style', 'composition'])
 def test_reuse_respects_descendant_workflow_capacity(studio, role):
     client, _, _ = studio
     root = new_project(client)
@@ -509,7 +560,7 @@ def test_reuse_respects_descendant_workflow_capacity(studio, role):
     rejected = client.post(endpoint, json=payload)
 
     assert rejected.status_code == 409, rejected.text
-    reason = 'at most 1 character' if role == 'character' else 'no mapping for style'
+    reason = 'at most 1 character' if role == 'character' else f'no mapping for {role}'
     assert reason in rejected.json()['detail']
     assert [asset['id'] for asset in refs(client, root, role)] == (
         [character_reference] if role == 'character' else []
@@ -605,7 +656,7 @@ def test_replace_inherited_source_keeps_ancestor_and_validates_descendant_limits
 @pytest.mark.parametrize('visibility', ['override', 'hidden_card'])
 def test_replacement_preview_uses_effective_card_references(request, monkeypatch, visibility):
     client, _, _ = request.getfixturevalue('studio')
-    limits = {'source': 1, 'style': 1, 'character': 3, 'total': 5}
+    limits = reference_limits.get_reference_limits().copy()
     monkeypatch.setattr(reference_limits, 'get_reference_limits', lambda: limits)
     monkeypatch.setattr(linked_persistence, 'get_reference_limits', lambda: limits)
     root = new_project(client)
@@ -639,7 +690,7 @@ def test_replacement_preview_uses_effective_card_references(request, monkeypatch
 
 def test_replacement_preview_keeps_card_scope_for_replacement_candidate(studio, monkeypatch):
     client, _, _ = studio
-    limits = {'source': 1, 'style': 1, 'character': 3, 'total': 5}
+    limits = reference_limits.get_reference_limits().copy()
     monkeypatch.setattr(reference_limits, 'get_reference_limits', lambda: limits)
     monkeypatch.setattr(linked_persistence, 'get_reference_limits', lambda: limits)
     root = new_project(client)
@@ -805,7 +856,7 @@ def test_removing_override_and_shadowed_reference_allows_new_reference(studio, m
         s.add(Record(id=image, kind='asset', project_id=project, body={
             'role': 'output', 'path': s.get(Record, shared).body['path'], 'name': 'Output',
         }))
-    limits = {'source': 1, 'style': 1, 'character': 3, 'total': 1}
+    limits = {**reference_limits.get_reference_limits(), 'total': 1}
     monkeypatch.setattr(linked_persistence, 'get_reference_limits', lambda: limits)
     monkeypatch.setattr(reference_limits, 'get_reference_limits', lambda: limits)
 
@@ -1015,7 +1066,7 @@ def test_detaching_with_hidden_card_preserves_inherited_reference_for_archive_re
     })
     assert detached.status_code == 200, detached.text
     # The hidden style reference still counts once the card is restored.
-    limits = {'source': 1, 'style': 1, 'character': 3, 'total': 1}
+    limits = {**reference_limits.get_reference_limits(), 'total': 1}
     monkeypatch.setattr(linked_persistence, 'get_reference_limits', lambda: limits)
     rejected = client.post(f'/api/projects/{linked}/archived-cards/{projected}/restore')
     assert rejected.status_code == 409, rejected.text
@@ -1125,3 +1176,39 @@ def test_single_slot_only_replaces_shared_character_when_consumed(studio, operat
 
     expected = {first, added, override.json()['id']} if overridden else {added}
     assert {ref['id'] for ref in refs(client, root, 'character')} == expected
+
+
+def test_workflow_import_checks_required_images_against_total(studio, monkeypatch):
+    client, _, _ = studio
+    fields = ['prompt', 'source', 'character1', 'character2', 'character3', 'style', 'composition']
+    workflow = {
+        'name': 'Full layout',
+        'graph': {'1': {'class_type': 'Example', 'inputs': dict.fromkeys(fields, '')}},
+        'mappings': {key: ['1', key] for key in fields},
+        'outputs': ['1'],
+    }
+    limits = {**reference_limits.get_reference_limits(), 'total': 5}
+    monkeypatch.setattr(reference_limits, 'get_reference_limits', lambda: limits)
+    rejected = client.post('/api/workflows', json=workflow)
+    assert rejected.status_code == 400
+    assert 'at most 5' in rejected.json()['detail']
+    assert client.get('/api/workflows').json() == []
+    limits['total'] = 6
+    assert client.post('/api/workflows', json=workflow).status_code == 201
+
+
+def test_reuse_shared_composition_from_card_viewer(studio):
+    client, _, _ = studio
+    project = new_project(client)
+    path = f'/api/projects/{project}'
+    card = client.post(path + '/cards', json={'title': 'Portrait'}).json()['id']
+    shared = upload(client, project, 'composition')
+    response = client.post(f'{path}/assets/{shared}/reference', json={
+        'role': 'composition', 'target_card_id': card,
+    })
+    assert response.status_code == 201, response.text
+    override = response.json()
+    assert override['origin_asset_id'] == shared
+    assert {ref['id'] for ref in refs(client, project, 'composition')} == {shared, override['id']}
+    run = client.post(f'{path}/cards/{card}/generate').json()[0]
+    assert [ref['id'] for ref in run['snapshot']['references']] == [override['id']]

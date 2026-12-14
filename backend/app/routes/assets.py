@@ -3,6 +3,7 @@ from typing import Any
 from fastapi import APIRouter, Body, File, Form, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from ..domain import GalleryBatchIn, GalleryExportIn, ReuseGalleryAssetIn
+from ..linked_persistence import REFERENCE_ROLES
 from ..services import assets
 
 
@@ -17,7 +18,7 @@ def create_router(dependencies):
         expected_version: str | None = Form(None),
         remove_reference_ids: list[str] | None = Form(None),
     ):
-        if role not in ['source','character','style','frame']: raise ValueError('Unknown image role')
+        if role not in REFERENCE_ROLES: raise ValueError('Unknown image role')
         data = await file.read(20*1024*1024+1)
         return assets.upload(
             dependencies(), id, data, file.filename, role, expected_version, remove_reference_ids

@@ -95,6 +95,7 @@ import {removeSourceCard, type CardPreservationPreview} from './features/cards/s
 import {CardPreservationDialog} from './features/cards/CardPreservationDialog';
 import {ReuseReferenceDialog} from './features/assets/ReuseReferenceDialog';
 import {useReferenceActions} from './features/assets/useReferenceActions';
+import {referenceRoles} from './features/assets/referenceCapacity';
 
 import {workspaceSearchResults} from './workspace/workspaceSearchResults';
 import {useWorkspaceCatalogs} from './workspace/useWorkspaceCatalogs';
@@ -480,7 +481,9 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     removeReference,
     replaceReference,
     selectReference,
-    referenceLimitForCard,
+    referencesForCard,
+    sharedReferences,
+    supportsSharedComposition,
     referenceReview,
     referenceSelection,
   } = useReferenceActions({
@@ -890,14 +893,8 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 {t('workspace.referenceImages')}{' '}
                 <span>
                   {t('workspace.referenceLimit', {
-                    count: project.assets.filter(
-                      (a) => !a.card_id && ['source', 'character', 'style'].includes(a.role),
-                    ).length,
-                    number: formatNumber(
-                      project.assets.filter(
-                        (a) => !a.card_id && ['source', 'character', 'style'].includes(a.role),
-                      ).length,
-                    ),
+                    count: sharedReferences.length,
+                    number: formatNumber(sharedReferences.length),
                     limit:
                       settings.total_reference_limit == null
                         ? '∞'
@@ -905,9 +902,16 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   })}
                 </span>
               </div>
-              {(['source', 'character', 'style'] as const).map((role) => {
-                const images = project.assets.filter((a) => a.role === role && !a.card_id);
-                const limit = settings.reference_limits?.[role];
+              {referenceRoles.map((role) => {
+                const images = sharedReferences.filter((a) => a.role === role);
+                const limit =
+                  settings.reference_limits?.[role] ?? (role === 'composition' ? 1 : null);
+                const unsupported = role === 'composition' && !supportsSharedComposition;
+                const replace = t(
+                  role === 'composition'
+                    ? 'workspace.replaceComposition'
+                    : 'workspace.replaceAsset',
+                );
                 const title = t(referenceKeys[role].title);
                 const help = t(referenceKeys[role].help);
                 const action = t(referenceKeys[role].action);
@@ -935,6 +939,11 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                           : t('workspace.optional')}
                       </span>
                     </div>
+                    {unsupported && (
+                      <small className="muted">
+                        {t('generationDetails.compositionProjectUnsupported')}
+                      </small>
+                    )}
                     <div className="reference-images">
                       {images.map((a) => (
                         <div className="ref-image" key={a.id}>
@@ -944,13 +953,13 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                               {t('workspace.variant.referenceInherited')}
                             </span>
                           )}
-                          <label className="ref-replace" title={t('workspace.replaceAsset')}>
+                          <label className="ref-replace" title={replace}>
                             <RefreshCw size={13} aria-hidden="true" />
                             <input
                               type="file"
                               accept="image/*"
-                              disabled={busy}
-                              aria-label={t('workspace.replaceAsset')}
+                              disabled={busy || unsupported}
+                              aria-label={replace}
                               onChange={(e) => {
                                 const next = e.target.files?.[0];
                                 if (next) void act(() => replaceReference(a, next));
@@ -966,7 +975,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                           </button>
                         </div>
                       ))}
-                      {!singletonReplacement && !uploadNeedsRemoval(role) && (
+                      {!unsupported && !singletonReplacement && !uploadNeedsRemoval(role) && (
                         <label className="upload" title={action}>
                           <Plus size={20} />
                           <input
@@ -1449,9 +1458,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               {!searchAll && tab === 'board' && (
                 <GenerationBoard
                   project={project}
-                  characterSingletonCardIds={project.cards
-                    .filter((card) => referenceLimitForCard(card.id, 'character') === 1)
-                    .map((card) => card.id)}
+                  referencesForCard={referencesForCard}
                   searchQuery={searchQuery}
                   searchFields={searchFields}
                   filterTags={filterTags}

@@ -6,8 +6,11 @@ import type {
   Workflow,
 } from '../../workspace/workspaceTypes';
 
-export type ReferenceRole = 'source' | 'character' | 'style';
-export const referenceRoles: ReferenceRole[] = ['source', 'character', 'style'];
+export const referenceRoles = ['source', 'character', 'style', 'composition'] as const;
+export type ReferenceRole = (typeof referenceRoles)[number];
+export function isReferenceRole(role: unknown): role is ReferenceRole {
+  return referenceRoles.some((item) => item === role);
+}
 type CardLimit = (cardId: string, role: ReferenceRole) => number;
 type ProjectLimits = Partial<Record<ReferenceRole, number | null>>;
 

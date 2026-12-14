@@ -92,6 +92,7 @@ export function WorkflowEditor({onSave, busy}: {onSave: (b: unknown) => void; bu
         'character2',
         'character3',
         'style',
+        'composition',
         ...Object.keys(mappings).filter((k) => k.startsWith('param:')),
       ].map((role) => {
         const key = catalogKey(workflowRoleKeys, role);

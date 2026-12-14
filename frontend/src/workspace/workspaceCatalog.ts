@@ -24,6 +24,23 @@ export const referenceKeys = {
     help: 'workspace.references.style.help',
     action: 'workspace.references.style.action',
   },
+  composition: {
+    title: 'workspace.references.composition.title',
+    help: 'workspace.references.composition.help',
+    action: 'workspace.references.composition.action',
+  },
+};
+export const referenceRoleKeys = {
+  source: 'generationDetails.referenceSourceRole',
+  character: 'generationDetails.referenceCharacterRole',
+  style: 'generationDetails.referenceStyleRole',
+  composition: 'generationDetails.referenceCompositionRole',
+};
+export const referenceHelpKeys = {
+  source: 'generationDetails.referenceSourceHelp',
+  character: 'generationDetails.referenceCharacterHelp',
+  style: 'generationDetails.referenceStyleHelp',
+  composition: 'generationDetails.referenceCompositionHelp',
 };
 export const workflowRoleKeys: Record<string, string> = {
   prompt: 'workspace.workflowEditor.roles.prompt',
@@ -32,6 +49,7 @@ export const workflowRoleKeys: Record<string, string> = {
   character2: 'workspace.workflowEditor.roles.character2',
   character3: 'workspace.workflowEditor.roles.character3',
   style: 'workspace.workflowEditor.roles.style',
+  composition: 'workspace.workflowEditor.roles.composition',
 };
 export const parameterTypeKeys: Record<string, string> = Object.assign(Object.create(null), {
   integer: 'workspace.parameterTypes.integer',

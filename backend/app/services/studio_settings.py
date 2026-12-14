@@ -4,6 +4,7 @@ from copy import deepcopy
 
 from ..db import Record, records
 from ..model_catalog import get_catalog, parameter_definitions
+from ..reference_limits import WORKFLOW_REFERENCE_ROLES
 from ..service import settings, managed_models, effective_openai_default, is_hidden_model, model_preferences
 
 def read_settings(session_factory):
@@ -36,7 +37,7 @@ def provider_info(session_factory):
         workflow_models = []
         for workflow in workflows:
             mappings = workflow.body['mappings']
-            reference_roles = sorted(role for role in mappings if role in ['source', 'character1', 'character2', 'character3', 'style'])
+            reference_roles = sorted(role for role in mappings if role in WORKFLOW_REFERENCE_ROLES)
             workflow_models.append({
                 'id': workflow.id,
                 'label': workflow.body['name'],

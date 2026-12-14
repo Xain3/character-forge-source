@@ -16,7 +16,7 @@ from ..db import Record, records, serialize
 from ..domain import validate_graph
 from ..service import ACTIVE, get
 
-COVER_ASSET_ROLES = ('source', 'character', 'style', 'frame', 'output', 'finished')
+COVER_ASSET_ROLES = linked_persistence.REFERENCE_ROLES | {'output', 'finished'}
 
 def cover_asset_available(data_dir, asset):
     return asset.body.get('role') in COVER_ASSET_ROLES and (data_dir / 'assets' / asset.body.get('path', '')).is_file()
@@ -168,7 +168,7 @@ def duplicate_project(session_factory, data_dir, mark_edited, id: str, body):
                           [s.get(Record, key) for key in resolved.references])
                 reference_scopes = linked_persistence.reference_card_origins(resolved) if resolved is not None else {}
                 for asset in assets:
-                    if asset.body.get('role') not in ('source', 'character', 'style', 'frame'): continue
+                    if asset.body.get('role') not in linked_persistence.REFERENCE_ROLES: continue
                     card_id = reference_scopes.get(asset.id, asset.body.get('card_id'))
                     if card_id is not None and (not isinstance(card_id, str) or card_id not in ids):
                         continue
@@ -392,7 +392,7 @@ def set_character_cover(session_factory, data_dir, mark_edited, id: str, body):
         project = get(s, id, 'project')
         if body.asset_id is not None:
             asset = s.get(Record, body.asset_id)
-            if not asset or asset.kind != 'asset' or asset.project_id != id or asset.body.get('role') not in ('source', 'character', 'style', 'frame', 'output', 'finished') or not (data_dir / 'assets' / asset.body.get('path', '')).is_file():
+            if not asset or asset.kind != 'asset' or asset.project_id != id or not cover_asset_available(data_dir, asset):
                 raise HTTPException(400, 'Choose an available character image.')
         project.body = {**project.body, 'cover_asset_id': body.asset_id}
         return {'cover_asset_id': body.asset_id}
