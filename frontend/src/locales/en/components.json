@@ -1,5 +1,21 @@
 {
   "components": {
+    "prompt": {
+      "actions": "Prompt actions for {{field}}",
+      "improve": "Improve prompt",
+      "generate": "Generate prompt",
+      "undo": "Undo",
+      "redo": "Redo",
+      "notice": "Requesting a suggestion sends this field and your instructions to the configured AI provider. Review the result before applying it.",
+      "instructions": "Instructions (optional)",
+      "pending": "Writing a suggestion…",
+      "tooLong": "Shorten the prompt to {{limit}} characters or fewer to request a suggestion.",
+      "proposal": "Suggested prompt",
+      "request": "Get suggestion",
+      "retry": "Try again",
+      "accept": "Accept prompt",
+      "cancel": "Cancel"
+    },
     "layouts": {
       "basic": "Basic",
       "heading": "Card sets",

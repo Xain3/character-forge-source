@@ -1,6 +1,7 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {formatNumber, interfaceError, InterfaceError} from '../../i18n/i18n';
+import {PromptField} from '../../shared/PromptField';
 import type {LibraryApi} from './savedCards';
 import type {ImageExportOptions} from '../assets/imageExport';
 import '../../styles/primitive-presets.css';
@@ -29,6 +30,7 @@ export type PrimitivePreset = {
   revisions: {revision: number; preset: PrimitivePresetContent}[];
 };
 type ResetDraft = {
+  id: number;
   kind:
     | 'title'
     | 'prompt'
@@ -79,6 +81,7 @@ export function PrimitivePresets({
   developerMode?: boolean;
 }) {
   const {t} = useTranslation();
+  const nextResetId = useRef(0);
   const [items, setItems] = useState<PrimitivePreset[]>([]),
     [loaded, setLoaded] = useState(false),
     [includeArchived, setIncludeArchived] = useState(false);
@@ -370,18 +373,15 @@ export function PrimitivePresets({
               }
             />
           </label>
-          <label>
-            {t('components.primitivePresets.prompt')}
-            <textarea
-              required
-              maxLength={20000}
-              rows={5}
-              value={draft.content.prompt}
-              onChange={(e) =>
-                setDraft({...draft, content: {...draft.content, prompt: e.target.value}})
-              }
-            />
-          </label>
+          <PromptField
+            key={draft.id}
+            label={t('components.primitivePresets.prompt')}
+            required
+            maxLength={20000}
+            rows={5}
+            value={draft.content.prompt}
+            onChange={(prompt) => setDraft({...draft, content: {...draft.content, prompt}})}
+          />
           <p className="muted">{t('components.primitivePresets.defaultsHelp')}</p>
           <label>
             {t('components.primitivePresets.provider')}
@@ -467,7 +467,7 @@ export function PrimitivePresets({
                     ),
                   });
                 return (
-                  <fieldset className="primitive-reset" key={index}>
+                  <fieldset className="primitive-reset" key={reset.id}>
                     <legend>
                       {t('components.primitivePresets.resetNumber', {
                         number: formatNumber(index + 1),
@@ -542,7 +542,14 @@ export function PrimitivePresets({
                         </option>
                       </select>
                     </label>
-                    {reset.action === 'replace' && (
+                    {reset.kind === 'prompt' ? (
+                      <PromptField
+                        label={t('components.primitivePresets.resetValue')}
+                        rows={2}
+                        value={reset.value}
+                        onChange={(value) => change({value})}
+                      />
+                    ) : reset.action === 'replace' ? (
                       <label>
                         {t(
                           ['parameter', 'tags', 'export_options'].includes(reset.kind)
@@ -568,7 +575,7 @@ export function PrimitivePresets({
                           />
                         )}
                       </label>
-                    )}
+                    ) : null}
                     <button
                       type="button"
                       onClick={() =>
@@ -589,7 +596,14 @@ export function PrimitivePresets({
                     ...draft,
                     resets: [
                       ...draft.resets,
-                      {kind: 'provider', parameter: '', reason: '', action: 'inherit', value: ''},
+                      {
+                        id: nextResetId.current++,
+                        kind: 'provider',
+                        parameter: '',
+                        reason: '',
+                        action: 'inherit',
+                        value: '',
+                      },
                     ],
                   })
                 }

@@ -1,5 +1,6 @@
 import {useTranslation} from 'react-i18next';
 import {Plus} from '../../shared/icons';
+import {PromptField} from '../../shared/PromptField';
 import {LanguageSettings} from './LanguageSettings';
 import {ThemeSettings} from './ThemeSettings';
 import type {ImageExportOptions} from '../assets/imageExport';
@@ -102,14 +103,13 @@ export function StudioSettingsForm({
                 <option value="below">{t('workspace.templateCountBelow')}</option>
               </select>
             </label>
-            <label>
-              {t('workspace.applicationInstructions')}
-              <textarea
-                rows={5}
-                value={settingsDraft.instructions}
-                onChange={(e) => setSettingsDraft({...settingsDraft, instructions: e.target.value})}
-              />
-            </label>
+            <PromptField
+              kind="shared"
+              label={t('workspace.applicationInstructions')}
+              rows={5}
+              value={settingsDraft.instructions}
+              onChange={(instructions) => setSettingsDraft({...settingsDraft, instructions})}
+            />
           </section>
         </div>
         <div className="studio-settings-column">

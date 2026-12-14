@@ -81,6 +81,7 @@ import './styles/workspace-toolbar.css';
 import {api, file, configuredDeveloperMode} from './shared/api';
 import diagnosticsI18n from './i18n/diagnosticsI18n';
 import {LazyViewBoundary} from './shared/LazyViewBoundary';
+import {PromptField} from './shared/PromptField';
 import {WorkflowEditor} from './features/settings/WorkflowEditor';
 import {TokenEditor} from './features/settings/TokenEditor';
 
@@ -986,19 +987,19 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 );
               })}
               <div className="shared">
-                <label>
-                  {t('workspace.characterInstructions')}
-                  <textarea
-                    aria-label={t('workspace.characterInstructions')}
-                    value={project.instructions}
-                    onChange={(e) => {
-                      updateInstructionDraft(project.id, e.target.value);
-                      setProject({...project, instructions: e.target.value});
-                    }}
-                    onBlur={() => saveInstructions(project)}
-                    placeholder={t('workspace.appearancePlaceholder')}
-                  />
-                </label>
+                <PromptField
+                  key={project.id}
+                  kind="shared"
+                  label={t('workspace.characterInstructions')}
+                  value={project.instructions}
+                  onChange={(instructions) => {
+                    updateInstructionDraft(project.id, instructions);
+                    setProject({...project, instructions});
+                  }}
+                  onBlur={() => saveInstructions(project)}
+                  onCommit={() => saveInstructions(project)}
+                  placeholder={t('workspace.appearancePlaceholder')}
+                />
                 <p>{t('workspace.sharedInstructionsHelp')}</p>
               </div>
               <LinkedDependents

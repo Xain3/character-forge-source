@@ -1,0 +1,26 @@
+.prompt-field {
+  min-width: 0;
+  margin-bottom: 14px;
+}
+.prompt-field > label {
+  margin-bottom: 6px;
+}
+.prompt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.prompt-field > .prompt-actions button {
+  font-size: 0.8rem;
+  padding: 5px 9px;
+}
+dialog.prompt-dialog {
+  width: min(540px, 94vw);
+  color: var(--color-text-primary);
+}
+.prompt-dialog::backdrop {
+  background: var(--color-overlay);
+}
+.prompt-dialog .prompt-actions {
+  justify-content: flex-end;
+}
