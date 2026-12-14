@@ -1,3 +1,21 @@
+.card-selection-dialog {
+  min-width: 0;
+}
+
+.card-selection-dialog > .inline,
+.card-selection-dialog > .two-col {
+  margin-top: 14px;
+}
+
+.card-selection-dialog > .two-col {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
+
+.card-selection-dialog > .two-col label {
+  min-width: 0;
+  margin: 0;
+}
+
 .card-picker {
   min-width: 0;
   display: grid;
@@ -71,6 +89,10 @@
   object-fit: cover;
   background: var(--color-surface-control);
   border-radius: var(--radius-input);
+}
+
+.card-picker-list[data-thumbnails='false'] .card-picker-image {
+  display: none;
 }
 
 .card-picker-details {

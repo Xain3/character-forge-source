@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import {useTranslation} from 'react-i18next';
-import i18n from '../i18n/i18n';
+import i18n, {formatNumber} from '../i18n/i18n';
 import '../styles/card-picker.css';
 
 export type CardPickerItem = {
@@ -27,6 +27,7 @@ type CardPickerProps = {
   cards: CardPickerItem[];
   label: string;
   disabled?: boolean;
+  showFilters?: boolean;
   selectionMode: 'single' | 'multiple';
   selectedIds: string[];
   onChange: (ids: string[]) => void;
@@ -184,6 +185,7 @@ export function CardPicker({
   cards,
   label,
   disabled = false,
+  showFilters = true,
   selectionMode,
   selectedIds,
   onChange,
@@ -205,8 +207,8 @@ export function CardPicker({
   const visible = cards
     .filter(
       (card) =>
-        (archived || !card.archived) &&
-        (!compatibleOnly || !incompatible(card)) &&
+        ((showFilters && archived) || !card.archived) &&
+        (!showFilters || !compatibleOnly || !incompatible(card)) &&
         (!term ||
           [card.title, card.model, ...(card.tags ?? []).map((tag) => `#${tag}`)].some((value) =>
             value?.toLowerCase().includes(term),
@@ -287,31 +289,34 @@ export function CardPicker({
         onFocus={revealActive}
         onKeyDown={navigate}
       />
-      <div className="card-picker-filters">
-        <label>
-          <input
-            type="checkbox"
-            disabled={disabled}
-            checked={compatibleOnly}
-            onChange={(event) => setCompatibleOnly(event.target.checked)}
-          />
-          {t('cardPicker.compatibleOnly')}
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            disabled={disabled || !archivedCount}
-            checked={archived}
-            onChange={(event) => setArchived(event.target.checked)}
-          />
-          {t('cardPicker.archived', {count: archivedCount})}
-        </label>
-      </div>
+      {showFilters && (
+        <div className="card-picker-filters">
+          <label>
+            <input
+              type="checkbox"
+              disabled={disabled}
+              checked={compatibleOnly}
+              onChange={(event) => setCompatibleOnly(event.target.checked)}
+            />
+            {t('cardPicker.compatibleOnly')}
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              disabled={disabled || !archivedCount}
+              checked={archived}
+              onChange={(event) => setArchived(event.target.checked)}
+            />
+            {t('cardPicker.archived', {count: archivedCount})}
+          </label>
+        </div>
+      )}
       <div
         id={id}
         role={strip ? 'radiogroup' : listbox ? 'listbox' : 'group'}
         aria-label={label}
         className={strip ? 'card-picker-strip' : 'card-picker-list'}
+        data-thumbnails={single || cards.some((card) => card.thumbnail)}
         onKeyDown={strip ? navigate : undefined}
       >
         {visible.map((card, index) => {
@@ -348,9 +353,15 @@ export function CardPicker({
         })}
       </div>
       {!visible.length && <span role="status">{t('cardPicker.noResults')}</span>}
-      {hidden.map((card) => (
-        <span key={card.id}>{t('cardPicker.selected', {title: card.title})}</span>
-      ))}
+      {hidden.length === 1 && <span>{t('cardPicker.selected', {title: hidden[0].title})}</span>}
+      {hidden.length > 1 && (
+        <span>
+          {t('workspace.hiddenSelected', {
+            count: hidden.length,
+            number: formatNumber(hidden.length),
+          })}
+        </span>
+      )}
     </div>
   );
 }
