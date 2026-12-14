@@ -11,6 +11,14 @@ afterEach(() => {
   window.localStorage.clear();
 });
 describe('character workspace', () => {
+  async function readySampleButton(name: string) {
+    return waitFor(() => {
+      const button = screen.getByRole('button', {name});
+      expect(button).toBeEnabled();
+      return button;
+    });
+  }
+
   it('shows the sample-character toggle only in developer mode and refreshes the library after seeding', async () => {
     const requests: {url: string; method?: string}[] = [];
     let seeded = false;
@@ -63,9 +71,7 @@ describe('character workspace', () => {
     );
     render(<App developerMode />);
     fireEvent.click(await screen.findByRole('button', {name: 'Open developer tools'}));
-    const seed = await screen.findByRole('button', {name: 'Seed 10 sample characters'});
-    await waitFor(() => expect(seed).toBeEnabled());
-    fireEvent.click(seed);
+    fireEvent.click(await readySampleButton('Seed 10 sample characters'));
     await screen.findByText('Added 10 sample characters.');
     expect(requests).toContainEqual({
       url: '/api/developer/sample-characters/toggle',
@@ -73,9 +79,7 @@ describe('character workspace', () => {
     });
     expect(requests.some((request) => request.url === '/api/projects')).toBe(true);
 
-    fireEvent.click(
-      await screen.findByRole('button', {name: 'Permanently remove 10 seeded sample characters'}),
-    );
+    fireEvent.click(await readySampleButton('Permanently remove 10 seeded sample characters'));
     await screen.findByText('Permanently removed 10 sample characters.');
     await screen.findByRole('button', {name: 'Seed 10 sample characters'});
 
@@ -137,7 +141,7 @@ describe('character workspace', () => {
     );
     render(<App developerMode />);
     fireEvent.click(await screen.findByRole('button', {name: 'Open developer tools'}));
-    fireEvent.click(await screen.findByRole('button', {name: 'Seed 10 sample characters'}));
+    fireEvent.click(await readySampleButton('Seed 10 sample characters'));
     await screen.findByText('Added 1 sample character.');
     fireEvent.click(screen.getByRole('button', {name: 'Close dialog'}));
     fireEvent.click(await screen.findByRole('button', {name: 'Open Sample'}));
@@ -145,11 +149,9 @@ describe('character workspace', () => {
     await waitFor(() => expect(opened).toBe(true));
     fireEvent.click(screen.getByRole('link', {name: 'Character Forge home'}));
     fireEvent.click(screen.getByRole('button', {name: 'Open developer tools'}));
-    fireEvent.click(
-      await screen.findByRole('button', {name: 'Permanently remove 1 seeded sample character'}),
-    );
+    fireEvent.click(await readySampleButton('Permanently remove 1 seeded sample character'));
     await screen.findByText('Permanently removed 1 sample character.');
-    fireEvent.click(await screen.findByRole('button', {name: 'Seed 10 sample characters'}));
+    fireEvent.click(await readySampleButton('Seed 10 sample characters'));
     await screen.findByText('Added 1 sample character.');
     fireEvent.click(screen.getByRole('button', {name: 'Close dialog'}));
     fireEvent.click(screen.getByRole('button', {name: 'Expand sidebar'}));
@@ -190,7 +192,7 @@ describe('character workspace', () => {
     trigger.focus();
     fireEvent.click(trigger);
     const close = screen.getByRole('button', {name: 'Close dialog'});
-    const seed = await screen.findByRole('button', {name: 'Seed 10 sample characters'});
+    const seed = await readySampleButton('Seed 10 sample characters');
     expect(close).toHaveFocus();
     fireEvent.keyDown(document, {key: 'Tab', shiftKey: true});
     expect(seed).toHaveFocus();
@@ -988,16 +990,15 @@ describe('character workspace', () => {
       target: {value: '512'},
     });
     fireEvent.click(within(reopened).getByRole('button', {name: 'Save export options'}));
-    await waitFor(() =>
-      expect(card.export_options).toEqual({
-        format: 'webp',
-        max_width: 512,
-        max_height: null,
-        quality: 90,
-        lossless: false,
-        background: '#ffffff',
-      }),
-    );
+    await waitFor(() => expect(reopened).not.toBeInTheDocument());
+    expect(card.export_options).toEqual({
+      format: 'webp',
+      max_width: 512,
+      max_height: null,
+      quality: 90,
+      lossless: false,
+      background: '#ffffff',
+    });
     const saveRequest = requests.find(
       (request) =>
         request.url === '/api/projects/p/cards/c/export-options' &&
@@ -1153,7 +1154,8 @@ describe('character workspace', () => {
       target: {value: '512'},
     });
     fireEvent.click(within(exportDialog).getByRole('button', {name: 'Save export options'}));
-    await waitFor(() => expect(card.export_options.format).toBe('webp'));
+    await waitFor(() => expect(exportDialog).not.toBeInTheDocument());
+    expect(card.export_options.format).toBe('webp');
     expect(within(cardDialog).getByText('WebP · Up to 512 px wide')).toBeTruthy();
     expect(card.title).toBe('Pose');
     expect(cardTitle.value).toBe('Unsaved title');
@@ -2134,7 +2136,8 @@ describe('character workspace', () => {
     );
     render(<App />);
     fireEvent.click(await screen.findByRole('button', {name: 'View image for Pose'}));
-    fireEvent.click(screen.getByRole('button', {name: 'More'}));
+    const viewer = await screen.findByRole('dialog', {name: 'Image: Pose'});
+    fireEvent.click(within(viewer).getByRole('button', {name: 'More'}));
     fireEvent.click(screen.getByRole('menuitem', {name: 'Clear preview'}));
     fireEvent.click(screen.getByRole('button', {name: 'Clear preview'}));
     await waitFor(() => expect(screen.queryByRole('dialog', {name: 'Image: Pose'})).toBeNull());

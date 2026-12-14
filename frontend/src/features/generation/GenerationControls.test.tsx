@@ -492,9 +492,13 @@ describe('card version controls', () => {
     expect(screen.queryByText('Parent did not complete')).toBeNull();
     fireEvent.click(screen.getByRole('button', {name: 'Version history for Pose'}));
     fireEvent.click(screen.getAllByRole('button', {name: 'Use as main image'})[1]);
-    await waitFor(() => expect(cards[0].main_image_id).toBe('i1'));
-    fireEvent.click(screen.getByRole('button', {name: 'Close version history'}));
-    expect(screen.getByRole('img', {name: 'Pose'}).getAttribute('src')).toBe('/api/assets/i1/file');
+    const closeHistory = screen.getByRole('button', {name: 'Close version history'});
+    await waitFor(() => expect(closeHistory).toBeEnabled());
+    expect(cards[0].main_image_id).toBe('i1');
+    fireEvent.click(closeHistory);
+    await waitFor(() =>
+      expect(screen.getByRole('img', {name: 'Pose'})).toHaveAttribute('src', '/api/assets/i1/file'),
+    );
     fireEvent.click(screen.getByRole('button', {name: 'View image for Pose'}));
     const viewer = await screen.findByRole('dialog', {name: 'Image: Pose'});
     const historyTrigger = within(viewer).getByRole('button', {name: 'Version history for Pose'});
@@ -529,8 +533,9 @@ describe('card version controls', () => {
     fireEvent.click(screen.getByRole('button', {name: 'Regenerate'}));
     fireEvent.click(screen.getByRole('button', {name: 'Start new series'}));
     await waitFor(() =>
-      expect(requests[2]).toEqual({url: '/api/projects/p/cards/a/generate', body: undefined}),
+      expect(screen.queryByRole('dialog', {name: 'Regenerate: Pose'})).toBeNull(),
     );
+    expect(requests[2]).toEqual({url: '/api/projects/p/cards/a/generate', body: undefined});
 
     const ongoingRun = {
       ...runs[2],
@@ -543,9 +548,9 @@ describe('card version controls', () => {
     fireEvent.click(screen.getByRole('button', {name: 'Regenerate'}));
     const guard = within(screen.getByRole('dialog', {name: 'Regenerate: Pose'}));
     const upload = new File(['image'], 'portrait.png', {type: 'image/png'});
-    fireEvent.change(guard.getByLabelText('Upload image', {selector: 'input'}), {
-      target: {files: [upload]},
-    });
+    const uploadInput = guard.getByLabelText('Upload image', {selector: 'input'});
+    expect(uploadInput).toBeEnabled();
+    fireEvent.change(uploadInput, {target: {files: [upload]}});
     await guard.findByText('Image uploaded as a new version.');
     expect((requests[3].body as FormData).get('file')).toEqual(upload);
     expect(guard.getByRole('img')).toHaveAttribute('src', '/api/assets/uploaded/file');

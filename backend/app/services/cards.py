@@ -10,7 +10,7 @@ from ..db import Record, records, serialize
 from ..domain import ArchivedCardActionIn, CardIn, CardEditIn, CardExportOptionsIn, BatchTagIn, BatchCardsIn, BatchExportOptionsIn, validate_graph
 from ..service import ACTIVE, get
 from .assets import normalize_uploaded_image
-from .linked_support import resolve_project_card
+from .linked_support import hide_restored_card_identity_collisions, resolve_project_card
 
 def create_card(deps, id: str, body: CardIn):
     with deps.session_factory.begin() as s:
@@ -170,6 +170,8 @@ def restore_archived_card(deps, id: str, card_id: str, request: ArchivedCardActi
             s.add(Record(id=card_id, kind='card', project_id=id, body=body, created=created))
             s.delete(archived)
             s.flush()
+            for owner in hide_restored_card_identity_collisions(s, id, card_id):
+                deps.mark_edited(s, owner)
             deps.validate_linked_descendants(s, id)
             deps.mark_edited(s, id)
             return {'ok': True}
@@ -189,6 +191,8 @@ def restore_archived_card(deps, id: str, card_id: str, request: ArchivedCardActi
             linked_persistence.read(s, id)
         except linked_persistence.LinkedConflict as exc:
             raise HTTPException(409, str(exc)) from exc
+        for owner in hide_restored_card_identity_collisions(s, id, card_id):
+            deps.mark_edited(s, owner)
         deps.validate_linked_descendants(s, id)
     return {'ok': True}
 

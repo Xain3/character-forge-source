@@ -1788,6 +1788,45 @@ def test_linked_dependents_guard_removal_and_detach_preserves_work(studio):
     assert client.delete(f'/api/projects/{root}').status_code == 200
 
 
+def test_linked_detachment_preserves_generation_reference_order(studio):
+    from datetime import datetime
+
+    client, session, assets = studio
+    root = new_project(client)
+    inherited_card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    child = client.post(f'/api/projects/{root}/linked-variants', json={'name': 'Child'}).json()['id']
+    inherited_bytes = b'inherited character image'
+    local_bytes = b'local character image'
+    (assets / 'inherited.png').write_bytes(inherited_bytes)
+    (assets / 'local.png').write_bytes(local_bytes)
+    with session.begin() as s:
+        s.add(Record(id='inherited-ref', kind='asset', project_id=root,
+                     body={'role': 'character', 'path': 'inherited.png'},
+                     created=datetime(2020, 1, 3)))
+        s.add(Record(id='local-ref', kind='asset', project_id=child,
+                     body={'role': 'character', 'path': 'local.png'},
+                     created=datetime(2020, 1, 2)))
+
+    projected = client.get(f'/api/projects/{child}/linked-state').json()['card_ids'][inherited_card]
+
+    def role_to_bytes(snapshot):
+        return [(reference['role'], (assets / reference['path']).read_bytes())
+                for reference in snapshot['references']]
+
+    before_run = client.post(f'/api/projects/{child}/runs', json={'card_ids': [projected]})
+    assert before_run.status_code == 201, before_run.text
+    before = role_to_bytes(before_run.json()[0]['snapshot'])
+    assert before == [('character1', inherited_bytes), ('character2', local_bytes)]
+
+    version = client.get(f'/api/projects/{child}/linked-state').json()['version']
+    detached = client.post(f'/api/projects/{child}/detach-linked', json={'expected_version': version})
+    assert detached.status_code == 200, detached.text
+    after_run = client.post(f'/api/projects/{child}/runs', json={'card_ids': [projected]})
+    assert after_run.status_code == 201, after_run.text
+    after = role_to_bytes(after_run.json()[0]['snapshot'])
+    assert after == before
+
+
 def test_linked_library_insertion_checks_version_and_preserves_inherited_graph(studio):
     from app.linked_persistence import create
 

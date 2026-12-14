@@ -295,7 +295,7 @@ def _materialize_snapshot(s, manifest, project_id, data_dir, created_files, tag_
                          created=datetime.fromisoformat(data['created']),
                          body=_map_tag_ids(deepcopy(data['body']), tag_choices)))
     for kind, values in manifest['records'].items():
-        if kind in ('asset', 'card'):
+        if kind in ('asset', 'card', 'archived_card'):
             continue
         for row in records(s, kind, project_id):
             s.delete(row)

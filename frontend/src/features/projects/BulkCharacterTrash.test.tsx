@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import {afterEach, expect, it, vi} from 'vitest';
 import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
+import '@testing-library/jest-dom/vitest';
 import '../../i18n/i18n';
 import {BulkCharacterTrash} from './BulkCharacterTrash';
 import {api} from '../../shared/api';
@@ -33,7 +34,9 @@ it('reviews selected characters and submits the reviewed boundaries', async () =
   expect(await within(dialog).findByText('Root')).toBeTruthy();
   expect(within(dialog).getByText(/Child/)).toBeTruthy();
   expect(within(dialog).getByText('Linked descendants: Grandchild')).toBeTruthy();
-  fireEvent.click(within(dialog).getByRole('button', {name: 'Move to trash'}));
+  const move = within(dialog).getByRole('button', {name: 'Move to trash'});
+  await waitFor(() => expect(move).toBeEnabled());
+  fireEvent.click(move);
   await waitFor(() => expect(done).toHaveBeenCalledOnce());
   expect(api).toHaveBeenLastCalledWith('/projects/bulk-trash/apply', 'POST', {
     project_ids: ['root'],
@@ -54,9 +57,7 @@ it('blocks confirmation when a required reference is missing', async () => {
   });
   render(<BulkCharacterTrash ids={['root']} onClose={() => {}} onDone={async () => {}} />);
   expect(await screen.findByText(/A reference file is missing or unavailable/)).toBeTruthy();
-  expect((screen.getByRole('button', {name: 'Move to trash'}) as HTMLButtonElement).disabled).toBe(
-    true,
-  );
+  expect(screen.getByRole('button', {name: 'Move to trash'})).toBeDisabled();
 });
 
 it('lists snapshot failures and requires one explicit confirmation', async () => {
@@ -90,7 +91,14 @@ it('lists snapshot failures and requires one explicit confirmation', async () =>
     .mockResolvedValueOnce({ok: true});
   const done = vi.fn(async () => {});
   render(<BulkCharacterTrash ids={['one', 'two']} onClose={() => {}} onDone={done} />);
-  fireEvent.click(await screen.findByRole('button', {name: 'Move to trash'}));
+  const move = screen.getByRole('button', {name: 'Move to trash'});
+  await waitFor(() => expect(move).toBeEnabled());
+  fireEvent.click(move);
+  expect(api).toHaveBeenLastCalledWith(
+    '/projects/bulk-trash/apply',
+    'POST',
+    expect.not.objectContaining({snapshot_failure_token: expect.anything()}),
+  );
   expect(await screen.findByText(/One: Missing image/)).toBeTruthy();
   expect(screen.getByText(/Two: Disk full/)).toBeTruthy();
   expect(done).not.toHaveBeenCalled();

@@ -118,6 +118,56 @@ def test_branch_removal_rechecks_stale_preview_and_hidden_overrides(request):
     assert client.get(f'/api/projects/{child}').json()['archived_cards'][0]['prompt'] == ''
 
 
+def test_branch_removal_checks_connections_in_hidden_card_overrides(request):
+    client, _, _ = request.getfixturevalue('studio')
+    root = new_project(client)
+    parent = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    dependent = client.post(f'/api/projects/{root}/cards', json={'title': 'Pose'}).json()['id']
+    child = create(client, root, 'Child')
+
+    state = client.get(f'/api/projects/{child}/linked-state').json()
+    parent_id = state['card_ids'][parent]
+    dependent_id = state['card_ids'][dependent]
+    connected = client.post(
+        f'/api/projects/{child}/linked-cards/{dependent_id}/fields/parent_id',
+        json={'expected_version': state['version'], 'action': 'override', 'value': parent_id},
+    )
+    assert connected.status_code == 200, connected.text
+    state = client.get(f'/api/projects/{child}/linked-state').json()
+    hidden = client.post(f'/api/projects/{child}/linked-items/cards/visibility', json={
+        'expected_version': state['version'], 'origin_id': dependent, 'hidden': True,
+    })
+    assert hidden.status_code == 200, hidden.text
+
+    preview = client.get(card_api_path(client, parent, '/preservation')).json()
+    branch = next(item for item in preview['branches'] if item['id'] == child)
+    assert branch['blockers'] == [{
+        'id': child, 'name': 'Child', 'reasons': ['active_connections'],
+    }]
+    endpoint = card_api_path(client, parent, '/preserve-and-remove')
+    payload = {'expected_versions': preview['versions'], 'confirmed': True,
+               'choices': {child: 'remove'}}
+    rejected = client.post(endpoint, json=payload)
+    assert rejected.status_code == 409, rejected.text
+    assert any(card['id'] == parent for card in client.get(f'/api/projects/{root}').json()['cards'])
+
+    preserved = client.post(endpoint, json={
+        **payload, 'choices': {child: 'remove_preserving'},
+    })
+    assert preserved.status_code == 200, preserved.text
+    assert preserved.json()['preserved_independently'] == [child]
+    assert [card['id'] for card in client.get(f'/api/projects/{root}').json()['cards']] == [dependent]
+
+    state = client.get(f'/api/projects/{child}/linked-state').json()
+    unhidden = client.post(f'/api/projects/{child}/linked-items/cards/visibility', json={
+        'expected_version': state['version'], 'origin_id': dependent, 'hidden': False,
+    })
+    assert unhidden.status_code == 200, unhidden.text
+    cards = client.get(f'/api/projects/{child}').json()['cards']
+    assert next(card for card in cards if card['id'] == parent_id)['title'] == 'Portrait'
+    assert next(card for card in cards if card['id'] == dependent_id)['parent_id'] == parent_id
+
+
 def test_removal_rechecks_archived_dependency_even_if_chain_version_returns_to_previous_value(request):
     client, _, _ = request.getfixturevalue('studio')
     root = new_project(client)

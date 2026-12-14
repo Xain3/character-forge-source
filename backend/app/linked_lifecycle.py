@@ -87,6 +87,8 @@ def _remap_hidden_card_history(s, project_id, children, origin, new_id):
 
 def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
     """Materialize one child in the caller's transaction; caller cleans copied files on failure."""
+    from datetime import datetime, timedelta, timezone
+
     project = _project(s, project_id)
     state = _state(project)
     if state is None:
@@ -99,6 +101,19 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
     local_cards = {row.id: row for row in records(s, 'card', project_id)}
     local_refs = {row.id: row for row in records(s, 'asset', project_id)}
     _, card_map = project_cards(s, project_id, view)
+    inherited_reference_ids = [key for key in view.resolved.references if key not in local_refs]
+    local_reference_dates = [
+        local_refs[key].created.replace(tzinfo=None)
+        for key in view.resolved.references if key in local_refs
+    ]
+    reference_anchor = (min(local_reference_dates) if local_reference_dates
+                        else datetime.now(timezone.utc).replace(tzinfo=None))
+    # Independent records sort by creation time, so place materialized references
+    # before local references in their already-resolved order.
+    reference_created = {
+        key: reference_anchor - timedelta(microseconds=len(inherited_reference_ids) - index)
+        for index, key in enumerate(inherited_reference_ids)
+    }
     hidden_edits = {origin: state['cards']['overrides'][origin]
                     for origin in state['cards']['hidden']
                     if state['cards']['overrides'].get(origin)}
@@ -172,7 +187,8 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
         data.pop('origin_asset_id', None)
         data.pop('run_id', None)
         data.pop('source_id', None)
-        s.add(Record(id=ref_map[key], kind='asset', project_id=project_id, body=data))
+        s.add(Record(id=ref_map[key], kind='asset', project_id=project_id, body=data,
+                     created=reference_created[key]))
     for key, frame in hidden_frames.items():
         path = frame.body.get('path')
         if not isinstance(path, str) or not path or (asset_dir / path).resolve().parent != asset_dir.resolve():
@@ -544,6 +560,10 @@ def card_branch_removal_blockers(s, card_id, owners, views):
         if state['cards']['overrides'].get(card_id):
             reasons.append('local_changes')
         if any(value.get('parent_id') == card_id for value in views[owner].resolved.cards.values()):
+            reasons.append('active_connections')
+        if any(origin in state['cards']['hidden'] and
+               entries.get('parent_id', {}).get('value') == card_id
+               for origin, entries in state['cards']['overrides'].items()):
             reasons.append('active_connections')
         if any(row.body.get('parent_id') == card_id for row in records(s, 'archived_card', owner)):
             reasons.append('archived_connections')

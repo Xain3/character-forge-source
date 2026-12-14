@@ -62,8 +62,13 @@ Grandchild's Portrait, then remove Portrait from Source.
    [restore_archived_card](../../../backend/app/services/cards.py) recreates an
    individual card and validates descendants. The [archived connection cases](../../../backend/tests/test_linked_archived_cards.py)
    restore dependent cards against a preserved parent while the source stays
-   empty. Those assertions do not establish that restoring the source reverses
-   the whole branch operation.
+   empty. Restoring the source card does not reverse the branch operation:
+   preserved local copies and their later edits stay local. If a restored
+   origin would collide with a descendant's projected local-card ID, the origin
+   is hidden at that descendant; unrelated branches can inherit the restored
+   card. The [restoration cases](../../../backend/tests/test_hidden_card_preservation.py)
+   verify that descendants remain readable and generatable. Unhiding a
+   conflicting origin is rejected until the local identity conflict is resolved.
 
 ## Related scenarios
 
@@ -81,11 +86,13 @@ Grandchild's Portrait, then remove Portrait from Source.
 
 ## Open questions
 
-After preservation, edit the descendant again and restore the original source
-card. Which cards should now appear, and which one should receive future edits?
-If the user also selected an older image, which version remains displayed and
-which bytes reach the next request? Trace the combined sequence before drawing
-a conclusion from the individual cases.
+After preservation and source restoration, the origin is hidden only where a
+local copy would collide with its projected identity. This preserves later
+local edits rather than silently reconnecting them to the source; it is not a
+full undo of the preservation operation. If the user also selected an older
+image, which version remains displayed and which bytes reach the next request?
+Trace that combined sequence before drawing a conclusion from the individual
+cases.
 
 Add dated [reviews](../reviews/README.md) and [decisions](../decisions/README.md)
 here as maintainers accept them.

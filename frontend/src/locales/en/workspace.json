@@ -208,6 +208,7 @@
       "resetInstructions": "Reset instructions",
       "clearOverrides": "Clear overrides",
       "clearConfirm": "Clear all field overrides and frozen values? Local cards and hidden items remain.",
+      "versionUnavailable": "The linked character version is unavailable. Reload the character and try again.",
       "detachCharacter": "Detach character",
       "detachConfirm": "Detach this character and preserve its current settings, cards and references? Hidden cards with local changes will be kept in the archive.",
       "hiddenCards": "Hidden inherited cards",
