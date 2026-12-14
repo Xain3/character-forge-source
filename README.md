@@ -185,6 +185,18 @@ Reference uploads, gallery reuse, and generation allow OpenAI models with unknow
 
 The application and worker read the same environment file at startup; restart both after changes. OpenAI requests use the standard hosted API, not a ChatGPT subscription. Image generation incurs provider usage charges. No live calls are made by the test suite.
 
+### Optional AI prompt assistance
+
+Set `PROMPT_MODEL` to a text model available to your account and restart the API, then reload the page. Leave it blank to disable assistance. By default the backend uses OpenAI Chat Completions and `OPENAI_API_KEY`. For a compatible provider, set `PROMPT_BASE_URL` (including the API prefix, e.g. `http://127.0.0.1:8080/v1`) and a separate `PROMPT_API_KEY`. Use HTTPS except on loopback. The endpoint must support `max_completion_tokens`; set `PROMPT_REASONING_EFFORT` to `none` or `low` only if supported, otherwise leave it blank. Availability indicates configuration, not a live access check.
+
+Choose **Improve prompt** or, for an empty field, **Generate prompt**. **Get suggestion** sends only the field text (up to 20,000 characters), optional steering (2,000 characters) and task instructions, not reference images or the rest of the project. Blank generation without steering is intentionally open-ended. Requests can incur charges even if you cancel. The backend limits completions to 8,192 tokens, rejects incomplete or oversized results and times out after 30 seconds.
+
+**Accept prompt** applies the suggestion through the field's normal editing flow. Undo and redo are local to each open field (up to 20 steps); typing after undo clears redo. Saving an editor still works as before.
+
+**Model selection (issue #34):** No text model is selected by default. At the issue's quoted rates, 1,000 input and 500 billed output tokens would cost $0.00004 for DeepInfra Llama 3.1 8B Turbo, $0.000225 for Groq GPT-OSS 20B and $0.00035 for OpenAI GPT-6 Luna. These are estimates, not measured costs or evidence of rewrite quality. No live comparison or blinded review has been completed.
+
+Before choosing a default, verify access, settings and licenses for these candidates (Luna `none` and `low`), local Prompt Fungineer v2 and, if eligible and equipped, Qwen PE. Compare unmodified prompts against rewrites using the same image generators, references and multiple matched seeds. Score blank generation separately. Include steered and unsteered short and long prompts, multilingual copy, quoted text, character identity, negative constraints and localized edits. Blind reviewers to the source of each text and image pair; score intent, constraints, locality, steering, relevance and invention. Record failures, cold/warm median and p95 end-to-end latency, visible and reasoning tokens, billed cost and local hardware/power or hosting costs.
+
 ## Workflow
 
 The Character Forge logo returns to the home page; select a character in the library to reopen its workspace. In Settings, **On startup** offers the home page, the last opened character (the default, remembered in this browser), or the last edited character. Edits include character instructions, cards, references, saved tokens, and result selections; viewing a workspace or background generation does not count as an edit. Existing characters without edit history use their creation date until edited. If the last opened character is unavailable, the first available character opens instead.
