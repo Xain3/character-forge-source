@@ -78,10 +78,14 @@ def revise_primitive_preset(session_factory, id: str, body: PrimitivePresetRevis
             if item.get('archived'): raise HTTPException(409, 'Restore the preset before editing it.')
             history = item['revisions']
             if history[-1]['revision'] != body.base_revision: raise HTTPException(409, 'Preset changed. Reload before saving; your draft has been kept.')
-            preset = body.model_dump(exclude_unset=True, exclude={'base_revision', 'reset_proposals', 'catalog_hash', 'confirmed'})
+            preset = body.model_dump(exclude_unset=True, exclude={'base_revision', 'revision_name', 'name', 'reset_proposals', 'catalog_hash', 'confirmed'})
             resets = [proposal.model_dump(exclude_unset=True) for proposal in body.reset_proposals]
             if preset == history[-1]['preset'] and not resets: raise ValueError('The preset has not changed.')
-            history.append({'revision': history[-1]['revision'] + 1, 'preset': preset, 'reset_proposals': resets})
+            revision_name = body.revision_name or body.name
+            revision = {'revision': history[-1]['revision'] + 1, 'preset': preset, 'reset_proposals': resets}
+            if revision_name and revision_name.strip():
+                revision['name'] = revision_name.strip()
+            history.append(revision)
         return {'id': id, 'revision': history[-1]['revision']}
     with session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
@@ -90,10 +94,14 @@ def revise_primitive_preset(session_factory, id: str, body: PrimitivePresetRevis
         history = deepcopy(row.body['revisions'])
         if history[-1]['revision'] != body.base_revision:
             raise HTTPException(409, 'Preset changed. Reload before saving; your draft has been kept.')
-        preset = body.model_dump(exclude_unset=True, exclude={'base_revision', 'reset_proposals', 'catalog_hash', 'confirmed'})
+        preset = body.model_dump(exclude_unset=True, exclude={'base_revision', 'revision_name', 'name', 'reset_proposals', 'catalog_hash', 'confirmed'})
         resets = [proposal.model_dump(exclude_unset=True) for proposal in body.reset_proposals]
         if preset == history[-1]['preset'] and not resets: raise ValueError('The preset has not changed.')
-        history.append({'revision': history[-1]['revision'] + 1, 'preset': preset, 'reset_proposals': resets})
+        revision_name = body.revision_name or body.name
+        revision = {'revision': history[-1]['revision'] + 1, 'preset': preset, 'reset_proposals': resets}
+        if revision_name and revision_name.strip():
+            revision['name'] = revision_name.strip()
+        history.append(revision)
         row.body = {**row.body, 'revisions': history}
         return primitive_preset_detail(row)
 

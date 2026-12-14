@@ -32,7 +32,7 @@ type Template = {
 type Detail = Template & {
   revision: number;
   cards: Card[];
-  revisions: {revision: number; cards: Card[]}[];
+  revisions: {revision: number; name?: string | null; cards: Card[]}[];
 };
 type DraftCard = Card & {
   parametersText: string;
@@ -804,9 +804,10 @@ export function LayoutTemplates({
                             .reverse()
                             .map((rev) => (
                               <option key={rev.revision} value={rev.revision}>
-                                {t('components.layouts.revisionNumber', {
-                                  number: formatNumber(rev.revision),
-                                })}
+                                {rev.name ||
+                                  t('components.layouts.revisionNumber', {
+                                    number: formatNumber(rev.revision),
+                                  })}
                               </option>
                             ))}
                         </select>
@@ -1220,7 +1221,10 @@ export function LayoutTemplates({
                         .sort((a, b) => b - a)
                         .map((value) => (
                           <option key={value} value={value}>
-                            {t('components.layouts.revisionNumber', {number: formatNumber(value)})}
+                            {detail.revisions.find((item) => item.revision === value)?.name ||
+                              t('components.layouts.revisionNumber', {
+                                number: formatNumber(value),
+                              })}
                           </option>
                         ))}
                     </select>

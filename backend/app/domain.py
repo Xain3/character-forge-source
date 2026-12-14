@@ -180,6 +180,8 @@ class PresetResetProposal(Strict):
 
 class PrimitivePresetRevisionIn(PrimitivePresetIn):
     base_revision: int = Field(ge=1, strict=True)
+    revision_name: str | None = Field(default=None, max_length=120)
+    name: str | None = Field(default=None, max_length=120)
     reset_proposals: list[PresetResetProposal] = Field(default_factory=list, max_length=50)
     catalog_hash: str | None = None
     confirmed: StrictBool = False
@@ -359,6 +361,7 @@ class TemplateDraftIn(Strict):
         return value
 class TemplateUpdateIn(TemplateDraftIn):
     base_revision: int | None = Field(default=None, ge=1, strict=True)
+    revision_name: str | None = Field(default=None, max_length=120)
 class SavedCardIn(Strict):
     card_id: str
     include_connection: StrictBool
@@ -384,6 +387,8 @@ class SavedRevisionIn(SavedDraftIn):
     base_revision: int = Field(ge=1, strict=True)
     source_revision: int = Field(ge=1, strict=True)
     allow_stale: StrictBool = False
+    revision_name: str | None = Field(default=None, max_length=120)
+    name: str | None = Field(default=None, max_length=120)
 class SavedRestoreIn(Strict):
     base_revision: int = Field(ge=1, strict=True)
 class SavedAddIn(Strict):

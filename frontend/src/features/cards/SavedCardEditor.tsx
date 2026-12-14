@@ -103,7 +103,8 @@ export function SavedCardEditor({
     [loading, setLoading] = useState(!!card.saved_source),
     [pending, setPending] = useState(false),
     [error, setError] = useState<unknown>(null),
-    [dirty, setDirty] = useState(false);
+    [dirty, setDirty] = useState(false),
+    [revisionName, setRevisionName] = useState('');
   const [connection, setConnection] = useState(''),
     [parametersText, setParametersText] = useState(JSON.stringify(card.parameters || {}, null, 2)),
     [settingsVersion, setSettingsVersion] = useState(0);
@@ -219,6 +220,9 @@ export function SavedCardEditor({
       }
       const body = {
         card: cardContent(next),
+        ...(action === 'revision' && revisionName.trim()
+          ? {revision_name: revisionName.trim()}
+          : {}),
         ...(boardCardId ? {card_id: boardCardId, base_card_version: card.edit_version} : {}),
         ...(boardProjectId ? {project_id: boardProjectId, expected_version: linkedVersion} : {}),
         include_connection: connection === 'include' || (libraryMode && action === 'revision'),
@@ -335,12 +339,13 @@ export function SavedCardEditor({
                   <select value={revision} onChange={(e) => setRevision(Number(e.target.value))}>
                     {[...(source.revisions || [])].reverse().map((item) => (
                       <option key={item.revision} value={item.revision}>
-                        {t(
-                          item.revision === source.revision
-                            ? 'components.savedHistory.latestRevision'
-                            : 'components.layouts.revisionNumber',
-                          {number: formatNumber(item.revision)},
-                        )}
+                        {item.name ||
+                          t(
+                            item.revision === source.revision
+                              ? 'components.savedHistory.latestRevision'
+                              : 'components.layouts.revisionNumber',
+                            {number: formatNumber(item.revision)},
+                          )}
                       </option>
                     ))}
                   </select>
@@ -383,6 +388,19 @@ export function SavedCardEditor({
           ) : (
             !loading &&
             !createMode && <p className="muted">{t('components.savedHistory.unlinked')}</p>
+          )}
+          {!createMode && (
+            <label>
+              {t('components.savedHistory.revisionName')}
+              <input
+                maxLength={120}
+                value={revisionName}
+                onChange={(e) => {
+                  setRevisionName(e.target.value);
+                  setDirty(true);
+                }}
+              />
+            </label>
           )}
           <label>
             {t('components.layouts.cardTitle')}

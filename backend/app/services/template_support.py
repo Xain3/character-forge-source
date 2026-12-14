@@ -42,7 +42,14 @@ def validate_template_sources(s, cards):
 
 def template_revisions(template):
     revisions = template.body.get('revisions') or [{'revision': 1, 'cards': template.body['cards']}]
-    return [{'revision': item['revision'], 'cards': normalized_template_cards(item['cards'])} for item in revisions]
+    return [
+        {
+            'revision': item['revision'],
+            **({'name': item['name']} if item.get('name') else {}),
+            'cards': normalized_template_cards(item['cards']),
+        }
+        for item in revisions
+    ]
 
 
 def template_detail(session_factory, template):

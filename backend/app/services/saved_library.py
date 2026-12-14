@@ -206,7 +206,8 @@ def save_card_revision(deps: EditDependencies, id: str, body: SavedRevisionIn):
             if not stale and library.content(data) == library.content(saved.body['card']):
                 raise ValueError('This copy already matches the latest saved revision.')
             connection = linked_support.batch_connection(project, card, {item.id: item for item in cards}, body.include_connection)
-            number = library.append(saved, data, connection)
+            revision_name = body.revision_name or body.name
+            number = library.append(saved, data, connection, revision_name)
             linked_support.linked_apply_content(s, project, state, origins, card, data)
             linked_support.linked_batch_set(s, project, state, origins, card, 'saved_source', {'saved_card_id': id, 'revision': number})
             linked_support.linked_batch_finish(deps.mark_edited, s, project, state)
@@ -222,7 +223,8 @@ def save_card_revision(deps: EditDependencies, id: str, body: SavedRevisionIn):
         connection = card_support.saved_connection(s, body, card)
         if not card and not body.card.parent_id and body.include_connection:
             connection = library.revision(saved, body.source_revision).get('connection_metadata')
-        number = library.append(saved, data, connection)
+        revision_name = body.revision_name or body.name
+        number = library.append(saved, data, connection, revision_name)
         card_support.link_saved_draft(deps.mark_edited, s, card, body, saved, number, original['card'])
         return library.detail(saved)
 
