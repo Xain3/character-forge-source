@@ -9,6 +9,7 @@ import {SelectedCardActions} from '../cards/SelectedCardActions';
 import {CardOptions} from '../cards/CardOptions';
 import {SavedIndicators} from '../cards/SavedCardEditor';
 import {cardContent} from '../cards/savedCards';
+import {CardReferenceStrip} from './CardReferenceStrip';
 import {GenerationControls, PromptPreview, VersionHistory} from './GenerationControls';
 import {PresetUpdate} from '../cards/PresetUpdate';
 import {ArchivedCards} from '../cards/ArchivedCards';
@@ -587,40 +588,12 @@ export function GenerationBoard({
                       />
                     </div>
                   </div>
-                  {cardReferences.length > 0 && (
-                    <div
-                      className="card-reference-strip"
-                      aria-label={t('generationDetails.cardReferences')}
-                    >
-                      {cardReferences.map((asset) => (
-                        <div className="card-reference-chip" key={asset.id}>
-                          <img src={file(asset.id)} alt={asset.name} />
-                          <span>
-                            {t(
-                              asset.role === 'source'
-                                ? 'generationDetails.referenceSourceRole'
-                                : asset.role === 'character'
-                                  ? 'generationDetails.referenceCharacterRole'
-                                  : 'generationDetails.referenceStyleRole',
-                            )}
-                          </span>
-                          {asset.card_id === c.id && (
-                            <button
-                              type="button"
-                              className="icon"
-                              aria-label={t('generationDetails.removeReference', {
-                                title: asset.name,
-                              })}
-                              disabled={busy}
-                              onClick={() => onRemoveReference(asset)}
-                            >
-                              <X size={14} aria-hidden="true" />
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                  <CardReferenceStrip
+                    cardId={c.id}
+                    references={cardReferences}
+                    busy={busy}
+                    onRemoveReference={onRemoveReference}
+                  />
                   <PresetUpdate
                     card={c}
                     kind="card"

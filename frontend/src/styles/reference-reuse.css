@@ -171,6 +171,21 @@
   font-size: 0.75rem;
 }
 
+.card-reference-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent-muted);
+  font-size: inherit;
+  text-decoration: underline;
+}
+
+.card-reference-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .card-reference-chip {
   display: inline-flex;
   align-items: center;
