@@ -2,9 +2,13 @@
 import json
 from functools import lru_cache
 from pathlib import Path
+from typing import get_args
 from .db import Record
+from .domain import ReferenceRole
 
-ROLES = ('source', 'character', 'style')
+ROLES = get_args(ReferenceRole)
+SINGLETON_ROLES = tuple(role for role in ROLES if role != 'character')
+WORKFLOW_REFERENCE_ROLES = (*SINGLETON_ROLES, 'character1', 'character2', 'character3')
 CONFIG_PATH = Path(__file__).resolve().parents[2] / 'common' / 'config' / 'reference_limits.json'
 
 
@@ -30,7 +34,7 @@ def total_reference_limit():
 
 def provider_limits(s, card):
     if card.get('provider') == 'openai':
-        return {'character': 3, 'source': 1, 'style': 1}
+        return {'character': 3, **dict.fromkeys(SINGLETON_ROLES, 1)}
     if card.get('provider') != 'comfyui' or not card.get('workflow_id'):
         return {}
     workflow = s.get(Record, card['workflow_id'])
@@ -40,7 +44,7 @@ def provider_limits(s, card):
         if not mappings.get(f'character{index}'):
             break
         slots += 1
-    return {'character': slots, 'source': int(bool(mappings.get('source'))), 'style': int(bool(mappings.get('style')))}
+    return {'character': slots, **{role: int(bool(mappings.get(role))) for role in SINGLETON_ROLES}}
 
 
 def effective_limit(configured, provider):
@@ -50,7 +54,7 @@ def effective_limit(configured, provider):
 
 
 def replaces_shared(role, character_limit):
-    return role in ('source', 'style') or role == 'character' and character_limit == 1
+    return role in SINGLETON_ROLES or role == 'character' and character_limit == 1
 
 
 def validate_model_references(model_id, capabilities, count):

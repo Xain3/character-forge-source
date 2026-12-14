@@ -3,6 +3,8 @@ import {useTranslation} from 'react-i18next';
 import {X} from '../../shared/icons';
 import {file} from '../../shared/api';
 import type {Asset} from '../../workspace/workspaceTypes';
+import {referenceRoleKeys} from '../../workspace/workspaceCatalog';
+import {isReferenceRole} from '../assets/referenceCapacity';
 import '../../styles/reference-reuse.css';
 
 const MAX_INLINE_OVERRIDES = 3;
@@ -95,15 +97,7 @@ function ReferenceChip({
   return (
     <div className="card-reference-chip">
       <img src={file(asset.id)} alt={asset.name} />
-      <span>
-        {t(
-          asset.role === 'source'
-            ? 'generationDetails.referenceSourceRole'
-            : asset.role === 'character'
-              ? 'generationDetails.referenceCharacterRole'
-              : 'generationDetails.referenceStyleRole',
-        )}
-      </span>
+      <span>{isReferenceRole(asset.role) ? t(referenceRoleKeys[asset.role]) : asset.role}</span>
       {asset.card_id === cardId && (
         <button
           type="button"
@@ -207,13 +201,7 @@ function ReferenceListItem({
   onUseReference?: (asset: Asset) => void;
 }) {
   const {t} = useTranslation();
-  const role = t(
-    asset.role === 'source'
-      ? 'generationDetails.referenceSourceRole'
-      : asset.role === 'character'
-        ? 'generationDetails.referenceCharacterRole'
-        : 'generationDetails.referenceStyleRole',
-  );
+  const role = isReferenceRole(asset.role) ? t(referenceRoleKeys[asset.role]) : asset.role;
   const scope =
     asset.card_id === cardId
       ? t('generationDetails.cardOverride')

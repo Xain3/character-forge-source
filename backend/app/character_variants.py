@@ -50,7 +50,7 @@ def create_independent_variant(id: str, body: IndependentVariantIn, *, session_f
                 if card_data.get('parent_id'):
                     card_data['parent_id'] = card_ids[card_data['parent_id']]
                 s.add(Record(id=card_ids[card.id], kind='card', project_id=child.id, body=card_data))
-            roles = {'source', 'character', 'style', 'frame'}
+            roles = set(linked_persistence.REFERENCE_ROLES)
             if body.copy_generated: roles.add('output')
             if body.copy_finished: roles.add('finished')
             if resolved is None:
