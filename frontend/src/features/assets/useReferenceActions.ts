@@ -31,7 +31,7 @@ export function useReferenceActions({
   settings: StudioSettings;
   providers: ProviderInfo[];
   workflows: Workflow[];
-  saveBeforeNavigation: () => Promise<unknown>;
+  saveBeforeNavigation: () => Promise<string | undefined>;
   refresh: (id?: string) => Promise<void>;
   setBusy: (value: boolean) => void;
   setNotice: (value: unknown) => void;
