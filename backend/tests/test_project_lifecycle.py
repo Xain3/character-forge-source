@@ -47,6 +47,51 @@ def new_project(client):
     return client.post('/api/projects', json={'name': 'Original', 'instructions': 'Keep markings'}).json()['id']
 
 
+def test_create_project_from_latest_template_remaps_cards(studio):
+    client, session, _ = studio
+    template = client.post('/api/card-templates/drafts', json={'name': 'Layout', 'cards': []}).json()['id']
+    cards = [{'id': 'a', 'title': 'Portrait'}, {'id': 'b', 'title': 'Pose', 'parent_id': 'a'}]
+    updated = client.put(f'/api/card-templates/{template}', json={'name': 'Layout', 'base_revision': 1, 'cards': cards})
+    assert updated.status_code == 200
+    payload = {'name': 'New', 'instructions': 'Keep markings', 'template_id': template}
+    response = client.post('/api/projects', json=payload)
+    assert response.status_code == 201, response.text
+    project = response.json()['id']
+    assert 'template_id' not in response.json()
+    with session() as s:
+        assert 'template_id' not in s.get(Record, project).body
+    parent, child = client.get(f'/api/projects/{project}').json()['cards']
+    assert [parent['title'], child['title']] == ['Portrait', 'Pose']
+    assert {parent['id'], child['id']}.isdisjoint({'a', 'b'})
+    assert child['parent_id'] == parent['id']
+    assert parent['provenance'] == child['provenance'] == {'template_id': template, 'revision': 2}
+    assert client.put(f'/api/projects/{project}', json=payload).status_code == 422
+
+
+def test_create_project_with_basic_or_no_template(studio):
+    client, _, _ = studio
+    assert client.get('/api/projects/' + new_project(client)).json()['cards'] == []
+    response = client.post('/api/projects', json={'name': 'New', 'template_id': 'basic'})
+    assert response.status_code == 201, response.text
+    cards = client.get('/api/projects/' + response.json()['id']).json()['cards']
+    basic = client.get('/api/card-templates/basic').json()['cards']
+    assert cards and [card['preset_source'] for card in cards] == [card['preset_source'] for card in basic]
+    assert all(card['provenance'] == {'template_id': 'basic', 'revision': 1} for card in cards)
+
+
+def test_create_project_rolls_back_on_invalid_template(studio):
+    client, session, _ = studio
+    with session.begin() as s:
+        cards = [{'id': 'a', 'title': 'Cycle', 'parent_id': 'a'}]
+        s.add(Record(id='broken', kind='card_template', body={'name': 'Broken', 'cards': cards}))
+    for template, status in [('missing', 404), ('broken', 400), (' ', 422), (42, 422)]:
+        response = client.post('/api/projects', json={'name': 'New', 'template_id': template})
+        assert response.status_code == status, response.text
+    with session() as s:
+        assert records(s, 'project') == []
+        assert records(s, 'card') == []
+
+
 def test_independent_variant_copies_selected_assets_without_history(studio):
     client, session, assets = studio
     source = new_project(client)

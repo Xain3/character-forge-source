@@ -15,6 +15,7 @@ from .. import saved_cards as library, linked_lifecycle, linked_persistence, rec
 from ..db import Record, records, serialize
 from ..domain import validate_graph
 from ..service import ACTIVE, get
+from . import template_support
 
 COVER_ASSET_ROLES = ('source', 'character', 'style', 'frame', 'output', 'finished')
 
@@ -91,7 +92,13 @@ def trashed_projects(session_factory, data_dir, mark_edited):
 
 def create_project(session_factory, data_dir, mark_edited, body):
     with session_factory.begin() as s:
-        r = Record(kind='project', body=body.model_dump()); s.add(r); s.flush(); mark_edited(s, r.id); return serialize(r)
+        project = Record(kind='project', body=body.model_dump())
+        s.add(project)
+        s.flush()
+        if body.template_id is not None:
+            s.add_all(template_support.project_cards(s, project.id, body.template_id, existing=[]))
+        mark_edited(s, project.id)
+        return serialize(project)
 
 
 def edit_project(session_factory, data_dir, mark_edited, id: str, body):

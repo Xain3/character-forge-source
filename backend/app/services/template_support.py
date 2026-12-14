@@ -1,30 +1,30 @@
 """Shared operations used by related feature services."""
 from copy import deepcopy
+from uuid import uuid4
 from fastapi import HTTPException
 from .. import saved_cards as library, builtin_presets
 from ..db import Record, records
-from ..domain import CardIn
+from ..domain import CardIn, TemplateApplyIn, validate_graph
 from ..service import get, settings, effective_openai_default
 from ..model_catalog import parameter_definitions
 from .preset_sources import validate_preset_source
 
-def basic_template_cards(session_factory):
+def basic_template_cards(s):
     result = []
-    with session_factory() as s:
-        for item in builtin_presets.items():
-            revision = item['revisions'][-1]
-            preset = revision['preset']
-            provider = preset.get('provider') or ('comfyui' if preset.get('workflow_id') else 'openai')
-            if provider == 'openai':
-                model = preset.get('model_override') or settings(s)['openai_model'] or effective_openai_default(s)
-                defaults = {key: deepcopy(definition['default']) for key, definition in parameter_definitions('openai', model).items() if 'default' in definition}
-            else: defaults = {}
-            data = {'title': preset['title'], 'prompt': preset['prompt'], 'provider': provider,
-                    'model_override': preset.get('model_override'), 'workflow_id': preset.get('workflow_id'),
-                    'parameters': {**defaults, **(preset.get('parameters') or {})},
-                    'tags': deepcopy(preset.get('tags') or []), 'export_options': deepcopy(preset.get('export_options')),
-                    'preset_source': {'preset_id': item['id'], 'revision': revision['revision']}}
-            result.append({'id': item['id'][8:], **CardIn.model_validate(data).model_dump()})
+    for item in builtin_presets.items():
+        revision = item['revisions'][-1]
+        preset = revision['preset']
+        provider = preset.get('provider') or ('comfyui' if preset.get('workflow_id') else 'openai')
+        if provider == 'openai':
+            model = preset.get('model_override') or settings(s)['openai_model'] or effective_openai_default(s)
+            defaults = {key: deepcopy(definition['default']) for key, definition in parameter_definitions('openai', model).items() if 'default' in definition}
+        else: defaults = {}
+        data = {'title': preset['title'], 'prompt': preset['prompt'], 'provider': provider,
+                'model_override': preset.get('model_override'), 'workflow_id': preset.get('workflow_id'),
+                'parameters': {**defaults, **(preset.get('parameters') or {})},
+                'tags': deepcopy(preset.get('tags') or []), 'export_options': deepcopy(preset.get('export_options')),
+                'preset_source': {'preset_id': item['id'], 'revision': revision['revision']}}
+        result.append({'id': item['id'][8:], **CardIn.model_validate(data).model_dump()})
     return result
 
 
@@ -45,9 +45,9 @@ def template_revisions(template):
     return [{'revision': item['revision'], 'cards': normalized_template_cards(item['cards'])} for item in revisions]
 
 
-def template_detail(session_factory, template):
+def template_detail(s, template):
     if template is None:
-        cards = basic_template_cards(session_factory)
+        cards = basic_template_cards(s)
         return {'id': 'basic', 'name': 'Basic', 'builtin': True, 'card_count': len(cards),
                 'revision': 1, 'cards': cards, 'revisions': [{'revision': 1, 'cards': deepcopy(cards)}]}
     revisions = template_revisions(template)
@@ -55,6 +55,29 @@ def template_detail(session_factory, template):
     return {'id': template.id, 'name': template.body['name'], 'builtin': False,
             'card_count': len(cards), 'revision': revisions[-1]['revision'],
             'cards': cards, 'revisions': revisions}
+
+
+def project_cards(s, project_id, template_id, existing, body: TemplateApplyIn | None = None):
+    detail = template_detail(s, None if template_id == 'basic' else get(s, template_id, 'card_template'))
+    revision = detail['revision'] if body is None else body.revision
+    selected_revision = next((item for item in detail['revisions'] if item['revision'] == revision), None)
+    if selected_revision is None: raise HTTPException(404, 'Card set revision not found.')
+    cards = selected_revision['cards']
+    if body is not None:
+        selected = set(body.card_ids)
+        if len(selected) != len(body.card_ids) or not selected.issubset({card['id'] for card in cards}):
+            raise ValueError('Selected cards must be unique and belong to this card set revision.')
+        cards = [card for card in cards if card['id'] in selected]
+    ids = {card['id']: uuid4().hex for card in cards}
+    new_cards = []
+    for card in cards:
+        data = {**library.content(card), 'parent_id': card.get('parent_id')}
+        if card.get('saved_source'): data['saved_source'] = deepcopy(card['saved_source'])
+        if data['parent_id']: data['parent_id'] = ids.get(data['parent_id'])
+        data['provenance'] = {'template_id': template_id, 'revision': revision}
+        new_cards.append(Record(id=ids[card['id']], kind='card', project_id=project_id, body=data))
+    validate_graph(existing + [{'id': c.id, **c.body} for c in new_cards])
+    return new_cards
 
 
 def editable_template(s, id):

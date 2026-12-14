@@ -213,6 +213,8 @@ class PresetArchiveIn(Strict):
 class ProjectIn(Strict):
     name: str = Field(min_length=1, max_length=120)
     instructions: str = ''
+class ProjectCreateIn(ProjectIn):
+    template_id: str | None = Field(default=None, min_length=1, pattern=r'\S', exclude=True)
 class ProjectNameIn(Strict):
     name: str = Field(min_length=1, max_length=120)
     @field_validator('name')
