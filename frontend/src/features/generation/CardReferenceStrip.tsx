@@ -12,11 +12,13 @@ export function CardReferenceStrip({
   references,
   busy,
   onRemoveReference,
+  onViewReference,
 }: {
   cardId: string;
   references: Asset[];
   busy: boolean;
   onRemoveReference: (asset: Asset) => void;
+  onViewReference: (asset: Asset) => void;
 }) {
   const {t} = useTranslation();
   const [showingAll, setShowingAll] = useState(false);
@@ -64,6 +66,10 @@ export function CardReferenceStrip({
           references={references}
           busy={busy}
           onRemoveReference={onRemoveReference}
+          onViewReference={(asset) => {
+            setShowingAll(false);
+            onViewReference(asset);
+          }}
           onClose={() => setShowingAll(false)}
         />
       )}
@@ -115,12 +121,14 @@ function CardReferencesDialog({
   references,
   busy,
   onRemoveReference,
+  onViewReference,
   onClose,
 }: {
   cardId: string;
   references: Asset[];
   busy: boolean;
   onRemoveReference: (asset: Asset) => void;
+  onViewReference: (asset: Asset) => void;
   onClose: () => void;
 }) {
   const {t} = useTranslation();
@@ -153,18 +161,76 @@ function CardReferencesDialog({
             <X />
           </button>
         </div>
-        <div className="card-reference-list">
+        <ul className="card-reference-list">
           {references.map((asset) => (
-            <ReferenceChip
+            <ReferenceListItem
               key={asset.id}
               asset={asset}
               cardId={cardId}
               busy={busy}
               onRemoveReference={onRemoveReference}
+              onViewReference={onViewReference}
             />
           ))}
-        </div>
+        </ul>
       </section>
     </div>
+  );
+}
+
+function ReferenceListItem({
+  asset,
+  cardId,
+  busy,
+  onRemoveReference,
+  onViewReference,
+}: {
+  asset: Asset;
+  cardId: string;
+  busy: boolean;
+  onRemoveReference: (asset: Asset) => void;
+  onViewReference: (asset: Asset) => void;
+}) {
+  const {t} = useTranslation();
+  const role = t(
+    asset.role === 'source'
+      ? 'generationDetails.referenceSourceRole'
+      : asset.role === 'character'
+        ? 'generationDetails.referenceCharacterRole'
+        : 'generationDetails.referenceStyleRole',
+  );
+  const scope =
+    asset.card_id === cardId
+      ? t('generationDetails.cardOverride')
+      : t('generationDetails.referenceProjectScope');
+
+  return (
+    <li className="card-reference-item">
+      <img src={file(asset.id)} alt="" />
+      <div className="card-reference-item-details">
+        <strong>{role}</strong>
+        <span>
+          <button
+            type="button"
+            className="card-reference-object"
+            onClick={() => onViewReference(asset)}
+          >
+            {asset.name}
+          </button>{' '}
+          · {scope}
+        </span>
+      </div>
+      {asset.card_id === cardId && (
+        <button
+          type="button"
+          className="icon"
+          aria-label={t('generationDetails.removeReference', {title: asset.name})}
+          disabled={busy}
+          onClick={() => onRemoveReference(asset)}
+        >
+          <X size={14} aria-hidden="true" />
+        </button>
+      )}
+    </li>
   );
 }

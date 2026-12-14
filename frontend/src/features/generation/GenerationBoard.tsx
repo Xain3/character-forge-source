@@ -593,6 +593,17 @@ export function GenerationBoard({
                     references={cardReferences}
                     busy={busy}
                     onRemoveReference={onRemoveReference}
+                    onViewReference={(asset) =>
+                      setViewing({
+                        id: asset.id,
+                        title: asset.name,
+                        cardId: c.id,
+                        projectId: project.id,
+                        outputIds: runs
+                          .filter((run) => run.card_id === c.id)
+                          .flatMap((run) => run.outputs),
+                      })
+                    }
                   />
                   <PresetUpdate
                     card={c}

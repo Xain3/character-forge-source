@@ -224,6 +224,7 @@
     "showSources": "Show sources",
     "showAllReferences": "Show all {{count}} overrides",
     "closeReferences": "Close references",
+    "cardOverride": "Card override",
     "removeReference": "Remove {{title}} from this card",
     "noReferenceTarget": "Create a card before adding a card reference.",
     "noSupportedReferenceRole": "This card's model or workflow does not support reference images.",
