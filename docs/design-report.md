@@ -125,6 +125,45 @@ The code contains accessibility practices such as labels for icon buttons, `:foc
 
 For responsibility boundaries and integration guidance for concurrent work, see [frontend refactor integration](frontend-refactor-integration.md).
 
+## Character profile and generation instructions
+
+**Proposal for [#67](https://github.com/Xain3/character-forge-source/issues/67), not implemented.**
+The [workspace](../frontend/src/Workspace.tsx) currently has one **Character
+instructions** field. Clearer help text alone could explain its scope, but
+would still leave authors nowhere to keep notes that should not reach a model.
+
+Keep the generation field visible and offer an optional, collapsible **Character
+profile** beside it. Use one free-form note for description, role, personality
+or backstory. Separate fields would be useful if authors needed to filter by
+role or reuse individual traits, but needlessly constrain a short biography.
+
+| Where to write | Suggested guidance | Example |
+| --- | --- | --- |
+| Character profile | Notes for you. Not sent to the model. | A sky courier who hides her fear of heights. |
+| Shared generation instructions | Describe what every card should show. | Keep the brass monocle and red scarf. |
+| Card prompt | Describe this image only. | Show her looking nervously over a rooftop. |
+
+To use a profile detail in an image, write its visual effect in the appropriate
+instruction field. Automatic inclusion could send unintended context to the
+provider. Preserve the [current prompt order](../backend/app/domain.py):
+settings instructions, resolved character instructions, card prompt, then
+feedback, skipping blanks. These are concatenated, not overrides.
+
+**Compatibility checks for a future implementation:**
+
+- Open an older character with an empty profile. Preserve instructions verbatim,
+  including linked overrides. Do not try to split mixed prose like the
+  [sample characters](../backend/app/developer_sample_characters.json).
+- Save, reopen and clear a profile without changing instructions. With otherwise
+  identical inputs, verify the same prompt before and after each edit. Exclude
+  notes explicitly from new [run snapshots](../backend/app/service.py), which
+  currently copy the project body. Leave saved runs untouched.
+
+**Open decisions:** Confirm whether notes should stay reference-only or support
+explicit inclusion in prompts. Also decide how copies and linked variants handle
+notes. A one-time copy without live inheritance would let authors adapt a
+variant's story without changing its source.
+
 ## Bulk character trash
 
 The character library exposes selection controls alongside its search and view
