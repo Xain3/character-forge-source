@@ -7,8 +7,10 @@ from .. import saved_cards as library, builtin_presets, preset_updates, linked_p
 from ..db import Record, records, serialize
 from ..domain import PresetUpdateIn, TemplateSavedCardsIn, TemplateDraftIn, TemplateUpdateIn, TemplateIn, TemplateApplyIn, validate_graph
 from ..service import get
+from .dependencies import EditDependencies
+from . import card_support, linked_support, preset_sources, template_support
 
-def card_templates(deps):
+def card_templates(deps: EditDependencies):
     with deps.session_factory() as s:
         sources = {row.id: row for row in records(s, 'saved_card')}
         return [{'id': 'basic', 'name': 'Basic', 'builtin': True, 'card_count': len(builtin_presets.items())},
@@ -16,16 +18,16 @@ def card_templates(deps):
                    'saved_card_changes': library.changed_count(t.body['cards'], sources)} for t in records(s, 'card_template')]]
 
 
-def preview_preset_update(deps, kind: str, id: str, card_id: str | None = None):
+def preview_preset_update(deps: EditDependencies, kind: str, id: str, card_id: str | None = None):
     with deps.session_factory() as s:
-        row, card = deps.preset_update_target(s, kind, id, card_id)
+        row, card = template_support.preset_update_target(s, kind, id, card_id)
         return {**preset_updates.review(s, card), 'base_version': library.version(row.body), 'title': card['title']}
 
 
-def apply_preset_update(deps, kind: str, id: str, body: PresetUpdateIn, card_id: str | None = None):
+def apply_preset_update(deps: EditDependencies, kind: str, id: str, body: PresetUpdateIn, card_id: str | None = None):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        row, card = deps.preset_update_target(s, kind, id, card_id)
+        row, card = template_support.preset_update_target(s, kind, id, card_id)
         if library.version(row.body) != body.base_version:
             raise HTTPException(409, 'This card or its library changed. Review the update again.')
         source = card.get('preset_source') or {}
@@ -33,10 +35,10 @@ def apply_preset_update(deps, kind: str, id: str, body: PresetUpdateIn, card_id:
         with guard:
             updated = preset_updates.apply(s, card, body.target_revision, body.selected, body.confirm_resets, body.preset_version)
             if kind == 'card':
-                deps.require_unlinked_card_operation(s, row.project_id)
+                linked_support.require_unlinked_card_operation(s, row.project_id)
                 row.body = updated
                 deps.mark_edited(s, row.project_id)
-                deps.validate_linked_descendants(s, row.project_id)
+                linked_support.validate_linked_descendants(s, row.project_id)
                 result = serialize(row)
             elif kind == 'saved':
                 library.append(row, updated, row.body.get('connection_metadata'))
@@ -44,25 +46,25 @@ def apply_preset_update(deps, kind: str, id: str, body: PresetUpdateIn, card_id:
             else:
                 cards = [updated if item['id'] == card_id else deepcopy(item) for item in row.body['cards']]
                 validate_graph(cards)
-                revisions = deps.template_revisions(row)
+                revisions = template_support.template_revisions(row)
                 revisions.append({'revision': revisions[-1]['revision'] + 1, 'cards': deepcopy(cards)})
                 row.body = {**row.body, 'cards': cards, 'revisions': revisions}
-                result = deps.template_detail(row)
+                result = template_support.template_detail(deps.session_factory, row)
             # Keep the catalog lock until SQLite has committed the reviewed change.
             s.commit()
             return result
 
 
-def get_card_template(deps, id: str):
+def get_card_template(deps: EditDependencies, id: str):
     with deps.session_factory() as s:
-        detail = deps.template_detail(None if id == 'basic' else get(s, id, 'card_template'))
+        detail = template_support.template_detail(deps.session_factory, None if id == 'basic' else get(s, id, 'card_template'))
         return detail
 
 
-def save_template_cards(deps, id: str, body: TemplateSavedCardsIn):
+def save_template_cards(deps: EditDependencies, id: str, body: TemplateSavedCardsIn):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        detail = deps.template_detail(None if id == 'basic' else get(s, id, 'card_template'))
+        detail = template_support.template_detail(deps.session_factory, None if id == 'basic' else get(s, id, 'card_template'))
         revision = next((item for item in detail['revisions'] if item['revision'] == body.revision), None)
         if revision is None: raise HTTPException(404, 'Card set revision not found.')
         selected = set(body.card_ids)
@@ -74,25 +76,25 @@ def save_template_cards(deps, id: str, body: TemplateSavedCardsIn):
         return [library.detail(card) for card in saved]
 
 
-def create_card_template_draft(deps, body: TemplateDraftIn):
+def create_card_template_draft(deps: EditDependencies, body: TemplateDraftIn):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         cards = [card.model_dump(exclude_none=False) for card in body.cards]
         validate_graph(cards)
-        deps.materialize_template_saved_cards(s, cards, body.create_saved_card_ids)
-        deps.prepare_draft_character_cards(s, cards, body.character_card_ids)
-        deps.validate_template_sources(s, cards)
+        template_support.materialize_template_saved_cards(s, cards, body.create_saved_card_ids)
+        template_support.prepare_draft_character_cards(s, cards, body.character_card_ids)
+        template_support.validate_template_sources(s, cards)
         template = Record(kind='card_template', body={'name': body.name, 'cards': cards,
                                                        'revisions': [{'revision': 1, 'cards': deepcopy(cards)}]})
         s.add(template); s.flush()
-        return deps.template_detail(template)
+        return template_support.template_detail(deps.session_factory, template)
 
 
-def update_card_template(deps, id: str, body: TemplateUpdateIn):
+def update_card_template(deps: EditDependencies, id: str, body: TemplateUpdateIn):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        template = deps.editable_template(s, id)
-        revisions = deps.template_revisions(template)
+        template = template_support.editable_template(s, id)
+        revisions = template_support.template_revisions(template)
         if body.base_revision is not None and body.base_revision != revisions[-1]['revision']:
             raise HTTPException(409, 'Card set has changed. Reload it before saving.')
         cards = [card.model_dump(exclude_none=False) for card in body.cards]
@@ -106,49 +108,49 @@ def update_card_template(deps, id: str, body: TemplateUpdateIn):
                     trusted = library.revision(get(s, source['saved_card_id'], 'saved_card'), source['revision'])['card']
                 if card.get('preset_source') is not None and card['preset_source'] != original.get('preset_source') and body.base_revision is None:
                     raise HTTPException(409, 'Reload the card set before changing its preset revision.')
-                deps.retain_preset_source(card, original, trusted)
+                preset_sources.retain_preset_source(card, original, trusted)
         validate_graph(cards)
-        deps.materialize_template_saved_cards(s, cards, body.create_saved_card_ids)
-        deps.prepare_draft_character_cards(s, cards, body.character_card_ids)
-        deps.validate_template_sources(s, cards)
+        template_support.materialize_template_saved_cards(s, cards, body.create_saved_card_ids)
+        template_support.prepare_draft_character_cards(s, cards, body.character_card_ids)
+        template_support.validate_template_sources(s, cards)
         revisions.append({'revision': revisions[-1]['revision'] + 1, 'cards': deepcopy(cards)})
         template.body = {**template.body, 'name': body.name, 'cards': cards, 'revisions': revisions}
-        return deps.template_detail(template)
+        return template_support.template_detail(deps.session_factory, template)
 
 
-def restore_card_template_revision(deps, id: str, revision: int):
+def restore_card_template_revision(deps: EditDependencies, id: str, revision: int):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        template = deps.editable_template(s, id)
-        revisions = deps.template_revisions(template)
+        template = template_support.editable_template(s, id)
+        revisions = template_support.template_revisions(template)
         restored = next((item for item in revisions if item['revision'] == revision), None)
         if restored is None: raise HTTPException(404, 'Card set revision not found.')
         cards = deepcopy(restored['cards'])
         validate_graph(cards)
         revisions.append({'revision': revisions[-1]['revision'] + 1, 'cards': deepcopy(cards)})
         template.body = {**template.body, 'cards': cards, 'revisions': revisions}
-        return deps.template_detail(template)
+        return template_support.template_detail(deps.session_factory, template)
 
 
-def create_card_template(deps, body: TemplateIn):
+def create_card_template(deps: EditDependencies, body: TemplateIn):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        deps.require_unlinked_card_operation(s, body.project_id)
+        linked_support.require_unlinked_card_operation(s, body.project_id)
         cards = [serialize(c) for c in records(s, 'card', body.project_id)]
         if not cards: raise ValueError('Add at least one card before saving a card set.')
         validate_graph(cards)
-        template_cards = [{'id': c.id, **deps.card_data(c), **({'saved_source': deepcopy(c.body['saved_source'])} if c.body.get('saved_source') else {})} for c in records(s, 'card', body.project_id)]
+        template_cards = [{'id': c.id, **card_support.card_data(c), **({'saved_source': deepcopy(c.body['saved_source'])} if c.body.get('saved_source') else {})} for c in records(s, 'card', body.project_id)]
         r = Record(kind='card_template', body={'name': body.name, 'cards': template_cards})
         s.add(r); s.flush()
         return {'id': r.id, 'name': body.name, 'builtin': False, 'card_count': len(template_cards), 'saved_card_changes': library.changed_count(template_cards, {r.id:r for r in records(s, 'saved_card')})}
 
 
-def delete_card_template(deps, id: str):
-    with deps.session_factory.begin() as s: s.delete(deps.editable_template(s, id))
+def delete_card_template(deps: EditDependencies, id: str):
+    with deps.session_factory.begin() as s: s.delete(template_support.editable_template(s, id))
     return {'ok': True}
 
 
-def apply_card_template(deps, id: str, template_id: str, body: TemplateApplyIn | None = None):
+def apply_card_template(deps: EditDependencies, id: str, template_id: str, body: TemplateApplyIn | None = None):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         project = get(s, id, 'project')
@@ -161,9 +163,9 @@ def apply_card_template(deps, id: str, template_id: str, body: TemplateApplyIn |
             except linked_persistence.LinkedConflict as exc:
                 raise HTTPException(409, str(exc)) from exc
         if template_id == 'basic':
-            detail = deps.template_detail(None)
+            detail = template_support.template_detail(deps.session_factory, None)
         else:
-            detail = deps.template_detail(get(s, template_id, 'card_template'))
+            detail = template_support.template_detail(deps.session_factory, get(s, template_id, 'card_template'))
         revision = detail['revision'] if body is None else body.revision
         selected_revision = next((item for item in detail['revisions'] if item['revision'] == revision), None)
         if selected_revision is None: raise HTTPException(404, 'Card set revision not found.')
@@ -185,7 +187,7 @@ def apply_card_template(deps, id: str, template_id: str, body: TemplateApplyIn |
         validate_graph(existing + [{'id': c.id, **c.body} for c in new_cards])
         if new_cards: deps.mark_edited(s, id)
         s.add_all(new_cards); s.flush()
-        deps.validate_linked_descendants(s, id)
+        linked_support.validate_linked_descendants(s, id)
         return [serialize(c) for c in new_cards]
 
 

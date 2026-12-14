@@ -24,7 +24,7 @@ def linked_dependents(s, project_id, item_id=None, kind=None):
         raise HTTPException(409, str(exc)) from exc
 
 
-def require_no_linked_dependents(linked_dependents, s, project_id, item_id=None, kind=None):
+def require_no_linked_dependents(s, project_id, item_id=None, kind=None):
     affected = linked_dependents(s, project_id, item_id, kind)
     if affected:
         names = ', '.join(item['name'] for item in affected)
@@ -142,14 +142,14 @@ def linked_batch_set(s, project, state, origins, card, field, value):
     card.body = {**card.body, field: deepcopy(value)}
 
 
-def linked_batch_finish(mark_edited, validate_linked_descendants, s, project, state):
+def linked_batch_finish(mark_edited, s, project, state):
     project.body = {**project.body, 'variant': state}
     s.flush()
     validate_linked_descendants(s, project.id)
     mark_edited(s, project.id)
 
 
-def linked_apply_content(linked_batch_set, s, project, state, origins, card, data):
+def linked_apply_content(s, project, state, origins, card, data):
     """Apply verified effective fields locally while retaining unchanged modes."""
     current = CardIn.model_validate({key: card.body[key] for key in CardIn.model_fields if key in card.body}).model_dump()
     for field in CardIn.model_fields:
@@ -169,7 +169,7 @@ def batch_connection(project, card, by_id, include_connection):
             'source_card_id': card.id, 'parent_card': {'id': parent.id, **deepcopy(parent.body)}}
 
 
-def batch_save_linked_card(batch_connection, card_data, linked_batch_set, s, project, state, origins, card, by_id, include_connection):
+def batch_save_linked_card(card_data, s, project, state, origins, card, by_id, include_connection):
     data = card_data(card)
     data['parent_id'] = None
     saved = Record(kind='saved_card', body={'card': data,

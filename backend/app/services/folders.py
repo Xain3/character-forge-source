@@ -7,37 +7,39 @@ from fastapi import HTTPException
 from .. import linked_persistence, recovery_snapshot
 from ..db import Record, records, serialize
 from ..service import ACTIVE, get
+from .dependencies import GalleryDependencies
+from . import folder_support, linked_support
 
-def list_folders(deps, scope: str):
+def list_folders(deps: GalleryDependencies, scope: str):
     with deps.session_factory() as s:
-        kind, project_id = deps.folder_scope(s, scope)
+        kind, project_id = folder_support.folder_scope(s, scope)
         return [serialize(row) for row in deps.scoped_folders(s, kind, project_id)]
 
 
-def create_folder(deps, scope: str, body):
+def create_folder(deps: GalleryDependencies, scope: str, body):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        kind, project_id = deps.folder_scope(s, scope)
+        kind, project_id = folder_support.folder_scope(s, scope)
         deps.folder_name_available(s, kind, project_id, body.name)
         row = Record(kind=kind, project_id=project_id, body={'name': body.name, 'item_ids': []})
         s.add(row); s.flush()
         return serialize(row)
 
 
-def rename_folder(deps, scope: str, folder_id: str, body):
+def rename_folder(deps: GalleryDependencies, scope: str, folder_id: str, body):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        kind, project_id = deps.folder_scope(s, scope)
+        kind, project_id = folder_support.folder_scope(s, scope)
         row = deps.folder_by_id(s, kind, project_id, folder_id)
         deps.folder_name_available(s, kind, project_id, body.name, row.id)
         row.body = {**row.body, 'name': body.name}
         return serialize(row)
 
 
-def set_folder_memberships(deps, scope: str, item_id: str, body):
+def set_folder_memberships(deps: GalleryDependencies, scope: str, item_id: str, body):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        kind, project_id = deps.folder_scope(s, scope)
+        kind, project_id = folder_support.folder_scope(s, scope)
         item = get(s, item_id, 'project' if kind == 'character_folder' else 'asset')
         if kind == 'gallery_folder':
             local_gallery_item = item.project_id == project_id and item.body.get('role') in ('source', 'output', 'finished')
@@ -64,15 +66,15 @@ def set_folder_memberships(deps, scope: str, item_id: str, body):
     return {'ok': True}
 
 
-def delete_folder(deps, scope: str, folder_id: str):
+def delete_folder(deps: GalleryDependencies, scope: str, folder_id: str):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        kind, project_id = deps.folder_scope(s, scope)
+        kind, project_id = folder_support.folder_scope(s, scope)
         s.delete(deps.folder_by_id(s, kind, project_id, folder_id))
     return {'ok': True}
 
 
-def delete_folder_contents(deps, scope: str, folder_id: str, body):
+def delete_folder_contents(deps: GalleryDependencies, scope: str, folder_id: str, body):
     snapshots = []
     try:
         result = _delete_folder_contents(deps, scope, folder_id, body, snapshots)
@@ -84,11 +86,11 @@ def delete_folder_contents(deps, scope: str, folder_id: str, body):
         raise
 
 
-def _delete_folder_contents(deps, scope, folder_id, body, snapshots):
+def _delete_folder_contents(deps: GalleryDependencies, scope, folder_id, body, snapshots):
     cleanup_needed = False
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        kind, project_id = deps.folder_scope(s, scope)
+        kind, project_id = folder_support.folder_scope(s, scope)
         folder = deps.folder_by_id(s, kind, project_id, folder_id)
         folders = deps.scoped_folders(s, kind, project_id)
         members = set(folder.body.get('item_ids', []))
@@ -100,7 +102,7 @@ def _delete_folder_contents(deps, scope, folder_id, body, snapshots):
         items = [get(s, item_id, 'project' if kind == 'character_folder' else 'asset') for item_id in deleting]
         if kind == 'character_folder':
             for item in items:
-                deps.require_no_linked_dependents(s, item.id)
+                linked_support.require_no_linked_dependents(s, item.id)
                 if any(run.body.get('status') in ACTIVE or run.body.get('worker_in_flight') for run in records(s, 'run', item.id)):
                     raise HTTPException(409, 'Cancel or finish active runs before moving this project to trash.')
             failures = recovery_snapshot.stage_for_trash(

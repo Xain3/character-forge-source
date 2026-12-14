@@ -4,8 +4,10 @@ from .. import saved_cards as library, linked_persistence
 from ..db import Record, records, serialize
 from ..domain import CardIn, validate_graph
 from ..service import get
+from .linked_support import require_no_linked_dependents, require_unlinked_card_operation, validate_linked_descendants
+from .preset_sources import retain_preset_source
 
-def archive_card(require_no_linked_dependents, s, card):
+def archive_card(s, card):
     require_no_linked_dependents(s, card.project_id, card.id, 'card')
     linked_parent = bool(card.body.get('parent_id') and linked_persistence._state(get(s, card.project_id, 'project')) is not None)
     s.add(Record(kind='archived_card', project_id=card.project_id,
@@ -16,7 +18,7 @@ def archive_card(require_no_linked_dependents, s, card):
     s.delete(card)
 
 
-def selected_cards(require_unlinked_card_operation, s, project_id, ids):
+def selected_cards(s, project_id, ids):
     require_unlinked_card_operation(s, project_id)
     cards = records(s, 'card', project_id)
     selected = set(ids)
@@ -29,7 +31,7 @@ def card_data(card):
     return CardIn.model_validate({k: v for k, v in card.body.items() if k in CardIn.model_fields}).model_dump()
 
 
-def save_card_record(mark_edited, card_data, require_unlinked_card_operation, s, project, card, include_connection, title=None):
+def save_card_record(mark_edited, s, project, card, include_connection, title=None):
     require_unlinked_card_operation(s, project.id)
     data = card_data(card)
     if title is not None: data['title'] = title
@@ -48,7 +50,7 @@ def save_card_record(mark_edited, card_data, require_unlinked_card_operation, s,
     return saved
 
 
-def saved_draft_card(require_unlinked_card_operation, s, body):
+def saved_draft_card(s, body):
     if not body.card_id: return None
     card = get(s, body.card_id, 'card')
     require_unlinked_card_operation(s, card.project_id)
@@ -70,7 +72,7 @@ def saved_connection(s, body, card):
     return {'parent_card': {'id': body.card.parent_id, 'title': body.parent_title or body.card.parent_id}}
 
 
-def link_saved_draft(mark_edited, retain_preset_source, validate_linked_descendants, s, card, body, saved, number, trusted=None):
+def link_saved_draft(mark_edited, s, card, body, saved, number, trusted=None):
     if card:
         content = body.card.model_dump()
         retain_preset_source(content, card.body, trusted)
