@@ -1298,44 +1298,16 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                           </button>
                         </div>
                       ))}
-                      {(limit == null || limit > 0) && (
-                        <label
-                          className="upload"
-                          title={
-                            singletonReplacement
-                              ? t('generationDetails.referenceReplaceCue')
-                              : action
-                          }
-                        >
-                          {singletonReplacement ? <RefreshCw size={17} /> : <Plus size={20} />}
+                      {!singletonReplacement && !uploadNeedsRemoval(role) && (
+                        <label className="upload" title={action}>
+                          <Plus size={20} />
                           <input
-                            aria-label={
-                              singletonReplacement
-                                ? t('generationDetails.referenceReplaceCue')
-                                : action
-                            }
+                            aria-label={action}
                             type="file"
                             accept="image/*"
                             onChange={(e) => {
                               const f = e.target.files?.[0];
-                              if (f) {
-                                if (uploadNeedsRemoval(role)) {
-                                  const previewUrl = URL.createObjectURL(f);
-                                  setReferenceSelection({
-                                    asset: {
-                                      id: 'pending-reference-upload',
-                                      role,
-                                      name: f.name,
-                                      path: '',
-                                    },
-                                    fixedRole: role,
-                                    uploadedFile: f,
-                                    previewUrl,
-                                  });
-                                } else {
-                                  void act(() => upload(role, f));
-                                }
-                              }
+                              if (f) void act(() => upload(role, f));
                               e.target.value = '';
                             }}
                           />
