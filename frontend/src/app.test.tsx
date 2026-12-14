@@ -1926,7 +1926,42 @@ describe('character workspace', () => {
       parent_id: null,
     });
   });
-  it('creates a character and a generation card, then submits a pipeline', async () => {
+  it('keeps template failures in the creation dialog without falling back to blank', async () => {
+    let attempts = 0;
+    const posts: unknown[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, opts: RequestInit) => {
+        if (url === '/api/card-templates') {
+          if (!attempts++) return {ok: false, json: async () => ({detail: 'Offline'})};
+          return {ok: true, json: async () => [{id: 'custom', name: 'Portraits'}]};
+        }
+        if (url === '/api/projects' && opts.method === 'POST') {
+          posts.push(JSON.parse(String(opts.body)));
+          return {ok: false, json: async () => ({detail: 'Template not found'})};
+        }
+        return {ok: true, json: async () => (url === '/api/settings' ? {} : [])};
+      }),
+    );
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', {name: 'Create your first character'}));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Character name'), {target: {value: 'Nova'}});
+    const choice = dialog.getByLabelText('Start with');
+    const submit = dialog.getByRole('button', {name: 'Create character'});
+    fireEvent.change(choice, {target: {value: 'template'}});
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Offline');
+    expect(submit).toBeDisabled();
+    fireEvent.click(dialog.getByRole('button', {name: 'Retry'}));
+    fireEvent.change(await dialog.findByLabelText('Layout template'), {target: {value: 'custom'}});
+    fireEvent.click(submit);
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Template not found');
+    expect(posts).toEqual([{name: 'Nova', instructions: '', template_id: 'custom'}]);
+    fireEvent.change(choice, {target: {value: 'blank'}});
+    expect(submit).toBeEnabled();
+    expect(dialog.queryByLabelText('Layout template')).not.toBeInTheDocument();
+  });
+  it.each(['blank', 'template'])('runs a pipeline after a %s start', async (start) => {
     let exists = false;
     const cards: unknown[] = [];
     const requests: {url: string; method: string; body: any}[] = [];
@@ -1944,6 +1979,14 @@ describe('character workspace', () => {
         const body = opts.body ? JSON.parse(opts.body) : null;
         requests.push({url, method, body});
         let data: any = {};
+        if (url === '/api/card-templates')
+          return {
+            ok: true,
+            json: async () => [
+              {id: 'basic', name: 'Basic'},
+              {id: 'custom', name: 'Portraits'},
+            ],
+          };
         if (url === '/api/presets') data = {Pose: 'A dynamic pose'};
         else if (url === '/api/workflows') data = [];
         else if (url === '/api/providers') data = [{id: 'openai', configured: false}];
@@ -1965,8 +2008,21 @@ describe('character workspace', () => {
     render(<App />);
     fireEvent.click(await screen.findByRole('button', {name: 'Create your first character'}));
     fireEvent.change(screen.getByLabelText('Character name'), {target: {value: 'Thalia'}});
+    const choice = screen.getByLabelText('Start with') as HTMLSelectElement;
+    expect(choice.value).toBe('blank');
+    if (start === 'template') {
+      fireEvent.change(choice, {target: {value: 'template'}});
+      expect(screen.getByRole('button', {name: 'Create character'})).toBeDisabled();
+      await screen.findByRole('option', {name: 'Portraits'});
+      fireEvent.change(screen.getByLabelText('Layout template'), {target: {value: 'custom'}});
+    }
     fireEvent.click(screen.getByRole('button', {name: 'Create character'}));
     await screen.findByRole('heading', {name: 'Thalia'});
+    expect(
+      requests.filter((r) => r.url === '/api/projects' && r.method === 'POST').map((r) => r.body),
+    ).toEqual([
+      {name: 'Thalia', instructions: '', ...(start === 'template' ? {template_id: 'custom'} : {})},
+    ]);
     fireEvent.click(screen.getByRole('button', {name: /Add a generation card/}));
     fireEvent.click(screen.getByRole('button', {name: 'Save card'}));
     await screen.findByRole('heading', {name: 'Pose'});

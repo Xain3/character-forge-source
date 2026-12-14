@@ -34,6 +34,7 @@ import './styles/run-all.css';
 import './styles/image-viewer.css';
 import {CardExportOptionsDialog} from './features/assets/ImageExport';
 import {ProjectExport} from './features/projects/ProjectExport';
+import {CreateCharacterForm} from './features/projects/CreateCharacterForm';
 import {defaultExportOptions} from './features/assets/imageExport';
 import './styles/selected-card-actions.css';
 import {SavedCardEditor} from './features/cards/SavedCardEditor';
@@ -241,8 +242,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       openai_model: null,
       open_character_on_startup: true,
       total_reference_limit: null,
-    }),
-    [name, setName] = useState('');
+    });
   const [cardReview, setCardReview] = useState<{
     card: Card;
     preview: CardPreservationPreview;
@@ -825,7 +825,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 className="icon"
                 aria-label={t('workspace.newCharacter')}
                 onClick={() => {
-                  setName('');
+                  setError('');
                   setModal('project');
                 }}
               >
@@ -1062,6 +1062,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           )}
           {!!error &&
             modal !== 'models' &&
+            modal !== 'project' &&
             !(showCharacterLibrary && libraryStatus === 'error') && (
               <div role="alert" className="alert">
                 {interfaceError(error, 'errors.requestFailed')}
@@ -1100,7 +1101,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   loadError={libraryStatus === 'error' ? libraryError : null}
                   onRetry={() => void act(() => initializeLibrary(false))}
                   onCreate={() => {
-                    setName('');
+                    setError('');
                     setModal('project');
                   }}
                   onOpen={(id) => void act(() => openProject(id))}
@@ -1134,7 +1135,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               <button
                 className="primary"
                 onClick={() => {
-                  setName('');
+                  setError('');
                   setModal('project');
                 }}
               >
@@ -1858,7 +1859,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 />
               </LazyViewBoundary>
             )}
-            {modal === 'models' && !!error && (
+            {(modal === 'models' || modal === 'project') && !!error && (
               <div role="alert" className="alert">
                 {interfaceError(error, 'errors.requestFailed')}
                 <button aria-label={t('workspace.dismissError')} onClick={() => setError('')}>
@@ -1906,33 +1907,22 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               </LazyViewBoundary>
             )}
             {modal === 'project' && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
+              <CreateCharacterForm
+                busy={busy}
+                onCreate={(name, templateId) => {
                   if (!leaveLayout()) return;
                   void act(async () => {
                     await saveBeforeNavigation();
-                    const p = await api('/projects', 'POST', {name, instructions: ''});
-                    await openProject(p.id, true);
+                    const p = await api('/projects', 'POST', {
+                      name,
+                      instructions: '',
+                      template_id: templateId,
+                    });
                     setModal(null);
+                    await openProject(p.id, true);
                   });
                 }}
-              >
-                <p className="muted">{t('workspace.projectIntro')}</p>
-                <label>
-                  {t('workspace.characterName')}
-                  <input
-                    autoFocus
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder={t('workspace.characterNamePlaceholder')}
-                  />
-                </label>
-                <button className="primary" disabled={busy}>
-                  {t('workspace.createCharacter')}
-                </button>
-              </form>
+              />
             )}
             {modal === 'card' && card && (
               <CardEditor
