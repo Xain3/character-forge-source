@@ -3,6 +3,7 @@ import {useTranslation} from 'react-i18next';
 import i18n, {interfaceError} from '../../i18n/i18n';
 import {X} from '../../shared/icons';
 import {file} from '../../shared/api';
+import {trapDialogTab} from '../../shared/dialogFocus';
 import type {Asset} from '../../workspace/workspaceTypes';
 import '../../styles/reference-reuse.css';
 
@@ -25,6 +26,7 @@ export function ReuseReferenceDialog({
   supportedRolesForCard,
   referenceLimitForCard,
   totalLimit,
+  totalLimitForCard,
   onClose,
   onConfirm,
 }: {
@@ -38,6 +40,7 @@ export function ReuseReferenceDialog({
   supportedRolesForCard: (cardId: string) => ReferenceRole[];
   referenceLimitForCard: (cardId: string, role: ReferenceRole) => number;
   totalLimit: number;
+  totalLimitForCard?: (id: string) => number;
   onClose: () => void;
   onConfirm: (
     role: ReferenceRole,
@@ -103,6 +106,7 @@ export function ReuseReferenceDialog({
       projectLimits: projectRoleLimits,
       limitForCard: referenceLimitForCard,
       totalLimit,
+      totalLimitForCard,
       removals,
     });
   }
@@ -245,20 +249,7 @@ export function ReuseReferenceDialog({
         aria-labelledby={titleId}
         onKeyDown={(event) => {
           if (event.key === 'Escape' && !pending) onClose();
-          if (event.key === 'Tab') {
-            const targets = Array.from(
-              dialog.current?.querySelectorAll<HTMLElement>(
-                'button:not(:disabled), select:not(:disabled), input:not(:disabled)',
-              ) || [],
-            );
-            if (event.shiftKey && document.activeElement === targets[0]) {
-              event.preventDefault();
-              targets[targets.length - 1]?.focus();
-            } else if (!event.shiftKey && document.activeElement === targets[targets.length - 1]) {
-              event.preventDefault();
-              targets[0]?.focus();
-            }
-          }
+          if (event.key === 'Tab') trapDialogTab(event, dialog.current);
         }}
       >
         <div className="modal-heading">

@@ -3,6 +3,7 @@ import {createPortal} from 'react-dom';
 import {useTranslation} from 'react-i18next';
 import {formatDate, interfaceError} from '../../i18n/i18n';
 import {api} from '../../shared/api';
+import {focusableControls, trapDialogTab} from '../../shared/dialogFocus';
 
 type Review = {
   version: string;
@@ -16,24 +17,6 @@ type Review = {
   missing_tags: {id: string; name: string; matching_tag: {id: string; name: string} | null}[];
   available_folders: {id: string; name: string}[];
 };
-
-function focusableControls(dialog: HTMLElement | null): HTMLElement[] {
-  if (!dialog) return [];
-  return Array.from(
-    dialog.querySelectorAll<HTMLElement>(
-      'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])',
-    ),
-  )
-    .filter((element) => {
-      const style = window.getComputedStyle(element);
-      return (
-        !element.closest('[hidden], [inert]') &&
-        style.display !== 'none' &&
-        style.visibility !== 'hidden'
-      );
-    })
-    .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
-}
 
 export function LinkedCharacterRecoveryDialog({
   id,
@@ -114,17 +97,7 @@ export function LinkedCharacterRecoveryDialog({
         aria-labelledby="linked-recovery-title"
         onKeyDown={(event) => {
           if (event.key === 'Escape' && !pending) onClose();
-          if (event.key === 'Tab') {
-            const controls = focusableControls(dialog.current);
-            if (!controls.length) return;
-            if (event.shiftKey && document.activeElement === controls[0]) {
-              event.preventDefault();
-              controls.at(-1)?.focus();
-            } else if (!event.shiftKey && document.activeElement === controls.at(-1)) {
-              event.preventDefault();
-              controls[0].focus();
-            }
-          }
+          if (event.key === 'Tab') trapDialogTab(event, dialog.current);
         }}
       >
         <h2 id="linked-recovery-title">{t('workspace.recovery.title')}</h2>

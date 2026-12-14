@@ -1,5 +1,6 @@
 import {BulkCharacterTrash, type CharacterFolderReview} from './BulkCharacterTrash';
 import React, {useEffect, useRef, useState} from 'react';
+import {trapDialogTab} from '../../shared/dialogFocus';
 import {Folder as FolderIcon} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
 import {InterfaceError, interfaceError} from '../../i18n/i18n';
@@ -181,31 +182,7 @@ export function FolderBrowser<T extends Item>({
         event.preventDefault();
         setDialog(null);
       }
-      if (event.key === 'Tab' && node) {
-        const elements = Array.from(
-          node.querySelectorAll<HTMLElement>(
-            'button:not(:disabled), input:not(:disabled), select:not(:disabled), summary',
-          ),
-        ).filter(
-          (element) => !element.closest('details:not([open])') || element.tagName === 'SUMMARY',
-        );
-        if (!elements.length) {
-          event.preventDefault();
-          return;
-        }
-        const first = elements[0],
-          last = elements[elements.length - 1];
-        if (!node.contains(document.activeElement)) {
-          event.preventDefault();
-          (event.shiftKey ? last : first).focus();
-        } else if (event.shiftKey && document.activeElement === first) {
-          event.preventDefault();
-          last.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault();
-          first.focus();
-        }
-      }
+      if (event.key === 'Tab') trapDialogTab(event, node);
     };
     document.addEventListener('keydown', keydown);
     return () => document.removeEventListener('keydown', keydown);

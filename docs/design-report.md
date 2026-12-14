@@ -136,6 +136,8 @@ deletion uses the same review when linked characters are affected.
 
 [App](../frontend/src/Workspace.tsx) coordinates workspace state and the overall shell. The gallery, generation history and card editor are separate components; [useProjectLifecycle](../frontend/src/features/projects/useProjectLifecycle.ts) coordinates project navigation and refreshes.
 
+Preservation, recovery, folder and asset dialogs share [dialogFocus](../frontend/src/shared/dialogFocus.ts) for Tab and Shift+Tab navigation. Dialogs with a fixed initial control can use `useDialogFocus` to focus it and restore the opener. Escape handling and focus after asynchronous loading remain specific to each dialog.
+
 | Area | Components | Responsibility |
 | --- | --- | --- |
 | Shell and character navigation | [App](../frontend/src/Workspace.tsx), [ThemeModeButton](../frontend/src/features/settings/ThemeModeButton.tsx), [CharacterLibrary](../frontend/src/features/projects/CharacterLibrary.tsx), [FolderBrowser](../frontend/src/features/projects/FolderBrowser.tsx) | Header, quick theme switching, sidebar, character navigation, references, workspace tabs and folder filtering/membership. In the Asset Gallery, the compact folder filter and folder actions sit below the title and toolbar, above the cards. |
