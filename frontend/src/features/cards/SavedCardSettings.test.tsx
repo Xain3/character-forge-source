@@ -45,6 +45,41 @@ describe('saved card settings', () => {
     expect(screen.getByLabelText('Tags (comma separated)')).toHaveValue('updated tag');
   });
 
+  it('preserves typed tag text but applies distinct external updates while focused', () => {
+    const change = vi.fn();
+    const view = render(
+      <SavedCardSettings
+        draft={card(['first'])}
+        change={change}
+        parametersText="{}"
+        setParametersText={vi.fn()}
+      />,
+    );
+    const tags = screen.getByLabelText('Tags (comma separated)');
+    tags.focus();
+    fireEvent.change(tags, {target: {value: 'first, second'}});
+    expect(change).toHaveBeenLastCalledWith({tags: ['first', 'second']});
+    view.rerender(
+      <SavedCardSettings
+        draft={card(['first', 'second'])}
+        change={change}
+        parametersText="{}"
+        setParametersText={vi.fn()}
+      />,
+    );
+    expect(tags).toHaveValue('first, second');
+
+    view.rerender(
+      <SavedCardSettings
+        draft={card(['external'])}
+        change={change}
+        parametersText="{}"
+        setParametersText={vi.fn()}
+      />,
+    );
+    expect(tags).toHaveValue('external');
+  });
+
   it('clears export overrides to use defaults', () => {
     const change = vi.fn();
     render(

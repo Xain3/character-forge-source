@@ -1,4 +1,4 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {Info} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
 import i18n from '../../i18n/i18n';
@@ -107,11 +107,15 @@ export function SavedCardSettings({
   const [tagsText, setTagsText] = useState(() =>
     serializeTags(draft.tags || [], templateDraft ? ',' : ', '),
   );
-  const tagsInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (document.activeElement !== tagsInput.current)
-      setTagsText(serializeTags(draft.tags || [], templateDraft ? ',' : ', '));
-  }, [draft.tags]);
+    const tags = draft.tags || [];
+    setTagsText((current) => {
+      const parsed = parseTags(current);
+      return parsed.length === tags.length && parsed.every((tag, index) => tag === tags[index])
+        ? current
+        : serializeTags(tags, templateDraft ? ',' : ', ');
+    });
+  }, [draft.tags, templateDraft]);
   const modelId = draft.model_override || context?.defaultModel || '';
   const model = context?.models.find((item) => item.id === modelId);
   const schema = model?.parameters || context?.customParameters || {};
@@ -429,7 +433,6 @@ export function SavedCardSettings({
         <label>
           {t('components.layouts.tags')}
           <input
-            ref={tagsInput}
             value={tagsText}
             onChange={(e) => {
               setTagsText(e.target.value);
