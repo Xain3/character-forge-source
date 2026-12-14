@@ -153,6 +153,68 @@ def test_restoring_source_masks_only_descendant_with_preserved_identity(request)
     assert source in grandchild_detail['variant']['cards']['hidden']
 
 
+def test_snapshot_recovery_preserves_hidden_override_archive(request):
+    client, _, _ = request.getfixturevalue('studio')
+    root = new_project(client)
+    source = client.post(f'/api/projects/{root}/cards', json={
+        'title': 'Portrait', 'prompt': 'Source',
+    }).json()['id']
+    child = client.post(f'/api/projects/{root}/linked-variants', json={'name': 'Child'}).json()['id']
+
+    state = client.get(f'/api/projects/{child}/linked-state').json()
+    projected = state['card_ids'][source]
+    local = client.post(f'/api/projects/{child}/linked-cards', json={
+        'expected_version': state['version'],
+        'title': 'Local card',
+    })
+    assert local.status_code == 201, local.text
+    state = client.get(f'/api/projects/{child}/linked-state').json()
+    archived_local = client.post(
+        f'/api/projects/{child}/linked-cards/{local.json()["id"]}/remove',
+        json={'expected_version': state['version']},
+    )
+    assert archived_local.status_code == 200, archived_local.text
+
+    state = client.get(f'/api/projects/{child}/linked-state').json()
+    override = client.post(f'/api/projects/{child}/linked-cards/{projected}/fields/prompt', json={
+        'expected_version': state['version'],
+        'action': 'override',
+        'value': 'Hidden local edit',
+    })
+    assert override.status_code == 200, override.text
+    hidden = client.post(f'/api/projects/{child}/linked-items/cards/visibility', json={
+        'expected_version': override.json()['version'],
+        'origin_id': source,
+        'hidden': True,
+    })
+    assert hidden.status_code == 200, hidden.text
+
+    trashed = client.delete(f'/api/projects/{child}')
+    assert trashed.status_code == 200, trashed.text
+    review = client.get(f'/api/projects/{child}/restore/preview').json()
+    restored = client.post(f'/api/projects/{child}/restore/snapshot', json={
+        'expected_version': review['version'],
+        'folder_ids': [],
+        'tag_choices': {},
+        'confirmed': True,
+    })
+    assert restored.status_code == 200, restored.text
+
+    recovered = client.get(f'/api/projects/{child}').json()
+    assert recovered['variant']['mode'] == 'independent'
+    assert recovered['cards'] == []
+    archived = {card['id']: card for card in recovered['archived_cards']}
+    assert set(archived) == {projected, local.json()['id']}
+    assert archived[projected]['prompt'] == 'Hidden local edit'
+    assert archived[local.json()['id']]['title'] == 'Local card'
+
+    restored_card = client.post(f'/api/projects/{child}/archived-cards/{projected}/restore')
+    assert restored_card.status_code == 200, restored_card.text
+    recovered = client.get(f'/api/projects/{child}').json()
+    assert recovered['cards'][0]['id'] == projected
+    assert recovered['cards'][0]['prompt'] == 'Hidden local edit'
+
+
 def test_hidden_card_collision_rolls_back_source_removal(request):
     client, session, _ = request.getfixturevalue('studio')
     root, child, _, source, projected, _ = make_hidden(client)
