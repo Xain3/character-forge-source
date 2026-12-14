@@ -10,7 +10,7 @@ from .. import character_variants, linked_lifecycle, linked_persistence, preset_
 from .. import saved_cards as library
 from ..db import Record, records, serialize
 from ..domain import CardIn, LinkedCardCreateIn, LinkedCardEditIn, ClearPreviewIn, IndependentVariantIn, LinkedDetachIn, LinkedItemVisibilityIn, LinkedFieldOperationIn, LinkedClearIn, GalleryDeleteApplyIn, GalleryDeletePreviewIn, MainImageIn, PresetUpdateIn, PreserveCardChoiceIn, PreserveReferenceChoiceIn, ProjectNameIn
-from ..service import get, submit
+from ..service import get, submit, validate_added_reference
 from .dependencies import GalleryDependencies
 from . import card_support, gallery_support, linked_support, preset_sources
 
@@ -193,6 +193,8 @@ def reference_replacement_preview(deps: GalleryDependencies, id: str, asset_id: 
             direct = [owner for owner in owners[1:]
                       if linked_persistence._state(get(s, owner, 'project'))['parent_id'] == id]
             origin_scope = linked_persistence.reference_card_origins(views[id].resolved)[asset_id]
+            # The replacement retains its role and scope in the source project.
+            validate_added_reference(s, views[id].resolved, asset_id)
             branches = []
             for child in direct:
                 blockers = []
@@ -209,7 +211,8 @@ def reference_replacement_preview(deps: GalleryDependencies, id: str, asset_id: 
                         }
                     try:
                         linked_persistence.validate_reference_limits(s, candidate)
-                    except linked_persistence.LinkedConflict:
+                        validate_added_reference(s, candidate, '__replacement_preview__')
+                    except ValueError:
                         blockers.append({'id': owner, 'name': get(s, owner, 'project').body['name']})
                 branches.append({'id': child, 'name': get(s, child, 'project').body['name'],
                                  'visible': asset_id in views[child].resolved.references, 'replacement_blockers': blockers})

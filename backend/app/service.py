@@ -6,7 +6,7 @@ from .db import Session, Record, records, serialize, pending_runs, run_states
 from .domain import assemble, DEFAULT_INSTRUCTIONS, validate_graph
 from .model_catalog import get_catalog, model_metadata
 from .providers import validate
-from .reference_limits import ROLES, effective_limit, get_reference_limits, provider_limits, replaces_shared
+from .reference_limits import ROLES, effective_limit, get_reference_limits, provider_limits, replaces_shared, validate_model_references
 
 ACTIVE = {'queued', 'waiting', 'running', 'blocked'}
 def get(s, id, kind):
@@ -75,6 +75,31 @@ def settings(s):
     if is_hidden_model(s, 'openai', config['openai_model']):
         config['openai_model'] = None
     return config
+
+def validate_added_reference(s, result, added_id):
+    """Check current capabilities only for cards consuming the new attachment."""
+    from .linked_persistence import effective_references
+
+    added = result.references.get(added_id)
+    if not added or added['role'] not in ROLES:
+        return
+    default_model = None
+    for card_id, refs, provider in effective_references(s, result):
+        if card_id is None or added_id not in refs[added['role']]:
+            continue
+        card = result.cards[card_id]
+        if card['provider'] != 'openai':
+            if not provider.get(added['role']):
+                raise ValueError('This card workflow does not support that reference role.')
+            continue
+        model = card.get('model_override')
+        if not model:
+            if not default_model:
+                default_model = settings(s)['openai_model'] or effective_openai_default(s)
+            model = default_model
+        capabilities = model_metadata('openai', model).get('capabilities', {})
+        validate_model_references(model, capabilities, sum(map(len, refs.values())))
+
 
 class SnapshotInputs:
     """Read shared inputs once inside the submission transaction."""

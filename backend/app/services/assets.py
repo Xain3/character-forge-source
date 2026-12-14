@@ -13,12 +13,11 @@ from fastapi import Body, HTTPException
 from PIL import Image, ImageOps
 from pydantic import ValidationError
 from .. import linked_persistence
-from ..reference_limits import ROLES, effective_limit, limit_for_role, provider_limits, validate_model_references
+from ..reference_limits import ROLES, effective_limit, limit_for_role, provider_limits
 from ..db import Record, records, serialize
 from ..domain import GalleryBatchIn, GalleryExportIn
 from ..image_export import ExportSettings, ImageExportError, ImageExportBusy, export_image
-from ..service import get, settings, effective_openai_default
-from ..model_catalog import model_metadata
+from ..service import get, validate_added_reference
 from .project_export import safe
 from .dependencies import GalleryDependencies
 from . import folder_support, linked_support
@@ -33,30 +32,10 @@ def normalize_uploaded_image(data):
 
 
 def validate_reference_change(s, project_id, added_id):
-    # Model capabilities can change after a project is saved. Check new
-    # attachments only, not ordinary reads or cards that hide the addition.
-    default_model = None
     try:
         for owner in [project_id, *linked_persistence.descendants(s, project_id)]:
             result = linked_persistence.read(s, owner).resolved
-            added = result.references.get(added_id)
-            if not added or added['role'] not in ROLES:
-                continue
-            for card_id, refs, provider in linked_persistence.effective_references(s, result):
-                if card_id is None or added_id not in refs[added['role']]:
-                    continue
-                card = result.cards[card_id]
-                if card['provider'] != 'openai':
-                    if not provider.get(added['role']):
-                        raise ValueError('This card workflow does not support that reference role.')
-                    continue
-                model = card.get('model_override')
-                if not model:
-                    if not default_model:
-                        default_model = settings(s)['openai_model'] or effective_openai_default(s)
-                    model = default_model
-                capabilities = model_metadata('openai', model).get('capabilities', {})
-                validate_model_references(model, capabilities, sum(map(len, refs.values())))
+            validate_added_reference(s, result, added_id)
     except linked_persistence.LinkedConflict as exc:
         raise HTTPException(409, str(exc)) from exc
 

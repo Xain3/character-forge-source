@@ -50,6 +50,26 @@ it('allows unknown models, honors disabled editing and applies model totals acro
   expect(capacity).toMatchObject({fits: false, roleOverflow: 0, totalOverflow: 1});
 });
 
+it('applies model totals only when a shared addition reaches the card', () => {
+  const capacity = (removals: string[]) =>
+    referenceCapacityAfterAdd({
+      references: [
+        {id: 'shared', role: 'source', name: 'Source', path: 'source.png'},
+        {id: 'own', role: 'style', card_id: 'limited', name: 'Style', path: 'style.png'},
+      ],
+      cardIds: ['limited', 'other'],
+      targetCardId: null,
+      role: 'style',
+      limitForCard: () => 1,
+      totalLimitForCard: (id) => (id === 'limited' ? 1 : 5),
+      totalLimit: 5,
+      removals,
+    });
+
+  expect(capacity([])).toMatchObject({fits: true, totalOverflow: 0});
+  expect(capacity(['own'])).toMatchObject({fits: false, totalOverflow: 1});
+});
+
 it('checks the exposed role after removing a singleton override even when the total fits', () => {
   const references: Asset[] = [
     {id: 'one', role: 'character', name: 'One', path: 'one.png'},

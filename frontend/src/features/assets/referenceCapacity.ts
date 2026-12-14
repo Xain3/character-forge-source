@@ -139,13 +139,13 @@ export function referenceCapacityAfterAdd({
   );
   const rows = [
     project,
-    ...affected.map((id) =>
-      overflow(
-        effectiveReferences(after, id, limitForCard),
-        (item) => limitForCard(id, item),
-        Math.min(totalLimit, totalLimitForCard?.(id) ?? Infinity),
-      ),
-    ),
+    ...affected.map((id) => {
+      const items = effectiveReferences(after, id, limitForCard);
+      const total = items.includes(added)
+        ? Math.min(totalLimit, totalLimitForCard?.(id) ?? Infinity)
+        : totalLimit;
+      return overflow(items, (item) => limitForCard(id, item), total);
+    }),
   ];
   return {
     projectOverCapacity: project.exceedsAnyRole || project.total > 0,
