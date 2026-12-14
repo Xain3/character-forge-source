@@ -3,6 +3,7 @@ import hashlib
 import json
 import re
 import shutil
+from collections import defaultdict
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
@@ -55,8 +56,12 @@ def cleanup_incomplete_project_copies(data_dir, session_factory):
 def projects(session_factory, data_dir, mark_edited):
     with session_factory() as s:
         sources = {row.id: row for row in records(s, 'saved_card')}
-        cards = records(s, 'card')
-        assets = records(s, 'asset')
+        cards = defaultdict(list)
+        assets = defaultdict(list)
+        for card in records(s, 'card'):
+            cards[card.project_id].append(card.body)
+        for asset in records(s, 'asset'):
+            assets[asset.project_id].append(asset)
         all_projects = records(s, 'project')
         linked_children = {}
         for item in all_projects:
@@ -67,8 +72,8 @@ def projects(session_factory, data_dir, mark_edited):
         result = []
         for p in all_projects:
             if p.body.get('trashed_at'): continue
-            data = {**serialize(p), 'cover_asset_id': character_cover(data_dir, p, [a for a in assets if a.project_id == p.id]),
-                    'saved_card_changes': library.changed_count([c.body for c in cards if c.project_id == p.id], sources)}
+            data = {**serialize(p), 'cover_asset_id': character_cover(data_dir, p, assets[p.id]),
+                    'saved_card_changes': library.changed_count(cards[p.id], sources)}
             if linked_children.get(p.id): data['linked_children'] = linked_children[p.id]
             variant = p.body.get('variant')
             if isinstance(variant, dict) and variant.get('mode') == 'linked':
@@ -407,13 +412,16 @@ def project(session_factory, data_dir, mark_edited, id: str):
     with session_factory() as s:
         s.connection().exec_driver_sql('BEGIN')
         p = get(s,id,'project')
-        data = {kind+'s': [serialize(r) for r in records(s, kind, id)] for kind in ['card','asset','run']}
+        cards = records(s, 'card', id)
+        local_ids = {row.id for row in cards}
+        data = {kind+'s': [serialize(r) for r in records(s, kind, id)] for kind in ['asset','run']}
+        data['cards'] = [serialize(row) for row in cards]
         visibility = records(s, 'history_visibility', id)
         data['cleared_run_ids'] = visibility[0].body.get('run_ids', []) if visibility else []
         archived_cards = records(s, 'archived_card', id)
         data['archived_cards'] = []
         sources = {row.id: row for row in records(s, 'saved_card')}
-        for card, row in zip(data['cards'], records(s, 'card', id)):
+        for card, row in zip(data['cards'], cards):
             card['edit_version'] = library.version(row.body)
             card['saved_status'] = library.status(row.body, sources)
         for row in archived_cards:
@@ -423,7 +431,7 @@ def project(session_factory, data_dir, mark_edited, id: str):
             card['saved_status'] = library.status(row.body, sources)
             parent = card.get('parent_id')
             if card.get('archived_linked_parent'):
-                card['parent_unavailable'] = bool(parent and parent not in {item['id'] for item in data['cards']})
+                card['parent_unavailable'] = bool(parent and parent not in local_ids)
             data['archived_cards'].append(card)
         cleared = {r.body['card_id']: r.body['output_ids'] for r in records(s, 'cleared_preview', id)}
         for card in data['cards']:
@@ -432,10 +440,11 @@ def project(session_factory, data_dir, mark_edited, id: str):
         for card in data['cards']:
             if card['id'] in main_images: card['main_image_id'] = main_images[card['id']]
         result = {**serialize(p), **data}
-        direct_children = sum(1 for row in records(s, 'project')
-                              if isinstance(row.body.get('variant'), dict)
-                              and row.body['variant'].get('mode') == 'linked'
-                              and row.body['variant'].get('parent_id') == id)
+        variant = Record.body['variant']
+        direct_children = s.query(Record.id).filter(
+            Record.kind == 'project', variant['mode'].as_string() == 'linked',
+            variant['parent_id'].as_string() == id,
+        ).count()
         if direct_children: result['linked_children'] = direct_children
         if isinstance(p.body.get('variant'), dict) and p.body['variant'].get('mode') == 'linked':
             try:
@@ -443,7 +452,6 @@ def project(session_factory, data_dir, mark_edited, id: str):
                 projected, card_ids = linked_persistence.project_cards(s, id, view)
             except linked_persistence.LinkedConflict as exc:
                 raise HTTPException(409, str(exc)) from exc
-            local_ids = {row.id for row in records(s, 'card', id)}
             result['instructions'] = view.resolved.fields['instructions']
             result['linked_version'] = view.version
             result['linked_fields'] = view.resolved.provenance['fields']

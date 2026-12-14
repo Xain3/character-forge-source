@@ -2,11 +2,11 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from uuid import uuid4
 from fastapi import HTTPException
-from .db import Session, Record, records, serialize
+from .db import Session, Record, records, serialize, pending_runs, run_states
 from .domain import assemble, DEFAULT_INSTRUCTIONS, validate_graph
 from .model_catalog import get_catalog, model_metadata
 from .providers import validate
-from .reference_limits import ROLES, get_reference_limits
+from .reference_limits import ROLES, effective_limit, get_reference_limits, provider_limits, replaces_shared
 
 ACTIVE = {'queued', 'waiting', 'running', 'blocked'}
 def get(s, id, kind):
@@ -76,37 +76,51 @@ def settings(s):
         config['openai_model'] = None
     return config
 
-def snapshot(s, card, source=None, feedback='', linked_view=None):
-    project = get(s, card.project_id, 'project')
+class SnapshotInputs:
+    """Read shared inputs once inside the submission transaction."""
+
+    def __init__(self, s, project, linked_view, assets):
+        self.project = project
+        self.config = settings(s)
+        self.references = list(linked_view.resolved.references.items()) if linked_view else [
+            (a.id, a.body) for a in assets if a.body.get('role') in ROLES
+        ]
+        self.default_model = self.config['openai_model']
+        self.workflows = {}
+        self.metadata = {}
+
+    def model(self, s, card):
+        if card['provider'] != 'openai':
+            return None
+        if card.get('model_override'):
+            return card['model_override']
+        if not self.default_model:
+            self.default_model = effective_openai_default(s)
+        return self.default_model
+
+
+def snapshot(s, card, source=None, feedback='', linked_view=None, *, inputs=None):
+    if inputs is None:
+        project = get(s, card.project_id, 'project')
+        inputs = SnapshotInputs(s, project, linked_view, [] if linked_view else records(s, 'asset', project.id))
+    project = inputs.project
     refs = []
     counters = {'character': 0}
-    reference_items = list(linked_view.resolved.references.items()) if linked_view is not None else [
-        (a.id, a.body) for a in records(s, 'asset', project.id)
-    ]
-    config = settings(s)
+    reference_items = inputs.references
+    config = inputs.config
     card_body = linked_view.resolved.cards[card.id] if linked_view is not None else card.body
-    character_limit = config['reference_limits']['character']
-    if card_body.get('provider') == 'comfyui' and card_body.get('workflow_id'):
-        workflow = s.get(Record, card_body['workflow_id'])
-        mappings = workflow.body.get('mappings', {}) if workflow and workflow.kind == 'workflow' else {}
-        workflow_limit = 0
-        for index in range(1, 4):
-            if not mappings.get(f'character{index}'):
-                break
-            workflow_limit += 1
-        character_limit = min(character_limit, workflow_limit) if character_limit is not None else workflow_limit
+    workflow_id = card_body.get('workflow_id')
+    if workflow_id and workflow_id not in inputs.workflows:
+        inputs.workflows[workflow_id] = get(s, workflow_id, 'workflow')
+    character_limit = effective_limit(config['reference_limits']['character'], provider_limits(s, card_body).get('character'))
     scoped_overrides = {
         asset.get('role')
         for _, asset in reference_items
-        if asset.get('card_id') == card.id and (
-            asset.get('role') in ('source', 'style')
-            or asset.get('role') == 'character'
-            and character_limit == 1
-        )
+        if asset.get('card_id') == card.id and replaces_shared(asset.get('role'), character_limit)
     }
     for asset_id, asset in reference_items:
         role = asset.get('role')
-        if role not in ['source', 'character', 'style']: continue
+        if role not in ROLES: continue
         target_card_id = asset.get('card_id')
         if target_card_id not in (None, card.id): continue
         if target_card_id is None and role in scoped_overrides: continue
@@ -123,8 +137,8 @@ def snapshot(s, card, source=None, feedback='', linked_view=None):
     project_body = deepcopy(project.body)
     if linked_view is not None:
         project_body['instructions'] = linked_view.resolved.fields['instructions']
-    wf = serialize(get(s, card_body['workflow_id'], 'workflow')) if card_body.get('workflow_id') else None
-    model = (card_body.get('model_override') or config['openai_model'] or effective_openai_default(s)) if card_body['provider']=='openai' else None
+    wf = deepcopy(serialize(inputs.workflows[workflow_id])) if workflow_id else None
+    model = inputs.model(s, card_body)
     snap = {'model': model, 'card': deepcopy(card_body), 'project': project_body, 'instructions': config['instructions'],
             'prompt': assemble(config['instructions'], project_body.get('instructions', ''), card_body['prompt'], feedback),
             'references': refs, 'workflow': wf, 'comfyui_url': config['comfyui_url'], 'feedback': feedback}
@@ -132,14 +146,15 @@ def snapshot(s, card, source=None, feedback='', linked_view=None):
         snap['cards'] = deepcopy(linked_view.resolved.cards)
         snap['inheritance_version'] = linked_view.version
     if model:
-        snap['model_metadata'] = model_metadata('openai', model)
+        if model not in inputs.metadata:
+            inputs.metadata[model] = model_metadata('openai', model)
+        snap['model_metadata'] = deepcopy(inputs.metadata[model])
     return snap
 
 def submit(s, project_id, ids, pipeline=False, missing_only=False, new_series=False):
     s.connection().exec_driver_sql('BEGIN IMMEDIATE')
     s.expire_all()
     project = get(s, project_id, 'project')
-    cards = records(s, 'card', project_id)
     linked_view = None
     if project.body.get('variant', {}).get('mode') == 'linked':
         from .linked_persistence import LinkedConflict, project_cards, read
@@ -151,18 +166,21 @@ def submit(s, project_id, ids, pipeline=False, missing_only=False, new_series=Fa
         cards = [SimpleNamespace(id=card_id, project_id=project_id, body=body)
                  for card_id, body in linked_view.resolved.cards.items()]
     else:
+        cards = records(s, 'card', project_id)
         validate_graph([serialize(c) for c in cards])
     by_id = {c.id: c for c in cards}
     chosen = set(ids)
     if chosen - by_id.keys(): raise HTTPException(400, 'Unknown card in project')
     if missing_only and not pipeline: raise HTTPException(400, 'Running missing cards requires a pipeline')
     existing = {}
+    previous_runs = run_states(s, project_id)
+    assets = records(s, 'asset', project_id) if not linked_view or missing_only else []
+    inputs = SnapshotInputs(s, project, linked_view, assets)
     if missing_only:
-        runs = {r.id: r for r in records(s, 'run', project_id)}
-        for asset in records(s, 'asset', project_id):
-            r = runs.get(asset.body.get('run_id'))
-            if r and asset.id in r.body.get('outputs', []):
-                existing[r.body['card_id']] = r
+        for asset in assets:
+            run = previous_runs.get(asset.body.get('run_id'))
+            if run and asset.id in run.get('outputs', []):
+                existing[run['card_id']] = run
         chosen -= existing.keys()
     if pipeline:
         def add_parents(id):
@@ -171,17 +189,17 @@ def submit(s, project_id, ids, pipeline=False, missing_only=False, new_series=Fa
                 chosen.add(parent); add_parents(parent)
         for id in list(chosen): add_parents(id)
     run_ids = {id: uuid4().hex for id in chosen}
-    previous_runs = records(s, 'run', project_id)
+    latest_series = {run['card_id']: run.get('series_id') for run in previous_runs.values()}
     result = []
     for card in cards:
         if card.id not in chosen: continue
         parent = card.body.get('parent_id') if pipeline else None
         previous = existing.get(parent) if parent and parent not in chosen else None
-        if previous and not previous.body.get('selected'):
+        if previous and not previous.get('selected'):
             raise HTTPException(400, f"Select a result for {by_id[parent].body['title']} in the gallery before running its dependent card.")
-        snap = snapshot(s, card, source=previous.body['selected'] if previous else None, linked_view=linked_view)
+        snap = snapshot(s, card, source=previous['selected'] if previous else None, linked_view=linked_view, inputs=inputs)
         # Validate dependent source mappings before any remote execution.
-        check = deepcopy(snap)
+        check = snap.copy()
         if parent in chosen:
             check['references'] = [r for r in check['references'] if r['role'] != 'source'] + [{'role': 'source', 'path': 'pending.png'}]
         validate(check)
@@ -189,12 +207,12 @@ def submit(s, project_id, ids, pipeline=False, missing_only=False, new_series=Fa
             'card_id': card.id, 'title': card.body['title'], 'snapshot': snap,
             'parent_run_id': run_ids.get(parent), 'status': 'waiting' if parent in chosen else 'queued',
             'message': 'Waiting for parent result' if parent in chosen else 'Queued', 'outputs': [], 'selected': None,
-            'series_id': run_ids[card.id] if new_series else next((r.body.get('series_id') for r in reversed(previous_runs) if r.body['card_id'] == card.id), None)})
+            'series_id': run_ids[card.id] if new_series else latest_series.get(card.id)})
         result.append(row)
         main = s.get(Record, 'card-preview-' + card.id)
         if main: s.delete(main)
         if new_series:
-            outputs = [output for run in previous_runs if run.body['card_id'] == card.id for output in run.body.get('outputs', [])]
+            outputs = [output for run in previous_runs.values() if run['card_id'] == card.id for output in run.get('outputs', [])]
             cleared = s.get(Record, 'cleared-preview-' + card.id)
             data = {'card_id': card.id, 'output_ids': outputs}
             if cleared: cleared.body = data
@@ -203,9 +221,9 @@ def submit(s, project_id, ids, pipeline=False, missing_only=False, new_series=Fa
     s.add_all(result); s.commit()
     return [serialize(r) for r in result]
 
-def refresh_dependencies(s):
+def refresh_dependencies(s, candidates=None):
     projects = {}
-    for r in records(s, 'run'):
+    for r in candidates if candidates is not None else pending_runs(s).all():
         b = r.body
         if b['status'] not in {'waiting', 'blocked'} or not b.get('parent_run_id'):
             continue

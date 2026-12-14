@@ -4,7 +4,7 @@ from copy import deepcopy
 from fastapi import HTTPException
 
 from .. import providers
-from ..db import Record, records, serialize
+from ..db import Record, records, run_states, serialize
 from ..domain import assemble
 from ..service import get, snapshot, submit
 from .linked_support import resolve_project_card
@@ -23,11 +23,26 @@ def event_snapshot(session_factory, project_id):
         )
 
 
+def event_changes(session_factory, project_id):
+    """Separate running progress from changes requiring an authoritative reload."""
+    with session_factory() as s:
+        s.connection().exec_driver_sql('BEGIN')
+        get(s, project_id, 'project')
+        structure = run_states(s, project_id)
+        progress = []
+        for key, state in structure.items():
+            if state.get('status') == 'running':
+                fields = ('message', 'percent', 'preview', 'preview_version')
+                progress.append({'id': key, **{k: state.pop(k) for k in fields if k in state}})
+        visibility = [row.body for row in records(s, 'history_visibility', project_id)]
+        return (structure, visibility), progress
+
+
 def history_visibility(session_factory, id, action, body):
     with session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         get(s, id, 'project')
-        runs = {run.id: run for run in records(s, 'run', id)}
+        runs = run_states(s, id)
         requested = set(body.run_ids)
         if not requested.issubset(runs):
             raise HTTPException(404, 'Run not found in project')
@@ -35,7 +50,7 @@ def history_visibility(session_factory, id, action, body):
         row = rows[0] if rows else Record(kind='history_visibility', project_id=id, body={})
         cleared = set(row.body.get('run_ids', []))
         if action == 'clear':
-            cleared.update(run_id for run_id in requested if runs[run_id].body.get('status') in
+            cleared.update(run_id for run_id in requested if runs[run_id].get('status') in
                            {'completed', 'failed', 'cancelled', 'interrupted'})
         else:
             cleared.difference_update(requested)

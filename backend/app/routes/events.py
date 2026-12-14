@@ -4,26 +4,31 @@ import json
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
+from starlette.concurrency import run_in_threadpool
 
 from ..services import runs
 
 
-async def stream_events(session_factory, project_id: str, request: Request):
-    runs.ensure_event_project(session_factory, project_id)
+async def stream_events(session_factory, project_id: str, request: Request, compact: bool = False):
+    await run_in_threadpool(runs.ensure_event_project, session_factory, project_id)
+    read = runs.event_changes if compact else runs.event_snapshot
 
     async def stream():
-        previous = ''
+        previous = None
         while not await request.is_disconnected():
             try:
-                run_rows, visibility_rows = runs.event_snapshot(session_factory, project_id)
+                current = await run_in_threadpool(read, session_factory, project_id)
             except HTTPException:
                 yield 'data: []\n\n'
                 return
-            payload = json.dumps(run_rows)
-            revision = (payload, json.dumps(visibility_rows))
-            if revision != previous:
+            if current != previous:
+                if compact:
+                    # A reconnect or structural change must also refresh assets and history.
+                    payload = json.dumps({'progress': current[1]}) if previous and current[0] == previous[0] else '[]'
+                else:
+                    payload = await run_in_threadpool(json.dumps, current[0])
                 yield f'data: {payload}\n\n'
-                previous = revision
+                previous = current
             else:
                 yield ': heartbeat\n\n'
             await asyncio.sleep(1)
@@ -37,7 +42,7 @@ def create_router(session_factory):
     router = APIRouter()
 
     @router.get('/api/events/{project_id}')
-    async def events(project_id: str, request: Request):
-        return await stream_events(session_factory(), project_id, request)
+    async def events(project_id: str, request: Request, compact: bool = False):
+        return await stream_events(session_factory(), project_id, request, compact)
 
     return router
