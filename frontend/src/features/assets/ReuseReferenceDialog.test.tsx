@@ -305,3 +305,52 @@ it('keeps a composition override when only another card needs space', () => {
   fireEvent.click(screen.getByRole('button', {name: 'Use reference'}));
   expect(onConfirm).toHaveBeenCalledWith('composition', null, ['style']);
 });
+
+it('does not preselect card references for project-wide removals', () => {
+  const cards = ['A', 'B'].map((id) => ({id, title: id, provider: 'openai', workflow_id: null}));
+  const policy = referencePolicy(cards, {openai_model: null}, [], []);
+  render(
+    <ReuseReferenceDialog
+      asset={{id: 'new', role: 'output', name: 'New', path: 'new.png'}}
+      cards={cards}
+      references={[
+        {id: 'shared', role: 'source', name: 'Shared', path: 'shared.png'},
+        ...['Keep', 'One', 'Two'].map((id) => ({id, role: 'character', name: id, path: id})),
+        {id: 'override', role: 'character', name: 'Override', path: 'override.png', card_id: 'A'},
+      ]}
+      supportedRolesForCard={policy.supportedReferenceRolesForCard}
+      referenceLimitForCard={policy.referenceLimitForCard}
+      totalLimit={5}
+      onClose={vi.fn()}
+      onConfirm={vi.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByRole('radio', {name: 'Project-wide'}));
+  expect(screen.queryByRole('button', {name: /Override/})).toBeNull();
+});
+
+it('does not offer the reused image as a removal candidate', () => {
+  const onConfirm = vi.fn();
+  const cards = [{id: 'A', title: 'A', provider: 'openai', workflow_id: null}];
+  const policy = referencePolicy(cards, {openai_model: null}, [], []);
+  render(
+    <ReuseReferenceDialog
+      asset={{id: 'layout', role: 'composition', name: 'Layout', path: 'layout.png'}}
+      cards={cards}
+      references={[
+        {id: 'layout', role: 'composition', name: 'Layout', path: 'layout.png'},
+        ...['source', 'One', 'Two', 'Three'].map((id, index) => ({
+          id, role: index ? 'character' : 'source', name: id, path: id,
+        })),
+      ]}
+      supportedRolesForCard={policy.supportedReferenceRolesForCard}
+      referenceLimitForCard={policy.referenceLimitForCard}
+      totalLimit={5}
+      onClose={vi.fn()}
+      onConfirm={onConfirm}
+    />,
+  );
+  fireEvent.click(screen.getByRole('radio', {name: 'Project-wide'}));
+  fireEvent.click(screen.getByRole('radio', {name: /Composition reference/}));
+  expect(screen.queryByRole('button', {name: /Layout/})).toBeNull();
+});

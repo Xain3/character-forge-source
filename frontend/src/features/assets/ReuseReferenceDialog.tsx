@@ -117,14 +117,15 @@ export function ReuseReferenceDialog({
   const minimumRemovalCount = Math.max(requiredRoleRemovals, requiredTotalRemovals);
   const needsRemovalPrompt = minimumRemovalCount > 0;
 
-  const remaining = references.filter((ref) => !selectedRemovalIds.includes(ref.id));
+  const removableReferences = references.filter((ref) => ref.id !== asset.id);
+  const remaining = removableReferences.filter((ref) => !selectedRemovalIds.includes(ref.id));
   const candidates = [
     ...activeCards.flatMap((card) => [
-      ...effectiveReferences(references, card.id, referenceLimitForCard),
+      ...effectiveReferences(removableReferences, card.id, referenceLimitForCard),
       ...effectiveReferences(remaining, card.id, referenceLimitForCard),
     ]),
     ...(scope === 'project' && (!activeCards.length || initialCapacity.projectOverCapacity)
-      ? references.filter((ref) => !ref.card_id)
+      ? removableReferences.filter((ref) => !ref.card_id)
       : []),
   ];
   const candidateIds = new Set([...selectedRemovalIds, ...candidates.map((ref) => ref.id)]);
@@ -150,7 +151,7 @@ export function ReuseReferenceDialog({
 
   useEffect(() => {
     // Shared singleton references never displace a card's override.
-    if (!needsRemovalPrompt || (scope === 'project' && role !== 'character')) return;
+    if (!needsRemovalPrompt || scope === 'project') return;
     const key = `${scope}:${scope === 'project' ? 'project' : targetCardId}:${role}`;
     if (defaultSelectionKey.current === key) return;
     defaultSelectionKey.current = key;
