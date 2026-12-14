@@ -219,8 +219,8 @@ def descendants(s: DBSession, project_id: str) -> list[str]:
 def replace_state(s: DBSession, project_id: str, expected_version: str, state: dict) -> LinkedView:
     """Replace sparse intent after checking the chain; caller owns commit/rollback.
 
-    This cannot reparent and validates all descendants before the transaction may
-    commit. A failure raises and the caller must roll back the transaction.
+    This cannot reparent and validates all descendants, including projected card
+    identities, before the transaction may commit.
     """
     row = _project(s, project_id)
     old = _state(row)
@@ -237,8 +237,10 @@ def replace_state(s: DBSession, project_id: str, expected_version: str, state: d
         row.body = {**row.body, 'variant': proposed}
         s.flush()
         result = read(s, project_id)
+        project_cards(s, project_id, result)
         for child in descendants(s, project_id):
-            read(s, child)
+            child_view = read(s, child)
+            project_cards(s, child, child_view)
         return result
 
 

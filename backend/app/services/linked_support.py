@@ -49,6 +49,37 @@ def validate_linked_descendants(s, project_id):
         raise HTTPException(409, f'This change would invalidate a linked character: {exc}') from exc
 
 
+def hide_restored_card_identity_collisions(s, project_id, card_id):
+    """Keep local cards in place when a restored source origin would reuse their IDs."""
+    try:
+        descendants = linked_persistence.descendants(s, project_id)
+        hidden_owners = []
+        for owner in descendants:
+            view = linked_persistence.read(s, owner)
+            if card_id not in view.resolved.cards:
+                continue
+            projected_id = linked_persistence.projected_card_id(owner, card_id)
+            collision = s.get(Record, projected_id)
+            if collision is None or collision.kind != 'card' or collision.project_id != owner:
+                continue
+            project = get(s, owner, 'project')
+            state = deepcopy(linked_persistence._state(project))
+            if state is None:
+                raise linked_persistence.LinkedConflict('A linked descendant is no longer linked.')
+            if card_id not in state['cards']['hidden']:
+                state['cards']['hidden'].append(card_id)
+                project.body = {**project.body, 'variant': state}
+                hidden_owners.append(owner)
+
+        s.flush()
+        for owner in descendants:
+            view = linked_persistence.read(s, owner)
+            linked_persistence.project_cards(s, owner, view)
+        return hidden_owners
+    except linked_persistence.LinkedConflict as exc:
+        raise HTTPException(409, f'This change would invalidate a linked character: {exc}') from exc
+
+
 def resolve_project_card(s, project_id, card_id):
     project = get(s, project_id, 'project')
     if linked_persistence._state(project) is None:

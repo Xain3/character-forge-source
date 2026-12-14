@@ -67,6 +67,92 @@ def test_source_removal_keeps_hidden_card_and_history_for_restore(request):
     assert client.get(f'/api/projects/{root}').json()['cards'] == []
 
 
+def test_restoring_source_keeps_edited_preserved_child_card_readable(request):
+    client, _, _ = request.getfixturevalue('studio')
+    root = new_project(client)
+    source = client.post(f'/api/projects/{root}/cards', json={
+        'title': 'Portrait', 'prompt': 'Source',
+    }).json()['id']
+    child = client.post(f'/api/projects/{root}/linked-variants', json={'name': 'Child'}).json()['id']
+
+    preview = client.get(card_api_path(client, source, '/preservation')).json()
+    removed = client.post(card_api_path(client, source, '/preserve-and-remove'), json={
+        'expected_versions': preview['versions'],
+        'confirmed': True,
+        'choices': {child: 'preserve'},
+    })
+    assert removed.status_code == 200, removed.text
+
+    child_detail = client.get(f'/api/projects/{child}').json()
+    preserved = child_detail['cards'][0]
+    edited = client.put(f'/api/projects/{child}/linked-cards/{preserved["id"]}', json={
+        'expected_version': child_detail['linked_version'],
+        'title': 'Portrait',
+        'prompt': 'Edited after removal',
+    })
+    assert edited.status_code == 200, edited.text
+
+    restored = client.post(f'/api/projects/{root}/archived-cards/{source}/restore')
+    assert restored.status_code == 200, restored.text
+    child_detail = client.get(f'/api/projects/{child}').json()
+    preserved = next(card for card in child_detail['cards'] if card['id'] == preserved['id'])
+    assert preserved['prompt'] == 'Edited after removal'
+    assert not preserved['linked']['inherited']
+    assert source in child_detail['variant']['cards']['hidden']
+    state = client.get(f'/api/projects/{child}/linked-state').json()
+    unhidden = client.post(f'/api/projects/{child}/linked-items/cards/visibility', json={
+        'expected_version': state['version'],
+        'origin_id': source,
+        'hidden': False,
+    })
+    assert unhidden.status_code == 409
+    assert client.get(f'/api/projects/{child}').status_code == 200
+    assert source in client.get(f'/api/projects/{child}/linked-state').json()['hidden']['cards']
+    generated = client.post(f'/api/projects/{child}/cards/{preserved["id"]}/generate')
+    assert generated.status_code == 201, generated.text
+    assert generated.json()[0]['snapshot']['card']['prompt'] == 'Edited after removal'
+
+
+def test_restoring_source_masks_only_descendant_with_preserved_identity(request):
+    client, _, _ = request.getfixturevalue('studio')
+    root = new_project(client)
+    source = client.post(f'/api/projects/{root}/cards', json={
+        'title': 'Portrait', 'prompt': 'Source',
+    }).json()['id']
+    branch = client.post(f'/api/projects/{root}/linked-variants', json={'name': 'Branch'}).json()['id']
+    grandchild = client.post(f'/api/projects/{branch}/linked-variants', json={
+        'name': 'Grandchild',
+    }).json()['id']
+
+    grandchild_detail = client.get(f'/api/projects/{grandchild}').json()
+    connected = client.post(f'/api/projects/{grandchild}/linked-cards', json={
+        'expected_version': grandchild_detail['linked_version'],
+        'title': 'Connected work',
+        'parent_id': grandchild_detail['cards'][0]['id'],
+    })
+    assert connected.status_code == 201, connected.text
+    preview = client.get(card_api_path(client, source, '/preservation')).json()
+    removed = client.post(card_api_path(client, source, '/preserve-and-remove'), json={
+        'expected_versions': preview['versions'],
+        'confirmed': True,
+        'choices': {branch: 'remove_preserving'},
+    })
+    assert removed.status_code == 200, removed.text
+
+    restored = client.post(f'/api/projects/{root}/archived-cards/{source}/restore')
+    assert restored.status_code == 200, restored.text
+
+    branch_detail = client.get(f'/api/projects/{branch}').json()
+    assert len(branch_detail['cards']) == 1
+    assert branch_detail['cards'][0]['linked']['origin_id'] == source
+    grandchild_detail = client.get(f'/api/projects/{grandchild}').json()
+    preserved = next(card for card in grandchild_detail['cards'] if card['title'] == 'Portrait')
+    connection = next(card for card in grandchild_detail['cards'] if card['title'] == 'Connected work')
+    assert not preserved['linked']['inherited']
+    assert connection['parent_id'] == preserved['id']
+    assert source in grandchild_detail['variant']['cards']['hidden']
+
+
 def test_hidden_card_collision_rolls_back_source_removal(request):
     client, session, _ = request.getfixturevalue('studio')
     root, child, _, source, projected, _ = make_hidden(client)
