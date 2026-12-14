@@ -14,11 +14,13 @@ import {
   sharedRoleLimit,
   type ReferenceRole,
 } from './referenceCapacity';
+import {CardPicker, type PickerCard} from '../cards/CardPicker';
 
 export function ReuseReferenceDialog({
   asset,
   cards,
   references,
+  assets,
   defaultTargetCardId,
   fixedRole,
   previewSrc,
@@ -31,8 +33,9 @@ export function ReuseReferenceDialog({
   onConfirm,
 }: {
   asset: Asset;
-  cards: {id: string; title: string}[];
+  cards: PickerCard[];
   references: Asset[];
+  assets?: Asset[];
   defaultTargetCardId?: string;
   fixedRole?: ReferenceRole;
   previewSrc?: string;
@@ -303,23 +306,28 @@ export function ReuseReferenceDialog({
                 style={scope === 'card' ? undefined : {visibility: 'hidden'}}
               >
                 {t('generationDetails.referenceTargetCard')}
-                <select
-                  value={targetCardId}
-                  disabled={pending || scope !== 'card' || !cards.length}
-                  onChange={(event) => {
-                    const nextTarget = event.target.value;
+                <CardPicker
+                  cards={cards}
+                  assets={assets}
+                  selectedId={targetCardId}
+                  role={role}
+                  supportedRolesForCard={supportedRolesForCard}
+                  referenceCountForCard={(cardId, selectedRole) =>
+                    effectiveReferences(references, cardId, referenceLimitForCard).filter(
+                      (reference) => reference.role === selectedRole,
+                    ).length
+                  }
+                  referenceLimitForCard={(cardId, selectedRole) =>
+                    referenceLimitForCard(cardId, selectedRole as ReferenceRole)
+                  }
+                  onChange={(nextTarget) => {
+                    if (pending) return;
                     setTargetCardId(nextTarget);
                     const supported = supportedRolesForCard(nextTarget);
                     if (!supported.includes(role)) setRole(supported[0] || 'character');
                     setSelectedRemovalIds([]);
                   }}
-                >
-                  {cards.map((card) => (
-                    <option key={card.id} value={card.id}>
-                      {card.title}
-                    </option>
-                  ))}
-                </select>
+                />
               </label>
             )}
           </div>

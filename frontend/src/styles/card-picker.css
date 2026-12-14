@@ -1,0 +1,84 @@
+.card-picker {
+  display: grid;
+  gap: 8px;
+}
+
+.card-picker-search {
+  display: grid;
+  gap: 4px;
+  font-weight: 600;
+}
+
+.card-picker-search input {
+  width: 100%;
+}
+
+.card-picker-filter {
+  font-size: 0.8rem;
+}
+
+.card-picker-list {
+  display: grid;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.card-picker-option {
+  display: grid;
+  grid-template-columns: 18px 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 58px;
+  padding: 7px;
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-card);
+  cursor: pointer;
+}
+
+.card-picker-option.is-selected {
+  border-color: var(--color-focus);
+  background: var(--color-selection-surface);
+}
+
+.card-picker-option.is-incompatible {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.card-picker-option input {
+  width: auto;
+  margin: 0;
+}
+
+.card-picker-option img,
+.card-picker-placeholder {
+  width: 44px;
+  height: 44px;
+  border-radius: calc(var(--radius-card) - 3px);
+  background: var(--color-background);
+  object-fit: cover;
+}
+
+.card-picker-details {
+  display: grid;
+  min-width: 0;
+}
+
+.card-picker-details strong,
+.card-picker-details small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-picker-details small,
+.card-picker-status {
+  color: var(--color-muted);
+  font-size: 0.75rem;
+}
+
+.card-picker-status {
+  max-width: 120px;
+  text-align: right;
+}
