@@ -16,6 +16,11 @@ main .gallery > article > img{border-radius:var(--radius-card) var(--radius-card
 .image-export fieldset{border:0;padding:0;margin:0;min-width:0}
 .image-export .modal-heading{margin-bottom:12px}
 .image-export-reset{margin-right:auto}
+.image-export fieldset.image-export-format{margin-bottom:16px}
+.image-export-format legend{padding:0;margin-bottom:8px;color:var(--color-text-secondary);font-size:.85rem}
+.image-export-format-options{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.image-export-format-options label{display:inline-flex;align-items:center;gap:6px;margin:0}
+.image-export .image-export-format-options input[type=radio]{display:inline-block;width:auto;flex:none;padding:0;margin:0;accent-color:var(--color-focus)}
 .image-export input[type=range]{display:block;width:100%;margin-top:10px}
 .image-export input[type=color]{height:42px;padding:4px}
 .image-export fieldset.image-export-background{margin-top:16px}
@@ -27,4 +32,4 @@ main .gallery > article > img{border-radius:var(--radius-card) var(--radius-card
 .image-export .image-export-background-options input[type=color]{width:60px;height:32px;margin:0;padding:3px;cursor:pointer}
 .image-export .alert{position:static;transform:none;max-width:none;margin:12px 0}
 .image-export :focus-visible{outline:2px solid var(--color-focus);outline-offset:3px}
-@media(max-width:720px){.image-export-background-options{flex-direction:column;align-items:flex-start}}
+@media(max-width:720px){.image-export-format-options,.image-export-background-options{flex-direction:column;align-items:flex-start}}

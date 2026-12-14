@@ -4,7 +4,6 @@ import {ChevronDown, Download, X} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
 import i18n, {InterfaceError, interfaceError} from '../../i18n/i18n';
 import {defaultExportOptions, downloadImageExport, type ImageExportOptions} from './imageExport';
-import {FitSelect} from '../../shared/FitSelect';
 import '../../styles/image-export.css';
 
 export function ImageExport({
@@ -253,7 +252,7 @@ function ExportDialog({
     backgroundElements.forEach((element) => {
       element.inert = true;
     });
-    dialog.current?.querySelector<HTMLSelectElement>('select')?.focus();
+    dialog.current?.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.focus();
     return () => {
       request.current?.abort();
       backgroundElements.forEach((element, index) => {
@@ -393,18 +392,30 @@ function ExportDialog({
         )}
         <form onSubmit={(e) => void submit(e)}>
           <fieldset disabled={pending}>
-            <label>
-              {t('imageExport.format')}
-              <FitSelect
-                value={format}
-                onChange={(e) => setFormat(e.target.value as ImageExportOptions['format'])}
-              >
-                <option value="original">{t('imageExport.original')}</option>
-                <option value="png">{t('imageExport.png')}</option>
-                <option value="jpeg">{t('imageExport.jpeg')}</option>
-                <option value="webp">{t('imageExport.webp')}</option>
-              </FitSelect>
-            </label>
+            <fieldset className="image-export-format">
+              <legend>{t('imageExport.format')}</legend>
+              <div className="image-export-format-options">
+                {(
+                  [
+                    ['original', 'imageExport.original'],
+                    ['png', 'imageExport.png'],
+                    ['jpeg', 'imageExport.jpeg'],
+                    ['webp', 'imageExport.webp'],
+                  ] as const
+                ).map(([value, label]) => (
+                  <label key={value}>
+                    <input
+                      type="radio"
+                      name={`${labelId}-format`}
+                      value={value}
+                      checked={format === value}
+                      onChange={() => setFormat(value)}
+                    />
+                    {t(label)}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <div className="two-col">
               <label>
                 {t('imageExport.width')}

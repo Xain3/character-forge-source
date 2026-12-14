@@ -132,6 +132,12 @@ controls. A modal reviews selected characters, surviving linked boundaries,
 already-trashed descendants, and blockers before a confirmed operation. Folder
 deletion uses the same review when linked characters are affected.
 
+## Selector audit
+
+Prefer visible radios for a small, stable set when seeing alternatives together helps users compare them and the group fits the available space. The image-export dialog now presents its four stable output formats as a labelled radio group; it wraps on desktop and stacks on narrow screens. Native radio behavior supplies keyboard selection, and the enclosing disabled fieldset keeps the choices unavailable during export.
+
+Keep selects for dynamic or longer lists, including workflow node mappings, saved-card or target-card choices, size presets, and aspect ratios. The three-option startup-page and default-export-format settings are possible future candidates, but they are infrequently changed and radios consume more settings-panel space; retain their selects unless usability feedback shows a comparison benefit. The theme-mode selector in the header is especially space-constrained and should remain a select.
+
 ## Main component map
 
 [App](../frontend/src/Workspace.tsx) coordinates workspace state and the overall shell. The gallery, generation history and card editor are separate components; [useProjectLifecycle](../frontend/src/features/projects/useProjectLifecycle.ts) coordinates project navigation and refreshes.
