@@ -149,7 +149,8 @@ export function ReuseReferenceDialog({
     );
 
   useEffect(() => {
-    if (!needsRemovalPrompt) return;
+    // Shared singleton references never displace a card's override.
+    if (!needsRemovalPrompt || (scope === 'project' && role !== 'character')) return;
     const key = `${scope}:${scope === 'project' ? 'project' : targetCardId}:${role}`;
     if (defaultSelectionKey.current === key) return;
     defaultSelectionKey.current = key;

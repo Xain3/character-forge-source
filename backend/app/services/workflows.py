@@ -3,7 +3,7 @@ from fastapi import HTTPException
 
 from .. import providers
 from ..db import Record, records, serialize
-from ..reference_limits import WORKFLOW_REFERENCE_ROLES
+from ..reference_limits import WORKFLOW_REFERENCE_ROLES, total_reference_limit
 from ..service import get, settings
 
 
@@ -21,6 +21,10 @@ def create_workflow(session_factory, body):
             raise ValueError('Unknown mapping role')
         if not isinstance(target, list) or len(target) != 2 or target[0] not in body.graph or target[1] not in body.graph[target[0]]['inputs']:
             raise ValueError('Invalid mapping target')
+    # Every mapped image is required when the workflow runs.
+    maximum = total_reference_limit()
+    if maximum is not None and len(body.mappings.keys() & WORKFLOW_REFERENCE_ROLES) > maximum:
+        raise ValueError(f'Map at most {maximum} reference images for this workflow.')
     if 'prompt' not in body.mappings: raise ValueError('Map a prompt input')
     if any(node not in body.graph for node in body.outputs): raise ValueError('Unknown output node')
     with session_factory.begin() as session:

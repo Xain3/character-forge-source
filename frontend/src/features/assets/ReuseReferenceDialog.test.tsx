@@ -276,3 +276,32 @@ it('requires an explicit shared removal when a single-slot card uses its own ove
   fireEvent.click(submit);
   expect(onConfirm).toHaveBeenCalledWith('character', null, ['One']);
 });
+
+it('keeps a composition override when only another card needs space', () => {
+  const onConfirm = vi.fn();
+  const cards = ['A', 'B'].map((id) => ({id, title: id, provider: 'openai', workflow_id: null}));
+  const policy = referencePolicy(cards, {openai_model: null}, [], []);
+  render(
+    <ReuseReferenceDialog
+      asset={{id: 'new', role: 'output', name: 'New', path: 'new.png'}}
+      cards={cards}
+      references={[
+        {id: 'source', role: 'source', name: 'Source', path: 'source.png'},
+        ...['One', 'Two', 'Three'].map((name) => ({id: name, role: 'character', name, path: name})),
+        {id: 'layout', role: 'composition', name: 'Layout', path: 'a.png', card_id: 'A'},
+        {id: 'style', role: 'style', name: 'Palette', path: 'b.png', card_id: 'B'},
+      ]}
+      supportedRolesForCard={policy.supportedReferenceRolesForCard}
+      referenceLimitForCard={policy.referenceLimitForCard}
+      totalLimit={5}
+      onClose={vi.fn()}
+      onConfirm={onConfirm}
+    />,
+  );
+  fireEvent.click(screen.getByRole('radio', {name: 'Project-wide'}));
+  fireEvent.click(screen.getByRole('radio', {name: /Composition reference/}));
+  expect(screen.getByRole('button', {name: /Layout/})).toHaveAttribute('aria-pressed', 'false');
+  fireEvent.click(screen.getByRole('button', {name: /Palette/}));
+  fireEvent.click(screen.getByRole('button', {name: 'Use reference'}));
+  expect(onConfirm).toHaveBeenCalledWith('composition', null, ['style']);
+});

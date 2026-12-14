@@ -1176,3 +1176,39 @@ def test_single_slot_only_replaces_shared_character_when_consumed(studio, operat
 
     expected = {first, added, override.json()['id']} if overridden else {added}
     assert {ref['id'] for ref in refs(client, root, 'character')} == expected
+
+
+def test_workflow_import_checks_required_images_against_total(studio, monkeypatch):
+    client, _, _ = studio
+    fields = ['prompt', 'source', 'character1', 'character2', 'character3', 'style', 'composition']
+    workflow = {
+        'name': 'Full layout',
+        'graph': {'1': {'class_type': 'Example', 'inputs': dict.fromkeys(fields, '')}},
+        'mappings': {key: ['1', key] for key in fields},
+        'outputs': ['1'],
+    }
+    limits = {**reference_limits.get_reference_limits(), 'total': 5}
+    monkeypatch.setattr(reference_limits, 'get_reference_limits', lambda: limits)
+    rejected = client.post('/api/workflows', json=workflow)
+    assert rejected.status_code == 400
+    assert 'at most 5' in rejected.json()['detail']
+    assert client.get('/api/workflows').json() == []
+    limits['total'] = 6
+    assert client.post('/api/workflows', json=workflow).status_code == 201
+
+
+def test_reuse_shared_composition_from_card_viewer(studio):
+    client, _, _ = studio
+    project = new_project(client)
+    path = f'/api/projects/{project}'
+    card = client.post(path + '/cards', json={'title': 'Portrait'}).json()['id']
+    shared = upload(client, project, 'composition')
+    response = client.post(f'{path}/assets/{shared}/reference', json={
+        'role': 'composition', 'target_card_id': card,
+    })
+    assert response.status_code == 201, response.text
+    override = response.json()
+    assert override['origin_asset_id'] == shared
+    assert {ref['id'] for ref in refs(client, project, 'composition')} == {shared, override['id']}
+    run = client.post(f'{path}/cards/{card}/generate').json()[0]
+    assert [ref['id'] for ref in run['snapshot']['references']] == [override['id']]
