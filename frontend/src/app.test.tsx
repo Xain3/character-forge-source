@@ -2147,6 +2147,58 @@ describe('character workspace', () => {
       '/api/assets/i/file',
     );
   });
+  it('submits the branch choice when removing a card reference with linked descendants', async () => {
+    const preview = '/api/projects/p/references/ref/preservation';
+    const apply = '/api/projects/p/references/ref/preserve-and-remove';
+    const fetch = vi.fn(async (url: string, _options?: RequestInit) => {
+      const responses: Record<string, unknown> = {
+        '/api/projects': [{id: 'p', name: 'Thalia'}],
+        '/api/projects/p': {
+          id: 'p',
+          name: 'Thalia',
+          linked_children: 1,
+          cards: [{id: 'card', title: 'Pose', provider: 'openai', prompt: ''}],
+          assets: [{id: 'ref', name: 'Study', role: 'style', card_id: 'card', path: 'image.png'}],
+          runs: [],
+        },
+        '/api/settings': {open_character_on_startup: true},
+        [preview]: {
+          dependents: [{id: 'child', name: 'Child'}],
+          versions: {p: 'v1', child: 'v2'},
+          branches: [{id: 'child', name: 'Child', visible: true}],
+        },
+      };
+      return {ok: true, json: async () => responses[url] ?? []};
+    });
+    vi.stubGlobal('fetch', fetch);
+    vi.stubGlobal(
+      'EventSource',
+      class {
+        close() {}
+      },
+    );
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', {name: 'Remove Study from this card'}));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Child', {selector: 'legend'})).toBeInTheDocument();
+    expect(fetch.mock.calls.some(([url]) => url === preview)).toBe(true);
+    expect(fetch.mock.calls.some(([url]) => url === '/api/assets/ref/reference')).toBe(false);
+    expect(fetch.mock.calls.some(([url]) => url === apply)).toBe(false);
+
+    fireEvent.click(within(dialog).getByRole('button', {name: 'Apply choices and remove'}));
+
+    await waitFor(() => {
+      const request = fetch.mock.calls.find(([url]) => url === apply)?.[1];
+      expect(request?.method).toBe('POST');
+      expect(JSON.parse(String(request?.body))).toEqual({
+        expected_versions: {p: 'v1', child: 'v2'},
+        confirmed: true,
+        choices: {child: 'preserve'},
+      });
+    });
+  });
   it('shows a failed initial request as an actionable error', async () => {
     vi.stubGlobal(
       'fetch',
@@ -2375,6 +2427,15 @@ describe('character workspace', () => {
     ).toBe('webp');
   });
   it('offers explained reference image slots and preserves upload behavior and limits', async () => {
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static createObjectURL() {
+          return 'blob:reference';
+        }
+        static revokeObjectURL() {}
+      },
+    );
     let assets = [
       {id: 's', role: 'source', name: 'source.png', path: 's.png'},
       {id: 'c', role: 'character', name: 'character.png', path: 'c.png'},
@@ -2438,7 +2499,6 @@ describe('character workspace', () => {
     expect(
       screen.getByRole('button', {name: /Style reference: An image/}).getAttribute('title'),
     ).toBeTruthy();
-    expect(screen.queryByLabelText('Replace source image')).toBeNull();
     expect(screen.queryByLabelText('Add source image')).toBeNull();
     expect(screen.queryByText('Keep their identity. Explore the possibilities.')).toBeNull();
     expect(screen.getByLabelText('Add style image')).toBeTruthy();
@@ -2464,7 +2524,7 @@ describe('character workspace', () => {
     fireEvent.change(screen.getByLabelText('Add reference'), {
       target: {files: [new File(['image'], 'new.png', {type: 'image/png'})]},
     });
-    await waitFor(() => expect(screen.queryByLabelText('Add reference')).toBeNull());
+    await screen.findByAltText('character-new.png');
     expect(
       requests
         .filter((r) => r.url === '/api/projects/p/assets')
@@ -2472,6 +2532,8 @@ describe('character workspace', () => {
         ?.body.get('role'),
     ).toBe('character');
     expect(screen.getByAltText('character-new.png')).toBeTruthy();
+    expect(screen.queryByLabelText('Add reference')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
   it('keeps the previous model selected when saving fails', async () => {
     vi.stubGlobal(

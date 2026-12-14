@@ -1,6 +1,6 @@
 import React, {useEffect, useId, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {Bookmark, Copy, MoreHorizontal, Trash2, X} from '../../shared/icons';
+import {Bookmark, Copy, Image as ImageIcon, MoreHorizontal, Trash2, X} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
 import i18n, {interfaceError} from '../../i18n/i18n';
 import '../../styles/card-options.css';
@@ -14,6 +14,7 @@ type Props = {
   onManage?: () => void;
   onSaveRevision?: () => void;
   onDuplicate?: () => void;
+  onUseAsReference?: () => void;
   canRevise?: boolean;
   onDelete: () => Promise<void>;
   onSave: (includeConnection: boolean, savedTitle: string) => Promise<void>;
@@ -29,6 +30,7 @@ export function CardOptions({
   onManage,
   onSaveRevision,
   onDuplicate,
+  onUseAsReference,
   canRevise,
 }: Props) {
   const {t} = useTranslation(undefined, {i18n});
@@ -137,6 +139,20 @@ export function CardOptions({
                 }}
               >
                 {t('components.savedHistory.saveRevision')}
+              </button>
+            )}
+            {onUseAsReference && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  trigger.current?.focus();
+                  onUseAsReference();
+                }}
+              >
+                <ImageIcon size={15} />
+                {t('generationDetails.useAsReference')}
               </button>
             )}
             <button type="button" role="menuitem" onClick={() => show('save')}>

@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from .db import Record, records
 from .domain import CardIn
-from .linked_persistence import LinkedConflict, _project, _state, descendants, project_cards, projected_card_id, read
+from .linked_persistence import LinkedConflict, _project, _state, descendants, project_cards, projected_card_id, read, reference_card_origins
 
 
 def _migrate_card_history(s, owner, mapping):
@@ -97,8 +97,7 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
     if view.version != expected_version:
         raise LinkedConflict('Linked character changed. Reload and try again.')
     children = descendants(s, project_id)
-    for child in children:
-        read(s, child)
+    child_views = {child: read(s, child) for child in children}
     local_cards = {row.id: row for row in records(s, 'card', project_id)}
     local_refs = {row.id: row for row in records(s, 'asset', project_id)}
     _, card_map = project_cards(s, project_id, view)
@@ -141,9 +140,17 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
     inherited = {key for key, value in card_map.items() if key != value}
     _migrate_card_history(s, project_id, {key: card_map[key] for key in inherited})
     for owner in children:
-        _, projected = project_cards(s, owner, read(s, owner))
+        child_view = child_views[owner]
+        _, projected = project_cards(s, owner, child_view)
         _migrate_card_history(s, owner, {projected.get(key, projected_card_id(owner, key)): projected_card_id(owner, card_map[key])
                                         for key in inherited})
+        scopes = reference_card_origins(child_view.resolved, additional_card_origins=inherited)
+        for ref_id, origin in scopes.items():
+            if not isinstance(origin, str) or origin not in inherited:
+                continue
+            if child_view.resolved.provenance['references'][ref_id]['owner'] == owner:
+                reference = s.get(Record, ref_id)
+                reference.body = {**reference.body, 'card_id': card_map[origin]}
     for key, body in view.resolved.cards.items():
         data = deepcopy(body)
         parent = data.get('parent_id')
@@ -154,8 +161,13 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
         else:
             s.add(Record(id=card_map[key], kind='card', project_id=project_id, body=data))
     asset_dir = Path(data_dir) / 'assets'
+    scopes = reference_card_origins(view.resolved, additional_card_origins=card_map)
     for key, body in view.resolved.references.items():
+        target = scopes[key]
+        target = card_map.get(target, target) if isinstance(target, str) else target
         if key in local_refs:
+            if target != body.get('card_id'):
+                local_refs[key].body = {**local_refs[key].body, 'card_id': target}
             continue
         path = body.get('path')
         if not isinstance(path, str) or not path or (asset_dir / path).resolve().parent != asset_dir.resolve():
@@ -170,6 +182,9 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
             raise LinkedConflict('Could not preserve a reference file.') from exc
         data = deepcopy(body)
         data['path'] = destination.name
+        if target is not None:
+            data['card_id'] = target
+        data.pop('origin_asset_id', None)
         data.pop('run_id', None)
         data.pop('source_id', None)
         s.add(Record(id=ref_map[key], kind='asset', project_id=project_id, body=data,
@@ -261,6 +276,7 @@ def preserve_and_remove_reference(asset_id, expected_versions, *, choices=None, 
             views = {owner: read(s, owner) for owner in owners}
             if asset_id not in views[source_id].resolved.references:
                 raise LinkedConflict('The active reference is no longer available in this character.')
+            reference_target = reference_card_origins(views[source_id].resolved)[asset_id]
             if any(views[owner].version != expected_versions[owner] for owner in owners):
                 raise LinkedConflict('Linked dependencies changed. Review them again.')
             projects = {owner: _project(s, owner) for owner in child_ids}
@@ -283,9 +299,11 @@ def preserve_and_remove_reference(asset_id, expected_versions, *, choices=None, 
                 destination = asset_dir / ('project-copy-' + replacement_id + '.png')
                 copied.append(destination)
                 replacement_image.save(destination)
-                s.add(Record(id=replacement_id, kind='asset', project_id=source_id,
-                             body={'role': asset.body['role'], 'path': destination.name,
-                                   'name': replacement_name or asset.body['role']}))
+                replacement = {'role': asset.body['role'], 'path': destination.name,
+                               'name': replacement_name or asset.body['role']}
+                if reference_target is not None:
+                    replacement['card_id'] = reference_target
+                s.add(Record(id=replacement_id, kind='asset', project_id=source_id, body=replacement))
             for child in direct:
                 hidden = asset_id not in views[child].resolved.references
                 remove = choices is not None and choices[child] == 'remove'
@@ -315,6 +333,8 @@ def preserve_and_remove_reference(asset_id, expected_versions, *, choices=None, 
                     raise LinkedConflict('Could not preserve a reference file.') from exc
                 data = deepcopy(asset.body)
                 data.update(path=destination.name)
+                if reference_target is not None:
+                    data['card_id'] = reference_target
                 if hidden or remove: data['role'] = 'archived'
                 data.pop('run_id', None)
                 data.pop('source_id', None)
@@ -401,6 +421,7 @@ def preserve_and_remove_references(asset_ids, expected_versions, choices, *, ses
             asset_dir = Path(data_dir) / 'assets'
             preserved = {asset_id: [] for asset_id in asset_ids}
             target_project = _project(s, target_project_id)
+            reference_targets = reference_card_origins(views[target_project_id].resolved)
             for asset_id, asset in selected.items():
                 path = asset.body.get('path')
                 if not isinstance(path, str) or not path or (asset_dir / path).resolve().parent != asset_dir.resolve():
@@ -432,6 +453,8 @@ def preserve_and_remove_references(asset_ids, expected_versions, choices, *, ses
                         raise LinkedConflict('Could not preserve a reference file.') from exc
                     data = deepcopy(asset.body)
                     data.update(path=destination.name)
+                    if reference_targets[asset_id] is not None:
+                        data['card_id'] = reference_targets[asset_id]
                     if hidden or remove:
                         data['role'] = 'archived'
                     data.pop('run_id', None)

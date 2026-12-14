@@ -13,3 +13,4 @@ data/
 !.tmp/README.md
 backend/app/.builtin-presets.lock
 backend/app/.builtin-presets-*
+.vibe-sketches

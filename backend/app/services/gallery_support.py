@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from .. import linked_persistence
 from ..db import Record, records
 from ..service import ACTIVE, get
+from .folder_support import retains_asset_file
 
 def gallery_folder_membership_version(folders):
     value = sorted(
@@ -98,6 +99,5 @@ def validate_reference_asset_deletion(data_dir, s, project_id, items, deleting_i
             for child in runs
         ) for run in runs):
             raise ValueError('This image is needed by a pending dependent generation.')
-        if any(other.id not in deleting and other.body.get('role') != 'deleted' and other.body.get('path') == path
-               for other in all_assets):
+        if any(other.id not in deleting and retains_asset_file(other, path) for other in all_assets):
             raise ValueError('This image file is used by another asset and cannot be deleted.')

@@ -1,6 +1,8 @@
 import io
 import json
+import pytest
 from PIL import Image
+from app import linked_persistence, reference_limits
 from app.db import Record
 from test_project_lifecycle import new_project
 from test_project_lifecycle import studio as studio
@@ -34,6 +36,449 @@ def replace(client, project, asset, preview, choices, **kwargs):
 
 def refs(client, project, role='source'):
     return [asset for asset in client.get(f'/api/projects/{project}').json()['assets'] if asset['role'] == role]
+
+
+@pytest.mark.parametrize('generated', [False, True])
+@pytest.mark.parametrize('card_scoped', [False, True])
+def test_removed_reuse_only_retains_file_for_saved_generations(studio, generated, card_scoped):
+    client, _, assets = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    source = upload(client, root, 'source')
+    reused = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+        'role': 'style', 'target_card_id': card if card_scoped else None,
+    })
+    assert reused.status_code == 201, reused.text
+    ref = reused.json()
+    if generated:
+        run = client.post(f'/api/projects/{root}/cards/{card}/generate')
+        assert run.status_code < 300, run.text
+        assert ref['id'] in [item['id'] for item in run.json()[0]['snapshot']['references']]
+    assert client.delete(f'/api/assets/{source}').status_code == 400
+    assert client.delete(f"/api/assets/{ref['id']}/reference").status_code == 200
+    removed = client.delete(f'/api/assets/{source}')
+    assert removed.status_code == (400 if generated else 200), removed.text
+    assert (assets / ref['path']).exists() is generated
+
+
+@pytest.mark.parametrize('hidden', [False, True])
+@pytest.mark.parametrize('create_path', ['duplicate', 'independent-variants'])
+def test_copy_linked_character_keeps_reference_card_scope(studio, hidden, create_path):
+    client, _, _ = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    client.post(f'/api/projects/{root}/cards', json={'title': 'Pose'})
+    source = upload(client, root, 'source')
+    linked = child(client, root, 'Linked')
+    state = client.get(f'/api/projects/{linked}/linked-state').json()
+    reuse = client.post(f'/api/projects/{linked}/assets/{source}/reference', json={
+        'role': 'style', 'target_card_id': state['card_ids'][card], 'expected_version': state['version'],
+    })
+    assert reuse.status_code == 201, reuse.text
+    descendant = child(client, linked, 'Descendant')
+    if hidden:
+        state = client.get(f'/api/projects/{descendant}/linked-state').json()
+        response = client.post(f'/api/projects/{descendant}/linked-items/cards/visibility', json={
+            'origin_id': card, 'hidden': True, 'expected_version': state['version'],
+        })
+        assert response.status_code == 200, response.text
+
+    body = {'name': 'Copy'}
+    if create_path == 'duplicate':
+        body['include_references'] = True
+    copy = client.post(f'/api/projects/{descendant}/{create_path}', json=body)
+
+    assert copy.status_code == 201, copy.text
+    copied = client.get(f"/api/projects/{copy.json()['id']}").json()
+    styles = [asset for asset in copied['assets'] if asset['role'] == 'style']
+    if hidden:
+        assert styles == []
+    else:
+        portrait = next(card for card in copied['cards'] if card['title'] == 'Portrait')
+        assert [asset.get('card_id') for asset in styles] == [portrait['id']]
+
+
+@pytest.mark.parametrize('detach_level', [None, 'owner', 'descendant'])
+def test_linked_reference_follows_its_card_through_generation_and_detach(studio, detach_level):
+    client, _, _ = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    client.post(f'/api/projects/{root}/cards', json={'title': 'Pose'})
+    image = upload(client, root, 'source')
+    owner = child(client, root, 'Owner')
+    descendant = child(client, owner, 'Descendant')
+    grandchild = child(client, descendant, 'Grandchild')
+    for level, role in [(owner, 'style'), (descendant, 'character')]:
+        state = client.get(f'/api/projects/{level}/linked-state').json()
+        reused = client.post(f'/api/projects/{level}/assets/{image}/reference', json={
+            'role': role, 'target_card_id': state['card_ids'][card], 'expected_version': state['version'],
+        })
+        assert reused.status_code == 201, reused.text
+
+    if detach_level:
+        target = owner if detach_level == 'owner' else descendant
+        state = client.get(f'/api/projects/{target}/linked-state').json()
+        detach = client.post(f'/api/projects/{target}/detach-linked', json={'expected_version': state['version']})
+        assert detach.status_code == 200, detach.text
+
+    for project in [descendant, grandchild]:
+        detail = client.get(f'/api/projects/{project}').json()
+        cards = {item['title']: item['id'] for item in detail['cards']}
+        scoped = [asset for asset in detail['assets'] if asset['role'] in ('style', 'character')]
+        assert {asset['role']: asset['card_id'] for asset in scoped} == {
+            'style': cards['Portrait'], 'character': cards['Portrait'],
+        }
+        for title, expected in [('Portrait', {'source', 'style', 'character1'}), ('Pose', {'source'})]:
+            run = client.post(f"/api/projects/{project}/cards/{cards[title]}/generate")
+            assert run.status_code < 300, run.text
+            assert {ref['role'] for ref in run.json()[0]['snapshot']['references']} == expected
+
+
+@pytest.mark.parametrize('scoped', [False, True])
+def test_reuse_on_root_rejects_reference_overflow_in_linked_child(studio, scoped):
+    client, _, _ = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    source = upload(client, root, 'source')
+    linked = child(client, root, 'Linked')
+    for _ in range(3):
+        state = client.get(f'/api/projects/{linked}/linked-state').json()
+        if scoped:
+            response = client.post(f'/api/projects/{linked}/assets/{source}/reference', json={
+                'role': 'character', 'target_card_id': state['card_ids'][card],
+                'expected_version': state['version'],
+            })
+            assert response.status_code == 201, response.text
+        else:
+            upload(client, linked, 'character', version=state['version'])
+    before = client.get(f'/api/projects/{linked}/linked-state').json()['version']
+
+    response = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+        'role': 'character', 'target_card_id': card,
+    })
+
+    assert response.status_code == 409, response.text
+    assert refs(client, root, 'character') == []
+    assert len(refs(client, linked, 'character')) == 3
+    assert client.get(f'/api/projects/{linked}/linked-state').json()['version'] == before
+
+
+@pytest.mark.parametrize('role', ['source', 'style'])
+def test_project_upload_only_replaces_project_reference(studio, role):
+    client, _, _ = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    original = upload(client, root, 'source')
+    if role == 'style':
+        original = upload(client, root, 'style')
+        source = refs(client, root)[0]['id']
+    else:
+        source = original
+    reuse = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+        'role': role, 'target_card_id': card,
+    })
+    assert reuse.status_code == 201, reuse.text
+
+    replacement = upload(client, root, role, 'blue')
+
+    assert {asset['id']: asset.get('card_id') for asset in refs(client, root, role)} == {
+        replacement: None, reuse.json()['id']: card,
+    }
+
+
+def test_project_upload_checks_character_reference_capacity_per_card(studio):
+    client, _, assets = studio
+    root = new_project(client)
+    source = upload(client, root, 'source')
+    for title in ('Portrait', 'Pose'):
+        card = client.post(f'/api/projects/{root}/cards', json={'title': title}).json()['id']
+        for _ in range(2):
+            reuse = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+                'role': 'character', 'target_card_id': card,
+            })
+            assert reuse.status_code == 201, reuse.text
+    upload(client, root, 'character')
+    before = set(assets.iterdir())
+
+    response = client.post(f'/api/projects/{root}/assets', data={'role': 'character'},
+                           files={'file': ('extra.png', png('blue'), 'image/png')})
+
+    assert response.status_code == 409, response.text
+    assert len(refs(client, root, 'character')) == 5
+    assert set(assets.iterdir()) == before
+
+
+@pytest.mark.parametrize('limited_role', ['character', 'total'])
+def test_configured_limits_apply_to_each_card_and_linked_descendants(studio, monkeypatch, limited_role):
+    client, _, _ = studio
+    limits = {'source': 1, 'style': 1, 'character': 3, 'total': 5}
+    limits[limited_role] = 1 if limited_role == 'character' else 2
+    monkeypatch.setattr(reference_limits, 'get_reference_limits', lambda: limits)
+    monkeypatch.setattr(linked_persistence, 'get_reference_limits', lambda: limits)
+    root = new_project(client)
+    cards = [client.post(f'/api/projects/{root}/cards', json={'title': title}).json()['id']
+             for title in ('Portrait', 'Pose')]
+    source = upload(client, root, 'source')
+    linked = child(client, root, 'Linked')
+    for card in cards:
+        response = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+            'role': 'character', 'target_card_id': card,
+        })
+        assert response.status_code == 201, response.text
+
+    before = client.get(f'/api/projects/{linked}/linked-state').json()['version']
+    response = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+        'role': 'character', 'target_card_id': cards[0],
+    })
+    assert response.status_code == 409, response.text
+    assert len(refs(client, root, 'character')) == 2
+    assert client.get(f'/api/projects/{linked}/linked-state').json()['version'] == before
+
+
+def test_hidden_card_references_do_not_count_toward_effective_limits(studio, monkeypatch):
+    client, _, _ = studio
+    root = new_project(client)
+    hidden_card = client.post(f'/api/projects/{root}/cards', json={'title': 'Hidden'}).json()['id']
+    visible_card = client.post(f'/api/projects/{root}/cards', json={'title': 'Visible'}).json()['id']
+    source = upload(client, root, 'source')
+    scoped = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+        'role': 'character', 'target_card_id': hidden_card,
+    })
+    assert scoped.status_code == 201, scoped.text
+    assert client.delete(f'/api/assets/{source}/reference').status_code == 200
+    linked = child(client, root, 'Linked')
+    state = client.get(f'/api/projects/{linked}/linked-state').json()
+    response = client.post(f'/api/projects/{linked}/linked-items/cards/visibility', json={
+        'origin_id': hidden_card, 'hidden': True, 'expected_version': state['version'],
+    })
+    assert response.status_code == 200, response.text
+
+    limits = {'source': 1, 'style': 1, 'character': 3, 'total': 1}
+    monkeypatch.setattr(linked_persistence, 'get_reference_limits', lambda: limits)
+    monkeypatch.setattr(reference_limits, 'get_reference_limits', lambda: limits)
+    state = client.get(f'/api/projects/{linked}/linked-state').json()
+    uploaded = client.post(
+        f'/api/projects/{linked}/assets',
+        data={'role': 'style', 'expected_version': state['version']},
+        files={'file': ('new.png', png('blue'), 'image/png')},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+
+    state = client.get(f'/api/projects/{linked}/linked-state').json()
+    run = client.post(f"/api/projects/{linked}/cards/{state['card_ids'][visible_card]}/generate")
+    assert run.status_code < 300, run.text
+    assert [ref['id'] for ref in run.json()[0]['snapshot']['references']] == [uploaded.json()['id']]
+
+    unhide = client.post(f'/api/projects/{linked}/linked-items/cards/visibility', json={
+        'origin_id': hidden_card, 'hidden': False, 'expected_version': state['version'],
+    })
+    assert unhide.status_code == 409, unhide.text
+
+
+def test_reuse_requires_explicit_removal_above_singleton_limit(studio, monkeypatch):
+    client, _, _ = studio
+    limits = {'source': 1, 'style': 1, 'character': 2, 'total': 5}
+    monkeypatch.setattr(reference_limits, 'get_reference_limits', lambda: limits)
+    monkeypatch.setattr(linked_persistence, 'get_reference_limits', lambda: limits)
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    source = upload(client, root, 'source')
+    first = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+        'role': 'character', 'target_card_id': card,
+    })
+    second = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+        'role': 'character', 'target_card_id': card,
+    })
+    assert first.status_code == second.status_code == 201
+
+    rejected = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+        'role': 'character', 'target_card_id': card,
+    })
+    assert rejected.status_code == 409
+    assert {asset['id'] for asset in refs(client, root, 'character')} == {
+        first.json()['id'], second.json()['id'],
+    }
+
+    replaced = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+        'role': 'character', 'target_card_id': card,
+        'remove_reference_ids': [first.json()['id']],
+    })
+    assert replaced.status_code == 201, replaced.text
+    assert {asset['id'] for asset in refs(client, root, 'character')} == {
+        second.json()['id'], replaced.json()['id'],
+    }
+
+
+def test_project_upload_at_capacity_requires_explicit_removal_without_cards(studio):
+    client, _, assets = studio
+    root = new_project(client)
+    original = [upload(client, root, 'character') for _ in range(3)]
+    before = set(assets.iterdir())
+    rejected = client.post(f'/api/projects/{root}/assets', data={'role': 'character'},
+                           files={'file': ('extra.png', png('blue'), 'image/png')})
+    assert rejected.status_code == 400
+    assert {asset['id'] for asset in refs(client, root, 'character')} == set(original)
+    assert set(assets.iterdir()) == before
+
+    replacement = client.post(
+        f'/api/projects/{root}/assets',
+        data={'role': 'character', 'remove_reference_ids': original[0]},
+        files={'file': ('new.png', png('blue'), 'image/png')},
+    )
+    assert replacement.status_code == 201, replacement.text
+    assert {asset['id'] for asset in refs(client, root, 'character')} == {
+        *original[1:], replacement.json()['id'],
+    }
+
+
+def one_character_slot_workflow(client):
+    workflow = client.post('/api/workflows', json={
+        'name': 'One character slot',
+        'graph': {'1': {'class_type': 'Example', 'inputs': {'prompt': '', 'image': '', 'source': ''}}},
+        'mappings': {'prompt': ['1', 'prompt'], 'character1': ['1', 'image'], 'source': ['1', 'source']},
+        'outputs': ['1'],
+    })
+    assert workflow.status_code == 201, workflow.text
+    return workflow.json()['id']
+
+
+def test_linked_card_edit_rejects_workflow_without_project_reference_mapping(studio):
+    client, _, _ = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    upload(client, root, 'style')
+    linked = child(client, root, 'Linked')
+    state = client.get(f'/api/projects/{linked}/linked-state').json()
+
+    response = client.put(f"/api/projects/{linked}/linked-cards/{state['card_ids'][card]}", json={
+        'title': 'Portrait', 'provider': 'comfyui', 'parameters': {},
+        'workflow_id': one_character_slot_workflow(client), 'expected_version': state['version'],
+    })
+
+    assert response.status_code == 409, response.text
+    assert 'no mapping for style' in response.json()['detail']
+    assert client.get(f'/api/projects/{linked}/linked-state').json()['version'] == state['version']
+
+
+def test_linked_project_upload_can_remove_inherited_card_reference(studio):
+    client, _, _ = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    source = upload(client, root, 'source')
+    reused = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+        'role': 'character', 'target_card_id': card,
+    })
+    assert reused.status_code == 201, reused.text
+    inherited_id = reused.json()['id']
+    linked = child(client, root, 'Linked')
+    state = client.get(f'/api/projects/{linked}/linked-state').json()
+
+    response = client.post(
+        f'/api/projects/{linked}/assets',
+        data={'role': 'character', 'expected_version': state['version'], 'remove_reference_ids': inherited_id},
+        files={'file': ('new.png', png('blue'), 'image/png')},
+    )
+
+    assert response.status_code == 201, response.text
+    assert [asset['id'] for asset in refs(client, linked, 'character')] == [response.json()['id']]
+    assert [asset['id'] for asset in refs(client, root, 'character')] == [inherited_id]
+
+
+@pytest.mark.parametrize('linked', [False, True])
+def test_project_upload_preserves_single_slot_card_override(studio, linked):
+    client, _, assets = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={
+        'title': 'Portrait', 'provider': 'comfyui', 'parameters': {},
+        'workflow_id': one_character_slot_workflow(client),
+    }).json()['id']
+    source = upload(client, root, 'source')
+    owner = child(client, root, 'Linked') if linked else root
+    payload = {'role': 'character', 'target_card_id': card}
+    if linked:
+        state = client.get(f'/api/projects/{owner}/linked-state').json()
+        payload.update(target_card_id=state['card_ids'][card], expected_version=state['version'])
+    reuse = client.post(f'/api/projects/{owner}/assets/{source}/reference', json=payload)
+    assert reuse.status_code == 201, reuse.text
+    before = set(assets.iterdir())
+
+    response = client.post(f'/api/projects/{root}/assets', data={'role': 'character'},
+                           files={'file': ('extra.png', png('blue'), 'image/png')})
+
+    assert response.status_code == 201, response.text
+    assert set(assets.iterdir()) == before | {assets / response.json()['path']}
+    owner_card = payload['target_card_id']
+    run = client.post(f'/api/projects/{owner}/cards/{owner_card}/generate')
+    assert run.status_code < 300, run.text
+    assert [ref['id'] for ref in run.json()[0]['snapshot']['references']
+            if ref['role'] == 'character1'] == [reuse.json()['id']]
+
+
+@pytest.mark.parametrize('role', ['character', 'style'])
+def test_reuse_respects_descendant_workflow_capacity(studio, role):
+    client, _, _ = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    source = upload(client, root, 'source')
+    linked = child(client, root, 'Uses ComfyUI')
+    state = client.get(f'/api/projects/{linked}/linked-state').json()
+    linked_card = state['card_ids'][card]
+    edited = client.put(f'/api/projects/{linked}/linked-cards/{linked_card}', json={
+        'title': 'Portrait', 'provider': 'comfyui', 'parameters': {},
+        'workflow_id': one_character_slot_workflow(client), 'expected_version': state['version'],
+    })
+    assert edited.status_code == 200, edited.text
+    endpoint = f'/api/projects/{root}/assets/{source}/reference'
+    payload = {'role': role, 'target_card_id': card}
+    first = client.post(endpoint, json={**payload, 'role': 'character'})
+    assert first.status_code == 201, first.text
+    character_reference = first.json()['id']
+    before = client.get(f'/api/projects/{linked}/linked-state').json()['version']
+
+    rejected = client.post(endpoint, json=payload)
+
+    assert rejected.status_code == 409, rejected.text
+    reason = 'at most 1 character' if role == 'character' else 'no mapping for style'
+    assert reason in rejected.json()['detail']
+    assert [asset['id'] for asset in refs(client, root, role)] == (
+        [character_reference] if role == 'character' else []
+    )
+    assert client.get(f'/api/projects/{linked}/linked-state').json()['version'] == before
+    run = client.post(f'/api/projects/{linked}/cards/{linked_card}/generate')
+    assert run.status_code < 300, run.text
+    assert [ref['id'] for ref in run.json()[0]['snapshot']['references'] if ref['role'] != 'source'] == [
+        character_reference,
+    ]
+
+
+def test_branch_removal_preserves_reference_scope_on_the_descendant_card(studio):
+    client, _, _ = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    source = upload(client, root, 'source')
+    owner = child(client, root, 'Owner')
+    keep = child(client, owner, 'Keep')
+    state = client.get(f'/api/projects/{owner}/linked-state').json()
+    reuse = client.post(f'/api/projects/{owner}/assets/{source}/reference', json={
+        'role': 'style', 'target_card_id': state['card_ids'][card], 'expected_version': state['version'],
+    })
+    assert reuse.status_code == 201, reuse.text
+    ref = reuse.json()['id']
+    endpoint = f'/api/projects/{owner}/references/{ref}'
+    preview = client.get(f'{endpoint}/preservation')
+    assert preview.status_code == 200, preview.text
+
+    removal = client.post(f'{endpoint}/preserve-and-remove', json={
+        'expected_versions': preview.json()['versions'], 'confirmed': True,
+        'choices': {keep: 'preserve'},
+    })
+
+    assert removal.status_code == 200, removal.text
+    assert refs(client, owner, 'style') == []
+    detail = client.get(f'/api/projects/{keep}').json()
+    assert [asset['card_id'] for asset in detail['assets'] if asset['role'] == 'style'] == [
+        detail['cards'][0]['id'],
+    ]
 
 
 def test_replace_source_offers_branch_choices_and_keeps_run_snapshots(request):
@@ -84,6 +529,63 @@ def test_replace_inherited_source_keeps_ancestor_and_validates_descendant_limits
     assert refs(client, root)[0]['id'] == old
     assert refs(client, target)[0]['id'] == result.json()['replacement_id']
     assert refs(client, blocked)[0]['id'] == local
+
+
+@pytest.mark.parametrize('visibility', ['override', 'hidden_card'])
+def test_replacement_preview_uses_effective_card_references(request, monkeypatch, visibility):
+    client, _, _ = request.getfixturevalue('studio')
+    limits = {'source': 1, 'style': 1, 'character': 3, 'total': 5}
+    monkeypatch.setattr(reference_limits, 'get_reference_limits', lambda: limits)
+    monkeypatch.setattr(linked_persistence, 'get_reference_limits', lambda: limits)
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    old = upload(client, root, 'source')
+    target = child(client, root, 'Target')
+
+    if visibility == 'override':
+        state = client.get(f'/api/projects/{target}/linked-state').json()
+        response = client.post(f'/api/projects/{target}/assets/{old}/reference', json={
+            'role': 'source', 'target_card_id': state['card_ids'][card],
+            'expected_version': state['version'],
+        })
+        assert response.status_code == 201, response.text
+    else:
+        response = client.post(f'/api/projects/{root}/assets/{old}/reference', json={
+            'role': 'source', 'target_card_id': card,
+        })
+        assert response.status_code == 201, response.text
+        state = client.get(f'/api/projects/{target}/linked-state').json()
+        hidden = client.post(f'/api/projects/{target}/linked-items/cards/visibility', json={
+            'origin_id': card, 'hidden': True, 'expected_version': state['version'],
+        })
+        assert hidden.status_code == 200, hidden.text
+
+    preview = client.get(f'/api/projects/{root}/references/{old}/replacement')
+    assert preview.status_code == 200, preview.text
+    blockers = preview.json()['branches'][0]['replacement_blockers']
+    assert blockers == []
+
+
+def test_replacement_preview_keeps_card_scope_for_replacement_candidate(studio, monkeypatch):
+    client, _, _ = studio
+    limits = {'source': 1, 'style': 1, 'character': 3, 'total': 5}
+    monkeypatch.setattr(reference_limits, 'get_reference_limits', lambda: limits)
+    monkeypatch.setattr(linked_persistence, 'get_reference_limits', lambda: limits)
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    shared = upload(client, root, 'source')
+    scoped = client.post(f'/api/projects/{root}/assets/{shared}/reference', json={
+        'role': 'source', 'target_card_id': card,
+    })
+    assert scoped.status_code == 201, scoped.text
+    target = child(client, root, 'Target')
+
+    preview = client.get(f"/api/projects/{root}/references/{scoped.json()['id']}/replacement")
+
+    assert preview.status_code == 200, preview.text
+    branch = preview.json()['branches'][0]
+    assert branch['id'] == target
+    assert branch['replacement_blockers'] == []
 
 
 def test_replacement_failure_and_stale_review_do_not_change_files_or_state(request, monkeypatch):
@@ -210,3 +712,345 @@ def test_simultaneous_replacement_reviews_serialize_and_only_one_succeeds(reques
     current = {item.name for item in assets.iterdir()}
     assert len(current - before) in (1, 2)  # replacement and, if preserved, one copy
     assert len(refs(client, root)) == 1
+
+
+@pytest.mark.parametrize('operation', ['upload', 'reuse'])
+@pytest.mark.parametrize('linked', [False, True])
+def test_removing_override_and_shadowed_reference_allows_new_reference(studio, monkeypatch, operation, linked):
+    client, session, _ = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    shared = upload(client, root, 'source')
+    local = client.post(f'/api/projects/{root}/assets/{shared}/reference', json={
+        'role': 'source', 'target_card_id': card,
+    })
+    assert local.status_code == 201, local.text
+    local_id = local.json()['id']
+    project = child(client, root, 'Linked') if linked else root
+    state = client.get(f'/api/projects/{project}/linked-state').json() if linked else None
+    target_card = state['card_ids'][card] if linked else card
+    image = 'gallery-output'
+    with session.begin() as s:
+        s.add(Record(id=image, kind='asset', project_id=project, body={
+            'role': 'output', 'path': s.get(Record, shared).body['path'], 'name': 'Output',
+        }))
+    limits = {'source': 1, 'style': 1, 'character': 3, 'total': 1}
+    monkeypatch.setattr(linked_persistence, 'get_reference_limits', lambda: limits)
+    monkeypatch.setattr(reference_limits, 'get_reference_limits', lambda: limits)
+
+    if operation == 'upload':
+        response = client.post(f'/api/projects/{project}/assets',
+            data={'role': 'style', 'remove_reference_ids': [local_id, shared],
+                  **({'expected_version': state['version']} if linked else {})},
+            files={'file': ('new.png', png('blue'), 'image/png')})
+    else:
+        response = client.post(f'/api/projects/{project}/assets/{image}/reference', json={
+            'role': 'style', 'target_card_id': target_card, 'remove_reference_ids': [local_id, shared],
+            **({'expected_version': state['version']} if linked else {}),
+        })
+    assert response.status_code == 201, response.text
+    assert not refs(client, project, 'source')
+    assert [ref['id'] for ref in refs(client, project, 'style')] == [response.json()['id']]
+    if linked:
+        assert {ref['id'] for ref in refs(client, root, 'source')} == {shared, local_id}
+
+
+@pytest.mark.parametrize('hidden_depth', [1, 2])
+@pytest.mark.parametrize('role', ['source', 'style', 'character'])
+def test_scoped_reuse_ignores_hidden_target_in_descendants(studio, hidden_depth, role):
+    client, _, _ = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Target'}).json()['id']
+    client.post(f'/api/projects/{root}/cards', json={'title': 'Other'})
+    source = upload(client, root, 'source')
+    linked = child(client, root, 'Linked')
+    grandchild = child(client, linked, 'Grandchild')
+    hidden_project = linked if hidden_depth == 1 else grandchild
+
+    def change_visibility(hidden):
+        state = client.get(f'/api/projects/{hidden_project}/linked-state').json()
+        response = client.post(f'/api/projects/{hidden_project}/linked-items/cards/visibility', json={
+            'origin_id': card, 'hidden': hidden, 'expected_version': state['version'],
+        })
+        assert response.status_code == 200, response.text
+
+    change_visibility(True)
+    response = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+        'role': role, 'target_card_id': card,
+    })
+    assert response.status_code == 201, response.text
+    reference_id = response.json()['id']
+    detail = client.get(f'/api/projects/{grandchild}').json()
+    assert [item['title'] for item in detail['cards']] == ['Other']
+    run = client.post(f"/api/projects/{grandchild}/cards/{detail['cards'][0]['id']}/generate")
+    assert run.status_code < 300, run.text
+    assert reference_id not in {ref['id'] for ref in run.json()[0]['snapshot']['references']}
+
+    change_visibility(False)
+    state = client.get(f'/api/projects/{grandchild}/linked-state').json()
+    run = client.post(f"/api/projects/{grandchild}/cards/{state['card_ids'][card]}/generate")
+    assert run.status_code < 300, run.text
+    assert reference_id in {ref['id'] for ref in run.json()[0]['snapshot']['references']}
+
+
+@pytest.mark.parametrize('operation', ['upload', 'reuse'])
+def test_removing_inherited_override_and_shared_references_validates_final_state(studio, monkeypatch, operation):
+    from uuid import UUID
+    from app.services import assets
+
+    client, _, files = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    source = upload(client, root, 'source')
+    with monkeypatch.context() as ids:
+        ids.setattr(assets, 'uuid4', lambda: UUID(int=1))
+        override = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+            'role': 'character', 'target_card_id': card,
+        })
+    assert override.status_code == 201, override.text
+    shared = [upload(client, root, 'character') for _ in range(2)]
+    linked = child(client, root, 'Linked')
+    state = client.get(f'/api/projects/{linked}/linked-state').json()
+    edited = client.put(f"/api/projects/{linked}/linked-cards/{state['card_ids'][card]}", json={
+        'title': 'Portrait', 'provider': 'comfyui', 'parameters': {},
+        'workflow_id': one_character_slot_workflow(client), 'expected_version': state['version'],
+    })
+    assert edited.status_code == 200, edited.text
+    state = client.get(f'/api/projects/{linked}/linked-state').json()
+    endpoint = f'/api/projects/{linked}/assets'
+    override_id = override.json()['id']
+
+    def replace_selected(selected):
+        if operation == 'upload':
+            return client.post(endpoint, data={
+                'role': 'source', 'expected_version': state['version'],
+                'remove_reference_ids': selected,
+            }, files={'file': ('new.png', png('blue'), 'image/png')})
+        return client.post(f'{endpoint}/{source}/reference', json={
+            'role': 'source', 'target_card_id': state['card_ids'][card],
+            'expected_version': state['version'], 'remove_reference_ids': selected,
+        })
+
+    before = set(files.iterdir())
+    rejected = replace_selected([override_id])
+    assert rejected.status_code == 409, rejected.text
+    assert set(files.iterdir()) == before
+    assert client.get(f'/api/projects/{linked}/linked-state').json()['version'] == state['version']
+
+    replaced = replace_selected([*shared, override_id])
+    assert replaced.status_code == 201, replaced.text
+    assert not refs(client, linked, 'character')
+    assert {ref['id'] for ref in refs(client, root, 'character')} == {*shared, override_id}
+
+
+@pytest.mark.parametrize('operation', ['upload', 'reuse'])
+def test_hidden_card_reference_cannot_be_selected_for_removal(studio, operation):
+    client, _, files = studio
+    root = new_project(client)
+    hidden_card = client.post(f'/api/projects/{root}/cards', json={'title': 'Hidden'}).json()['id']
+    visible_card = client.post(f'/api/projects/{root}/cards', json={'title': 'Visible'}).json()['id']
+    source = upload(client, root, 'source')
+    scoped = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+        'role': 'character', 'target_card_id': hidden_card,
+    })
+    assert scoped.status_code == 201, scoped.text
+    scoped_id = scoped.json()['id']
+    linked = child(client, root, 'Linked')
+    state = client.get(f'/api/projects/{linked}/linked-state').json()
+    hidden = client.post(f'/api/projects/{linked}/linked-items/cards/visibility', json={
+        'origin_id': hidden_card, 'hidden': True, 'expected_version': state['version'],
+    })
+    assert hidden.status_code == 200, hidden.text
+    state = client.get(f'/api/projects/{linked}/linked-state').json()
+    endpoint = f'/api/projects/{linked}/assets'
+    before = set(files.iterdir())
+    if operation == 'upload':
+        rejected = client.post(endpoint, data={
+            'role': 'style', 'expected_version': state['version'], 'remove_reference_ids': scoped_id,
+        }, files={'file': ('new.png', png('blue'), 'image/png')})
+    else:
+        rejected = client.post(f'{endpoint}/{source}/reference', json={
+            'role': 'style', 'target_card_id': state['card_ids'][visible_card],
+            'expected_version': state['version'], 'remove_reference_ids': [scoped_id],
+        })
+    assert rejected.status_code == 409, rejected.text
+    assert 'Choose references' in rejected.json()['detail']
+    assert set(files.iterdir()) == before
+    assert client.get(f'/api/projects/{linked}/linked-state').json()['version'] == state['version']
+    assert [ref['id'] for ref in refs(client, root, 'character')] == [scoped_id]
+
+
+def test_detaching_ancestor_preserves_reference_on_hidden_descendant_card(studio):
+    client, _, _ = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    source = upload(client, root, 'source')
+    ancestor = child(client, root, 'Ancestor')
+    linked = child(client, ancestor, 'Linked')
+    state = client.get(f'/api/projects/{linked}/linked-state').json()
+    reuse = client.post(f'/api/projects/{linked}/assets/{source}/reference', json={
+        'role': 'style', 'target_card_id': state['card_ids'][card], 'expected_version': state['version'],
+    })
+    assert reuse.status_code == 201, reuse.text
+    state = client.get(f'/api/projects/{linked}/linked-state').json()
+    hidden = client.post(f'/api/projects/{linked}/linked-items/cards/visibility', json={
+        'origin_id': card, 'hidden': True, 'expected_version': state['version'],
+    })
+    assert hidden.status_code == 200, hidden.text
+
+    state = client.get(f'/api/projects/{ancestor}/linked-state').json()
+    new_card_origin = state['card_ids'][card]
+    detached = client.post(f'/api/projects/{ancestor}/detach-linked', json={
+        'expected_version': state['version'],
+    })
+    assert detached.status_code == 200, detached.text
+
+    state = client.get(f'/api/projects/{linked}/linked-state').json()
+    restored = client.post(f'/api/projects/{linked}/linked-items/cards/visibility', json={
+        'origin_id': new_card_origin, 'hidden': False, 'expected_version': state['version'],
+    })
+    assert restored.status_code == 200, restored.text
+    state = client.get(f'/api/projects/{linked}/linked-state').json()
+    run = client.post(f"/api/projects/{linked}/cards/{state['card_ids'][new_card_origin]}/generate")
+    assert run.status_code < 300, run.text
+    assert reuse.json()['id'] in {ref['id'] for ref in run.json()[0]['snapshot']['references']}
+
+
+def test_detaching_with_hidden_card_preserves_inherited_reference_for_archive_restore(studio, monkeypatch):
+    client, _, _ = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    source = upload(client, root, 'source')
+    scoped = client.post(f'/api/projects/{root}/assets/{source}/reference', json={
+        'role': 'style', 'target_card_id': card,
+    })
+    assert scoped.status_code == 201, scoped.text
+    linked = child(client, root, 'Linked')
+    state = client.get(f'/api/projects/{linked}/linked-state').json()
+    projected = state['card_ids'][card]
+    edited = client.put(f'/api/projects/{linked}/linked-cards/{projected}', json={
+        'title': 'Edited portrait', 'expected_version': state['version'],
+    })
+    assert edited.status_code == 200, edited.text
+    state = client.get(f'/api/projects/{linked}/linked-state').json()
+    hidden = client.post(f'/api/projects/{linked}/linked-items/cards/visibility', json={
+        'origin_id': card, 'hidden': True, 'expected_version': state['version'],
+    })
+    assert hidden.status_code == 200, hidden.text
+    state = client.get(f'/api/projects/{linked}/linked-state').json()
+
+    detached = client.post(f'/api/projects/{linked}/detach-linked', json={
+        'expected_version': state['version'],
+    })
+    assert detached.status_code == 200, detached.text
+    # The hidden style reference still counts once the card is restored.
+    limits = {'source': 1, 'style': 1, 'character': 3, 'total': 1}
+    monkeypatch.setattr(linked_persistence, 'get_reference_limits', lambda: limits)
+    rejected = client.post(f'/api/projects/{linked}/archived-cards/{projected}/restore')
+    assert rejected.status_code == 409, rejected.text
+    assert client.get(f'/api/projects/{linked}').json()['cards'] == []
+    copied_source = refs(client, linked)[0]['id']
+    assert client.delete(f'/api/assets/{copied_source}/reference').status_code == 200
+    restored = client.post(f'/api/projects/{linked}/archived-cards/{projected}/restore')
+    assert restored.status_code == 200, restored.text
+    run = client.post(f'/api/projects/{linked}/cards/{projected}/generate')
+    assert run.status_code < 300, run.text
+    styles = [ref for ref in run.json()[0]['snapshot']['references'] if ref['role'] == 'style']
+    assert len(styles) == 1
+    assert styles[0]['id'] != scoped.json()['id']
+
+
+@pytest.mark.parametrize('operation', ['upload', 'reuse'])
+@pytest.mark.parametrize('linked', [False, True])
+@pytest.mark.parametrize('shared_count', [2, 3])
+def test_shared_character_add_ignores_overridden_single_slot(studio, operation, linked, shared_count):
+    client, _, files = studio
+    root = new_project(client)
+    source = upload(client, root, 'source')
+    shared = [upload(client, root, 'character') for _ in range(shared_count)]
+    single = client.post(f'/api/projects/{root}/cards', json={'title': 'Single'}).json()['id']
+    multiple = client.post(f'/api/projects/{root}/cards', json={'title': 'Multiple'}).json()['id']
+    project = child(client, root, 'Linked') if linked else root
+    endpoint = f'/api/projects/{project}'
+
+    def version():
+        if not linked:
+            return {}
+        return {'expected_version': client.get(f'{endpoint}/linked-state').json()['version']}
+
+    if linked:
+        ids = client.get(f'{endpoint}/linked-state').json()['card_ids']
+        single, multiple = ids[single], ids[multiple]
+    # Linked workflow edits validate immediately, so mask the shared set until the override exists.
+    if linked:
+        for ref in shared:
+            hidden = client.post(f'{endpoint}/linked-items/references/visibility', json={
+                'origin_id': ref, 'hidden': True, **version(),
+            })
+            assert hidden.status_code == 200, hidden.text
+    route = 'linked-cards' if linked else 'cards'
+    edited = client.put(f'{endpoint}/{route}/{single}', json={
+        'title': 'Single', 'provider': 'comfyui', 'parameters': {},
+        'workflow_id': one_character_slot_workflow(client), **version(),
+    })
+    assert edited.status_code == 200, edited.text
+    local = client.post(f'{endpoint}/assets/{source}/reference', json={
+        'role': 'character', 'target_card_id': single, **version(),
+    })
+    assert local.status_code == 201, local.text
+    if linked:
+        for ref in shared:
+            restored = client.post(f'{endpoint}/linked-items/references/visibility', json={
+                'origin_id': ref, 'hidden': False, **version(),
+            })
+            assert restored.status_code == 200, restored.text
+
+    def add(removals):
+        payload = {'role': 'character', 'remove_reference_ids': removals, **version()}
+        if operation == 'upload':
+            return client.post(f'{endpoint}/assets', data=payload,
+                               files={'file': ('new.png', png('blue'), 'image/png')})
+        return client.post(f'{endpoint}/assets/{source}/reference', json=payload)
+
+    before = set(files.iterdir())
+    added = add([])
+    if shared_count == 3:
+        assert added.status_code == 409, added.text
+        assert set(files.iterdir()) == before
+        assert {ref['id'] for ref in refs(client, project, 'character')} == {*shared, local.json()['id']}
+        added = add([shared[0]])
+    assert added.status_code == 201, added.text
+    for card, expected in [(single, {local.json()['id']}), (multiple, {*shared[-2:], added.json()['id']})]:
+        run = client.post(f'{endpoint}/cards/{card}/generate')
+        assert run.status_code < 300, run.text
+        assert {ref['id'] for ref in run.json()[0]['snapshot']['references']
+                if ref['role'].startswith('character')} == expected
+    if linked:
+        assert {ref['id'] for ref in refs(client, root, 'character')} == set(shared)
+
+
+@pytest.mark.parametrize('operation', ['upload', 'reuse'])
+@pytest.mark.parametrize('overridden', [False, True])
+def test_single_slot_only_replaces_shared_character_when_consumed(studio, operation, overridden):
+    client, _, _ = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={
+        'title': 'Single', 'provider': 'comfyui', 'parameters': {},
+        'workflow_id': one_character_slot_workflow(client),
+    }).json()['id']
+    source = upload(client, root, 'source')
+    first = upload(client, root, 'character')
+    endpoint = f'/api/projects/{root}/assets/{source}/reference'
+    if overridden:
+        override = client.post(endpoint, json={'role': 'character', 'target_card_id': card})
+        assert override.status_code == 201, override.text
+
+    if operation == 'upload':
+        added = upload(client, root, 'character', 'blue')
+    else:
+        response = client.post(endpoint, json={'role': 'character'})
+        assert response.status_code == 201, response.text
+        added = response.json()['id']
+
+    expected = {first, added, override.json()['id']} if overridden else {added}
+    assert {ref['id'] for ref in refs(client, root, 'character')} == expected

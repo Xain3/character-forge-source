@@ -185,6 +185,12 @@ def restore_archived_card(deps, id: str, card_id: str, request: ArchivedCardActi
         s.add(Record(id=card_id, kind='card', project_id=id, body=body, created=created))
         s.delete(archived)
         deps.mark_edited(s, id)
+        # Restoring a card makes its scoped references effective again.
+        s.flush()
+        try:
+            linked_persistence.read(s, id)
+        except linked_persistence.LinkedConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
         for owner in hide_restored_card_identity_collisions(s, id, card_id):
             deps.mark_edited(s, owner)
         deps.validate_linked_descendants(s, id)

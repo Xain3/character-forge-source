@@ -1,0 +1,226 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import {cleanup, fireEvent, render, screen} from '@testing-library/react';
+import {afterEach, expect, it, vi} from 'vitest';
+import {ReuseReferenceDialog} from './ReuseReferenceDialog';
+
+afterEach(cleanup);
+
+it('replaces a singleton role without a removal prompt', async () => {
+  const onConfirm = vi.fn();
+  render(
+    <ReuseReferenceDialog
+      asset={{id: 'image', role: 'output', name: 'Image', path: 'image.png'}}
+      cards={[{id: 'portrait', title: 'Portrait'}]}
+      references={[{id: 'existing', role: 'character', name: 'Existing', path: 'existing.png'}]}
+      supportedRolesForCard={() => ['character']}
+      referenceLimitForCard={() => 1}
+      totalLimit={5}
+      onClose={vi.fn()}
+      onConfirm={onConfirm}
+    />,
+  );
+  const button = screen.getByRole<HTMLButtonElement>('button', {name: 'Use reference'});
+  expect(button.disabled).toBe(false);
+  expect(screen.queryByRole('heading', {name: 'References to remove'})).not.toBeInTheDocument();
+  fireEvent.submit(button.form!);
+  expect(onConfirm).toHaveBeenCalledWith('character', 'portrait', []);
+});
+
+it('can submit a project-wide reference', () => {
+  const onConfirm = vi.fn(async () => {});
+  render(
+    <ReuseReferenceDialog
+      asset={{id: 'image', role: 'output', name: 'Image', path: 'image.png'}}
+      cards={[{id: 'portrait', title: 'Portrait'}]}
+      references={[]}
+      supportedRolesForCard={() => ['source', 'character', 'style']}
+      referenceLimitForCard={() => 3}
+      totalLimit={5}
+      onClose={vi.fn()}
+      onConfirm={onConfirm}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole('radio', {name: /Project-wide/}));
+  fireEvent.submit(screen.getByRole<HTMLButtonElement>('button', {name: 'Use reference'}).form!);
+
+  expect(onConfirm).toHaveBeenCalledWith('character', null, []);
+});
+
+it('requires a removal at a higher role cap and warns when selecting extra references', () => {
+  const onConfirm = vi.fn();
+  render(
+    <ReuseReferenceDialog
+      asset={{id: 'new-image', role: 'output', name: 'New image', path: 'new.png'}}
+      cards={[{id: 'portrait', title: 'Portrait'}]}
+      references={[
+        {id: 'one', role: 'character', name: 'One', path: 'one.png'},
+        {id: 'two', role: 'character', name: 'Two', path: 'two.png'},
+      ]}
+      supportedRolesForCard={() => ['character']}
+      referenceLimitForCard={() => 2}
+      totalLimit={5}
+      onClose={vi.fn()}
+      onConfirm={onConfirm}
+    />,
+  );
+
+  const submit = screen.getByRole<HTMLButtonElement>('button', {name: 'Use reference'});
+  expect(submit.disabled).toBe(true);
+  const choices = screen.getAllByRole('button', {name: /One|Two/});
+  fireEvent.click(choices[0]);
+  expect(submit.disabled).toBe(false);
+  fireEvent.click(choices[1]);
+  expect(screen.getByText(/extra selected references will also be removed/i)).toBeInTheDocument();
+  expect(onConfirm).not.toHaveBeenCalled();
+  fireEvent.click(submit);
+  expect(onConfirm).toHaveBeenCalledWith('character', 'portrait', ['one', 'two']);
+});
+
+it('shows separate role galleries when only the overall cap is reached', () => {
+  render(
+    <ReuseReferenceDialog
+      asset={{id: 'new-image', role: 'output', name: 'New image', path: 'new.png'}}
+      cards={[{id: 'portrait', title: 'Portrait'}]}
+      references={[
+        {id: 'source', role: 'source', name: 'Source', path: 'source.png'},
+        {id: 'style', role: 'style', name: 'Style', path: 'style.png'},
+      ]}
+      supportedRolesForCard={() => ['source', 'character', 'style']}
+      referenceLimitForCard={() => 3}
+      totalLimit={2}
+      onClose={vi.fn()}
+      onConfirm={vi.fn()}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole('radio', {name: /Project-wide/}));
+  expect(screen.getByRole('heading', {name: 'Generation source'})).toBeInTheDocument();
+  expect(screen.getByRole('heading', {name: 'Character reference'})).toBeInTheDocument();
+  expect(screen.getByRole('heading', {name: 'Style reference'})).toBeInTheDocument();
+});
+
+it('requires removals for each card when project-wide workflow limits differ', () => {
+  const onConfirm = vi.fn(async () => {});
+  render(
+    <ReuseReferenceDialog
+      asset={{id: 'image', role: 'output', name: 'Image', path: 'image.png'}}
+      cards={[
+        {id: 'single', title: 'Single'},
+        {id: 'multiple', title: 'Multiple'},
+      ]}
+      references={[
+        {id: 'single-ref', role: 'character', name: 'Single ref', path: 'a.png', card_id: 'single'},
+        {id: 'one', role: 'character', name: 'One', path: 'b.png', card_id: 'multiple'},
+        {id: 'two', role: 'character', name: 'Two', path: 'c.png', card_id: 'multiple'},
+        {id: 'three', role: 'character', name: 'Three', path: 'd.png', card_id: 'multiple'},
+      ]}
+      supportedRolesForCard={() => ['character']}
+      referenceLimitForCard={(cardId) => (cardId === 'single' ? 1 : 3)}
+      totalLimit={10}
+      onClose={vi.fn()}
+      onConfirm={onConfirm}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole('radio', {name: /Project-wide/}));
+  expect(screen.getByRole('heading', {name: 'References to remove'})).toBeInTheDocument();
+  const submit = screen.getByRole<HTMLButtonElement>('button', {name: 'Use reference'});
+  expect(submit.disabled).toBe(true);
+  const singleRef = screen.getByRole('button', {name: /Single ref/});
+  if (singleRef.getAttribute('aria-pressed') !== 'true') fireEvent.click(singleRef);
+  expect(submit.disabled).toBe(true);
+  fireEvent.click(singleRef);
+  fireEvent.click(screen.getByRole('button', {name: /One/}));
+  expect(submit.disabled).toBe(false);
+  fireEvent.click(submit);
+  expect(onConfirm).toHaveBeenCalledWith('character', null, ['one']);
+});
+
+it('allows removing an override and the project reference it hides', () => {
+  const onConfirm = vi.fn(async () => {});
+  render(
+    <ReuseReferenceDialog
+      asset={{id: 'image', role: 'output', name: 'Image', path: 'image.png'}}
+      cards={[{id: 'card', title: 'Card'}]}
+      references={[
+        {id: 'shared', role: 'source', name: 'Shared source', path: 'a.png'},
+        {id: 'local', role: 'source', name: 'Card source', path: 'b.png', card_id: 'card'},
+      ]}
+      fixedRole="style"
+      supportedRolesForCard={() => ['source', 'style']}
+      referenceLimitForCard={() => 1}
+      totalLimit={1}
+      onClose={vi.fn()}
+      onConfirm={onConfirm}
+    />,
+  );
+  const submit = screen.getByRole<HTMLButtonElement>('button', {name: 'Use reference'});
+  fireEvent.click(screen.getByRole('button', {name: /Card source/}));
+  expect(submit.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', {name: /Shared source/}));
+  expect(submit.disabled).toBe(false);
+  expect(
+    screen.queryByText(/extra selected references will also be removed/i),
+  ).not.toBeInTheDocument();
+  fireEvent.click(submit);
+  expect(onConfirm).toHaveBeenCalledWith('style', null, ['local', 'shared']);
+});
+
+it('offers shared references when the project is full but overrides keep each card below the cap', () => {
+  const onConfirm = vi.fn(async () => {});
+  render(
+    <ReuseReferenceDialog
+      asset={{id: 'image', role: 'output', name: 'Image', path: 'image.png'}}
+      cards={[{id: 'card', title: 'Card'}]}
+      references={[
+        {id: 'shared-one', role: 'character', name: 'Shared one', path: 'a.png'},
+        {id: 'shared-two', role: 'character', name: 'Shared two', path: 'b.png'},
+        {id: 'local', role: 'character', name: 'Override', path: 'c.png', card_id: 'card'},
+      ]}
+      fixedRole="style"
+      supportedRolesForCard={() => ['character', 'style']}
+      referenceLimitForCard={() => 1}
+      totalLimit={2}
+      onClose={vi.fn()}
+      onConfirm={onConfirm}
+    />,
+  );
+  const submit = screen.getByRole<HTMLButtonElement>('button', {name: 'Use reference'});
+  expect(submit.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', {name: /Shared one/}));
+  expect(submit.disabled).toBe(false);
+  fireEvent.click(submit);
+  expect(onConfirm).toHaveBeenCalledWith('style', null, ['shared-one']);
+});
+
+it('requires an explicit shared removal when a single-slot card uses its own override', () => {
+  const onConfirm = vi.fn();
+  render(
+    <ReuseReferenceDialog
+      asset={{id: 'image', role: 'output', name: 'Image', path: 'image.png'}}
+      cards={[
+        {id: 'single', title: 'Single'},
+        {id: 'multi', title: 'Multi'},
+      ]}
+      references={[
+        {id: 'local', role: 'character', name: 'Override', path: 'a.png', card_id: 'single'},
+        ...['One', 'Two', 'Three'].map((name) => ({id: name, role: 'character', name, path: name})),
+      ]}
+      supportedRolesForCard={() => ['character']}
+      referenceLimitForCard={(id) => (id === 'single' ? 1 : 3)}
+      projectRoleLimits={{character: 3}}
+      totalLimit={5}
+      onClose={vi.fn()}
+      onConfirm={onConfirm}
+    />,
+  );
+  fireEvent.click(screen.getByRole('radio', {name: /Project-wide/}));
+  const submit = screen.getByRole('button', {name: 'Use reference'});
+  expect(submit).toBeDisabled();
+  expect(screen.queryByText(/This replaces the current reference/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', {name: /One/}));
+  fireEvent.click(submit);
+  expect(onConfirm).toHaveBeenCalledWith('character', null, ['One']);
+});
