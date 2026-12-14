@@ -129,40 +129,40 @@ For responsibility boundaries and integration guidance for concurrent work, see 
 
 **Proposal for [#67](https://github.com/Xain3/character-forge-source/issues/67), not implemented.**
 The [workspace](../frontend/src/Workspace.tsx) currently has one **Character
-instructions** field. Clearer help text alone could explain its scope, but
-would still leave authors nowhere to keep notes that should not reach a model.
+instructions** field. Separate who the character is from what to render.
+Both guide generation, so authors can change an outfit or pose without
+rewriting the character.
 
-Keep the generation field visible and offer an optional, collapsible **Character
-profile** beside it. Use one free-form note for description, role, personality
-or backstory. Separate fields would be useful if authors needed to filter by
-role or reuse individual traits, but needlessly constrain a short biography.
+Group two optional free-form fields under a collapsible **Character profile**.
+Keep the hint “Used in every card’s prompt” visible even when collapsed.
+Relabel the existing field **Generation instructions** and keep it visible.
 
 | Where to write | Suggested guidance | Example |
 | --- | --- | --- |
-| Character profile | Notes for you. Not sent to the model. | A sky courier who hides her fear of heights. |
-| Shared generation instructions | Describe what every card should show. | Keep the brass monocle and red scarf. |
-| Card prompt | Describe this image only. | Show her looking nervously over a rooftop. |
+| Description | Describe the character’s appearance, role and background. | A sky courier with cropped black hair and a brass monocle. |
+| Personality | Describe traits that can guide expression and body language. | She hides her fear of heights behind a confident smile. |
+| Generation instructions | Specify visual details for every card. | Show the monocle over her right eye and dress her in a red flight suit. |
+| Card prompt | Direct this image only. | Show her gripping a rooftop railing, looking down. |
 
-To use a profile detail in an image, write its visual effect in the appropriate
-instruction field. Automatic inclusion could send unintended context to the
-provider. Preserve the [current prompt order](../backend/app/domain.py):
-settings instructions, resolved character instructions, card prompt, then
-feedback, skipping blanks. These are concatenated, not overrides.
+Include both profile fields by default. Extend the [current prompt order](../backend/app/domain.py)
+to read: settings instructions, description, personality, resolved generation
+instructions, card prompt, then feedback. Skip blank fields. The model receives
+all of this text together; a card can give specific direction without erasing
+the shared context. Keep request-only edits limited to the edit request.
 
 **Compatibility checks for a future implementation:**
 
 - Open an older character with an empty profile. Preserve instructions verbatim,
   including linked overrides. Do not try to split mixed prose like the
   [sample characters](../backend/app/developer_sample_characters.json).
-- Save, reopen and clear a profile without changing instructions. With otherwise
-  identical inputs, verify the same prompt before and after each edit. Exclude
-  notes explicitly from new [run snapshots](../backend/app/service.py), which
-  currently copy the project body. Leave saved runs untouched.
+- Verify each populated field appears once in each card’s prompt. Clearing
+  both fields should restore the original prompt for otherwise identical inputs.
+- Capture the profile used for each new [run snapshot](../backend/app/service.py).
+  Later profile edits should affect new runs, not saved runs or prompts
+  rebuilt from their snapshots.
 
-**Open decisions:** Confirm whether notes should stay reference-only or support
-explicit inclusion in prompts. Also decide how copies and linked variants handle
-notes. A one-time copy without live inheritance would let authors adapt a
-variant's story without changing its source.
+**Open decision:** Should linked variants inherit each profile field until
+overridden, or start with an independent copy like a duplicate?
 
 ## Bulk character trash
 
