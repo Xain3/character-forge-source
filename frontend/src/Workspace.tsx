@@ -231,14 +231,6 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   });
   const [savedEditing, setSavedEditing] = useState<Card | null>(null);
   const savedEditingVersion = useRef<string | undefined>(undefined);
-  const [librarySelection, setLibrarySelection] = useState<'character' | 'template' | null>(null);
-  const librarySelectionVersion = useRef<string | undefined>(undefined);
-  const [templateSelection, setTemplateSelection] = useState<{
-    templateId: string;
-    revision: number;
-    ids: string[];
-  }>({templateId: '', revision: 1, ids: []});
-  const [includeLibraryConnections, setIncludeLibraryConnections] = useState(false);
   const [layoutDirty, setLayoutDirty] = useState(false);
   const layoutDirtyRef = useRef(false);
   const [busy, setBusy] = useState(false),
@@ -317,10 +309,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   }
   function setTab(next: string) {
     if (next !== tab && tab === 'templates' && !leaveLayout()) return false;
-    if (next !== tab) {
-      setLibrarySelection(null);
-      setSelected([]);
-    }
+    if (next !== tab) setSelected([]);
     setTabState(next);
     setInitialTemplateId(undefined);
     setSearchAll(false);
@@ -483,10 +472,6 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     setBusy,
     setNotice,
   });
-  useEffect(() => {
-    setLibrarySelection(null);
-    setTemplateSelection({templateId: '', revision: 1, ids: []});
-  }, [project?.id]);
 
   const {
     upload,
@@ -1402,95 +1387,6 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   )}
                 </div>
               )}
-              {!searchAll &&
-                librarySelection &&
-                ((librarySelection === 'character' && tab === 'board') ||
-                  (librarySelection === 'template' && tab === 'templates')) && (
-                  <div className="library-selection-toast" role="status">
-                    <div>
-                      <strong>
-                        {t('components.savedCards.selection', {
-                          count:
-                            librarySelection === 'character'
-                              ? selected.length
-                              : templateSelection.ids.length,
-                          number: formatNumber(
-                            librarySelection === 'character'
-                              ? selected.length
-                              : templateSelection.ids.length,
-                          ),
-                        })}
-                      </strong>
-                      <p>{t('components.savedCards.selectionHelp')}</p>
-                      {librarySelection === 'character' &&
-                        selected.some(
-                          (id) => project.cards.find((card) => card.id === id)?.parent_id,
-                        ) && (
-                          <label>
-                            <input
-                              type="checkbox"
-                              checked={includeLibraryConnections}
-                              onChange={(e) => setIncludeLibraryConnections(e.target.checked)}
-                            />
-                            {t('components.savedCards.includeConnections')}
-                          </label>
-                        )}
-                    </div>
-                    <div className="actions">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          setLibrarySelection(null);
-                          setSelected([]);
-                          setTabState('saved-cards');
-                        }}
-                      >
-                        {t('components.savedCards.cancelSelection')}
-                      </button>
-                      <button
-                        type="button"
-                        className="primary"
-                        disabled={
-                          busy ||
-                          !(librarySelection === 'character'
-                            ? selected.length
-                            : templateSelection.ids.length)
-                        }
-                        onClick={() =>
-                          void act(async () => {
-                            if (librarySelection === 'character')
-                              await api('/projects/' + project.id + '/cards/batch-save', 'POST', {
-                                card_ids: selected,
-                                include_connection: includeLibraryConnections,
-                                ...(project.variant?.mode === 'linked'
-                                  ? {expected_version: librarySelectionVersion.current}
-                                  : {}),
-                              });
-                            else
-                              await api(
-                                '/card-templates/' +
-                                  encodeURIComponent(templateSelection.templateId) +
-                                  '/saved-cards',
-                                'POST',
-                                {
-                                  card_ids: templateSelection.ids,
-                                  revision: templateSelection.revision,
-                                },
-                              );
-                            await refresh(project.id);
-                            setSelected([]);
-                            setLibrarySelection(null);
-                            setTabState('saved-cards');
-                            setNotice(new InterfaceError('components.savedCards.selectionSaved'));
-                          })
-                        }
-                      >
-                        {t('components.savedCards.addSelection')}
-                      </button>
-                    </div>
-                  </div>
-                )}
               {!searchAll && tab === 'board' && (
                 <GenerationBoard
                   project={project}
@@ -1654,10 +1550,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 act={act}
                 refresh={refresh}
                 notify={setNotice}
-                showBoard={() => {
-                  setLibrarySelection(null);
-                  setTabState('board');
-                }}
+                showBoard={() => setTabState('board')}
                 workflows={workflows}
                 models={activeModels}
                 settingsContext={savedCardSettings}
@@ -1666,8 +1559,6 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   openaiParameterDefaults(model || settings.openai_model || defaultModel)
                 }
                 countPlacement={settings.template_count_placement}
-                selection={librarySelection === 'template' ? templateSelection : null}
-                onSelectionChange={setTemplateSelection}
                 presets={customPresets}
               />
             </LazyViewBoundary>
@@ -1675,6 +1566,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           {project && !searchAll && tab === 'saved-cards' && (
             <LazyViewBoundary onDismiss={() => setTab('board')}>
               <SavedCards
+                key={project.id}
                 searchQuery={searchQuery}
                 searchFields={searchFields}
                 filterTags={filterTags}
@@ -1694,14 +1586,6 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 settingsContext={savedCardSettings}
                 defaults={openaiParameterDefaults(settings.openai_model || defaultModel)}
                 presets={customPresets}
-                startSelection={(source) => {
-                  librarySelectionVersion.current = project.linked_version;
-                  setSelected([]);
-                  setTemplateSelection({templateId: '', revision: 1, ids: []});
-                  setIncludeLibraryConnections(false);
-                  setLibrarySelection(source);
-                  setTabState(source === 'character' ? 'board' : 'templates');
-                }}
               />
             </LazyViewBoundary>
           )}

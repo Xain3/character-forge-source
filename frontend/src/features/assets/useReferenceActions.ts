@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useState} from 'react';
 import {InterfaceError} from '../../i18n/i18n';
-import {api, file} from '../../shared/api';
+import {api} from '../../shared/api';
 import type {
   Asset,
   Card,
@@ -11,7 +11,7 @@ import type {
   Workflow,
 } from '../../workspace/workspaceTypes';
 import type {ReferencePreview} from '../cards/ReferencePreservationDialog';
-import {cardMainImage} from '../generation/versions';
+import {cardPickerItem} from '../cards/cardPickerItem';
 import {
   effectiveReferences,
   isReferenceRole,
@@ -62,22 +62,13 @@ export function useReferenceActions({
   const path = `/projects/${project?.id}`;
   const linked = project?.variant?.mode === 'linked';
   function targetCard(card: Card) {
-    const image = project && cardMainImage(card, project.runs, project.assets);
     const provider = providers.find((item) => item.id === card.provider);
-    const model =
-      card.provider === 'comfyui'
-        ? workflows.find((workflow) => workflow.id === card.workflow_id)?.name
-        : card.model_override ||
-          settings.openai_model ||
-          provider?.model ||
-          provider?.default_model;
-    return {
-      id: card.id,
-      title: card.title,
-      tags: card.tags,
-      model: [card.provider, model].filter(Boolean).join(' · '),
-      thumbnail: image ? file(image) : undefined,
-    };
+    return cardPickerItem(
+      card,
+      workflows,
+      settings.openai_model || provider?.model || provider?.default_model,
+      project ?? undefined,
+    );
   }
   function uploadNeedsRemoval(role: ReferenceRole) {
     if (!project) return false;

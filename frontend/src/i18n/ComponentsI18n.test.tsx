@@ -51,7 +51,6 @@ const libraryProps = {
   refresh: vi.fn(),
   notify: vi.fn(),
   showBoard: vi.fn(),
-  startSelection: vi.fn(),
   defaults: {},
 };
 const changeLanguage = async (locale: string) => {

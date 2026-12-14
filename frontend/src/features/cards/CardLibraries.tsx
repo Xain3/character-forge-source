@@ -1,8 +1,15 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {ChevronRight, Plus} from '../../shared/icons';
+import {Plus} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
 import i18n, {formatNumber, InterfaceError} from '../../i18n/i18n';
 import {SavedCardEditor} from './SavedCardEditor';
+import {CardSelectionDialog, type CardProject} from './CardSelectionDialog';
+import {
+  TemplateRevision,
+  templateCards,
+  type Template,
+  type TemplateDetail,
+} from './TemplateRevision';
 import {CharacterMarker, useMarkerDescription, type Marker} from '../projects/CharacterMarker';
 import type {SavedCopy, SavedDetail} from './savedCards';
 import type {CardSettingsContext} from './SavedCardSettings';
@@ -13,15 +20,10 @@ import type {ProjectSummary} from '../../workspace/workspaceTypes';
 import {matchesSearch, type WorkspaceSearchFields} from '../../workspace/WorkspaceSearch';
 export {LayoutTemplates} from './LayoutTemplates';
 
-type Card = {id: string; title: string; parent_id: string | null};
-type Project = {
-  id: string;
-  name?: string;
-  display_name?: string | null;
-  cards: Card[];
-  variant?: {mode: string};
-  linked_version?: string;
-};
+type LibrarySource =
+  | {kind: 'character'; project: CardProject}
+  | {kind: 'template'; templates: Template[]; detail: TemplateDetail; revision: number};
+type Project = CardProject & {name?: string; display_name?: string | null};
 type SavedCard = SavedDetail;
 type Props = {
   searchQuery?: string;
@@ -36,7 +38,6 @@ type Props = {
   notify: (message: InterfaceError) => void;
   showBoard: () => void;
   destinationMarker?: Marker;
-  startSelection: (source: 'character' | 'template') => void;
   defaults: Record<string, unknown>;
   settingsContext?: CardSettingsContext;
   presets?: PrimitivePreset[];
@@ -55,12 +56,19 @@ export function SavedCards({
   notify,
   showBoard,
   destinationMarker,
-  startSelection,
   defaults,
   settingsContext,
   presets = [],
 }: Props) {
   const {t} = useTranslation(undefined, {i18n});
+  const [source, setSource] = useState<LibrarySource | null>(null);
+  const pickerOpener = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (!busy && !source) {
+      pickerOpener.current?.focus();
+      pickerOpener.current = null;
+    }
+  }, [busy, source]);
   const describeMarker = useMarkerDescription();
   const [saved, setSaved] = useState<SavedCard[]>([]),
     [loaded, setLoaded] = useState(false);
@@ -88,6 +96,35 @@ export function SavedCards({
   useEffect(() => {
     void actRef.current(() => loadRef.current());
   }, [includeArchived]);
+  function openTemplate(id = 'basic', available?: Template[]) {
+    void act(async () => {
+      const templates = available ?? ((await api('/card-templates')) as Template[]);
+      const detail = (await api('/card-templates/' + encodeURIComponent(id))) as TemplateDetail;
+      setSource({kind: 'template', templates, detail, revision: detail.revision});
+    });
+  }
+
+  async function addSelection(from: LibrarySource, ids: string[], includeConnections: boolean) {
+    if (from.kind === 'character') {
+      await api('/projects/' + from.project.id + '/cards/batch-save', 'POST', {
+        card_ids: ids,
+        include_connection: includeConnections,
+        ...(from.project.variant?.mode === 'linked'
+          ? {expected_version: from.project.linked_version}
+          : {}),
+      });
+    } else {
+      await api('/card-templates/' + encodeURIComponent(from.detail.id) + '/saved-cards', 'POST', {
+        card_ids: ids,
+        revision: from.revision,
+      });
+    }
+    setSource(null);
+    await load();
+    await refresh();
+    notify(new InterfaceError('components.savedCards.selectionSaved'));
+  }
+
   const {rowRef, fullLabel, accessibleLabel, label} = useSavedCardAddLabel(
     project,
     projects,
@@ -97,16 +134,31 @@ export function SavedCards({
   return (
     <section className="template-controls">
       <div className="saved-library-actions">
-        <button type="button" onClick={() => startSelection('character')}>
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          disabled={busy}
+          onClick={(event) => {
+            pickerOpener.current = event.currentTarget;
+            setSource({kind: 'character', project});
+          }}
+        >
           {t('components.savedCards.addFromCharacter')}
-          <ChevronRight size={16} />
-        </button>
-        <button type="button" onClick={() => startSelection('template')}>
-          {t('components.savedCards.addFromTemplate')}
-          <ChevronRight size={16} />
         </button>
         <button
           type="button"
+          aria-haspopup="dialog"
+          disabled={busy}
+          onClick={(event) => {
+            pickerOpener.current = event.currentTarget;
+            openTemplate();
+          }}
+        >
+          {t('components.savedCards.addFromTemplate')}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
           onClick={() =>
             setEditing({
               id: 'new',
@@ -123,6 +175,54 @@ export function SavedCards({
           {t('components.savedCards.createNew')}
         </button>
       </div>
+      {source && (
+        <CardSelectionDialog
+          key={source.kind === 'template' ? `${source.detail.id}:${source.revision}` : source.kind}
+          source={
+            source.kind === 'character'
+              ? {kind: source.kind, project: source.project, destination: 'library'}
+              : {
+                  kind: source.kind,
+                  cards: templateCards(source.detail, source.revision) ?? [],
+                  destination: 'library',
+                }
+          }
+          workflows={settingsContext?.workflows ?? []}
+          defaultModel={settingsContext?.defaultModel}
+          busy={busy}
+          onCancel={() => setSource(null)}
+          onConfirm={({ids, includeConnections}) =>
+            void act(() => addSelection(source, ids, includeConnections))
+          }
+        >
+          {source.kind === 'template' && (
+            <div className="two-col">
+              <label>
+                {t('components.savedCards.cardSet')}
+                <select
+                  disabled={busy}
+                  value={source.detail.id}
+                  onChange={(event) => openTemplate(event.target.value, source.templates)}
+                >
+                  {source.templates.map((template) => (
+                    <option key={template.id} value={template.id}>
+                      {template.builtin && template.id === 'basic'
+                        ? t('components.layouts.basic')
+                        : template.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <TemplateRevision
+                detail={source.detail}
+                revision={source.revision}
+                disabled={busy}
+                onChange={(revision) => setSource({...source, revision})}
+              />
+            </div>
+          )}
+        </CardSelectionDialog>
+      )}
       {loaded && (searchQuery.trim() || saved.length > 0) && !visibleSaved.length && (
         <p className="muted">{t('workspace.search.noResults')}</p>
       )}
