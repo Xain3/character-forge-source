@@ -1336,6 +1336,51 @@ def test_lifecycle_rejects_access_without_destroying_saved_data(studio, monkeypa
     assert client.get('/api/projects/trash').json() == []
 
 
+def test_idle_worker_does_not_lock_or_load_run_history(studio):
+    _, session, _ = studio
+    with session.begin() as s:
+        s.add(Record(kind='run', body={'status': 'completed', 'snapshot': {'prompt': 'old'}}))
+    statements = []
+    with session() as s:
+        engine = s.get_bind()
+    event.listen(engine, 'before_cursor_execute', lambda conn, cursor, sql, *args: statements.append(sql))
+    assert worker.tick() is False
+    assert not any('BEGIN IMMEDIATE' in sql for sql in statements)
+    assert not any('records.body' in sql.partition('FROM')[0] for sql in statements)
+
+
+def test_compact_events_distinguish_progress_from_invalidations(studio, monkeypatch):
+    client, session, _ = studio
+    project = new_project(client)
+    with session.begin() as s:
+        s.add(Record(id='job', kind='run', project_id=project, body={
+            'status': 'running', 'snapshot': {'prompt': 'not streamed'}, 'message': 'Started',
+        }))
+
+    class ConnectedRequest:
+        async def is_disconnected(self):
+            return False
+
+    async def check_notifications():
+        response = await event_routes.stream_events(session, project, ConnectedRequest(), compact=True)
+        events = response.body_iterator
+        assert await anext(events) == 'data: []\n\n'
+        worker.change('job', percent=25, preview_version=1)
+        assert json.loads((await anext(events)).removeprefix('data: ')) == {
+            'progress': [{'id': 'job', 'message': 'Started', 'percent': 25, 'preview_version': 1}]}
+        assert await anext(events) == ': heartbeat\n\n'
+        worker.change('job', status='completed', outputs=['image'])
+        assert await anext(events) == 'data: []\n\n'
+        client.post(f'/api/projects/{project}/history/clear', json={'run_ids': ['job']})
+        assert await anext(events) == 'data: []\n\n'
+        await events.aclose()
+
+    async def no_wait(_):
+        pass
+    monkeypatch.setattr(event_routes.asyncio, 'sleep', no_wait)
+    asyncio.run(check_notifications())
+
+
 def test_event_stream_notifies_clients_when_project_is_trashed(studio):
     client, _, _ = studio
     project = new_project(client)

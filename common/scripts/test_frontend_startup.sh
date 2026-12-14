@@ -28,16 +28,45 @@ for attempt in {1..40}; do
 done
 
 chrome="${CHROME_BIN:-google-chrome}"
-timeout 30 "$chrome" --headless --no-sandbox --disable-gpu \
+chrome_path="$(command -v "$chrome" || true)"
+if [ -z "$chrome_path" ]; then
+  echo "Chrome executable not found: $chrome" >&2
+  exit 1
+fi
+echo "Chrome executable: $chrome_path"
+if ! chrome_version="$(timeout --verbose 10 "$chrome" --version 2>&1)"; then
+  echo "Unable to determine Chrome version: $chrome_version" >&2
+else
+  echo "Chrome version: $chrome_version"
+fi
+
+chrome_started=$SECONDS
+if timeout --verbose 30 "$chrome" --headless --no-sandbox --disable-gpu \
   --user-data-dir="$DATA_DIR/chrome" --virtual-time-budget=10000 --dump-dom \
-  "http://127.0.0.1:$port/" >"$DATA_DIR/page.html" 2>"$DATA_DIR/chrome.log" || {
-    cat "$DATA_DIR/chrome.log" >&2
-    exit 1
-  }
+  "http://127.0.0.1:$port/" >"$DATA_DIR/page.html" 2>"$DATA_DIR/chrome.log"; then
+  chrome_status=0
+else
+  chrome_status=$?
+  chrome_elapsed=$((SECONDS - chrome_started))
+  echo "Chrome smoke test failed with status $chrome_status after ${chrome_elapsed}s." >&2
+  if [ "$chrome_status" -eq 124 ]; then
+    echo 'Chrome returned 124, the timeout status; check stderr for whether timeout sent a signal.' >&2
+  fi
+  echo 'Chrome stderr:' >&2
+  cat "$DATA_DIR/chrome.log" >&2
+  if [ -s "$DATA_DIR/page.html" ]; then
+    echo 'Partial page output (first 4096 bytes):' >&2
+    head -c 4096 "$DATA_DIR/page.html" >&2
+    echo >&2
+  fi
+  exit "$chrome_status"
+fi
 if ! grep -q 'class="side-head-title"' "$DATA_DIR/page.html"; then
   echo 'The frontend workspace did not render.' >&2
+  echo 'Chrome stdout:' >&2
   cat "$DATA_DIR/page.html" >&2
+  echo 'Chrome stderr:' >&2
   cat "$DATA_DIR/chrome.log" >&2
   exit 1
 fi
-echo 'Production frontend workspace rendered successfully.'
+echo "Production frontend workspace rendered successfully in $((SECONDS - chrome_started))s."

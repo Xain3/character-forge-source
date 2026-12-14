@@ -1,9 +1,10 @@
+import json
 import os
 from pathlib import Path
 from datetime import datetime, timezone
 from uuid import uuid4
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, String, JSON, DateTime, event
+from sqlalchemy import create_engine, String, JSON, DateTime, event, func, literal_column
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,3 +34,19 @@ def records(s, kind, project=None):
     q = s.query(Record).filter_by(kind=kind)
     if project is not None: q = q.filter_by(project_id=project)
     return q.order_by(Record.created).all()
+
+
+def pending_runs(s):
+    # Keep the JSON path literal so SQLite can use the expression index.
+    status = func.json_extract(Record.body, literal_column("'$.status'"))
+    return s.query(Record).filter(
+        Record.kind == 'run', status.in_(('queued', 'waiting', 'blocked'))
+    ).order_by(Record.created)
+
+
+def run_states(s, project_id):
+    """Read mutable run state without materializing saved provider inputs."""
+    rows = s.query(Record.id, func.json_remove(Record.body, '$.snapshot')).filter_by(
+        kind='run', project_id=project_id
+    ).order_by(Record.created)
+    return {key: json.loads(body) for key, body in rows}

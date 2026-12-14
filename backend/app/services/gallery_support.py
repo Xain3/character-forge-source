@@ -6,6 +6,8 @@ from .. import linked_persistence
 from ..db import Record, records
 from ..service import ACTIVE, get
 from .folder_support import retains_asset_file
+from .linked_support import linked_dependents
+from .dependencies import GalleryDependencies
 
 def gallery_folder_membership_version(folders):
     value = sorted(
@@ -15,7 +17,7 @@ def gallery_folder_membership_version(folders):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
-def reviewed_gallery_delete_context(folder_by_id, gallery_folder_membership_version, scoped_folders, s, project_id, asset_ids, folder_review):
+def reviewed_gallery_delete_context(deps: GalleryDependencies, s, project_id, asset_ids, folder_review):
     project = get(s, project_id, 'project')
     view = linked_persistence.read(s, project_id)
     local = {asset.id: asset for asset in records(s, 'asset', project_id)}
@@ -33,8 +35,8 @@ def reviewed_gallery_delete_context(folder_by_id, gallery_folder_membership_vers
 
     folder_version = None
     if folder_review is not None:
-        folder = folder_by_id(s, 'gallery_folder', project_id, folder_review.folder_id)
-        folders = scoped_folders(s, 'gallery_folder', project_id)
+        folder = deps.folder_by_id(s, 'gallery_folder', project_id, folder_review.folder_id)
+        folders = deps.scoped_folders(s, 'gallery_folder', project_id)
         folder_version = gallery_folder_membership_version(folders)
         members = set(folder.body.get('item_ids', []))
         shared = members & {item_id for other in folders if other.id != folder.id for item_id in other.body.get('item_ids', [])}
@@ -47,8 +49,8 @@ def reviewed_gallery_delete_context(folder_by_id, gallery_folder_membership_vers
     return project, view, selected, folder_version
 
 
-def preview_gallery_delete(linked_dependents, reviewed_gallery_delete_context, s, project_id, asset_ids, folder_review):
-    _, view, selected, folder_version = reviewed_gallery_delete_context(s, project_id, asset_ids, folder_review)
+def preview_gallery_delete(deps: GalleryDependencies, s, project_id, asset_ids, folder_review):
+    _, view, selected, folder_version = reviewed_gallery_delete_context(deps, s, project_id, asset_ids, folder_review)
     child_ids = linked_persistence.descendants(s, project_id)
     owners = [project_id, *child_ids]
     views = {owner: view if owner == project_id else linked_persistence.read(s, owner) for owner in owners}

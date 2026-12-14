@@ -6,6 +6,7 @@ from ..db import Record, records
 from ..domain import CardIn
 from ..service import get, settings, effective_openai_default
 from ..model_catalog import parameter_definitions
+from .preset_sources import validate_preset_source
 
 def basic_template_cards(session_factory):
     result = []
@@ -32,21 +33,21 @@ def normalized_template_cards(cards):
              **({'saved_source': deepcopy(card['saved_source'])} if card.get('saved_source') else {})} for card in cards]
 
 
-def validate_template_sources(validate_preset_source, s, cards):
+def validate_template_sources(s, cards):
     sources = {row.id: row for row in records(s, 'saved_card')}
     for card in cards:
         library.validate_source(card.get('saved_source'), sources)
         validate_preset_source(s, card.get('preset_source'), allow_archived=True)
 
 
-def template_revisions(normalized_template_cards, template):
+def template_revisions(template):
     revisions = template.body.get('revisions') or [{'revision': 1, 'cards': template.body['cards']}]
     return [{'revision': item['revision'], 'cards': normalized_template_cards(item['cards'])} for item in revisions]
 
 
-def template_detail(basic_template_cards, normalized_template_cards, template_revisions, template):
+def template_detail(session_factory, template):
     if template is None:
-        cards = basic_template_cards()
+        cards = basic_template_cards(session_factory)
         return {'id': 'basic', 'name': 'Basic', 'builtin': True, 'card_count': len(cards),
                 'revision': 1, 'cards': cards, 'revisions': [{'revision': 1, 'cards': deepcopy(cards)}]}
     revisions = template_revisions(template)
@@ -61,7 +62,7 @@ def editable_template(s, id):
     return get(s, id, 'card_template')
 
 
-def preset_update_target(editable_template, s, kind, id, card_id):
+def preset_update_target(s, kind, id, card_id):
     if kind == 'card':
         row = get(s, id, 'card')
         return row, row.body

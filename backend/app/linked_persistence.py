@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session as DBSession
 from .db import Record, records
 from .domain import CardIn, SavedSource, validate_graph
 from .linked_resolution import Resolved, ResolutionError, freeze, resolve
-from .reference_limits import get_reference_limits
+from .reference_limits import ROLES, effective_limit, get_reference_limits, provider_limits, replaces_shared
 
 SCHEMA_VERSION = 1
 REFERENCE_ROLES = frozenset({'source', 'character', 'style', 'frame'})
@@ -147,57 +147,39 @@ def reference_card_origins(resolved: Resolved, *, additional_card_origins=()) ->
     return scopes
 
 
-def _card_provider_reference_limit(s: DBSession, card, role):
-    if card.get('provider') == 'comfyui' and card.get('workflow_id'):
-        workflow = s.get(Record, card['workflow_id'])
-        mappings = workflow.body.get('mappings', {}) if workflow and workflow.kind == 'workflow' else {}
-        if role == 'character':
-            provider_limit = 0
-            for index in range(1, 4):
-                if not mappings.get(f'character{index}'):
-                    break
-                provider_limit += 1
-        else:
-            provider_limit = 1 if mappings.get(role) else 0
-    elif card.get('provider') == 'openai':
-        provider_limit = 3 if role == 'character' else 1
-    else:
-        provider_limit = None
-    return provider_limit
+def reference_scopes(result: Resolved):
+    scopes = {key: {role: [] for role in ROLES} for key in [None, *result.cards]}
+    for ref_id, card_id in reference_card_origins(result).items():
+        role = result.references[ref_id].get('role')
+        if role in ROLES and (card_id is None or isinstance(card_id, str) and card_id in result.cards):
+            scopes[card_id][role].append(ref_id)
+    return scopes
 
 
-def _card_reference_limit(s: DBSession, card, role, configured_limit):
-    provider_limit = _card_provider_reference_limit(s, card, role)
-    if configured_limit is None:
-        return provider_limit
-    return min(configured_limit, provider_limit) if provider_limit is not None else configured_limit
+def effective_references(s: DBSession, result: Resolved):
+    scopes = reference_scopes(result)
+    yield None, scopes[None], {}
+    for card_id, card in result.cards.items():
+        provider = provider_limits(s, card)
+        character_limit = effective_limit(get_reference_limits()['character'], provider.get('character'))
+        own = scopes[card_id]
+        for role in ROLES:
+            if not own[role] or not replaces_shared(role, character_limit):
+                own[role].extend(scopes[None][role])
+        yield card_id, own, provider
 
 
 def validate_reference_limits(s: DBSession, result: Resolved) -> None:
     """Validate effective references using the same scopes as linked reads."""
-    references_by_scope = {None: []}
-    for ref_id, card_id in reference_card_origins(result).items():
-        if card_id is not None and (not isinstance(card_id, str) or card_id not in result.cards):
-            continue
-        references_by_scope.setdefault(card_id, []).append(result.references[ref_id])
-    for card_id in result.cards:
-        references_by_scope.setdefault(card_id, [])
-
     limits = get_reference_limits()
-    for card_id, references in references_by_scope.items():
-        counts = {role: sum(ref.get('role') == role for ref in references)
-                  for role in ('source', 'style', 'character')}
+    for card_id, references, provider in effective_references(s, result):
+        counts = {role: len(items) for role, items in references.items()}
         if card_id is not None:
-            card = result.cards.get(card_id, {})
+            card = result.cards[card_id]
             for role in counts:
-                provider_limit = _card_provider_reference_limit(s, card, role)
-                effective_limit = _card_reference_limit(s, card, role, limits[role])
-                # Singleton card references replace the project-wide
-                # reference for that card. Larger character limits remain
-                # additive so projects can share a base character reference.
-                if counts[role] == 0 or (role == 'character' and effective_limit != 1):
-                    counts[role] += sum(ref.get('role') == role for ref in references_by_scope[None])
-                if effective_limit is not None and counts[role] > effective_limit:
+                provider_limit = provider.get(role)
+                limit = effective_limit(limits[role], provider_limit)
+                if limit is not None and counts[role] > limit:
                     if provider_limit == 0:
                         raise LinkedConflict(
                             f"The workflow for {card.get('title', 'this card')!r} has no mapping for {role}."

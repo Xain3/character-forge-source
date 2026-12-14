@@ -5,7 +5,7 @@ import time
 from copy import deepcopy
 from uuid import uuid4
 from PIL import Image
-from .db import Session, Record, DATA, records
+from .db import Session, Record, DATA, records, pending_runs
 from .service import refresh_dependencies
 from . import providers
 from .config import load_config
@@ -19,9 +19,13 @@ def change(id, **fields):
 
 def tick():
     with Session() as s:
+        if pending_runs(s).with_entities(Record.id).order_by(None).first() is None:
+            return False
+    with Session() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        refresh_dependencies(s)
-        row = next((r for r in records(s, 'run') if r.body['status'] == 'queued'
+        candidates = pending_runs(s).all()
+        refresh_dependencies(s, candidates)
+        row = next((r for r in candidates if r.body['status'] == 'queued'
                     and (project := s.get(Record, r.project_id, populate_existing=True))
                     and not project.body.get('trashed_at')), None)
         if not row:

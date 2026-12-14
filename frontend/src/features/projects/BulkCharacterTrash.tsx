@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
+import {trapDialogTab} from '../../shared/dialogFocus';
 import {createPortal} from 'react-dom';
 import {useTranslation} from 'react-i18next';
 import {formatDate, formatList, interfaceError} from '../../i18n/i18n';
@@ -150,22 +151,7 @@ export function BulkCharacterTrash({
             event.stopPropagation();
             onClose();
           }
-          if (event.key === 'Tab') {
-            const controls = Array.from(
-              dialog.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') || [],
-            );
-            if (!controls.length) {
-              event.preventDefault();
-              return;
-            }
-            if (event.shiftKey && document.activeElement === controls[0]) {
-              event.preventDefault();
-              controls.at(-1)?.focus();
-            } else if (!event.shiftKey && document.activeElement === controls.at(-1)) {
-              event.preventDefault();
-              controls[0]?.focus();
-            }
-          }
+          if (event.key === 'Tab') trapDialogTab(event, dialog.current);
         }}
       >
         <h2 id="bulk-character-trash-title">{t('workspace.bulkTrash.title')}</h2>

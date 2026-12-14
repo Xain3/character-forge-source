@@ -1,4 +1,5 @@
-import {useEffect, useRef, useState} from 'react';
+import {useState} from 'react';
+import {trapDialogTab, useDialogFocus} from '../../shared/dialogFocus';
 import {createPortal} from 'react-dom';
 import {useTranslation} from 'react-i18next';
 import {formatList, interfaceError} from '../../i18n/i18n';
@@ -26,16 +27,7 @@ export function CardPreservationDialog({
   );
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const dialog = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    dialog.current
-      ?.querySelector<HTMLElement>(
-        'input[type="radio"]:checked:not(:disabled),button:not(:disabled)',
-      )
-      ?.focus();
-    return () => previous?.focus();
-  }, []);
+  const dialog = useDialogFocus('input[type="radio"]:checked:not(:disabled),button:not(:disabled)');
   return createPortal(
     <div className="overlay">
       <section
@@ -49,22 +41,7 @@ export function CardPreservationDialog({
             event.stopPropagation();
             onClose();
           }
-          if (event.key === 'Tab') {
-            const controls = Array.from(
-              dialog.current?.querySelectorAll<HTMLElement>(
-                'input:not(:disabled),button:not(:disabled)',
-              ) || [],
-            );
-            const first = controls[0],
-              last = controls.at(-1);
-            if (event.shiftKey && document.activeElement === first) {
-              event.preventDefault();
-              last?.focus();
-            } else if (!event.shiftKey && document.activeElement === last) {
-              event.preventDefault();
-              first?.focus();
-            }
-          }
+          if (event.key === 'Tab') trapDialogTab(event, dialog.current);
         }}
       >
         <h2 id="card-preservation-title">{t('workspace.variant.cardChoiceTitle')}</h2>

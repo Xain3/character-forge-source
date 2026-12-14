@@ -34,7 +34,7 @@ import './styles/run-all.css';
 import './styles/image-viewer.css';
 import {CardExportOptionsDialog} from './features/assets/ImageExport';
 import {ProjectExport} from './features/projects/ProjectExport';
-import {defaultExportOptions, type ImageExportOptions} from './features/assets/imageExport';
+import {defaultExportOptions} from './features/assets/imageExport';
 import './styles/selected-card-actions.css';
 import {SavedCardEditor} from './features/cards/SavedCardEditor';
 import {cardContent, type SavedCopy} from './features/cards/savedCards';
@@ -87,21 +87,20 @@ import {TokenEditor} from './features/settings/TokenEditor';
 import {GenerationHistory} from './features/generation/GenerationHistory';
 import {isClearedHistoryRun} from './features/generation/historyVisibility';
 import {GenerationBoard} from './features/generation/GenerationBoard';
+import {useGenerationSync} from './features/generation/useGenerationSync';
 import {CardEditor} from './features/cards/CardEditor';
 import {LinkedDependents, LinkedVariantControls} from './features/cards/LinkedVariantControls';
-import {
-  ReferencePreservationDialog,
-  type ReferencePreview,
-} from './features/cards/ReferencePreservationDialog';
+import {ReferencePreservationDialog} from './features/cards/ReferencePreservationDialog';
 import {removeSourceCard, type CardPreservationPreview} from './features/cards/sourceCardRemoval';
 import {CardPreservationDialog} from './features/cards/CardPreservationDialog';
 import {ReuseReferenceDialog} from './features/assets/ReuseReferenceDialog';
-import {referenceCapacityAfterAdd, type ReferenceRole} from './features/assets/referenceCapacity';
+import {useReferenceActions} from './features/assets/useReferenceActions';
 
 import {workspaceSearchResults} from './workspace/workspaceSearchResults';
+import {useWorkspaceCatalogs} from './workspace/useWorkspaceCatalogs';
 import {useProjectLifecycle} from './features/projects/useProjectLifecycle';
 import {useCardDraft} from './features/cards/useCardDraft';
-import {downloadSelectedCardImages} from './features/cards/selectedCardExport';
+import {useCardExport} from './features/cards/useCardExport';
 import {referenceKeys, statusKeys, catalogKey} from './workspace/workspaceCatalog';
 import type {
   Card,
@@ -195,59 +194,27 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   const [tagFilter, setTagFilter] = useState(initialTagFilter);
   const [tagRenames, setTagRenames] = useState<TagRename[]>([]);
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
-  const [catalogRevision, setCatalogRevision] = useState(0);
-  const [imageTagRevision, setImageTagRevision] = useState(0);
-  const imageCatalogProject = useRef<string | undefined>(undefined);
-  const libraryCatalogProject = useRef<string | undefined>(undefined);
   const [manageTags, setManageTags] = useState<{projectId: string; tab: TagType} | null>(null);
-  const [imageSearchTags, setImageSearchTags] = useState<{id: string; name: string}[]>([]);
-  const [imageSearchTagsStatus, setImageSearchTagsStatus] = useState<'loading' | 'ready' | 'error'>(
-    'ready',
-  );
   const [searchAll, setSearchAll] = useState(false);
   const [initialTemplateId, setInitialTemplateId] = useState<string | undefined>();
-  const [searchLibraries, setSearchLibraries] = useState<{
-    templates: {id: string; name: string; builtin: boolean; card_count: number}[];
-    saved: SavedCopy[];
-    archivedTags: string[];
-  }>({templates: [], saved: [], archivedTags: []});
-  const [searchLibraryStatus, setSearchLibraryStatus] = useState<'loading' | 'ready' | 'error'>(
-    'loading',
-  );
   const searchProjectId = project?.id;
   const hasSearchQuery = !!searchQuery.trim();
-  const needsImageSearchTags =
-    searchFields !== 'name' || filterPanelOpen || (searchAll && hasTagFilter(tagFilter));
-  useEffect(() => {
-    if (!searchProjectId || !needsImageSearchTags) return;
-    let active = true;
-    if (imageCatalogProject.current !== searchProjectId) {
-      setImageSearchTags([]);
-      setImageSearchTagsStatus('loading');
-      imageCatalogProject.current = searchProjectId;
-    }
-    void api('/image-tags')
-      .then((tags) => {
-        if (
-          !Array.isArray(tags) ||
-          !tags.every((tag) => tag && typeof tag.id === 'string' && typeof tag.name === 'string')
-        )
-          throw new Error('Invalid image tags');
-        if (active) {
-          setImageSearchTags(tags);
-          setImageSearchTagsStatus('ready');
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setImageSearchTags([]);
-          setImageSearchTagsStatus('error');
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [searchProjectId, project?.assets, catalogRevision, needsImageSearchTags, imageTagRevision]);
+  const {
+    imageTagRevision,
+    imageSearchTags,
+    imageSearchTagsStatus,
+    searchLibraries,
+    searchLibraryStatus,
+    invalidateCatalogs,
+    invalidateImageTags,
+  } = useWorkspaceCatalogs({
+    projectId: searchProjectId,
+    searchAll,
+    filterPanelOpen,
+    tab,
+    needsImageSearchTags:
+      searchFields !== 'name' || filterPanelOpen || (searchAll && hasTagFilter(tagFilter)),
+  });
   const [savedEditing, setSavedEditing] = useState<Card | null>(null);
   const savedEditingVersion = useRef<string | undefined>(undefined);
   const [librarySelection, setLibrarySelection] = useState<'character' | 'template' | null>(null);
@@ -276,20 +243,6 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       total_reference_limit: null,
     }),
     [name, setName] = useState('');
-  const [referenceReview, setReferenceReview] = useState<{
-    asset: Asset;
-    preview: ReferencePreview;
-    projectId: string;
-    replacementFile?: File;
-    scopedRemoval?: boolean;
-  } | null>(null);
-  const [referenceSelection, setReferenceSelection] = useState<{
-    asset: Asset;
-    defaultTargetCardId?: string;
-    fixedRole?: ReferenceRole;
-    uploadedFile?: File;
-    previewUrl?: string;
-  } | null>(null);
   const [cardReview, setCardReview] = useState<{
     card: Card;
     preview: CardPreservationPreview;
@@ -298,26 +251,6 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   function reviewCardRemoval(card: Card, preview: CardPreservationPreview): Promise<boolean> {
     return new Promise((resolve) => setCardReview({card, preview, resolve}));
   }
-  const [cardExportEditor, setCardExportEditor] = useState<{
-    cardId: string | null;
-    title: string;
-    options: ImageExportOptions;
-    baseVersion?: string;
-    linkedVersion?: string;
-  } | null>(null);
-  const [selectedExportEditor, setSelectedExportEditor] = useState<{
-    projectId: string;
-    ids: string[];
-    baseVersions: Record<string, string>;
-    linkedVersion?: string;
-    restoreFocus: () => void;
-    options: ImageExportOptions;
-  } | null>(null);
-  const [selectedExport, setSelectedExport] = useState<{
-    projectId: string;
-    ids: string[];
-    restoreFocus: () => void;
-  } | null>(null);
   const [viewing, setViewing] = useState<{
     id: string;
     title: string;
@@ -418,16 +351,13 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   const initializeLibraryRef = useRef(initializeLibrary);
   initializeLibraryRef.current = initializeLibrary;
   async function refresh(id?: string) {
-    setCatalogRevision((revision) => revision + 1);
+    invalidateCatalogs();
     await refreshLifecycle(id);
   }
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
   const getActiveProjectRef = useRef(getActiveProject);
   getActiveProjectRef.current = getActiveProject;
-  const refreshLifecycleRef = useRef(refreshLifecycle);
-  refreshLifecycleRef.current = refreshLifecycle;
-  const activeProjectId = project?.id;
   const previousFilterProject = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (previousFilterProject.current && previousFilterProject.current !== searchProjectId) {
@@ -438,66 +368,6 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     }
     previousFilterProject.current = searchProjectId;
   }, [searchProjectId]);
-  useEffect(() => {
-    if (!searchProjectId || (!searchAll && !filterPanelOpen && tab !== 'saved-cards')) return;
-    let active = true;
-    if (libraryCatalogProject.current !== searchProjectId) {
-      setSearchLibraryStatus('loading');
-      setSearchLibraries({templates: [], saved: [], archivedTags: []});
-      libraryCatalogProject.current = searchProjectId;
-    }
-    void Promise.allSettled([
-      api('/card-templates'),
-      api('/saved-cards'),
-      filterPanelOpen || tab === 'saved-cards'
-        ? api('/saved-cards?include_archived=true')
-        : Promise.resolve([]),
-    ]).then(([templates, saved, archived]) => {
-      if (!active) return;
-      const validCards = (value: unknown) =>
-        Array.isArray(value) &&
-        value.every(
-          (item) =>
-            item &&
-            typeof item.id === 'string' &&
-            item.card &&
-            typeof item.card.title === 'string' &&
-            (item.card.tags == null ||
-              (Array.isArray(item.card.tags) &&
-                item.card.tags.every((tag: unknown) => typeof tag === 'string'))),
-        );
-      const validTemplates =
-        templates.status === 'fulfilled' &&
-        Array.isArray(templates.value) &&
-        templates.value.every(
-          (item: unknown) =>
-            !!item &&
-            typeof item === 'object' &&
-            'id' in item &&
-            typeof item.id === 'string' &&
-            'name' in item &&
-            typeof item.name === 'string',
-        );
-      const validSaved = saved.status === 'fulfilled' && validCards(saved.value);
-      const validArchived = archived.status === 'fulfilled' && validCards(archived.value);
-      setSearchLibraries({
-        templates: validTemplates ? templates.value : [],
-        saved: validSaved
-          ? saved.value.map((item: {id: string; card: SavedCopy}) => ({
-              ...item.card,
-              id: item.id,
-            }))
-          : [],
-        archivedTags: validArchived
-          ? archived.value.flatMap((item: {card?: SavedCopy}) => item.card?.tags || [])
-          : [],
-      });
-      setSearchLibraryStatus(validTemplates && validSaved && validArchived ? 'ready' : 'error');
-    });
-    return () => {
-      active = false;
-    };
-  }, [searchProjectId, catalogRevision, searchAll, filterPanelOpen, tab]);
   useEffect(() => {
     if (!layoutDirty) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -566,235 +436,64 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       modeRequest.current = Math.max(modeRequest.current, currentRequest + 1);
     };
   }, []);
+  useGenerationSync(project?.id, {
+    getActiveProject,
+    refresh: refreshLifecycle,
+    refreshDeveloperMode,
+    setProject,
+  });
+  const projectCards = project?.cards;
   useEffect(() => {
-    if (!activeProjectId) return;
-    const es = new EventSource('/api/events/' + activeProjectId);
-    es.onopen = () => {
-      if (getActiveProjectRef.current() === activeProjectId) void refreshDeveloperMode();
-    };
-    es.onmessage = () => {
-      if (getActiveProjectRef.current() === activeProjectId)
-        void refreshLifecycleRef
-          .current(activeProjectId)
-          .catch((error) => console.error(diagnosticsI18n.t('projectRefreshFailed'), error));
-    };
-    return () => es.close();
-  }, [activeProjectId]);
-  useEffect(() => {
-    if (project)
+    if (projectCards)
       setSelected((ids) =>
         retainCards(
           ids,
-          project.cards.map((card) => card.id),
+          projectCards.map((card) => card.id),
         ),
       );
-  }, [project]);
-  useEffect(() => {
-    setSelectedExport((current) => (current && current.projectId !== project?.id ? null : current));
-  }, [project?.id]);
-  useEffect(() => {
-    setSelectedExportEditor((current) =>
-      current && current.projectId !== project?.id ? null : current,
-    );
-  }, [project?.id]);
+  }, [projectCards]);
+  const {
+    cardEditor: cardExportEditor,
+    batchEditor: selectedExportEditor,
+    board: boardExport,
+    openCardExportOptions,
+    editCardExportOptions,
+  } = useCardExport({
+    project,
+    setProject,
+    draft: modal === 'card' ? card : null,
+    setCard,
+    selected,
+    studioExportOptions,
+    refresh,
+    setBusy,
+    setNotice,
+  });
   useEffect(() => {
     setLibrarySelection(null);
     setTemplateSelection({templateId: '', revision: 1, ids: []});
   }, [project?.id]);
-  function openCardExportOptions(target: Card) {
-    setCardExportEditor({
-      cardId: target.id || null,
-      title: target.title,
-      baseVersion: target.edit_version,
-      linkedVersion: project?.linked_version,
-      options: {...studioExportOptions, ...target.export_options},
-    });
-  }
-  function editCardExportOptions(cardId: string) {
-    const target = project?.cards.find((item) => item.id === cardId);
-    if (target) openCardExportOptions(target);
-  }
-  async function saveCardExportOptions(options: ImageExportOptions) {
-    if (!cardExportEditor) return;
-    const {cardId, baseVersion, linkedVersion} = cardExportEditor;
-    if (project?.variant?.mode === 'linked' && cardId) {
-      if (modal === 'card' && card?.id === cardId) {
-        setCard({...card, export_options: options});
-      } else {
-        const target = project.cards.find((item) => item.id === cardId);
-        if (!target) throw new InterfaceError('errors.requestFailed');
-        if (target.linked?.inherited) {
-          await api(
-            '/projects/' + project.id + '/linked-cards/' + cardId + '/fields/export_options',
-            'POST',
-            {expected_version: linkedVersion, action: 'override', value: options},
-          );
-        } else {
-          await api('/projects/' + project.id + '/linked-cards/' + cardId, 'PUT', {
-            ...cardContent(target),
-            export_options: options,
-            expected_version: linkedVersion,
-          });
-        }
-        await refresh(project.id);
-      }
-      setCardExportEditor(null);
-      return;
-    }
-    if (cardId) {
-      const saved: Card = await api(
-        '/projects/' + project!.id + '/cards/' + cardId + '/export-options',
-        'PUT',
-        {
-          ...options,
-          ...(baseVersion ? {base_version: baseVersion} : {}),
-        },
-      );
-      const savedOptions = saved.export_options || options;
-      setProject((current) =>
-        current && current.id === project?.id
-          ? {
-              ...current,
-              cards: current.cards.map((item) =>
-                item.id === cardId
-                  ? {
-                      ...item,
-                      export_options: savedOptions,
-                      edit_version: saved.edit_version ?? item.edit_version,
-                      saved_status: saved.saved_status ?? item.saved_status,
-                    }
-                  : item,
-              ),
-            }
-          : current,
-      );
-      setCard((current) =>
-        current?.id === cardId && current.edit_version === baseVersion
-          ? {
-              ...current,
-              export_options: savedOptions,
-              edit_version: saved.edit_version ?? current.edit_version,
-            }
-          : current,
-      );
-      await refresh();
-    } else setCard((current) => (current ? {...current, export_options: options} : current));
-    setCardExportEditor(null);
-  }
-  function selectedBatchExportOptions() {
-    const selectedCards = project?.cards.filter((item) => selected.includes(item.id)) || [];
-    const options = selectedCards[0]?.export_options;
-    return {...studioExportOptions, ...options};
-  }
-  async function applySelectedExportOptions(
-    exportOptions: ImageExportOptions | null,
-    ids = selected,
-    baseVersions?: Record<string, string>,
-    linkedVersion = project?.linked_version,
-  ) {
-    if (!project) return;
-    setBusy(true);
-    try {
-      await api('/projects/' + project.id + '/cards/batch-export-options', 'POST', {
-        card_ids: ids,
-        export_options: exportOptions,
-        ...(baseVersions ? {base_versions: baseVersions} : {}),
-        ...(project.variant?.mode === 'linked' ? {expected_version: linkedVersion} : {}),
-      });
-      await refresh(project.id);
-      setNotice(
-        new InterfaceError(
-          exportOptions
-            ? 'workspace.selectedExportOptionsSaved'
-            : 'workspace.selectedExportOptionsReset',
-        ),
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function downloadSelectedCards() {
-    if (!project) return;
-    setNotice('');
-    const skippedCards = await downloadSelectedCardImages(project, selected, studioExportOptions);
-    if (skippedCards?.length)
-      setNotice(
-        new InterfaceError('workspace.selectedExportSkipped', {titles: formatList(skippedCards)}),
-      );
-  }
 
-  function uploadNeedsRemoval(role: ReferenceRole) {
-    if (!project) return false;
-    const capacity = referenceCapacityAfterAdd({
-      references: project.assets.filter((asset) =>
-        ['source', 'character', 'style'].includes(asset.role),
-      ),
-      cardIds: project.cards.map((card) => card.id),
-      targetCardId: null,
-      role,
-      projectLimits: settings.reference_limits,
-      limitForCard: referenceLimitForCard,
-      totalLimit: settings.total_reference_limit ?? Infinity,
-    });
-    return capacity.roleOverflow > 0 || capacity.totalOverflow > 0;
-  }
-
-  async function upload(role: string, f: File, removeReferenceIds: string[] = []) {
-    if (!project) return;
-    const body = new FormData();
-    body.append('file', f);
-    body.append('role', role);
-    for (const referenceId of removeReferenceIds) body.append('remove_reference_ids', referenceId);
-    if (project.variant?.mode === 'linked') {
-      await saveBeforeNavigation();
-      const state: {version: string} = await api('/projects/' + project.id + '/linked-state');
-      body.append('expected_version', state.version);
-    }
-    await api('/projects/' + project.id + '/assets', 'POST', body);
-    await refresh();
-  }
-  async function removeReference(asset: Asset) {
-    if (!project) return;
-    await saveBeforeNavigation();
-    const linked = project.variant?.mode === 'linked';
-    const hasChildren =
-      !!project.linked_children ||
-      projects.some(
-        (item) =>
-          (item.id === project.id && !!item.linked_children) ||
-          (item.variant?.mode === 'linked' && item.variant.parent_id === project.id),
-      );
-    if (hasChildren) {
-      const preview: ReferencePreview = await api(
-        '/projects/' + project.id + '/references/' + asset.id + '/preservation',
-      );
-      setReferenceReview({asset, preview, projectId: project.id, scopedRemoval: true});
-      return;
-    } else if (asset.linked?.inherited && linked) {
-      const current: {version: string} = await api('/projects/' + project.id + '/linked-state');
-      await api('/projects/' + project.id + '/linked-items/references/visibility', 'POST', {
-        expected_version: current.version,
-        origin_id: asset.linked.origin_id,
-        hidden: true,
-      });
-    } else if (linked) {
-      const current: {version: string} = await api('/projects/' + project.id + '/linked-state');
-      await api('/projects/' + project.id + '/linked-references/' + asset.id + '/remove', 'POST', {
-        expected_version: current.version,
-      });
-    } else {
-      await api('/assets/' + asset.id + '/reference', 'DELETE');
-    }
-    await refresh(project.id);
-  }
-  async function replaceReference(asset: Asset, replacementFile: File) {
-    if (!project) return;
-    await saveBeforeNavigation();
-    const preview: ReferencePreview = await api(
-      '/projects/' + project.id + '/references/' + asset.id + '/replacement',
-    );
-    setReferenceReview({asset, preview, projectId: project.id, replacementFile});
-  }
+  const {
+    upload,
+    uploadNeedsRemoval,
+    removeReference,
+    replaceReference,
+    selectReference,
+    referenceLimitForCard,
+    referenceReview,
+    referenceSelection,
+  } = useReferenceActions({
+    project,
+    projects,
+    settings,
+    providers,
+    workflows,
+    saveBeforeNavigation,
+    refresh,
+    setBusy,
+    setNotice,
+  });
   async function run(ids: string[], pipeline = false, missingOnly = false) {
     if (!project) return;
     const runs: Run[] = await api('/projects/' + project.id + '/runs', 'POST', {
@@ -839,41 +538,10 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       setBusy(false);
     }
   }
-  function supportedReferenceRolesForCard(cardId: string): ReferenceRole[] {
-    const target = project?.cards.find((card) => card.id === cardId);
-    if (!target) return [];
-    return (['source', 'character', 'style'] as const).filter(
-      (role) => referenceLimitForCard(cardId, role) > 0,
-    );
-  }
-  function referenceLimitForCard(cardId: string, role: ReferenceRole): number {
-    const target = project?.cards.find((card) => card.id === cardId);
-    if (!target) return 0;
-    let providerLimit = 0;
-    if (target.provider === 'comfyui') {
-      const mappings =
-        workflows.find((workflow) => workflow.id === target.workflow_id)?.mappings || {};
-      if (role === 'character') {
-        for (const slot of ['character1', 'character2', 'character3']) {
-          if (!mappings[slot]?.length) break;
-          providerLimit += 1;
-        }
-      } else if (mappings[role]?.length) {
-        providerLimit = 1;
-      }
-    } else if (target.provider === 'openai') {
-      const openai = providers.find((provider) => provider.id === 'openai');
-      const modelId =
-        target.model_override || settings.openai_model || openai?.model || openai?.default_model;
-      const model = openai?.models?.find((item) => item.id === modelId);
-      if (model?.capabilities.image_editing === true) {
-        providerLimit = role === 'character' ? 3 : 1;
-      }
-    }
-    const policyLimit = settings.reference_limits?.[role];
-    return Math.min(providerLimit, policyLimit ?? Infinity);
-  }
   const outputs = project?.assets.filter((a) => ['output', 'finished'].includes(a.role)) || [];
+  const historyCount =
+    project?.runs.filter((run) => !isClearedHistoryRun(run, project.cleared_run_ids || []))
+      .length ?? 0;
   const versions = generationVersions(project?.assets || [], project?.runs || []);
   const series = generationSeries(project?.runs || []);
   const inputUsages = assetUsages(project?.cards || [], project?.runs || [], 'input');
@@ -1385,7 +1053,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   request={api}
                   onAssetsChanged={async (rename) => {
                     reconcileImageTagRename(rename);
-                    setImageTagRevision((revision) => revision + 1);
+                    invalidateImageTags();
                     await refresh();
                   }}
                 />
@@ -1575,27 +1243,15 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   </button>
                   <button
                     aria-label={t('workspace.runHistoryCount', {
-                      count: project.runs.filter(
-                        (run) => !isClearedHistoryRun(run, project.cleared_run_ids || []),
-                      ).length,
-                      number: formatNumber(
-                        project.runs.filter(
-                          (run) => !isClearedHistoryRun(run, project.cleared_run_ids || []),
-                        ).length,
-                      ),
+                      count: historyCount,
+                      number: formatNumber(historyCount),
                     })}
                     className={!searchAll && tab === 'history' ? 'active' : ''}
                     onClick={() => setTab('history')}
                   >
                     <History size={17} aria-hidden="true" />
                     <span className="workspace-tab-label">{t('workspace.runHistory')}</span>{' '}
-                    <span className="workspace-tab-count">
-                      {formatNumber(
-                        project.runs.filter(
-                          (run) => !isClearedHistoryRun(run, project.cleared_run_ids || []),
-                        ).length,
-                      )}
-                    </span>
+                    <span className="workspace-tab-count">{formatNumber(historyCount)}</span>
                   </button>
                 </nav>
                 <WorkspaceSearch
@@ -1810,17 +1466,11 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   act={act}
                   refresh={refresh}
                   getActiveProject={getActiveProject}
-                  downloadSelectedCards={downloadSelectedCards}
-                  selectedBatchExportOptions={selectedBatchExportOptions}
-                  applySelectedExportOptions={applySelectedExportOptions}
-                  selectedExport={selectedExport}
-                  setSelectedExport={setSelectedExport}
-                  setSelectedExportEditor={setSelectedExportEditor}
-                  studioExportOptions={studioExportOptions}
+                  {...boardExport}
                   setViewing={setViewing}
                   onUseAsReference={(assetId, targetCardId) => {
                     const asset = project.assets.find((item) => item.id === assetId);
-                    if (asset) setReferenceSelection({asset, defaultTargetCardId: targetCardId});
+                    if (asset) selectReference(asset, targetCardId);
                   }}
                   onRemoveReference={(asset) => void act(() => removeReference(asset))}
                   cardAction={cardAction}
@@ -1858,9 +1508,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     upload={upload}
                     setNotice={setNotice}
                     setFinishing={setFinishing}
-                    onUseAsReference={(asset, targetCardId) =>
-                      setReferenceSelection({asset, defaultTargetCardId: targetCardId})
-                    }
+                    onUseAsReference={selectReference}
                     editCardExportOptions={editCardExportOptions}
                     afterBulkDelete={async (ids, reloadFolders) => {
                       if (getActiveProject() !== project.id) return;
@@ -1911,7 +1559,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                     onClose={() => setManageTags(null)}
                     onImagesChanged={async (rename) => {
                       reconcileImageTagRename(rename);
-                      setImageTagRevision((revision) => revision + 1);
+                      invalidateImageTags();
                       await refresh(project.id);
                     }}
                     cardScope={{
@@ -2093,7 +1741,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 onConfigureExport={() => editCardExportOptions(viewing.cardId)}
                 onUseAsReference={() => {
                   const asset = project?.assets.find((item) => item.id === viewing.id);
-                  if (asset) setReferenceSelection({asset, defaultTargetCardId: viewing.cardId});
+                  if (asset) selectReference(asset, viewing.cardId);
                 }}
                 onClose={() => setViewing(null)}
                 onUpload={async (file) => {
@@ -2464,117 +2112,13 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           options={selectedExportEditor.options}
           resetOptions={studioExportOptions}
           onRestoreFocus={selectedExportEditor.restoreFocus}
-          onSave={async (options) => {
-            await applySelectedExportOptions(
-              options,
-              selectedExportEditor.ids,
-              selectedExportEditor.baseVersions,
-              selectedExportEditor.linkedVersion,
-            );
-            setSelectedExportEditor(null);
-          }}
-          onClose={() => setSelectedExportEditor(null)}
+          onSave={selectedExportEditor.onSave}
+          onClose={selectedExportEditor.onClose}
         />
       )}
-      {referenceReview && (
-        <ReferencePreservationDialog
-          name={referenceReview.asset.name}
-          replacementName={referenceReview.replacementFile?.name}
-          preview={referenceReview.preview}
-          onClose={() => setReferenceReview(null)}
-          onConfirm={async (choices) => {
-            if (referenceReview.replacementFile) {
-              const body = new FormData();
-              body.append('file', referenceReview.replacementFile);
-              body.append(
-                'review',
-                JSON.stringify({
-                  expected_versions: referenceReview.preview.versions,
-                  confirmed: true,
-                  choices,
-                }),
-              );
-              await api(
-                '/projects/' +
-                  referenceReview.projectId +
-                  '/references/' +
-                  referenceReview.asset.id +
-                  '/replace',
-                'POST',
-                body,
-              );
-            } else {
-              await api(
-                referenceReview.scopedRemoval
-                  ? '/projects/' +
-                      referenceReview.projectId +
-                      '/references/' +
-                      referenceReview.asset.id +
-                      '/preserve-and-remove'
-                  : '/assets/' + referenceReview.asset.id + '/reference/preserve-and-remove',
-                'POST',
-                {expected_versions: referenceReview.preview.versions, confirmed: true, choices},
-              );
-            }
-            await refresh(referenceReview.projectId);
-            setReferenceReview(null);
-          }}
-        />
-      )}
-      {referenceSelection && project && (
-        <ReuseReferenceDialog
-          key={referenceSelection.asset.id}
-          asset={referenceSelection.asset}
-          cards={project.cards.map((card) => ({id: card.id, title: card.title}))}
-          references={project.assets.filter((asset) =>
-            ['source', 'character', 'style'].includes(asset.role),
-          )}
-          defaultTargetCardId={referenceSelection.defaultTargetCardId}
-          fixedRole={referenceSelection.fixedRole}
-          previewSrc={referenceSelection.previewUrl}
-          projectRoleLimits={settings.reference_limits}
-          supportedRolesForCard={supportedReferenceRolesForCard}
-          referenceLimitForCard={referenceLimitForCard}
-          totalLimit={settings.total_reference_limit ?? Infinity}
-          onClose={() => {
-            if (referenceSelection.previewUrl) URL.revokeObjectURL(referenceSelection.previewUrl);
-            setReferenceSelection(null);
-          }}
-          onConfirm={async (
-            role: ReferenceRole,
-            targetCardId: string | null,
-            removeReferenceIds: string[],
-          ) => {
-            setBusy(true);
-            try {
-              if (referenceSelection.uploadedFile) {
-                await upload(role, referenceSelection.uploadedFile, removeReferenceIds);
-                setNotice(new InterfaceError('generationDetails.referenceAdded'));
-                return;
-              }
-              await api(
-                '/projects/' +
-                  project.id +
-                  '/assets/' +
-                  encodeURIComponent(referenceSelection.asset.id) +
-                  '/reference',
-                'POST',
-                {
-                  role,
-                  target_card_id: targetCardId,
-                  remove_reference_ids: removeReferenceIds,
-                  ...(project.variant?.mode === 'linked'
-                    ? {expected_version: project.linked_version}
-                    : {}),
-                },
-              );
-              await refresh(project.id);
-              setNotice(new InterfaceError('generationDetails.referenceAdded'));
-            } finally {
-              setBusy(false);
-            }
-          }}
-        />
+      {referenceReview && <ReferencePreservationDialog {...referenceReview} />}
+      {referenceSelection && (
+        <ReuseReferenceDialog key={referenceSelection.asset.id} {...referenceSelection} />
       )}
       {cardReview && (
         <CardPreservationDialog
@@ -2604,8 +2148,8 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           title={cardExportEditor.title}
           options={cardExportEditor.options}
           resetOptions={studioExportOptions}
-          onSave={saveCardExportOptions}
-          onClose={() => setCardExportEditor(null)}
+          onSave={cardExportEditor.onSave}
+          onClose={cardExportEditor.onClose}
         />
       )}
       {finishing && project && (

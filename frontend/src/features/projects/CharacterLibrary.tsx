@@ -1,6 +1,7 @@
 import {BulkCharacterTrash} from './BulkCharacterTrash';
 import {LinkedCharacterRecoveryDialog} from './LinkedCharacterRecoveryDialog';
 import React, {useEffect, useId, useImperativeHandle, useRef, useState} from 'react';
+import {trapDialogTab} from '../../shared/dialogFocus';
 import {MoreHorizontal, Trash2, X} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
 import {formatNumber, interfaceError} from '../../i18n/i18n';
@@ -147,29 +148,7 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
           setTrashOpen(false);
           setCoverCharacter(null);
         }
-        if (event.key === 'Tab' && node) {
-          const items = Array.from(
-            node.querySelectorAll<HTMLElement>(
-              'button:not(:disabled), input:not(:disabled), [href]',
-            ),
-          );
-          if (!items.length) {
-            event.preventDefault();
-            return;
-          }
-          const first = items[0],
-            last = items[items.length - 1];
-          if (!node.contains(document.activeElement)) {
-            event.preventDefault();
-            (event.shiftKey ? last : first).focus();
-          } else if (event.shiftKey && document.activeElement === first) {
-            event.preventDefault();
-            last.focus();
-          } else if (!event.shiftKey && document.activeElement === last) {
-            event.preventDefault();
-            first.focus();
-          }
-        }
+        if (event.key === 'Tab') trapDialogTab(event, node);
       };
       document.addEventListener('keydown', keydown);
       return () => document.removeEventListener('keydown', keydown);

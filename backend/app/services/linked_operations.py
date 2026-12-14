@@ -1,7 +1,6 @@
 """Linked-character and reference operations."""
 import logging
-import io
-from PIL import Image, ImageOps
+from .assets import normalize_uploaded_image
 from contextlib import nullcontext
 from copy import deepcopy
 from typing import Literal
@@ -11,13 +10,15 @@ from .. import character_variants, linked_lifecycle, linked_persistence, preset_
 from .. import saved_cards as library
 from ..db import Record, records, serialize
 from ..domain import CardIn, LinkedCardCreateIn, LinkedCardEditIn, ClearPreviewIn, IndependentVariantIn, LinkedDetachIn, LinkedItemVisibilityIn, LinkedFieldOperationIn, LinkedClearIn, GalleryDeleteApplyIn, GalleryDeletePreviewIn, MainImageIn, PresetUpdateIn, PreserveCardChoiceIn, PreserveReferenceChoiceIn, ProjectNameIn
-from ..service import get, submit
+from ..service import get, submit, validate_added_reference
+from .dependencies import GalleryDependencies
+from . import card_support, gallery_support, linked_support, preset_sources
 
-def create_independent_variant(deps, id: str, body: IndependentVariantIn):
+def create_independent_variant(deps: GalleryDependencies, id: str, body: IndependentVariantIn):
     return character_variants.create_independent_variant(id, body, session_factory=deps.session_factory, data_dir=deps.data_dir)
 
 
-def create_linked_variant(deps, id: str, body: ProjectNameIn):
+def create_linked_variant(deps: GalleryDependencies, id: str, body: ProjectNameIn):
     try:
         with deps.session_factory.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
@@ -29,7 +30,7 @@ def create_linked_variant(deps, id: str, body: ProjectNameIn):
         raise HTTPException(409, str(exc)) from exc
 
 
-def edit_linked_field(deps, id: str, field: Literal['instructions'], body: LinkedFieldOperationIn):
+def edit_linked_field(deps: GalleryDependencies, id: str, field: Literal['instructions'], body: LinkedFieldOperationIn):
     try:
         with deps.session_factory.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
@@ -42,7 +43,7 @@ def edit_linked_field(deps, id: str, field: Literal['instructions'], body: Linke
         raise HTTPException(409, str(exc)) from exc
 
 
-def clear_linked_overrides(deps, id: str, body: LinkedClearIn):
+def clear_linked_overrides(deps: GalleryDependencies, id: str, body: LinkedClearIn):
     if not body.confirmed:
         raise HTTPException(400, 'Confirm clearing overrides first.')
     try:
@@ -56,7 +57,7 @@ def clear_linked_overrides(deps, id: str, body: LinkedClearIn):
         raise HTTPException(409, str(exc)) from exc
 
 
-def edit_linked_card_field(deps, id: str, card_id: str, field: str, body: LinkedFieldOperationIn):
+def edit_linked_card_field(deps: GalleryDependencies, id: str, card_id: str, field: str, body: LinkedFieldOperationIn):
     try:
         with deps.session_factory.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
@@ -69,7 +70,7 @@ def edit_linked_card_field(deps, id: str, card_id: str, field: str, body: Linked
         raise HTTPException(409, str(exc)) from exc
 
 
-def detach_linked_card(deps, id: str, card_id: str, body: LinkedDetachIn):
+def detach_linked_card(deps: GalleryDependencies, id: str, card_id: str, body: LinkedDetachIn):
     try:
         with deps.session_factory.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
@@ -80,14 +81,14 @@ def detach_linked_card(deps, id: str, card_id: str, body: LinkedDetachIn):
         raise HTTPException(409, str(exc)) from exc
 
 
-def project_linked_dependents(deps, id: str):
+def project_linked_dependents(deps: GalleryDependencies, id: str):
     with deps.session_factory() as s:
         s.connection().exec_driver_sql('BEGIN')
         get(s, id, 'project')
-        return {'dependents': deps.linked_dependents(s, id)}
+        return {'dependents': linked_support.linked_dependents(s, id)}
 
 
-def project_linked_state(deps, id: str):
+def project_linked_state(deps: GalleryDependencies, id: str):
     with deps.session_factory() as s:
         s.connection().exec_driver_sql('BEGIN')
         project = get(s, id, 'project')
@@ -96,7 +97,7 @@ def project_linked_state(deps, id: str):
         try:
             view = linked_persistence.read(s, id)
             projected, card_ids = linked_persistence.project_cards(s, id, view)
-            return {'version': view.version, 'dependents': deps.linked_dependents(s, id),
+            return {'version': view.version, 'dependents': linked_support.linked_dependents(s, id),
                     'cards': [{'id': key, **body} for key, body in projected.resolved.cards.items()],
                     'card_ids': card_ids, 'fields': view.resolved.fields,
                     'references': [{'id': key, **body} for key, body in view.resolved.references.items()],
@@ -107,15 +108,15 @@ def project_linked_state(deps, id: str):
             raise HTTPException(409, str(exc)) from exc
 
 
-def card_linked_dependents(deps, project_id: str, id: str):
+def card_linked_dependents(deps: GalleryDependencies, project_id: str, id: str):
     with deps.session_factory() as s:
         s.connection().exec_driver_sql('BEGIN')
         card = get(s, id, 'card')
         if card.project_id != project_id: raise HTTPException(404, 'card not found')
-        return {'dependents': deps.linked_dependents(s, card.project_id, id, 'card')}
+        return {'dependents': linked_support.linked_dependents(s, card.project_id, id, 'card')}
 
 
-def card_preservation_preview(deps, project_id: str, id: str):
+def card_preservation_preview(deps: GalleryDependencies, project_id: str, id: str):
     with deps.session_factory() as s:
         s.connection().exec_driver_sql('BEGIN')
         card = get(s, id, 'card')
@@ -132,13 +133,13 @@ def card_preservation_preview(deps, project_id: str, id: str):
                 branches.append({'id': child, 'name': get(s, child, 'project').body['name'],
                                  'visible': id in views[child].resolved.cards,
                                  'blockers': linked_lifecycle.card_branch_removal_blockers(s, id, owners, views)})
-            return {'dependents': deps.linked_dependents(s, card.project_id, id, 'card'), 'versions': versions,
+            return {'dependents': linked_support.linked_dependents(s, card.project_id, id, 'card'), 'versions': versions,
                     'branches': branches}
         except linked_persistence.LinkedConflict as exc:
             raise HTTPException(409, str(exc)) from exc
 
 
-def preserve_and_remove_card(deps, project_id: str, id: str, body: PreserveCardChoiceIn):
+def preserve_and_remove_card(deps: GalleryDependencies, project_id: str, id: str, body: PreserveCardChoiceIn):
     if not body.confirmed:
         raise HTTPException(400, 'Confirm preserving and removing this card first.')
     try:
@@ -151,14 +152,14 @@ def preserve_and_remove_card(deps, project_id: str, id: str, body: PreserveCardC
         raise HTTPException(409, str(exc)) from exc
 
 
-def reference_linked_dependents(deps, id: str):
+def reference_linked_dependents(deps: GalleryDependencies, id: str):
     with deps.session_factory() as s:
         s.connection().exec_driver_sql('BEGIN')
         asset = get(s, id, 'asset')
-        return {'dependents': deps.linked_dependents(s, asset.project_id, id, 'reference')}
+        return {'dependents': linked_support.linked_dependents(s, asset.project_id, id, 'reference')}
 
 
-def reference_preservation_preview(deps, id: str):
+def reference_preservation_preview(deps: GalleryDependencies, id: str):
     with deps.session_factory() as s:
         s.connection().exec_driver_sql('BEGIN')
         asset = get(s, id, 'asset')
@@ -169,7 +170,7 @@ def reference_preservation_preview(deps, id: str):
             versions = {project_id: linked_persistence.read(s, project_id).version for project_id in ids}
             direct = [project_id for project_id in ids[1:]
                       if linked_persistence._state(get(s, project_id, 'project'))['parent_id'] == asset.project_id]
-            return {'dependents': deps.linked_dependents(s, asset.project_id, id, 'reference'), 'versions': versions,
+            return {'dependents': linked_support.linked_dependents(s, asset.project_id, id, 'reference'), 'versions': versions,
                     'branches': [{'id': project_id, 'name': get(s, project_id, 'project').body['name'],
                                   'visible': id in linked_persistence.read(s, project_id).resolved.references}
                                  for project_id in direct]}
@@ -177,7 +178,7 @@ def reference_preservation_preview(deps, id: str):
             raise HTTPException(409, str(exc)) from exc
 
 
-def reference_replacement_preview(deps, id: str, asset_id: str):
+def reference_replacement_preview(deps: GalleryDependencies, id: str, asset_id: str):
     with deps.session_factory() as s:
         s.connection().exec_driver_sql('BEGIN')
         get(s, id, 'project')
@@ -192,6 +193,8 @@ def reference_replacement_preview(deps, id: str, asset_id: str):
             direct = [owner for owner in owners[1:]
                       if linked_persistence._state(get(s, owner, 'project'))['parent_id'] == id]
             origin_scope = linked_persistence.reference_card_origins(views[id].resolved)[asset_id]
+            # The replacement retains its role and scope in the source project.
+            validate_added_reference(s, views[id].resolved, asset_id)
             branches = []
             for child in direct:
                 blockers = []
@@ -208,17 +211,18 @@ def reference_replacement_preview(deps, id: str, asset_id: str):
                         }
                     try:
                         linked_persistence.validate_reference_limits(s, candidate)
-                    except linked_persistence.LinkedConflict:
+                        validate_added_reference(s, candidate, '__replacement_preview__')
+                    except ValueError:
                         blockers.append({'id': owner, 'name': get(s, owner, 'project').body['name']})
                 branches.append({'id': child, 'name': get(s, child, 'project').body['name'],
                                  'visible': asset_id in views[child].resolved.references, 'replacement_blockers': blockers})
-            return {'dependents': deps.linked_dependents(s, id, asset_id, 'reference'),
+            return {'dependents': linked_support.linked_dependents(s, id, asset_id, 'reference'),
                     'versions': {owner: view.version for owner, view in views.items()}, 'branches': branches}
         except linked_persistence.LinkedConflict as exc:
             raise HTTPException(409, str(exc)) from exc
 
 
-def remove_project_reference(deps, id: str, asset_id: str, body: PreserveReferenceChoiceIn):
+def remove_project_reference(deps: GalleryDependencies, id: str, asset_id: str, body: PreserveReferenceChoiceIn):
     if not body.confirmed or body.choices is None:
         raise HTTPException(400, 'Confirm the reference removal and branch choices first.')
     try:
@@ -230,7 +234,7 @@ def remove_project_reference(deps, id: str, asset_id: str, body: PreserveReferen
         raise HTTPException(409, str(exc)) from exc
 
 
-def preserve_and_remove_reference(deps, id: str, body: PreserveReferenceChoiceIn):
+def preserve_and_remove_reference(deps: GalleryDependencies, id: str, body: PreserveReferenceChoiceIn):
     if not body.confirmed:
         raise HTTPException(400, 'Confirm preserving and removing this reference first.')
     try:
@@ -239,14 +243,14 @@ def preserve_and_remove_reference(deps, id: str, body: PreserveReferenceChoiceIn
         raise HTTPException(409, str(exc)) from exc
 
 
-def detach_linked_project(deps, id: str, body: LinkedDetachIn):
+def detach_linked_project(deps: GalleryDependencies, id: str, body: LinkedDetachIn):
     try:
         return linked_lifecycle.detach(id, body.expected_version, session_factory=deps.session_factory, data_dir=deps.data_dir)
     except linked_persistence.LinkedConflict as exc:
         raise HTTPException(409, str(exc)) from exc
 
 
-def set_linked_item_visibility(deps, id: str, kind: Literal['cards', 'references'], body: LinkedItemVisibilityIn):
+def set_linked_item_visibility(deps: GalleryDependencies, id: str, kind: Literal['cards', 'references'], body: LinkedItemVisibilityIn):
     try:
         with deps.session_factory.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
@@ -256,7 +260,7 @@ def set_linked_item_visibility(deps, id: str, kind: Literal['cards', 'references
         raise HTTPException(409, str(exc)) from exc
 
 
-def create_linked_card(deps, id: str, body: LinkedCardCreateIn):
+def create_linked_card(deps: GalleryDependencies, id: str, body: LinkedCardCreateIn):
     try:
         with deps.session_factory.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
@@ -269,7 +273,7 @@ def create_linked_card(deps, id: str, body: LinkedCardCreateIn):
             _, mapping = linked_persistence.project_cards(s, id, view)
             origins = {projected: origin for origin, projected in mapping.items()}
             data = body.model_dump(exclude={'expected_version'})
-            deps.validate_preset_source(s, data.get('preset_source'))
+            preset_sources.validate_preset_source(s, data.get('preset_source'))
             parent = data.get('parent_id')
             if parent is not None:
                 if parent not in origins:
@@ -277,14 +281,14 @@ def create_linked_card(deps, id: str, body: LinkedCardCreateIn):
                 data['parent_id'] = origins[parent]
             card = Record(id=uuid4().hex, kind='card', project_id=id, body=data)
             s.add(card); s.flush()
-            deps.validate_linked_descendants(s, id)
+            linked_support.validate_linked_descendants(s, id)
             deps.mark_edited(s, id)
             return {**serialize(card), 'parent_id': parent}
     except linked_persistence.LinkedConflict as exc:
         raise HTTPException(409, str(exc)) from exc
 
 
-def edit_linked_local_card(deps, id: str, card_id: str, body: LinkedCardEditIn):
+def edit_linked_local_card(deps: GalleryDependencies, id: str, card_id: str, body: LinkedCardEditIn):
     try:
         with deps.session_factory.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
@@ -292,7 +296,7 @@ def edit_linked_local_card(deps, id: str, card_id: str, body: LinkedCardEditIn):
             if linked_persistence._state(project) is None:
                 raise linked_persistence.LinkedConflict('Character is not linked.')
             if body.saved_revision is not None or body.base_version is not None:
-                cards, _, origins, state = deps.linked_batch_selection(s, project, [card_id], body.expected_version)
+                cards, _, origins, state = linked_support.linked_batch_selection(s, project, [card_id], body.expected_version)
                 current = next(card for card in cards if card.id == card_id)
                 if body.base_version is not None: library.check_card(current, body.base_version)
                 data = body.model_dump(exclude={'expected_version', 'base_version', 'saved_revision'})
@@ -303,11 +307,11 @@ def edit_linked_local_card(deps, id: str, card_id: str, body: LinkedCardEditIn):
                     saved = get(s, source['saved_card_id'], 'saved_card')
                     trusted = library.revision(saved, body.saved_revision)['card']
                     source['revision'] = body.saved_revision
-                deps.retain_preset_source(data, current.body, trusted)
-                deps.linked_apply_content(s, project, state, origins, current, data)
+                preset_sources.retain_preset_source(data, current.body, trusted)
+                linked_support.linked_apply_content(s, project, state, origins, current, data)
                 if source != current.body.get('saved_source'):
-                    deps.linked_batch_set(s, project, state, origins, current, 'saved_source', source)
-                deps.linked_batch_finish(s, project, state)
+                    linked_support.linked_batch_set(s, project, state, origins, current, 'saved_source', source)
+                linked_support.linked_batch_finish(deps.mark_edited, s, project, state)
                 return {'id': card_id, 'version': linked_persistence.read(s, id).version}
             view = linked_persistence.read(s, id)
             if view.version != body.expected_version:
@@ -326,21 +330,21 @@ def edit_linked_local_card(deps, id: str, card_id: str, body: LinkedCardEditIn):
                 if parent not in origins:
                     raise linked_persistence.LinkedConflict('Choose a card in this character as the parent.')
                 data['parent_id'] = origins[parent]
-            deps.retain_preset_source(data, row.body)
+            preset_sources.retain_preset_source(data, row.body)
             for key in ('saved_source', 'provenance'):
                 if key in row.body: data[key] = deepcopy(row.body[key])
             row.body = data
-            deps.validate_linked_descendants(s, id)
+            linked_support.validate_linked_descendants(s, id)
             deps.mark_edited(s, id)
             return {**serialize(row), 'parent_id': parent, 'version': linked_persistence.read(s, id).version}
     except linked_persistence.LinkedConflict as exc:
         raise HTTPException(409, str(exc)) from exc
 
 
-def clear_project_card_preview(deps, id: str, card_id: str, body: ClearPreviewIn):
+def clear_project_card_preview(deps: GalleryDependencies, id: str, card_id: str, body: ClearPreviewIn):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        deps.require_project_card(s, id, card_id)
+        linked_support.require_project_card(s, id, card_id)
         outputs = {output for run in records(s, 'run', id) if run.body['card_id'] == card_id
                    for output in run.body.get('outputs', [])}
         if not set(body.output_ids).issubset(outputs):
@@ -356,10 +360,10 @@ def clear_project_card_preview(deps, id: str, card_id: str, body: ClearPreviewIn
     return {'ok': True}
 
 
-def set_project_card_main_image(deps, id: str, card_id: str, body: MainImageIn):
+def set_project_card_main_image(deps: GalleryDependencies, id: str, card_id: str, body: MainImageIn):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        deps.require_project_card(s, id, card_id)
+        linked_support.require_project_card(s, id, card_id)
         asset = get(s, body.asset_id, 'asset')
         if not asset.body.get('run_id'):
             raise ValueError('Choose an available image from this card.')
@@ -376,12 +380,12 @@ def set_project_card_main_image(deps, id: str, card_id: str, body: MainImageIn):
     return {'ok': True}
 
 
-def generate_project_card_from_scratch(deps, id: str, card_id: str):
+def generate_project_card_from_scratch(deps: GalleryDependencies, id: str, card_id: str):
     with deps.session_factory() as s:
         return submit(s, id, [card_id], new_series=True)
 
 
-def remove_linked_local_card(deps, id: str, card_id: str, body: LinkedDetachIn):
+def remove_linked_local_card(deps: GalleryDependencies, id: str, card_id: str, body: LinkedDetachIn):
     try:
         with deps.session_factory.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
@@ -393,16 +397,16 @@ def remove_linked_local_card(deps, id: str, card_id: str, body: LinkedDetachIn):
             card = s.get(Record, card_id)
             if card is None or card.kind != 'card' or card.project_id != id:
                 raise linked_persistence.LinkedConflict('Hide inherited cards instead of deleting them.')
-            deps.archive_card(s, card)
+            card_support.archive_card(s, card)
             s.flush()
-            deps.validate_linked_descendants(s, id)
+            linked_support.validate_linked_descendants(s, id)
             deps.mark_edited(s, id)
             return {'version': linked_persistence.read(s, id).version}
     except linked_persistence.LinkedConflict as exc:
         raise HTTPException(409, str(exc)) from exc
 
 
-def preview_linked_preset_update(deps, id: str, card_id: str):
+def preview_linked_preset_update(deps: GalleryDependencies, id: str, card_id: str):
     with deps.session_factory() as s:
         s.connection().exec_driver_sql('BEGIN')
         project = get(s, id, 'project')
@@ -417,26 +421,26 @@ def preview_linked_preset_update(deps, id: str, card_id: str):
         return {**preset_updates.review(s, card), 'base_version': view.version, 'title': card['title']}
 
 
-def apply_linked_preset_update(deps, id: str, card_id: str, body: PresetUpdateIn):
+def apply_linked_preset_update(deps: GalleryDependencies, id: str, card_id: str, body: PresetUpdateIn):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         project = get(s, id, 'project')
         if linked_persistence._state(project) is None: raise HTTPException(409, 'Character is not linked.')
-        cards, _, origins, state = deps.linked_batch_selection(s, project, [card_id], body.base_version)
+        cards, _, origins, state = linked_support.linked_batch_selection(s, project, [card_id], body.base_version)
         card = next(card for card in cards if card.id == card_id)
         source = card.body.get('preset_source') or {}
         guard = builtin_presets.read_guard() if source.get('preset_id', '').startswith('builtin:') else nullcontext()
         with guard:
             updated = preset_updates.apply(s, card.body, body.target_revision, body.selected, body.confirm_resets, body.preset_version)
             data = CardIn.model_validate({key: updated[key] for key in CardIn.model_fields if key in updated}).model_dump()
-            deps.linked_apply_content(s, project, state, origins, card, data)
-            deps.linked_batch_finish(s, project, state)
+            linked_support.linked_apply_content(s, project, state, origins, card, data)
+            linked_support.linked_batch_finish(deps.mark_edited, s, project, state)
             version = linked_persistence.read(s, id).version
             s.commit()
             return {'id': card_id, 'version': version}
 
 
-def remove_linked_local_reference(deps, id: str, asset_id: str, body: LinkedDetachIn):
+def remove_linked_local_reference(deps: GalleryDependencies, id: str, asset_id: str, body: LinkedDetachIn):
     try:
         with deps.session_factory.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
@@ -448,7 +452,7 @@ def remove_linked_local_reference(deps, id: str, asset_id: str, body: LinkedDeta
             asset = s.get(Record, asset_id)
             if asset is None or asset.kind != 'asset' or asset.project_id != id or asset.body.get('role') not in linked_persistence.REFERENCE_ROLES:
                 raise linked_persistence.LinkedConflict('Hide inherited references instead of removing them.')
-            deps.require_no_linked_dependents(s, id, asset_id, 'reference')
+            linked_support.require_no_linked_dependents(s, id, asset_id, 'reference')
             asset.body = {**asset.body, 'role': 'archived'}
             s.flush()
             linked_persistence.read(s, id)
@@ -458,16 +462,16 @@ def remove_linked_local_reference(deps, id: str, asset_id: str, body: LinkedDeta
         raise HTTPException(409, str(exc)) from exc
 
 
-def preview_selected_gallery_delete(deps, id: str, body: GalleryDeletePreviewIn):
+def preview_selected_gallery_delete(deps: GalleryDependencies, id: str, body: GalleryDeletePreviewIn):
     try:
         with deps.session_factory() as s:
             s.connection().exec_driver_sql('BEGIN')
-            return deps.preview_gallery_delete(s, id, body.asset_ids, body.folder_review)
+            return gallery_support.preview_gallery_delete(deps, s, id, body.asset_ids, body.folder_review)
     except linked_persistence.LinkedConflict as exc:
         raise HTTPException(409, str(exc)) from exc
 
 
-def apply_selected_gallery_delete(deps, id: str, body: GalleryDeleteApplyIn):
+def apply_selected_gallery_delete(deps: GalleryDependencies, id: str, body: GalleryDeleteApplyIn):
     if not body.confirmed:
         raise HTTPException(400, 'Confirm the reviewed image deletion first.')
     created_files = []
@@ -475,7 +479,7 @@ def apply_selected_gallery_delete(deps, id: str, body: GalleryDeleteApplyIn):
     try:
         with deps.session_factory.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-            _, view, items, _ = deps.reviewed_gallery_delete_context(s, id, body.asset_ids, body.folder_review)
+            _, view, items, _ = gallery_support.reviewed_gallery_delete_context(deps, s, id, body.asset_ids, body.folder_review)
             if body.folder_review is not None and not body.folder_review.expected_version:
                 raise linked_persistence.LinkedConflict('Folder memberships changed. Review your choices again.')
             child_ids = linked_persistence.descendants(s, id)
@@ -490,7 +494,7 @@ def apply_selected_gallery_delete(deps, id: str, body: GalleryDeleteApplyIn):
             if set(body.choices) != reference_ids:
                 raise linked_persistence.LinkedConflict('Linked dependencies changed. Review them again.')
             other_items = [item for item in items if item.id not in reference_ids]
-            deps.validate_reference_asset_deletion(s, id, references, body.asset_ids)
+            gallery_support.validate_reference_asset_deletion(deps.data_dir, s, id, references, body.asset_ids)
             deps.delete_gallery_assets(s, id, other_items, additional_deleting=body.asset_ids)
             if references:
                 linked_lifecycle.preserve_and_remove_references(
@@ -529,12 +533,8 @@ def apply_selected_gallery_delete(deps, id: str, body: GalleryDeleteApplyIn):
 
 
 
-def replace_reference(deps, id, asset_id, body, data, filename):
-    if len(data) > 20 * 1024 * 1024: raise ValueError('Image exceeds 20 MB')
-    try:
-        image = Image.open(io.BytesIO(data)); image.load(); image = ImageOps.exif_transpose(image).convert('RGBA')
-    except Exception: raise ValueError('Upload a valid image.')
-    if max(image.size) > 8192: raise ValueError('Image dimensions exceed 8192 pixels')
+def replace_reference(deps: GalleryDependencies, id, asset_id, body, data, filename):
+    image = normalize_uploaded_image(data)
     try:
         return linked_lifecycle.preserve_and_remove_reference(
             asset_id, body.expected_versions, choices=body.choices, session_factory=deps.session_factory, data_dir=deps.data_dir,

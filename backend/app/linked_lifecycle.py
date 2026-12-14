@@ -257,7 +257,7 @@ def preserve_and_remove_reference(asset_id, expected_versions, *, choices=None, 
     preview. All mutations and remappings share one write transaction.
     """
     from .linked_persistence import REFERENCE_ROLES
-    from .service import mark_project_edited
+    from .service import mark_project_edited, validate_added_reference
 
     copied = []
     try:
@@ -361,7 +361,9 @@ def preserve_and_remove_reference(asset_id, expected_versions, *, choices=None, 
                 project.body = {**project.body, 'variant': state}
             s.flush()
             for owner in owners:
-                read(s, owner)
+                resolved = read(s, owner).resolved
+                if replacing:
+                    validate_added_reference(s, resolved, replacement_id)
             for owner in [source_id, *direct]:
                 mark_project_edited(s, owner)
             result = {'id': asset_id, 'preserved_children': preserved}

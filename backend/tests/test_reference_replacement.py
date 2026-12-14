@@ -38,6 +38,77 @@ def refs(client, project, role='source'):
     return [asset for asset in client.get(f'/api/projects/{project}').json()['assets'] if asset['role'] == role]
 
 
+@pytest.mark.parametrize('capabilities, allowed', [
+    ({}, True), ({'image_editing': False}, False), ({'max_reference_images': 1}, False),
+])
+@pytest.mark.parametrize('operation', ['upload', 'reuse'])
+def test_model_capabilities_on_new_references_only(studio, monkeypatch, capabilities, allowed, operation):
+    from app import service
+    client, _, files = studio
+    root = new_project(client)
+    source = upload(client, root, 'source')
+    client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait', 'model_override': 'custom'}).raise_for_status()
+    linked = child(client, root, 'Child')
+    monkeypatch.setattr(service, 'model_metadata', lambda provider, model: {'capabilities': capabilities})
+    before = set(files.iterdir())
+    if operation == 'upload':
+        response = client.post(f'/api/projects/{root}/assets', data={'role': 'style'},
+                               files={'file': ('style.png', png('blue'), 'image/png')})
+    else:
+        response = client.post(f'/api/projects/{root}/assets/{source}/reference', json={'role': 'style'})
+    assert response.status_code == (201 if allowed else 400), response.text
+    assert bool(refs(client, linked, 'style')) == allowed
+    if not allowed:
+        assert set(files.iterdir()) == before
+        assert refs(client, root)[0]['id'] == source
+
+
+def test_replacement_rechecks_source_model_after_review(studio, monkeypatch):
+    from app import service
+    client, _, files = studio
+    root = new_project(client)
+    source = upload(client, root, 'source')
+    client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).raise_for_status()
+    path = f'/api/projects/{root}/references/{source}/replacement'
+    preview = client.get(path).json()
+    before = set(files.iterdir())
+    monkeypatch.setattr(service, 'model_metadata', lambda *_: {'capabilities': {'image_editing': False}})
+    assert client.get(path).status_code == 400
+    response = replace(client, root, source, preview, {})
+    assert response.status_code == 400, response.text
+    assert set(files.iterdir()) == before
+    assert refs(client, root)[0]['id'] == source
+
+
+@pytest.mark.parametrize('capabilities', [{'image_editing': False}, {'max_reference_images': 0}])
+def test_replacement_checks_newly_visible_reference_in_linked_child(studio, monkeypatch, capabilities):
+    from app import service
+    client, _, files = studio
+    root = new_project(client)
+    source = upload(client, root, 'source')
+    linked = child(client, root, 'Child')
+    path = f'/api/projects/{linked}'
+    state = client.get(path + '/linked-state').json()
+    client.post(path + '/linked-items/references/visibility', json={
+        'origin_id': source, 'hidden': True, 'expected_version': state['version'],
+    }).raise_for_status()
+    state = client.get(path + '/linked-state').json()
+    client.post(path + '/linked-cards', json={
+        'title': 'Portrait', 'model_override': 'custom', 'expected_version': state['version'],
+    }).raise_for_status()
+    monkeypatch.setattr(service, 'model_metadata', lambda provider, model: {'capabilities': capabilities})
+    before = set(files.iterdir())
+    preview = client.get(f'/api/projects/{root}/references/{source}/replacement').json()
+    assert preview['branches'][0]['replacement_blockers'] == [{'id': linked, 'name': 'Child'}]
+    rejected = replace(client, root, source, preview, {linked: 'remove'})
+    assert rejected.status_code == 400, rejected.text
+    assert set(files.iterdir()) == before
+    assert refs(client, root)[0]['id'] == source
+    assert refs(client, linked) == []
+    replace(client, root, source, preview, {linked: 'preserve'}).raise_for_status()
+    assert refs(client, linked) == []
+
+
 @pytest.mark.parametrize('generated', [False, True])
 @pytest.mark.parametrize('card_scoped', [False, True])
 def test_removed_reuse_only_retains_file_for_saved_generations(studio, generated, card_scoped):

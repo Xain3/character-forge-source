@@ -13,13 +13,14 @@ from fastapi import Body, HTTPException
 from PIL import Image, ImageOps
 from pydantic import ValidationError
 from .. import linked_persistence
-from ..reference_limits import limit_for_role
+from ..reference_limits import ROLES, effective_limit, limit_for_role, provider_limits
 from ..db import Record, records, serialize
 from ..domain import GalleryBatchIn, GalleryExportIn
 from ..image_export import ExportSettings, ImageExportError, ImageExportBusy, export_image
-from ..service import get, settings, effective_openai_default
-from ..model_catalog import model_metadata
+from ..service import get, validate_added_reference
 from .project_export import safe
+from .dependencies import GalleryDependencies
+from . import folder_support, linked_support
 
 def normalize_uploaded_image(data):
     if len(data)>20*1024*1024: raise ValueError('Image exceeds 20 MB')
@@ -30,18 +31,11 @@ def normalize_uploaded_image(data):
     return image
 
 
-def workflow_character_limit(mappings):
-    for index in range(1, 4):
-        if not mappings.get(f'character{index}'):
-            return index - 1
-    return 3
-
-
-def validate_reference_change(s, project_id):
+def validate_reference_change(s, project_id, added_id):
     try:
-        linked_persistence.read(s, project_id)
-        for child in linked_persistence.descendants(s, project_id):
-            linked_persistence.read(s, child)
+        for owner in [project_id, *linked_persistence.descendants(s, project_id)]:
+            result = linked_persistence.read(s, owner).resolved
+            validate_added_reference(s, result, added_id)
     except linked_persistence.LinkedConflict as exc:
         raise HTTPException(409, str(exc)) from exc
 
@@ -57,7 +51,7 @@ def shared_role_limit(role, configured_limit, card_limits, references):
     return min(consumers, default=configured_limit)
 
 
-def upload(deps, id: str, data, filename, role, expected_version, remove_reference_ids=None):
+def upload(deps: GalleryDependencies, id: str, data, filename, role, expected_version, remove_reference_ids=None):
     image = normalize_uploaded_image(data)
     destination = None
     try:
@@ -93,9 +87,9 @@ def upload(deps, id: str, data, filename, role, expected_version, remove_referen
                             for reference_id, reference in reference_items)
                 if count >= role_limit:
                     raise ValueError(f'The {role} reference limit ({role_limit}) has been reached.')
-            if role in ('source', 'character', 'style') and cards:
+            if role in ROLES and cards:
                 card_limits = {
-                    card_id: linked_persistence._card_reference_limit(s, card, role, role_limit)
+                    card_id: effective_limit(role_limit, provider_limits(s, card).get(role))
                     for card_id, card in cards.items()
                 }
                 role_limit = shared_role_limit(role, role_limit, card_limits, reference_items)
@@ -109,7 +103,7 @@ def upload(deps, id: str, data, filename, role, expected_version, remove_referen
             image.save(destination)
             deps.mark_edited(s, id)
             r=Record(id=aid,kind='asset',project_id=id,body={'role':role,'path':path,'name':filename or role}); s.add(r); s.flush()
-            validate_reference_change(s, id)
+            validate_reference_change(s, id, aid)
             result = serialize(r)
         return result
     except Exception:
@@ -127,14 +121,14 @@ def valid_removal_selection(references, cards, remove_ids):
     return remove_ids.issubset(candidates)
 
 
-def stage_reference_removals(deps, s, project, reference_ids, linked_view):
+def stage_reference_removals(deps: GalleryDependencies, s, project, reference_ids, linked_view):
     """Stage removals in the caller's transaction for validation with the new reference."""
     local = []
     inherited = []
     for reference_id in sorted(reference_ids):
         row = s.get(Record, reference_id)
         if row is not None and row.kind == 'asset' and row.project_id == project.id:
-            deps.require_no_linked_dependents(s, project.id, row.id, 'reference')
+            linked_support.require_no_linked_dependents(s, project.id, row.id, 'reference')
             local.append(row)
         elif linked_view is not None and reference_id in linked_view.resolved.references:
             inherited.append(reference_id)
@@ -149,7 +143,7 @@ def stage_reference_removals(deps, s, project, reference_ids, linked_view):
         project.body = {**project.body, 'variant': state}
 
 
-def reuse_gallery_asset(deps, project_id: str, asset_id: str, body):
+def reuse_gallery_asset(deps: GalleryDependencies, project_id: str, asset_id: str, body):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         project = get(s, project_id, 'project')
@@ -187,37 +181,13 @@ def reuse_gallery_asset(deps, project_id: str, asset_id: str, body):
             list(cards.items()) if body.target_card_id is None
             else [(body.target_card_id, cards[body.target_card_id])]
         )
-        limits = linked_persistence.get_reference_limits()
+        configured_limit = limit_for_role(body.role)
         effective_role_limits = {}
         for card_id, card in affected_cards:
-            if card.get('provider') == 'comfyui':
-                workflow_id = card.get('workflow_id')
-                workflow = get(s, workflow_id, 'workflow') if workflow_id else None
-                mappings = workflow.body.get('mappings', {}) if workflow else {}
-                roles = {role for role in ('source', 'style') if mappings.get(role)}
-                workflow_role_limit = (
-                    workflow_character_limit(mappings)
-                    if body.role == 'character'
-                    else 1 if mappings.get(body.role) else 0
-                )
-                if workflow_character_limit(mappings):
-                    roles.add('character')
-            elif card.get('provider') == 'openai':
-                model_id = card.get('model_override') or settings(s).get('openai_model') or effective_openai_default(s)
-                editable = model_metadata('openai', model_id).get('capabilities', {}).get('image_editing')
-                roles = {'source', 'character', 'style'} if editable else set()
-                workflow_role_limit = 3 if body.role == 'character' else 1
-            else:
-                roles = set()
-                workflow_role_limit = 0
-            if body.role not in roles:
+            provider_limit = provider_limits(s, card).get(body.role)
+            if not provider_limit:
                 raise HTTPException(400, 'This card model or workflow does not support that reference role.')
-            configured_limit = limits[body.role]
-            effective_role_limits[card_id] = (
-                min(configured_limit, workflow_role_limit)
-                if configured_limit is not None
-                else workflow_role_limit
-            )
+            effective_role_limits[card_id] = effective_limit(configured_limit, provider_limit)
 
         reference_items = (
             list(linked_view.resolved.references.items())
@@ -233,7 +203,7 @@ def reuse_gallery_asset(deps, project_id: str, asset_id: str, body):
 
         # Singleton replacement only removes references in the new reference's scope.
         effective_role_limit = (
-            shared_role_limit(body.role, limits[body.role], effective_role_limits, reference_items)
+            shared_role_limit(body.role, configured_limit, effective_role_limits, reference_items)
             if body.target_card_id is None else effective_role_limits[body.target_card_id]
         )
         if effective_role_limit == 1:
@@ -258,29 +228,29 @@ def reuse_gallery_asset(deps, project_id: str, asset_id: str, body):
         s.add(reused)
         deps.mark_edited(s, project_id)
         s.flush()
-        validate_reference_change(s, project_id)
+        validate_reference_change(s, project_id, reused.id)
         return serialize(reused)
-def detach(deps, id: str):
+def detach(deps: GalleryDependencies, id: str):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         a=get(s,id,'asset')
         if linked_persistence._state(get(s, a.project_id, 'project')) is not None:
             raise HTTPException(409, 'Use the linked reference endpoint for this character.')
         if a.body.get('role') in linked_persistence.REFERENCE_ROLES:
-            deps.require_no_linked_dependents(s, a.project_id, a.id, 'reference')
+            linked_support.require_no_linked_dependents(s, a.project_id, a.id, 'reference')
         if a.body['role'] != 'archived': deps.mark_edited(s, a.project_id)
         a.body={**a.body,'role':'archived'}
     return {'ok': True}
 
 
-def asset_file(deps, id: str, download: bool = False):
+def asset_file(deps: GalleryDependencies, id: str, download: bool = False):
     with deps.session_factory() as s:
         a = get(s,id,'asset')
         if a.body['role'] == 'deleted': raise HTTPException(404, 'asset not found')
         return deps.data_dir/'assets'/a.body['path'], (safe(a.body['name'])+Path(a.body['path']).suffix) if download else None
 
 
-def export_asset(deps, id: str, body: Any = Body(...)):
+def export_asset(deps: GalleryDependencies, id: str, body: Any = Body(...)):
     try:
         options = ExportSettings.model_validate(body)
     except ValidationError:
@@ -307,7 +277,7 @@ def export_asset(deps, id: str, body: Any = Body(...)):
     return result, disposition
 
 
-def delete_output(deps, id: str):
+def delete_output(deps: GalleryDependencies, id: str):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         asset = get(s, id, 'asset')
@@ -324,10 +294,10 @@ def delete_output(deps, id: str):
     return {'ok': True}
 
 
-def delete_selected_gallery_assets(deps, id: str, body: GalleryBatchIn):
+def delete_selected_gallery_assets(deps: GalleryDependencies, id: str, body: GalleryBatchIn):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        items = deps.selected_gallery_assets(s, id, body.asset_ids)
+        items = folder_support.selected_gallery_assets(s, id, body.asset_ids)
         deps.delete_gallery_assets(s, id, items)
         deleting = set(body.asset_ids)
         for folder in deps.scoped_folders(s, 'gallery_folder', id):
@@ -339,12 +309,12 @@ def delete_selected_gallery_assets(deps, id: str, body: GalleryBatchIn):
     return {'ok': True}
 
 
-def export_selected_gallery_assets(deps, id: str, body: GalleryExportIn):
+def export_selected_gallery_assets(deps: GalleryDependencies, id: str, body: GalleryExportIn):
     archive_file = tempfile.TemporaryFile(mode='w+b')
     try:
         with deps.session_factory() as s:
             project = get(s, id, 'project')
-            items = deps.selected_gallery_assets(s, id, body.asset_ids)
+            items = folder_support.selected_gallery_assets(s, id, body.asset_ids)
             with zipfile.ZipFile(archive_file, 'w', zipfile.ZIP_DEFLATED) as archive:
                 for index, asset in enumerate(items, 1):
                     name = safe(Path(asset.body.get('name', 'asset').replace('\\', '/')).stem).strip(' .') or 'asset'

@@ -182,7 +182,7 @@ it('reports a catalog failure in the current-section filter popover', async () =
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
-      if (url === '/api/saved-cards')
+      if (url === '/api/saved-cards?include_archived=true')
         return {ok: false, json: async () => ({detail: 'Unavailable'})};
       const data =
         url === '/api/settings'
@@ -340,6 +340,9 @@ it('offers tags that occur only on archived saved cards', async () => {
   await screen.findByRole('heading', {name: 'Hero'});
   fireEvent.click(screen.getByRole('button', {name: 'Filter search results'}));
   expect(await screen.findByLabelText('old-saved')).toBeTruthy();
+  expect(
+    vi.mocked(fetch).mock.calls.filter(([url]) => String(url).startsWith('/api/saved-cards')),
+  ).toHaveLength(1);
 });
 
 it('refreshes saved-card tag options after the workspace is refreshed', async () => {

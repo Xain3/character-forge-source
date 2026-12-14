@@ -1,4 +1,5 @@
 import React, {useEffect, useId, useRef, useState} from 'react';
+import {trapDialogTab} from '../../shared/dialogFocus';
 import {createPortal} from 'react-dom';
 import {History, Layers, X} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
@@ -143,21 +144,7 @@ export function AssetUsage({
                   event.stopPropagation();
                   close();
                 }
-                if (event.key === 'Tab') {
-                  const targets = Array.from(
-                    dialog.current?.querySelectorAll<HTMLElement>('button, summary') || [],
-                  );
-                  if (event.shiftKey && document.activeElement === targets[0]) {
-                    event.preventDefault();
-                    targets[targets.length - 1]?.focus();
-                  } else if (
-                    !event.shiftKey &&
-                    document.activeElement === targets[targets.length - 1]
-                  ) {
-                    event.preventDefault();
-                    targets[0]?.focus();
-                  }
-                }
+                if (event.key === 'Tab') trapDialogTab(event, dialog.current);
               }}
             >
               <div className="modal-heading">
