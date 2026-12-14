@@ -89,4 +89,26 @@ describe('card reference strip', () => {
     expect(onViewReference).toHaveBeenCalledWith(shared);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+
+  it('can use a reference from the card popup and passes the selected card', () => {
+    const shared = asset('shared');
+    const onUseReference = vi.fn();
+    render(
+      <CardReferenceStrip
+        cardId="c1"
+        references={[shared]}
+        busy={false}
+        onRemoveReference={vi.fn()}
+        onViewReference={vi.fn()}
+        onUseReference={onUseReference}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', {name: 'Show sources'}));
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {name: 'Use as reference'}),
+    );
+
+    expect(onUseReference).toHaveBeenCalledWith(shared);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 });

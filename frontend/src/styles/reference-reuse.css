@@ -226,6 +226,23 @@
   font-size: 0.75rem;
 }
 
+.card-reference-item-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.card-reference-use {
+  padding: 4px 6px;
+  border: 0;
+  background: none;
+  color: var(--color-accent-muted);
+  font-size: 0.75rem;
+  text-decoration: underline;
+  white-space: nowrap;
+}
+
 .card-reference-object {
   display: inline;
   padding: 0;
