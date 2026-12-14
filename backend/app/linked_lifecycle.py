@@ -522,6 +522,10 @@ def card_branch_removal_blockers(s, card_id, owners, views):
             reasons.append('local_changes')
         if any(value.get('parent_id') == card_id for value in views[owner].resolved.cards.values()):
             reasons.append('active_connections')
+        if any(origin in state['cards']['hidden'] and
+               entries.get('parent_id', {}).get('value') == card_id
+               for origin, entries in state['cards']['overrides'].items()):
+            reasons.append('active_connections')
         if any(row.body.get('parent_id') == card_id for row in records(s, 'archived_card', owner)):
             reasons.append('archived_connections')
         if reasons:
