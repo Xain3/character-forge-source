@@ -22,21 +22,31 @@ const project: Project = {
   linked_fields: {instructions: {owner: 'root', mode: 'local'}},
 };
 
-it('requires confirmation before clearing overrides and uses the latest version', async () => {
+it('saves before confirmation and submits the version reviewed after saving', async () => {
   const requests: {url: string; body: any}[] = [];
+  const events: string[] = [];
+  let latestVersion = 'v1';
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, opts: any = {}) => {
       requests.push({url, body: opts.body ? JSON.parse(opts.body) : null});
       const data = url.endsWith('/linked-state')
-        ? {version: 'v2', dependents: [], hidden: {cards: [], references: []}}
+        ? {version: latestVersion, dependents: [], hidden: {cards: [], references: []}}
         : url.endsWith('/root')
           ? {id: 'root', name: 'Root', cards: [], assets: [], runs: []}
           : {};
       return {ok: true, json: async () => data};
     }),
   );
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  const confirm = vi.spyOn(window, 'confirm').mockImplementation(() => {
+    events.push('confirm');
+    if (confirm.mock.calls.length === 2) latestVersion = 'v2';
+    return confirm.mock.calls.length === 2;
+  });
+  const saveBeforeNavigation = vi.fn(async () => {
+    events.push('save');
+    return 'saved-version';
+  });
   const refresh = vi.fn(async () => {});
   render(
     <LinkedVariantControls
@@ -47,20 +57,22 @@ it('requires confirmation before clearing overrides and uses the latest version'
         await fn();
       }}
       refresh={refresh}
-      saveBeforeNavigation={async () => {}}
+      saveBeforeNavigation={saveBeforeNavigation}
     />,
   );
   await screen.findByText('Linked to Root');
   fireEvent.click(screen.getByRole('button', {name: 'Clear overrides'}));
+  await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
   expect(requests.some((r) => r.url.endsWith('/linked-overrides/clear'))).toBe(false);
   fireEvent.click(screen.getByRole('button', {name: 'Clear overrides'}));
   await waitFor(() =>
     expect(requests.find((r) => r.url.endsWith('/linked-overrides/clear'))?.body).toEqual({
-      expected_version: 'v2',
+      expected_version: 'saved-version',
       confirmed: true,
     }),
   );
   expect(confirm).toHaveBeenCalledTimes(2);
+  expect(events).toEqual(['save', 'confirm', 'save', 'confirm']);
   expect(refresh).toHaveBeenCalledWith('child');
 });
 
@@ -137,11 +149,12 @@ it('explains that hidden local card changes are archived before detaching', asyn
         await fn();
       }}
       refresh={async () => {}}
-      saveBeforeNavigation={async () => {}}
+      saveBeforeNavigation={async () => 'v2'}
     />,
   );
   await screen.findByText('Linked to Root');
   fireEvent.click(screen.getByRole('button', {name: 'Detach character'}));
+  await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
   expect(confirm).toHaveBeenLastCalledWith(
     expect.stringContaining('Hidden cards with local changes will be kept in the archive.'),
   );

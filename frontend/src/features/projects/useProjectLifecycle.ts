@@ -281,11 +281,12 @@ export function useProjectLifecycle({
     });
     return save;
   }
-  async function saveBeforeNavigation() {
+  async function saveBeforeNavigation(): Promise<string | undefined> {
     while (instructionSave.current || (project && instructionDraft.current?.id === project.id)) {
       if (instructionSave.current) await instructionSave.current;
       else if (project) await saveInstructions(project);
     }
+    return project ? linkedVersions.current[project.id] || project.linked_version : undefined;
   }
   async function initializeLibrary(restoreStartup: boolean) {
     const initRequest = ++libraryInitRequest.current,

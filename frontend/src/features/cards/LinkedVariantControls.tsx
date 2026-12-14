@@ -1,7 +1,7 @@
 import {useEffect, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {api} from '../../shared/api';
-import {interfaceError} from '../../i18n/i18n';
+import {InterfaceError, interfaceError} from '../../i18n/i18n';
 import type {Card, Project, ProjectSummary} from '../../workspace/workspaceTypes';
 import '../../styles/linked-variants.css';
 
@@ -16,7 +16,7 @@ type Props = {
   busy: boolean;
   act: (fn: () => Promise<unknown>) => Promise<void>;
   refresh: (id?: string) => Promise<void>;
-  saveBeforeNavigation: () => Promise<void>;
+  saveBeforeNavigation: () => Promise<string | undefined>;
 };
 
 export function LinkedVariantControls({
@@ -55,12 +55,12 @@ export function LinkedVariantControls({
     };
   }, [project.id, project.linked_version, parentId]);
   async function mutate(path: string, extra: Record<string, unknown>, confirm?: string) {
-    if (confirm && !window.confirm(confirm)) return;
     await act(async () => {
-      await saveBeforeNavigation();
-      const current: State = await api('/projects/' + project.id + '/linked-state');
+      const expectedVersion = (await saveBeforeNavigation()) ?? project.linked_version;
+      if (!expectedVersion) throw new InterfaceError('workspace.variant.versionUnavailable');
+      if (confirm && !window.confirm(confirm)) return;
       await api('/projects/' + project.id + path, 'POST', {
-        expected_version: current.version,
+        expected_version: expectedVersion,
         ...extra,
       });
       await refresh(project.id);
