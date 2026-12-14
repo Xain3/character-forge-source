@@ -578,6 +578,7 @@ export function GenerationBoard({
                     references={cardReferences}
                     busy={busy}
                     onRemoveReference={onRemoveReference}
+                    onUseReference={(asset) => onUseAsReference(asset.id, c.id)}
                     onViewReference={(asset) =>
                       setViewing({
                         id: asset.id,

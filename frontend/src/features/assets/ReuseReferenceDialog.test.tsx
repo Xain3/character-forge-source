@@ -42,15 +42,14 @@ it('applies the composition mapping per card and replaces a shared layout at cap
       onConfirm={onConfirm}
     />,
   );
-  const target = screen.getByRole('combobox', {name: 'Target card'});
-  fireEvent.change(target, {target: {value: 'unmapped'}});
+  fireEvent.click(screen.getByRole('radio', {name: /^unmapped/}));
   expect(screen.queryByRole('radio', {name: /Composition reference/})).toBeNull();
   expect(screen.getByText(/This card doesn’t support composition references/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('radio', {name: 'Project-wide'}));
   expect(screen.queryByRole('radio', {name: /Composition reference/})).toBeNull();
   expect(screen.getByText(/Every card must support composition/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('radio', {name: 'This card'}));
-  fireEvent.change(target, {target: {value: 'mapped'}});
+  fireEvent.click(screen.getByRole('radio', {name: /^mapped/}));
   expect(screen.getByRole('heading', {name: 'Composition reference'})).toBeInTheDocument();
   fireEvent.click(screen.getByRole('radio', {name: /Composition reference/}));
   expect(screen.queryByRole('heading', {name: 'References to remove'})).toBeNull();

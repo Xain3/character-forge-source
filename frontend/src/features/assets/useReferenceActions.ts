@@ -183,6 +183,7 @@ export function useReferenceActions({
         asset: selection.asset,
         cards: project.cards,
         references,
+        assets: project.assets,
         defaultTargetCardId: selection.defaultTargetCardId,
         projectRoleLimits: settings.reference_limits,
         supportedRolesForCard: supportedReferenceRolesForCard,
