@@ -5,6 +5,7 @@ import {X} from '../../shared/icons';
 import {file} from '../../shared/api';
 import {trapDialogTab} from '../../shared/dialogFocus';
 import type {Asset} from '../../workspace/workspaceTypes';
+import {referenceHelpKeys, referenceRoleKeys} from '../../workspace/workspaceCatalog';
 import '../../styles/reference-reuse.css';
 
 import {
@@ -67,7 +68,7 @@ export function ReuseReferenceDialog({
       ? cards.reduce<ReferenceRole[]>(
           (supported, card) =>
             supported.filter((role) => supportedRolesForCard(card.id).includes(role)),
-          referenceRoles,
+          [...referenceRoles],
         )
       : [];
   const [role, setRole] = useState<ReferenceRole>(() => {
@@ -206,19 +207,9 @@ export function ReuseReferenceDialog({
   const roles = referenceRoles
     .map((value) => ({
       value,
-      title: t(
-        value === 'source'
-          ? 'generationDetails.referenceSourceRole'
-          : value === 'character'
-            ? 'generationDetails.referenceCharacterRole'
-            : 'generationDetails.referenceStyleRole',
-      ),
+      title: t(referenceRoleKeys[value]),
       help: t(
-        value === 'source'
-          ? 'generationDetails.referenceSourceHelp'
-          : value === 'character'
-            ? 'generationDetails.referenceCharacterHelp'
-            : 'generationDetails.referenceStyleHelp',
+        referenceHelpKeys[value],
         value === 'character'
           ? {count: characterLimit === Infinity ? '∞' : characterLimit}
           : undefined,
@@ -237,7 +228,7 @@ export function ReuseReferenceDialog({
       ? cards.length > 0 || !!fixedRole
       : cards.some((card) => card.id === targetCardId)) &&
     roles.some((item) => item.value === role) &&
-    (!needsRemovalPrompt || enoughSelections);
+    enoughSelections;
 
   return (
     <div className="overlay">
@@ -332,6 +323,15 @@ export function ReuseReferenceDialog({
             {t('generationDetails.noSupportedReferenceRole')}
           </p>
         )}
+        {cards.length > 0 && !fixedRole && !roles.some((item) => item.value === 'composition') && (
+          <p className="muted" role="status">
+            {t(
+              scope === 'project'
+                ? 'generationDetails.compositionProjectUnsupported'
+                : 'generationDetails.compositionCardUnsupported',
+            )}
+          </p>
+        )}
         {error && (
           <div role="alert" className="alert">
             {interfaceError(error.value, 'generationDetails.referenceFailed')}
@@ -368,20 +368,14 @@ export function ReuseReferenceDialog({
               ))}
             </fieldset>
           )}
-          {needsRemovalPrompt && (
+          {needsRemovalPrompt && roles.length > 0 && (
             <section className="reference-removal" aria-labelledby={titleId + '-removals'}>
               <div className="reference-removal-heading">
                 <h3 id={titleId + '-removals'}>{t('generationDetails.referencesToRemove')}</h3>
                 <p className="muted">
                   {requiredRoleRemovals > 0
                     ? t('generationDetails.referenceRoleRemovalRequired', {
-                        role: t(
-                          role === 'source'
-                            ? 'generationDetails.referenceSourceRole'
-                            : role === 'character'
-                              ? 'generationDetails.referenceCharacterRole'
-                              : 'generationDetails.referenceStyleRole',
-                        ),
+                        role: t(referenceRoleKeys[role]),
                         count: minimumRemovalCount,
                       })
                     : t('generationDetails.referenceRemovalRequired', {
@@ -397,13 +391,7 @@ export function ReuseReferenceDialog({
                     aria-labelledby={titleId + '-role-' + gallery.role}
                   >
                     <h4 id={titleId + '-role-' + gallery.role}>
-                      {t(
-                        gallery.role === 'source'
-                          ? 'generationDetails.referenceSourceRole'
-                          : gallery.role === 'character'
-                            ? 'generationDetails.referenceCharacterRole'
-                            : 'generationDetails.referenceStyleRole',
-                      )}
+                      {t(referenceRoleKeys[gallery.role])}
                       {requiredRoleRemovals > 0 && gallery.role === role && (
                         <span className="reference-required-label">
                           {t('generationDetails.requiredRemoval')}

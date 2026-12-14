@@ -19,7 +19,7 @@ from .linked_resolution import Resolved, ResolutionError, freeze, resolve
 from .reference_limits import ROLES, effective_limit, get_reference_limits, provider_limits, replaces_shared
 
 SCHEMA_VERSION = 1
-REFERENCE_ROLES = frozenset({'source', 'character', 'style', 'frame'})
+REFERENCE_ROLES = frozenset((*ROLES, 'frame'))
 FIELD_NAMES = frozenset({'instructions'})
 CARD_FIELDS = frozenset({'title', 'prompt', 'provider', 'parameters', 'workflow_id', 'parent_id',
                          'model_override', 'tags', 'export_options', 'preset_source'})

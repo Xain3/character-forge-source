@@ -1,5 +1,6 @@
 import type {SavedLink} from '../features/cards/savedCards';
 import type {ImageExportOptions} from '../features/assets/imageExport';
+import type {ReferenceRole} from '../features/assets/referenceCapacity';
 import type {CharacterSummary} from '../features/projects/CharacterLibrary';
 
 export type Card = SavedLink & {
@@ -37,7 +38,7 @@ export type StudioSettings = {
   startup_page?: StartupPage | null;
   default_export_format?: ImageExportOptions['format'];
   template_count_placement?: 'right' | 'below';
-  reference_limits?: Record<'source' | 'character' | 'style', number | null>;
+  reference_limits?: Partial<Record<ReferenceRole, number | null>>;
   total_reference_limit?: number | null;
 };
 export type ModelInfo = {

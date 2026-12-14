@@ -3,8 +3,60 @@ import '@testing-library/jest-dom/vitest';
 import {cleanup, fireEvent, render, screen} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
 import {ReuseReferenceDialog} from './ReuseReferenceDialog';
+import {referencePolicy} from './referenceCapacity';
 
 afterEach(cleanup);
+
+it('applies the composition mapping per card and replaces a shared layout at capacity', () => {
+  const cards = ['mapped', 'unmapped'].map((id) => ({
+    id,
+    title: id,
+    provider: 'comfyui',
+    workflow_id: id,
+  }));
+  const policy = referencePolicy(
+    cards,
+    {openai_model: null},
+    [],
+    [
+      {
+        id: 'mapped',
+        name: 'Mapped',
+        graph: {},
+        outputs: [],
+        mappings: {composition: ['1', 'image'], style: ['2', 'image']},
+      },
+      {id: 'unmapped', name: 'Unmapped', graph: {}, outputs: [], mappings: {style: ['2', 'image']}},
+    ],
+  );
+  const onConfirm = vi.fn();
+  render(
+    <ReuseReferenceDialog
+      asset={{id: 'new', role: 'output', name: 'New', path: 'new.png'}}
+      cards={cards}
+      references={[{id: 'layout', role: 'composition', name: 'Layout', path: 'old.png'}]}
+      supportedRolesForCard={policy.supportedReferenceRolesForCard}
+      referenceLimitForCard={policy.referenceLimitForCard}
+      totalLimit={1}
+      onClose={vi.fn()}
+      onConfirm={onConfirm}
+    />,
+  );
+  const target = screen.getByRole('combobox', {name: 'Target card'});
+  fireEvent.change(target, {target: {value: 'unmapped'}});
+  expect(screen.queryByRole('radio', {name: /Composition reference/})).toBeNull();
+  expect(screen.getByText(/This card doesn’t support composition references/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('radio', {name: 'Project-wide'}));
+  expect(screen.queryByRole('radio', {name: /Composition reference/})).toBeNull();
+  expect(screen.getByText(/Every card must support composition/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('radio', {name: 'This card'}));
+  fireEvent.change(target, {target: {value: 'mapped'}});
+  expect(screen.getByRole('heading', {name: 'Composition reference'})).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('radio', {name: /Composition reference/}));
+  expect(screen.queryByRole('heading', {name: 'References to remove'})).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name: 'Use reference'}));
+  expect(onConfirm).toHaveBeenCalledWith('composition', 'mapped', []);
+});
 
 it('replaces a singleton role without a removal prompt', async () => {
   const onConfirm = vi.fn();

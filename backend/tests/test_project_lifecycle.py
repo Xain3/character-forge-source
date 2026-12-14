@@ -1276,7 +1276,7 @@ def test_duplicate_and_create_from_preserve_graph_without_history(studio, monkey
     child = new_card(client, project, parent_id=parent, prompt='Child')
     archived = upload(client, project, 'source')
     source = upload(client, project, 'source')
-    refs = [source, upload(client, project, 'character'), upload(client, project, 'style'), upload(client, project, 'frame')]
+    refs = [source, *(upload(client, project, role) for role in ('character', 'style', 'composition', 'frame'))]
     monkeypatch.setattr(providers, 'generate', lambda *_: [image()])
     run = client.post(f'/api/projects/{project}/runs', json={'card_ids': [parent]}).json()[0]
     assert worker.tick()
@@ -1291,7 +1291,7 @@ def test_duplicate_and_create_from_preserve_graph_without_history(studio, monkey
         copy = client.get('/api/projects/' + response.json()['id']).json()
         assert copy['name'] == 'Copy' and copy['instructions'] == 'Keep markings'
         assert copy['runs'] == []
-        assert len(copy['assets']) == (4 if include else 0)
+        assert len(copy['assets']) == (len(refs) if include else 0)
         p, c = copy['cards']
         assert p['id'] != parent and c['id'] != child and c['parent_id'] == p['id']
         assert p['tags'] == ['one'] and p['prompt'] == 'Parent'
