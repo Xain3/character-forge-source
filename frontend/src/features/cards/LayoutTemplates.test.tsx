@@ -96,7 +96,13 @@ describe('layout template manager', () => {
       if (path === '/card-templates/custom') return detail;
       return {};
     });
-    render(<LayoutTemplates {...props} api={api} />);
+    render(
+      <LayoutTemplates
+        {...props}
+        api={api}
+        settingsContext={{defaultModel: 'model', models: [], workflows: props.workflows}}
+      />,
+    );
     fireEvent.click(await screen.findByRole('button', {name: 'Custom (2 cards)'}));
     expect(await screen.findByText('Uses output from First')).toBeInTheDocument();
     expect(screen.getByRole('option', {name: '2'})).toBeInTheDocument();
@@ -115,8 +121,12 @@ describe('layout template manager', () => {
     fireEvent.blur(savedPosition);
     const savedArticle = within(editor).getByLabelText('Position for Saved').closest('article')!;
     fireEvent.change(within(savedArticle).getByLabelText('Parent card'), {target: {value: 'a'}});
-    fireEvent.change(within(savedArticle).getByLabelText('Provider'), {target: {value: 'comfyui'}});
-    fireEvent.change(within(savedArticle).getByLabelText('ComfyUI workflow'), {
+    fireEvent.click(within(savedArticle).getByText('Generation and export settings'));
+    fireEvent.click(within(savedArticle).getByText('Advanced'));
+    fireEvent.change(within(savedArticle).getByLabelText('Provider'), {
+      target: {value: 'comfyui'},
+    });
+    fireEvent.change(within(savedArticle).getByLabelText('Workflow'), {
       target: {value: 'workflow'},
     });
     fireEvent.click(within(editor).getByRole('button', {name: 'Save new revision'}));
@@ -136,6 +146,95 @@ describe('layout template manager', () => {
     });
     expect(body.cards[2].parent_id).toBe('a');
     expect(requests.some((r) => r.path.startsWith('/projects/'))).toBe(false);
+  });
+  it('shows readable configuration and saves structured parameter and export edits', async () => {
+    const configured = {
+      ...card('a', 'Configured'),
+      parameters: {quality: 'high', custom_value: {seed: 9}},
+      tags: ['portrait'],
+      export_options: {
+        format: 'webp' as const,
+        max_width: 512,
+        max_height: null,
+        quality: 90,
+        lossless: false,
+        background: '#ffffff',
+      },
+    };
+    let detail = {
+      id: 'configured',
+      name: 'Configured layout',
+      builtin: false,
+      card_count: 1,
+      revision: 1,
+      cards: [configured],
+      revisions: [{revision: 1, cards: [configured]}],
+    };
+    let savedBody: any;
+    const api = vi.fn(async (path: string, method?: string, body?: any) => {
+      if (path === '/card-templates') return [detail];
+      if (path === '/saved-cards?include_archived=true') return [];
+      if (path === '/card-templates/configured' && method === 'PUT') {
+        savedBody = body;
+        detail = {...detail, cards: body.cards, revision: 2};
+        return detail;
+      }
+      if (path === '/card-templates/configured') return detail;
+      return {};
+    });
+    const settingsContext = {
+      defaultModel: 'model',
+      models: [
+        {
+          id: 'model',
+          label: 'Model',
+          parameters: {
+            quality: {type: 'enum', values: ['low', 'high'], default: 'low'},
+            n: {type: 'integer', default: 1},
+          },
+        },
+      ],
+      workflows: [],
+    };
+    render(<LayoutTemplates {...props} api={api} settingsContext={settingsContext} />);
+    fireEvent.click(await screen.findByRole('button', {name: 'Configured layout (1 card)'}));
+    await screen.findByText('Configured prompt');
+    fireEvent.click(screen.getByText('Card configuration'));
+    expect(screen.getAllByText('quality')[0]).toBeInTheDocument();
+    expect(screen.getByText('high')).toBeInTheDocument();
+    expect(screen.getByText('portrait')).toBeInTheDocument();
+    expect(screen.getByText('webp')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Advanced JSON'));
+    expect(screen.getByText(/"custom_value"/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', {name: 'Edit card set'}));
+    const article = screen.getByLabelText('Position for Configured').closest('article')!;
+    fireEvent.click(within(article).getByText('Generation and export settings'));
+    fireEvent.click(within(article).getByText('Other parameters'));
+    fireEvent.click(within(article).getByText('Advanced'));
+    const additionalParameters = within(article).getByLabelText('Additional parameters (JSON)');
+    fireEvent.change(additionalParameters, {target: {value: '{"unfinished":'}});
+    expect(within(article).getByLabelText('quality (enum)')).toBeDisabled();
+    expect(additionalParameters).toHaveValue('{"unfinished":');
+    fireEvent.change(additionalParameters, {
+      target: {value: JSON.stringify(configured.parameters, null, 2)},
+    });
+    expect(within(article).getByLabelText('quality (enum)')).toBeEnabled();
+    fireEvent.change(within(article).getByLabelText('quality (enum)'), {
+      target: {value: 'low'},
+    });
+    fireEvent.click(within(article).getByRole('button', {name: 'Edit export options'}));
+    const exportDialog = screen.getByRole('dialog', {name: 'Export options for Configured'});
+    fireEvent.change(within(exportDialog).getByLabelText('Format'), {target: {value: 'png'}});
+    fireEvent.click(within(exportDialog).getByRole('button', {name: 'Save export options'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Save new revision'}));
+
+    await waitFor(() => expect(savedBody).toBeDefined());
+    expect(savedBody.cards[0].parameters).toEqual({
+      quality: 'low',
+      custom_value: {seed: 9},
+    });
+    expect(savedBody.cards[0].export_options).toMatchObject({format: 'png', max_width: 512});
   });
   it('stages selected character copies and preserves selected connections until save', async () => {
     const parent = card('p1', 'Parent'),
@@ -361,10 +460,14 @@ describe('layout template manager', () => {
     fireEvent.click(screen.getByRole('button', {name: 'Select cards from set for character'}));
     expect(confirm).toHaveBeenCalledWith('Discard unsaved draft changes?');
     expect(showBoard).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText('Parameters (JSON object)'), {target: {value: '[]'}});
+    fireEvent.click(screen.getByText('Generation and export settings'));
+    fireEvent.click(screen.getByText('Advanced'));
+    fireEvent.change(screen.getByLabelText('Additional parameters (JSON)'), {
+      target: {value: '[]'},
+    });
     fireEvent.click(screen.getByRole('button', {name: 'Save as new card set'}));
     expect(screen.getByRole('alert')).toHaveTextContent('Parameters must be a JSON object');
-    fireEvent.change(screen.getByLabelText('Parameters (JSON object)'), {
+    fireEvent.change(screen.getByLabelText('Additional parameters (JSON)'), {
       target: {value: '{"n":2}'},
     });
     fireEvent.click(screen.getByRole('button', {name: 'Save as new card set'}));
@@ -591,7 +694,7 @@ describe('layout template tag serialization', () => {
     render(<LayoutTemplates {...props} api={api} />);
     fireEvent.click(await screen.findByRole('button', {name: 'Portrait layout (1 card)'}));
     fireEvent.click(await screen.findByRole('button', {name: 'Edit card set'}));
-    fireEvent.click(screen.getByText('Advanced preferences (JSON)'));
+    fireEvent.click(screen.getByText('Generation and export settings'));
     const tagsInput = screen.getByLabelText('Tags (comma separated)') as HTMLInputElement;
     expect(tagsInput.value).toBe(
       'Face\\, smiling,slashes \\\\ stay literal,trailing\\\\,padded\\, value,comma\\, and \\\\ together',
@@ -634,7 +737,7 @@ describe('layout template tag serialization', () => {
     render(<LayoutTemplates {...props} api={api} />);
     fireEvent.click(await screen.findByRole('button', {name: 'Portrait layout (1 card)'}));
     fireEvent.click(await screen.findByRole('button', {name: 'Edit card set'}));
-    fireEvent.click(screen.getByText('Advanced preferences (JSON)'));
+    fireEvent.click(screen.getByText('Generation and export settings'));
     fireEvent.change(screen.getByLabelText('Tags (comma separated)'), {
       target: {value: 'single\\, tag, literal \\\\ slash, plain tag'},
     });

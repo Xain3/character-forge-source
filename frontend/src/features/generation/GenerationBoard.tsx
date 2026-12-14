@@ -31,7 +31,7 @@ type ExportEditor = SelectedExport & {
 type Viewing = {id: string; title: string; cardId: string; projectId: string; outputIds: string[]};
 type Props = {
   project: Project;
-  characterSingletonCardIds: string[];
+  referencesForCard: (id: string) => Project['assets'];
   searchQuery: string;
   searchFields: WorkspaceSearchFields;
   filterTags: (tags: string[]) => boolean;
@@ -70,7 +70,7 @@ type Props = {
 
 export function GenerationBoard({
   project,
-  characterSingletonCardIds,
+  referencesForCard,
   searchQuery,
   searchFields,
   filterTags,
@@ -364,22 +364,7 @@ export function GenerationBoard({
                 : undefined;
             const r = activeRun ?? unsuccessfulRun ?? latestRun;
             const img = cardMainImage(c, project.runs, project.assets);
-            const cardReferenceRoles = new Set(
-              project.assets
-                .filter(
-                  (asset) =>
-                    asset.card_id === c.id &&
-                    (['source', 'style'].includes(asset.role) ||
-                      (characterSingletonCardIds.includes(c.id) && asset.role === 'character')),
-                )
-                .map((asset) => asset.role),
-            );
-            const cardReferences = project.assets.filter(
-              (asset) =>
-                ['source', 'character', 'style'].includes(asset.role) &&
-                (!asset.card_id || asset.card_id === c.id) &&
-                (asset.card_id === c.id || !cardReferenceRoles.has(asset.role)),
-            );
+            const cardReferences = referencesForCard(c.id);
             const preview = r && cardShowsLivePreview(c, r) ? r : undefined;
             const status = r ? statusLabel(r.status) : t('workspace.readyToCreate');
             const statusOnlyMessage =
@@ -593,6 +578,7 @@ export function GenerationBoard({
                     references={cardReferences}
                     busy={busy}
                     onRemoveReference={onRemoveReference}
+                    onUseReference={(asset) => onUseAsReference(asset.id, c.id)}
                     onViewReference={(asset) =>
                       setViewing({
                         id: asset.id,

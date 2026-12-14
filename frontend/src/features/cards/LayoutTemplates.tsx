@@ -16,7 +16,7 @@ import '../../styles/layout-templates.css';
 import {CardOptions} from './CardOptions';
 import {SavedCardEditor, SavedIndicators} from './SavedCardEditor';
 import {cardContent, copyStatus, type SavedCopy, type SavedDetail} from './savedCards';
-import type {CardSettingsContext} from './SavedCardSettings';
+import {SavedCardSettings, type CardSettingsContext} from './SavedCardSettings';
 import {PresetUpdate} from './PresetUpdate';
 import type {PrimitivePreset} from './PrimitivePresets';
 import {matchesSearch, type WorkspaceSearchFields} from '../../workspace/WorkspaceSearch';
@@ -36,8 +36,6 @@ type Detail = Template & {
 };
 type DraftCard = Card & {
   parametersText: string;
-  exportText: string;
-  tagsText: string;
   pendingSaved?: boolean;
 };
 type Draft = {
@@ -74,52 +72,20 @@ type Props = {
   settingsContext?: CardSettingsContext;
   presets?: PrimitivePreset[];
 };
-const serializeTags = (tags: string[]) =>
-  tags.map((tag) => tag.replace(/\\/g, '\\\\').replace(/,/g, '\\,')).join(',');
-function parseTags(text: string) {
-  const tags: string[] = [];
-  let tag = '',
-    escaped = false;
-  for (const character of text) {
-    if (escaped) {
-      tag += character;
-      escaped = false;
-    } else if (character === '\\') escaped = true;
-    else if (character === ',') {
-      if (tag.trim()) tags.push(tag.trim());
-      tag = '';
-    } else tag += character;
-  }
-  if (escaped) tag += '\\';
-  if (tag.trim()) tags.push(tag.trim());
-  return tags;
-}
 const draftCard = (card: Card): DraftCard => ({
   ...card,
   parametersText: JSON.stringify(card.parameters || {}, null, 2),
-  exportText: JSON.stringify(card.export_options ?? null, null, 2),
-  tagsText: serializeTags(card.tags || []),
 });
 const newId = () => globalThis.crypto.randomUUID();
 function isObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
-function parseDraftCard({
-  parametersText,
-  exportText,
-  tagsText,
-  pendingSaved: _pendingSaved,
-  ...card
-}: DraftCard): Card {
-  const parameters: unknown = JSON.parse(parametersText),
-    export_options: unknown = JSON.parse(exportText);
-  if (!isObject(parameters) || (export_options !== null && !isObject(export_options)))
-    throw new Error();
+function parseDraftCard({parametersText, pendingSaved: _pendingSaved, ...card}: DraftCard): Card {
+  const parameters: unknown = JSON.parse(parametersText);
+  if (!isObject(parameters)) throw new Error();
   return {
     ...card,
     parameters,
-    export_options: export_options as Card['export_options'],
-    tags: parseTags(tagsText),
   };
 }
 function possibleParent(cards: DraftCard[], child: string, parent: string) {
@@ -144,8 +110,6 @@ export function LayoutTemplates({
   refresh,
   notify,
   showBoard,
-  workflows = [],
-  models = [],
   onDirtyChange,
   openaiDefaults,
   countPlacement = 'right',
@@ -571,74 +535,15 @@ export function LayoutTemplates({
               <details className="layout-advanced">
                 <summary>{t('components.layouts.advancedPreferences')}</summary>
                 <p className="muted">{t('components.layouts.advancedExplanation')}</p>
-                <label>
-                  {t('components.layouts.provider')}
-                  <select
-                    value={card.provider}
-                    onChange={(e) => {
-                      const provider = e.target.value,
-                        parameters =
-                          provider === 'comfyui'
-                            ? {}
-                            : openaiDefaults?.(card.model_override || null) || {};
-                      changeCard(card.id, {
-                        provider,
-                        parameters,
-                        parametersText: JSON.stringify(parameters, null, 2),
-                      });
-                    }}
-                  >
-                    <option value="openai">OpenAI Images</option>
-                    <option value="comfyui">ComfyUI</option>
-                  </select>
-                </label>
-                {card.provider === 'openai' ? (
-                  <label>
-                    {t('components.layouts.model')}
-                    <select
-                      value={card.model_override || ''}
-                      onChange={(e) => {
-                        const model_override = e.target.value || null,
-                          parameters = openaiDefaults?.(model_override) || {};
-                        changeCard(card.id, {
-                          model_override,
-                          parameters,
-                          parametersText: JSON.stringify(parameters, null, 2),
-                        });
-                      }}
-                    >
-                      <option value="">{t('components.layouts.defaultModel')}</option>
-                      {card.model_override &&
-                        !models.some((model) => model.id === card.model_override) && (
-                          <option value={card.model_override}>{card.model_override}</option>
-                        )}
-                      {models.map((model) => (
-                        <option key={model.id} value={model.id}>
-                          {model.alias || model.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ) : (
-                  <label>
-                    {t('components.layouts.workflow')}
-                    <select
-                      value={card.workflow_id || ''}
-                      onChange={(e) => changeCard(card.id, {workflow_id: e.target.value || null})}
-                    >
-                      <option value="">{t('components.layouts.none')}</option>
-                      {card.workflow_id &&
-                        !workflows.some((workflow) => workflow.id === card.workflow_id) && (
-                          <option value={card.workflow_id}>{card.workflow_id}</option>
-                        )}
-                      {workflows.map((workflow) => (
-                        <option key={workflow.id} value={workflow.id}>
-                          {workflow.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
+                <SavedCardSettings
+                  key={card.id}
+                  draft={card}
+                  change={(patch) => changeCard(card.id, patch)}
+                  parametersText={card.parametersText}
+                  setParametersText={(value) => changeCard(card.id, {parametersText: value})}
+                  context={settingsContext}
+                  templateDraft
+                />
                 <label>
                   {t('components.layouts.parent')}
                   <select
@@ -654,31 +559,6 @@ export function LayoutTemplates({
                         </option>
                       ))}
                   </select>
-                </label>
-                <label>
-                  {t('components.layouts.tags')}
-                  <input
-                    value={card.tagsText}
-                    onChange={(e) => changeCard(card.id, {tagsText: e.target.value})}
-                  />
-                </label>
-                <label>
-                  {t('components.layouts.parameters')}
-                  <textarea
-                    className="code"
-                    rows={4}
-                    value={card.parametersText}
-                    onChange={(e) => changeCard(card.id, {parametersText: e.target.value})}
-                  />
-                </label>
-                <label>
-                  {t('components.layouts.exportOptions')}
-                  <textarea
-                    className="code"
-                    rows={3}
-                    value={card.exportText}
-                    onChange={(e) => changeCard(card.id, {exportText: e.target.value})}
-                  />
                 </label>
               </details>
             </article>
@@ -1306,17 +1186,74 @@ export function LayoutTemplates({
                         </p>
                         <details>
                           <summary>{t('components.layouts.configuration')}</summary>
-                          <pre>
-                            {JSON.stringify(
-                              {
-                                parameters: card.parameters,
-                                tags: card.tags || [],
-                                export_options: card.export_options ?? null,
-                              },
-                              null,
-                              2,
-                            )}
-                          </pre>
+                          <div className="layout-configuration">
+                            <section>
+                              <h4>{t('components.layouts.parametersSummary')}</h4>
+                              {Object.keys(card.parameters || {}).length ? (
+                                <dl>
+                                  {Object.entries(card.parameters || {}).map(([name, value]) => (
+                                    <div key={name}>
+                                      <dt>{name}</dt>
+                                      <dd>
+                                        {typeof value === 'string'
+                                          ? value
+                                          : (JSON.stringify(value) ?? String(value))}
+                                      </dd>
+                                    </div>
+                                  ))}
+                                </dl>
+                              ) : (
+                                <p className="muted">{t('components.layouts.none')}</p>
+                              )}
+                            </section>
+                            <section>
+                              <h4>{t('components.layouts.tagsSummary')}</h4>
+                              {card.tags?.length ? (
+                                <ul>
+                                  {card.tags.map((tag, index) => (
+                                    <li key={`${tag}-${index}`}>{tag}</li>
+                                  ))}
+                                </ul>
+                              ) : (
+                                <p className="muted">{t('components.layouts.none')}</p>
+                              )}
+                            </section>
+                            <section>
+                              <h4>{t('components.layouts.exportOptionsSummary')}</h4>
+                              {card.export_options ? (
+                                <dl>
+                                  {Object.entries(card.export_options).map(([name, value]) => (
+                                    <div key={name}>
+                                      <dt>{name}</dt>
+                                      <dd>
+                                        {typeof value === 'string'
+                                          ? value
+                                          : (JSON.stringify(value) ?? String(value))}
+                                      </dd>
+                                    </div>
+                                  ))}
+                                </dl>
+                              ) : (
+                                <p className="muted">
+                                  {t('components.layouts.defaultExportOptions')}
+                                </p>
+                              )}
+                            </section>
+                            <details>
+                              <summary>{t('components.layouts.advancedConfiguration')}</summary>
+                              <pre>
+                                {JSON.stringify(
+                                  {
+                                    parameters: card.parameters,
+                                    tags: card.tags || [],
+                                    export_options: card.export_options ?? null,
+                                  },
+                                  null,
+                                  2,
+                                )}
+                              </pre>
+                            </details>
+                          </div>
                         </details>
                       </li>
                     ))}
