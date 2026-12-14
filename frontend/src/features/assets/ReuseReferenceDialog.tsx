@@ -152,21 +152,17 @@ export function ReuseReferenceDialog({
   useEffect(() => {
     // Shared singleton references never displace a card's override.
     if (!needsRemovalPrompt || scope === 'project') return;
-    const key = `${scope}:${scope === 'project' ? 'project' : targetCardId}:${role}`;
+    const key = `${scope}:${targetCardId}:${role}`;
     if (defaultSelectionKey.current === key) return;
     defaultSelectionKey.current = key;
     const hasGeneral = references.some(
       (reference) => reference.role === role && !reference.card_id,
     );
     const ownReference = references.find(
-      (reference) =>
-        reference.role === role &&
-        (scope === 'project'
-          ? !!reference.card_id && cards.some((card) => card.id === reference.card_id)
-          : reference.card_id === targetCardId),
+      (reference) => reference.role === role && reference.card_id === targetCardId,
     );
     if (!hasGeneral && ownReference) setSelectedRemovalIds([ownReference.id]);
-  }, [scope, targetCardId, role, needsRemovalPrompt, references, cards]);
+  }, [scope, targetCardId, role, needsRemovalPrompt, references]);
 
   useEffect(() => {
     dialog.current

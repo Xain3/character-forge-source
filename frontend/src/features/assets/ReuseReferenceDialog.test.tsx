@@ -340,7 +340,10 @@ it('does not offer the reused image as a removal candidate', () => {
       references={[
         {id: 'layout', role: 'composition', name: 'Layout', path: 'layout.png'},
         ...['source', 'One', 'Two', 'Three'].map((id, index) => ({
-          id, role: index ? 'character' : 'source', name: id, path: id,
+          id,
+          role: index ? 'character' : 'source',
+          name: id,
+          path: id,
         })),
       ]}
       supportedRolesForCard={policy.supportedReferenceRolesForCard}
