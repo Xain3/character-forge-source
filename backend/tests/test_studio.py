@@ -84,8 +84,27 @@ def test_rejected_new_generation_does_not_clear_the_main_image(client, monkeypat
     after = client.get(f'/api/projects/{p}').json()
     assert before['cards'] == after['cards'] and before['runs'] == after['runs']
 
+def test_profile_prompt_order_and_revision_use_saved_character(client, monkeypatch):
+    p = project(client)
+    cid = card(client, p)
+    mock_provider(monkeypatch)
+    url = f'/api/projects/{p}'
+    assert client.patch(url + '/instructions', json={'description': 'Courier'}).is_success
+    assert client.patch(url + '/instructions', json={'personality': 'Fearless'}).is_success
+    run = client.post(url + '/runs', json={'card_ids': [cid]}).json()[0]
+    snap = run['snapshot']
+    assert snap['prompt'] == assemble(snap['instructions'], 'Courier', 'Fearless', 'Six legs; same markings.', 'Rearing up')
+    assert tick()
+    output = client.get(url).json()['runs'][0]['outputs'][0]
+    assert client.patch(url + '/instructions', json={'description': '', 'personality': '  '}).is_success
+    revision = client.post(f"/api/runs/{run['id']}/revise", json={'asset_id': output, 'feedback': 'Smile'})
+    assert revision.json()['snapshot']['prompt'] == snap['prompt'] + '\n\nSmile'
+    fresh = client.post(url + '/runs', json={'card_ids': [cid]}).json()[0]
+    assert fresh['snapshot']['prompt'] == assemble(snap['instructions'], 'Six legs; same markings.', 'Rearing up')
+
 def test_new_series_preserves_old_images_and_request_only_edit_uses_only_feedback(client, monkeypatch):
     p = project(client); cid = card(client, p, title='Pose')
+    assert client.patch(f'/api/projects/{p}/instructions', json={'description': 'Courier'}).is_success
     source = asset(client, p)
     mock_provider(monkeypatch)
     client.post(f'/api/projects/{p}/runs', json={'card_ids':[cid]})

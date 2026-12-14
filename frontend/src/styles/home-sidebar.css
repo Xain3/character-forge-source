@@ -9,6 +9,11 @@
 .side-head-actions{display:flex;align-items:center;gap:4px;flex-shrink:0}
 .side-head-title{min-width:0}
 .sidebar-toggle{flex:0 0 auto}
+.shared.character-profile{display:block}
+.character-profile summary{cursor:pointer;font-size:.85rem;font-weight:600}
+.character-profile summary span{display:block;margin-top:4px;font-size:.75rem;font-weight:400;color:var(--color-text-muted)}
+.character-profile label{display:block;margin-top:14px}
+.character-profile details textarea{height:85px}
 .project-list .library-view-all{grid-column:1/-1;justify-self:end;margin:4px 0 0;white-space:nowrap}
 .sidebar-collapsed .project-row,.sidebar-collapsed .library-view-all{display:none}
 @media(max-width:720px){

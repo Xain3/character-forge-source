@@ -100,8 +100,10 @@ def edit_project(session_factory, data_dir, mark_edited, id: str, body):
         r = get(s,id,'project')
         if linked_persistence._state(r) is not None:
             raise HTTPException(409, 'Use linked field controls to edit this character.')
-        if any(r.body.get(k) != v for k, v in body.model_dump().items()):
-            r.body = {**r.body, **body.model_dump()}
+        changes = body.model_dump(exclude_unset=True)
+        changes.setdefault('instructions', body.instructions)
+        if any(r.body.get(k) != v for k, v in changes.items()):
+            r.body = {**r.body, **changes}
             mark_edited(s, id)
         return serialize(r)
 
@@ -122,8 +124,9 @@ def edit_project_instructions(session_factory, data_dir, mark_edited, id: str, b
         project = get(s, id, 'project')
         if linked_persistence._state(project) is not None:
             raise HTTPException(409, 'Use linked field controls to edit this character.')
-        if project.body.get('instructions') != body.instructions:
-            project.body = {**project.body, 'instructions': body.instructions}
+        changes = body.model_dump(exclude_unset=True)
+        if any(project.body.get(k, '') != v for k, v in changes.items()):
+            project.body = {**project.body, **changes}
             mark_edited(s, id)
         return serialize(project)
 
@@ -142,7 +145,7 @@ def duplicate_project(session_factory, data_dir, mark_edited, id: str, body):
                     raise HTTPException(409, str(exc)) from exc
             project_body = deepcopy(source.body)
             if resolved is not None:
-                project_body['instructions'] = resolved.fields['instructions']
+                project_body.update(resolved.fields)
             project_body.pop('trashed_at', None)
             project_body.pop('last_edited_at', None)
             project_body.pop('last_opened_at', None)
@@ -452,7 +455,7 @@ def project(session_factory, data_dir, mark_edited, id: str):
                 projected, card_ids = linked_persistence.project_cards(s, id, view)
             except linked_persistence.LinkedConflict as exc:
                 raise HTTPException(409, str(exc)) from exc
-            result['instructions'] = view.resolved.fields['instructions']
+            result.update(view.resolved.fields)
             result['linked_version'] = view.version
             result['linked_fields'] = view.resolved.provenance['fields']
             for card in data['archived_cards']:

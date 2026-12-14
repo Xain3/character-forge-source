@@ -127,15 +127,10 @@ For responsibility boundaries and integration guidance for concurrent work, see 
 
 ## Character profile and generation instructions
 
-**Proposal for [#67](https://github.com/Xain3/character-forge-source/issues/67), not implemented.**
-The [workspace](../frontend/src/Workspace.tsx) currently has one **Character
-instructions** field. Separate who the character is from what to render.
-Both guide generation, so authors can change an outfit or pose without
-rewriting the character.
-
-Group two optional free-form fields under a collapsible **Character profile**.
-Keep the hint “Used in every card’s prompt” visible even when collapsed.
-Relabel the existing field **Generation instructions** and keep it visible.
+The [workspace sidebar](../frontend/src/features/projects/CharacterProfile.tsx)
+separates who the character is from what to render. **Character profile**
+groups two optional free-form fields. The hint “Used in every card’s prompt”
+and **Generation instructions** remain visible when the profile is collapsed.
 
 | Where to write | Suggested guidance | Example |
 | --- | --- | --- |
@@ -144,25 +139,15 @@ Relabel the existing field **Generation instructions** and keep it visible.
 | Generation instructions | Specify visual details for every card. | Show the monocle over her right eye and dress her in a red flight suit. |
 | Card prompt | Direct this image only. | Show her gripping a rooftop railing, looking down. |
 
-Include both profile fields by default. Extend the [current prompt order](../backend/app/domain.py)
-to read: settings instructions, description, personality, resolved generation
-instructions, card prompt, then feedback. Skip blank fields. The model receives
-all of this text together; a card can give specific direction without erasing
-the shared context. Keep request-only edits limited to the edit request.
+[Prompts](../backend/app/domain.py) include settings instructions, description,
+personality, generation instructions, card prompt, then feedback. Blank fields
+are skipped, so older characters retain their original prompts. Request-only
+edits use just the edit request. Revisions use the profile captured in the
+original [run snapshot](../backend/app/service.py), not subsequent edits.
 
-**Compatibility checks for a future implementation:**
-
-- Open an older character with an empty profile. Preserve instructions verbatim,
-  including linked overrides. Do not try to split mixed prose like the
-  [sample characters](../backend/app/developer_sample_characters.json).
-- Verify each populated field appears once in each card’s prompt. Clearing
-  both fields should restore the original prompt for otherwise identical inputs.
-- Capture the profile used for each new [run snapshot](../backend/app/service.py).
-  Later profile edits should affect new runs, not saved runs or prompts
-  rebuilt from their snapshots.
-
-**Open decision:** Should linked variants inherit each profile field until
-overridden, or start with an independent copy like a duplicate?
+Linked variants inherit each field separately until overridden or frozen.
+Resetting one field restores inheritance for that field alone. Duplicating or
+detaching a character copies its resolved values.
 
 ## Bulk character trash
 

@@ -70,8 +70,6 @@ export function LinkedVariantControls({
     projects.find((item) => item.id === parentId)?.name ||
     parent?.name ||
     t('workspace.variant.sourceUnavailable');
-  const mode = project.linked_fields?.instructions;
-  const status = mode?.owner === project.id ? mode.mode : 'inherited';
   function hiddenName(kind: 'cards' | 'references', id: string) {
     if (kind === 'cards')
       return (
@@ -85,26 +83,40 @@ export function LinkedVariantControls({
   return (
     <section className="linked-variant-controls" aria-label={t('workspace.variant.controls')}>
       <strong>{t('workspace.variant.linkedTo', {name: sourceName})}</strong>
-      <p>
-        {t('workspace.variant.instructionStatus', {
-          status: t('workspace.variant.status.' + status),
-        })}
-      </p>
+      {['description', 'personality', 'instructions'].map((field) => {
+        const mode = project.linked_fields?.[field];
+        const status = mode?.owner === project.id ? mode.mode : 'inherited';
+        const label = t('workspace.profile.' + field);
+        return (
+          <div key={field}>
+            <p>
+              {t('workspace.variant.projectFieldStatus', {
+                field: label,
+                status: t('workspace.variant.status.' + status),
+              })}
+            </p>
+            <div className="linked-actions">
+              <button
+                type="button"
+                aria-label={t('workspace.variant.freezeProjectField', {field: label})}
+                disabled={busy || status === 'frozen'}
+                onClick={() => void mutate('/linked-fields/' + field, {action: 'freeze'})}
+              >
+                {t('workspace.variant.freeze')}
+              </button>
+              <button
+                type="button"
+                aria-label={t('workspace.variant.resetProjectField', {field: label})}
+                disabled={busy || status === 'inherited'}
+                onClick={() => void mutate('/linked-fields/' + field, {action: 'reset'})}
+              >
+                {t('workspace.variant.reset')}
+              </button>
+            </div>
+          </div>
+        );
+      })}
       <div className="linked-actions">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void mutate('/linked-fields/instructions', {action: 'freeze'})}
-        >
-          {t('workspace.variant.freezeInstructions')}
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void mutate('/linked-fields/instructions', {action: 'reset'})}
-        >
-          {t('workspace.variant.resetInstructions')}
-        </button>
         <button
           type="button"
           disabled={busy}

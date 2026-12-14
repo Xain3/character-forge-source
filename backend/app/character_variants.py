@@ -31,7 +31,7 @@ def create_independent_variant(id: str, body: IndependentVariantIn, *, session_f
                     raise HTTPException(409, str(exc)) from exc
             data = deepcopy(source.body)
             if resolved is not None:
-                data['instructions'] = resolved.fields['instructions']
+                data.update(resolved.fields)
             for key in ('trashed_at', 'last_edited_at', 'last_opened_at', 'cover_asset_id'):
                 data.pop(key, None)
             data.update(name=body.name, variant={'parent_id': id, 'mode': 'independent'})

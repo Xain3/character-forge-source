@@ -100,6 +100,7 @@ import {referenceRoles} from './features/assets/referenceCapacity';
 import {workspaceSearchResults} from './workspace/workspaceSearchResults';
 import {useWorkspaceCatalogs} from './workspace/useWorkspaceCatalogs';
 import {useProjectLifecycle} from './features/projects/useProjectLifecycle';
+import {CharacterProfile} from './features/projects/CharacterProfile';
 import {useCardDraft} from './features/cards/useCardDraft';
 import {useCardExport} from './features/cards/useCardExport';
 import {referenceKeys, statusKeys, catalogKey} from './workspace/workspaceCatalog';
@@ -499,6 +500,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   });
   async function run(ids: string[], pipeline = false, missingOnly = false) {
     if (!project) return;
+    await saveBeforeNavigation();
     const runs: Run[] = await api('/projects/' + project.id + '/runs', 'POST', {
       card_ids: ids,
       pipeline,
@@ -534,6 +536,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     if (!project) return;
     setBusy(true);
     try {
+      await saveBeforeNavigation();
       await api(path, 'POST', body);
       await refresh(project.id);
       if (getActiveProject() === project.id) setNotice(new InterfaceError(message));
@@ -994,22 +997,12 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   </section>
                 );
               })}
-              <div className="shared">
-                <label>
-                  {t('workspace.characterInstructions')}
-                  <textarea
-                    aria-label={t('workspace.characterInstructions')}
-                    value={project.instructions}
-                    onChange={(e) => {
-                      updateInstructionDraft(project.id, e.target.value);
-                      setProject({...project, instructions: e.target.value});
-                    }}
-                    onBlur={() => saveInstructions(project)}
-                    placeholder={t('workspace.appearancePlaceholder')}
-                  />
-                </label>
-                <p>{t('workspace.sharedInstructionsHelp')}</p>
-              </div>
+              <CharacterProfile
+                key={project.id}
+                project={project}
+                onChange={updateInstructionDraft}
+                onSave={saveInstructions}
+              />
               <LinkedDependents
                 project={project}
                 projects={projects}

@@ -2386,6 +2386,25 @@ def test_hidden_inherited_frame_with_image_history_survives_removal(studio):
     assert client.post(f'/api/projects/{child}/detach-linked', json={'expected_version': state['version']}).status_code == 200
 
 
+def test_linked_profile_inherits_each_field_and_detaches_resolved_values(studio):
+    client, _, _ = studio
+    root = new_project(client)
+    parent = f'/api/projects/{root}'
+    assert client.patch(parent + '/instructions', json={'description': 'Courier', 'personality': 'Bold'}).is_success
+    child = client.post(parent + '/linked-variants', json={'name': 'Child'}).json()['id']
+    url = f'/api/projects/{child}'
+    detail = client.get(url).json()
+    assert detail['description'] == 'Courier' and detail['personality'] == 'Bold'
+    assert client.post(url + '/linked-fields/personality', json={
+        'expected_version': detail['linked_version'], 'action': 'override', 'value': 'Quiet'}).is_success
+    assert client.patch(parent + '/instructions', json={'description': 'Pilot', 'personality': 'Curious'}).is_success
+    detail = client.get(url).json()
+    assert detail['description'] == 'Pilot' and detail['personality'] == 'Quiet'
+    assert client.post(url + '/detach-linked', json={'expected_version': detail['linked_version']}).is_success
+    detached = client.get(url).json()
+    assert detached['description'] == 'Pilot' and detached['personality'] == 'Quiet'
+
+
 def test_linked_api_creation_resolution_field_overrides_and_snapshots(studio):
     client, _, assets = studio
     root = new_project(client)

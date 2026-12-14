@@ -210,9 +210,14 @@ class PresetArchiveIn(Strict):
     base_version: str | None = None
     catalog_hash: str | None = None
     confirmed: StrictBool = False
-class ProjectIn(Strict):
-    name: str = Field(min_length=1, max_length=120)
+ProjectField = Literal['description', 'personality', 'instructions']
+
+class ProjectText(Strict):
+    description: str = ''
+    personality: str = ''
     instructions: str = ''
+class ProjectIn(ProjectText):
+    name: str = Field(min_length=1, max_length=120)
 class ProjectNameIn(Strict):
     name: str = Field(min_length=1, max_length=120)
     @field_validator('name')
@@ -226,8 +231,12 @@ class DuplicateProjectIn(ProjectNameIn):
 class IndependentVariantIn(ProjectNameIn):
     copy_generated: StrictBool = False
     copy_finished: StrictBool = False
-class ProjectInstructionsIn(Strict):
-    instructions: str
+class ProjectInstructionsIn(ProjectText):
+    @model_validator(mode='after')
+    def require_change(self):
+        if not self.model_fields_set:
+            raise ValueError('Provide at least one character field.')
+        return self
 class LinkedDetachIn(Strict):
     expected_version: str = Field(min_length=1)
 class ArchivedCardActionIn(Strict):
@@ -519,8 +528,12 @@ def validate_graph(cards):
             seen.add(cur)
             cur = parents[cur]
 
-def assemble(instructions, project, card, feedback=''):
-    return '\n\n'.join(x for x in [instructions, project, card, feedback] if x.strip())
+def assemble(*parts: str):
+    return '\n\n'.join(part for part in parts if part.strip())
+
+def project_prompt(instructions, project, card, feedback=''):
+    return assemble(instructions, project.get('description', ''), project.get('personality', ''),
+                    project.get('instructions', ''), card, feedback)
 
 def map_workflow(workflow, prompt, images, parameters):
     graph = deepcopy(workflow['graph'])

@@ -3,6 +3,7 @@ import {api} from '../../shared/api';
 import {startupPage} from '../../workspace/workspaceStartup';
 import type {
   Project,
+  ProjectField,
   ProjectSummary,
   ProviderInfo,
   StudioSettings,
@@ -61,7 +62,7 @@ export function useProjectLifecycle({
     projectListInvalidation = useRef(0),
     libraryInitRequest = useRef(0),
     openedTimestamps = useRef<Record<string, string>>({}),
-    instructionDraft = useRef<{id: string; value: string} | null>(null),
+    drafts = useRef(new Map<ProjectField, {id: string; value: string}>()),
     instructionRevision = useRef(0),
     instructionSave = useRef<Promise<void> | null>(null),
     linkedVersions = useRef<Record<string, string>>({}),
@@ -75,7 +76,7 @@ export function useProjectLifecycle({
     setShowCharacterLibrary(false);
     navigation.current++;
     activeProject.current = null;
-    instructionDraft.current = null;
+    drafts.current.clear();
     instructionRevision.current++;
     setProject(null);
     setViewing(null);
@@ -118,26 +119,36 @@ export function useProjectLifecycle({
       try {
         const updated: Project = await api('/projects/' + id);
         if (listRequest !== projectListRequest.current) return false;
-        if (updated.linked_version && !instructionSave.current)
+        if (
+          updated.linked_version &&
+          !instructionSave.current &&
+          revision === instructionRevision.current
+        )
           linkedVersions.current[id] = updated.linked_version;
         if (version === navigation.current && activeProject.current === id)
-          setProject((current) => ({
-            ...updated,
-            linked_version:
-              instructionSave.current && current?.id === id
-                ? current.linked_version
-                : updated.linked_version,
-            name:
-              characterVersion !== characterRevision.current && current?.id === id
-                ? current.name
-                : updated.name,
-            instructions:
-              instructionDraft.current?.id === id
-                ? instructionDraft.current.value
-                : revision !== instructionRevision.current && current?.id === id
-                  ? current.instructions
-                  : updated.instructions,
-          }));
+          setProject((current) => {
+            const fields = {...updated};
+            if (current?.id === id && revision !== instructionRevision.current) {
+              fields.instructions = current.instructions;
+              fields.description = current.description;
+              fields.personality = current.personality;
+              fields.linked_fields = current.linked_fields;
+              fields.linked_version = current.linked_version;
+            }
+            for (const [field, draft] of drafts.current)
+              if (draft.id === id) fields[field] = draft.value;
+            return {
+              ...fields,
+              linked_version:
+                instructionSave.current && current?.id === id
+                  ? current.linked_version
+                  : fields.linked_version,
+              name:
+                characterVersion !== characterRevision.current && current?.id === id
+                  ? current.name
+                  : updated.name,
+            };
+          });
       } catch (error) {
         const latest: ProjectSummary[] = await api('/projects');
         if (
@@ -193,7 +204,7 @@ export function useProjectLifecycle({
     setShowCharacterLibrary(false);
     const version = ++navigation.current;
     activeProject.current = id;
-    instructionDraft.current = null;
+    drafts.current.clear();
     instructionRevision.current++;
     setViewing(null);
     setSelected([]);
@@ -225,18 +236,17 @@ export function useProjectLifecycle({
       }
     }
   }
-  function saveInstructions(current: Project) {
-    const draft = instructionDraft.current;
+  function saveInstructions(current: Project, field: ProjectField) {
+    const draft = drafts.current.get(field);
     if (!draft || draft.id !== current.id) return;
     const value = draft.value,
-      revision = instructionRevision.current,
       previous = instructionSave.current;
     const save = (async () => {
       if (previous) await previous.catch(() => {});
       if (current.variant?.mode === 'linked') {
         try {
           const result: {version: string; provenance: {owner: string; mode: string}} = await api(
-            '/projects/' + current.id + '/linked-fields/instructions',
+            '/projects/' + current.id + '/linked-fields/' + field,
             'POST',
             {
               expected_version: linkedVersions.current[current.id] || current.linked_version,
@@ -250,7 +260,7 @@ export function useProjectLifecycle({
               ? {
                   ...existing,
                   linked_version: result.version,
-                  linked_fields: {...existing.linked_fields, instructions: result.provenance},
+                  linked_fields: {...existing.linked_fields, [field]: result.provenance},
                 }
               : existing,
           );
@@ -264,12 +274,10 @@ export function useProjectLifecycle({
           throw error;
         }
       } else {
-        await api('/projects/' + current.id + '/instructions', 'PATCH', {instructions: value});
+        await api('/projects/' + current.id + '/instructions', 'PATCH', {[field]: value});
       }
-      if (instructionDraft.current?.id === current.id && instructionRevision.current === revision) {
-        instructionDraft.current = null;
-        instructionRevision.current++;
-      }
+      if (drafts.current.get(field) === draft) drafts.current.delete(field);
+      instructionRevision.current++;
     })();
     instructionSave.current = save;
     void act(async () => {
@@ -282,9 +290,13 @@ export function useProjectLifecycle({
     return save;
   }
   async function saveBeforeNavigation(): Promise<string | undefined> {
-    while (instructionSave.current || (project && instructionDraft.current?.id === project.id)) {
+    while (instructionSave.current || drafts.current.size) {
       if (instructionSave.current) await instructionSave.current;
-      else if (project) await saveInstructions(project);
+      else {
+        const field = drafts.current.keys().next().value;
+        if (!project || !field || drafts.current.get(field)?.id !== project.id) break;
+        await saveInstructions(project, field);
+      }
     }
     return project ? linkedVersions.current[project.id] || project.linked_version : undefined;
   }
@@ -354,10 +366,10 @@ export function useProjectLifecycle({
   const forgetOpened = (ids: string[]) => {
     for (const id of ids) delete openedTimestamps.current[id];
   };
-  const hasPendingInstructions = () => !!instructionDraft.current || !!instructionSave.current;
-  const updateInstructionDraft = (id: string, value: string) => {
-    instructionDraft.current = {id, value};
-    instructionRevision.current++;
+  const hasPendingInstructions = () => !!drafts.current.size || !!instructionSave.current;
+  const updateInstructionDraft = (id: string, field: ProjectField, value: string) => {
+    drafts.current.set(field, {id, value});
+    setProject((current) => (current?.id === id ? {...current, [field]: value} : current));
   };
   return {
     clearRemembered,
