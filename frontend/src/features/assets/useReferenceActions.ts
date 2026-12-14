@@ -1,8 +1,9 @@
 import {useEffect, useMemo, useState} from 'react';
 import {InterfaceError} from '../../i18n/i18n';
-import {api} from '../../shared/api';
+import {api, file} from '../../shared/api';
 import type {
   Asset,
+  Card,
   Project,
   ProjectSummary,
   ProviderInfo,
@@ -10,6 +11,7 @@ import type {
   Workflow,
 } from '../../workspace/workspaceTypes';
 import type {ReferencePreview} from '../cards/ReferencePreservationDialog';
+import {cardMainImage} from '../generation/versions';
 import {
   effectiveReferences,
   isReferenceRole,
@@ -59,6 +61,24 @@ export function useReferenceActions({
   const totalLimit = settings.total_reference_limit ?? Infinity;
   const path = `/projects/${project?.id}`;
   const linked = project?.variant?.mode === 'linked';
+  function targetCard(card: Card) {
+    const image = project && cardMainImage(card, project.runs, project.assets);
+    const provider = providers.find((item) => item.id === card.provider);
+    const model =
+      card.provider === 'comfyui'
+        ? workflows.find((workflow) => workflow.id === card.workflow_id)?.name
+        : card.model_override ||
+          settings.openai_model ||
+          provider?.model ||
+          provider?.default_model;
+    return {
+      id: card.id,
+      title: card.title,
+      tags: card.tags,
+      model: [card.provider, model].filter(Boolean).join(' · '),
+      thumbnail: image ? file(image) : undefined,
+    };
+  }
   function uploadNeedsRemoval(role: ReferenceRole) {
     if (!project) return false;
     const capacity = referenceCapacityAfterAdd({
@@ -181,9 +201,9 @@ export function useReferenceActions({
     referenceSelection: selection &&
       selection.projectId === project?.id && {
         asset: selection.asset,
-        cards: project.cards,
+        cards: project.cards.map(targetCard),
+        archivedCards: project.archived_cards?.map(targetCard),
         references,
-        assets: project.assets,
         defaultTargetCardId: selection.defaultTargetCardId,
         projectRoleLimits: settings.reference_limits,
         supportedRolesForCard: supportedReferenceRolesForCard,

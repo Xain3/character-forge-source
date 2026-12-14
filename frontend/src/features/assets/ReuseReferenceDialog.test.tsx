@@ -7,7 +7,7 @@ import {referencePolicy} from './referenceCapacity';
 
 afterEach(cleanup);
 
-it('applies the composition mapping per card and replaces a shared layout at capacity', () => {
+it('applies composition mappings per card and replaces a shared layout at capacity', () => {
   const cards = ['mapped', 'unmapped'].map((id) => ({
     id,
     title: id,
@@ -38,23 +38,104 @@ it('applies the composition mapping per card and replaces a shared layout at cap
       supportedRolesForCard={policy.supportedReferenceRolesForCard}
       referenceLimitForCard={policy.referenceLimitForCard}
       totalLimit={1}
+      defaultTargetCardId="unmapped"
       onClose={vi.fn()}
       onConfirm={onConfirm}
     />,
   );
-  fireEvent.click(screen.getByRole('radio', {name: /^unmapped/}));
-  expect(screen.queryByRole('radio', {name: /Composition reference/})).toBeNull();
-  expect(screen.getByText(/This card doesn’t support composition references/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('radio', {name: 'Project-wide'}));
   expect(screen.queryByRole('radio', {name: /Composition reference/})).toBeNull();
   expect(screen.getByText(/Every card must support composition/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('radio', {name: 'This card'}));
-  fireEvent.click(screen.getByRole('radio', {name: /^mapped/}));
-  expect(screen.getByRole('heading', {name: 'Composition reference'})).toBeInTheDocument();
   fireEvent.click(screen.getByRole('radio', {name: /Composition reference/}));
+  const unmapped = screen.getByRole('option', {name: 'unmapped'});
+  expect(unmapped).toHaveAttribute('aria-disabled', 'true');
+  expect(unmapped).toHaveAccessibleDescription(/Composition reference unsupported/);
+  fireEvent.click(screen.getByRole('option', {name: 'mapped'}));
+  expect(screen.getByRole('radio', {name: /Composition reference/})).toBeChecked();
+  expect(screen.getByRole('option', {name: 'mapped'})).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByText(/Composition reference: 1\/1 · Replaces existing/)).toBeInTheDocument();
   expect(screen.queryByRole('heading', {name: 'References to remove'})).toBeNull();
   fireEvent.click(screen.getByRole('button', {name: 'Use reference'}));
   expect(onConfirm).toHaveBeenCalledWith('composition', 'mapped', []);
+});
+
+it('requires a new target when switching between disjoint workflow roles', () => {
+  const onConfirm = vi.fn();
+  render(
+    <ReuseReferenceDialog
+      asset={{id: 'image', role: 'output', name: 'Image', path: 'image.png'}}
+      cards={[
+        {id: 'style', title: 'Portrait', model: 'Watercolor'},
+        {id: 'character', title: 'Portrait', tags: ['hero']},
+      ]}
+      archivedCards={[{id: 'old', title: 'Old portrait'}]}
+      defaultTargetCardId="character"
+      references={[]}
+      supportedRolesForCard={(id) => (id === 'style' ? ['style'] : ['character'])}
+      referenceLimitForCard={(_, role) => (role === 'style' ? 1 : 3)}
+      totalLimit={5}
+      onClose={vi.fn()}
+      onConfirm={onConfirm}
+    />,
+  );
+  const search = screen.getByRole('combobox', {name: 'Target card'});
+  expect(search).toHaveFocus();
+  const [hero, style] = screen.getAllByRole('option');
+  expect(hero).toHaveAttribute('aria-selected', 'true');
+  expect(style).toHaveAccessibleDescription(/Character reference unsupported/);
+  fireEvent.click(style);
+  expect(hero).toHaveAttribute('aria-selected', 'true');
+  fireEvent.click(screen.getByRole('checkbox', {name: 'Archived (1)'}));
+  expect(screen.getByRole('option', {name: 'Old portrait'})).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  fireEvent.click(screen.getByRole('radio', {name: /Style reference/}));
+  const submit = screen.getByRole('button', {name: 'Use reference'});
+  expect(submit).toBeDisabled();
+  fireEvent.change(search, {target: {value: 'watercolor'}});
+  fireEvent.keyDown(search, {key: 'Enter'});
+  fireEvent.click(submit);
+  expect(onConfirm).toHaveBeenCalledWith('style', 'style', []);
+});
+
+it('distinguishes full cards from unsupported cards and preserves explicit removal', () => {
+  const onConfirm = vi.fn();
+  render(
+    <ReuseReferenceDialog
+      asset={{id: 'image', role: 'output', name: 'Image', path: 'image.png'}}
+      cards={[
+        {id: 'full', title: 'Full'},
+        {id: 'open', title: 'Open'},
+      ]}
+      defaultTargetCardId="open"
+      references={['One', 'Two'].map((name) => ({
+        id: name,
+        role: 'character',
+        card_id: 'full',
+        name,
+        path: name,
+      }))}
+      supportedRolesForCard={() => ['character']}
+      referenceLimitForCard={() => 2}
+      totalLimit={5}
+      onClose={vi.fn()}
+      onConfirm={onConfirm}
+    />,
+  );
+  expect(screen.getAllByRole('option')[0]).toHaveAccessibleName('Open');
+  expect(screen.getByRole('option', {name: 'Full'})).toHaveAccessibleDescription(
+    /2\/2.*removal required/,
+  );
+  const filter = screen.getByRole('checkbox', {name: 'Compatible only'});
+  fireEvent.click(filter);
+  expect(screen.queryByRole('option', {name: 'Full'})).not.toBeInTheDocument();
+  fireEvent.click(filter);
+  fireEvent.click(screen.getByRole('option', {name: 'Full'}));
+  expect(screen.getByRole('heading', {name: 'References to remove'})).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', {name: 'Use reference'}));
+  expect(onConfirm).toHaveBeenCalledWith('character', 'full', ['One']);
 });
 
 it('replaces a singleton role without a removal prompt', async () => {
