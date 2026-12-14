@@ -53,6 +53,7 @@
       "tags": "Tags (comma separated)",
       "parameters": "Parameters (JSON object)",
       "exportOptions": "Export options (JSON object or null)",
+      "defaultExportOptions": "Use default export settings",
       "advancedPreferences": "Generation and export settings",
       "advancedExplanation": "Customize model parameters, tags, and export settings. Unrecognized parameters remain available in advanced JSON.",
       "moveUp": "Move up",

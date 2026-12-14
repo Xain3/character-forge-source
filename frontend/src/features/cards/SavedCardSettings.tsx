@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {Info} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
 import i18n from '../../i18n/i18n';
@@ -107,6 +107,11 @@ export function SavedCardSettings({
   const [tagsText, setTagsText] = useState(() =>
     serializeTags(draft.tags || [], templateDraft ? ',' : ', '),
   );
+  const tagsInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (document.activeElement !== tagsInput.current)
+      setTagsText(serializeTags(draft.tags || [], templateDraft ? ',' : ', '));
+  }, [draft.tags]);
   const modelId = draft.model_override || context?.defaultModel || '';
   const model = context?.models.find((item) => item.id === modelId);
   const schema = model?.parameters || context?.customParameters || {};
@@ -424,6 +429,7 @@ export function SavedCardSettings({
         <label>
           {t('components.layouts.tags')}
           <input
+            ref={tagsInput}
             value={tagsText}
             onChange={(e) => {
               setTagsText(e.target.value);
@@ -438,6 +444,13 @@ export function SavedCardSettings({
           </div>
           <button type="button" className="secondary" onClick={() => setExportOpen(true)}>
             {t('workspace.editExportOptions')}
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => change({export_options: null})}
+          >
+            {t('components.layouts.defaultExportOptions')}
           </button>
         </div>
       </section>
