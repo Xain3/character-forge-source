@@ -1,6 +1,7 @@
 import {useEffect, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {api} from '../../shared/api';
+import {compactCharacterName} from '../projects/characterNames';
 import {InterfaceError, interfaceError} from '../../i18n/i18n';
 import type {Card, Project, ProjectSummary} from '../../workspace/workspaceTypes';
 import '../../styles/linked-variants.css';
@@ -66,10 +67,10 @@ export function LinkedVariantControls({
       await refresh(project.id);
     });
   }
-  const sourceName =
-    projects.find((item) => item.id === parentId)?.name ||
-    parent?.name ||
-    t('workspace.variant.sourceUnavailable');
+  const source = projects.find((item) => item.id === parentId) ?? parent;
+  const sourceName = source
+    ? compactCharacterName(source, projects)
+    : t('workspace.variant.sourceUnavailable');
   const mode = project.linked_fields?.instructions;
   const status = mode?.owner === project.id ? mode.mode : 'inherited';
   function hiddenName(kind: 'cards' | 'references', id: string) {
@@ -84,7 +85,7 @@ export function LinkedVariantControls({
   }
   return (
     <section className="linked-variant-controls" aria-label={t('workspace.variant.controls')}>
-      <strong>{t('workspace.variant.linkedTo', {name: sourceName})}</strong>
+      <strong title={source?.name}>{t('workspace.variant.linkedTo', {name: sourceName})}</strong>
       <p>
         {t('workspace.variant.instructionStatus', {
           status: t('workspace.variant.status.' + status),
@@ -336,8 +337,18 @@ export function LinkedDependents({
             {item.trashed ? (
               ' ' + t('workspace.variant.inTrash')
             ) : (
-              <button type="button" disabled={busy} onClick={() => onOpen(item.id)}>
-                {t('workspace.variant.openDependent', {name: item.name})}
+              <button
+                type="button"
+                title={item.name}
+                disabled={busy}
+                onClick={() => onOpen(item.id)}
+              >
+                {t('workspace.variant.openDependent', {
+                  name: compactCharacterName(
+                    projects.find((p) => p.id === item.id) ?? item,
+                    projects,
+                  ),
+                })}
               </button>
             )}
           </li>

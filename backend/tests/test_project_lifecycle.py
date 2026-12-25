@@ -1420,6 +1420,35 @@ def test_event_stream_notifies_clients_when_history_visibility_changes(studio):
     asyncio.run(check_notifications())
 
 
+def test_display_name_round_trip_and_legacy_writes(studio):
+    client, _, _ = studio
+    created = client.post('/api/projects', json={'name': 'Alexandra Smith', 'display_name': '  Alex   S  '}).json()
+    path = '/api/projects/' + created['id']
+    assert created['display_name'] == 'Alex S'
+    assert client.get('/api/projects').json()[0]['display_name'] == 'Alex S'
+    assert client.patch(path + '/name', json={'name': 'Alexandra'}).json()['display_name'] == 'Alex S'
+    assert client.put(path, json={'name': 'Alexandra', 'instructions': 'Keep'}).json()['display_name'] == 'Alex S'
+    assert client.patch(path + '/name', json={'name': 'Alexandra', 'display_name': 'a' * 30}).status_code == 200
+    for invalid in ('a' * 31, 42):
+        assert client.patch(path + '/name', json={'name': 'Alexandra', 'display_name': invalid}).status_code == 422
+    assert client.get(path).json()['display_name'] == 'a' * 30
+    assert client.patch(path + '/name', json={'name': 'Alexandra', 'display_name': '   '}).status_code == 200
+    assert not client.get(path).json().get('display_name')
+
+
+@pytest.mark.parametrize('route,options', [
+    ('duplicate', {'include_references': False}), ('independent-variants', {}), ('linked-variants', {}),
+])
+def test_display_name_is_local_to_each_copy(studio, route, options):
+    client, _, _ = studio
+    source = client.post('/api/projects', json={'name': 'Source', 'display_name': 'Original'}).json()
+    path = '/api/projects/' + source['id'] + '/' + route
+    for alias in ({}, {'display_name': 'Winter'}):
+        child = client.post(path, json={'name': 'Winter variant', **options, **alias}).json()
+        assert client.get('/api/projects/' + child['id']).json().get('display_name') == alias.get('display_name')
+    assert client.get('/api/projects/' + source['id']).json()['display_name'] == 'Original'
+
+
 def test_instruction_updates_do_not_overwrite_concurrent_rename(studio):
     client, session, _ = studio
     project = new_project(client)

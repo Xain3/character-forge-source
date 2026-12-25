@@ -34,7 +34,7 @@ def create_independent_variant(id: str, body: IndependentVariantIn, *, session_f
                 data['instructions'] = resolved.fields['instructions']
             for key in ('trashed_at', 'last_edited_at', 'last_opened_at', 'cover_asset_id'):
                 data.pop(key, None)
-            data.update(name=body.name, variant={'parent_id': id, 'mode': 'independent'})
+            data.update(name=body.name, display_name=body.display_name, variant={'parent_id': id, 'mode': 'independent'})
             child = Record(id=uuid4().hex, kind='project', body=data)
             s.add(child)
             if resolved is None:

@@ -5,6 +5,8 @@
 .linked-card-controls summary { cursor: pointer; color: var(--color-accent); }
 .linked-card-controls label { display: block; margin-top: .5rem; }
 .linked-variant-controls ul { padding-left: 1.2rem; }
+.linked-variant-controls { overflow-wrap: anywhere; }
+.linked-variant-controls button { max-width: 100%; }
 .linked-reference-label { position: absolute; left: .2rem; bottom: .2rem; padding: 0 .25rem; border-radius: .2rem; background: var(--color-surface-raised); color: var(--color-text-primary); font-size: .65rem; }
 .ref-replace { position: absolute; right: 0; bottom: 0; margin: 0; display: grid; place-items: center; padding: 2px; border-radius: 0; background: var(--color-image-overlay); color: #fff; cursor: pointer; }
 .ref-replace input { position: absolute; width: 1px; height: 1px; opacity: 0; }

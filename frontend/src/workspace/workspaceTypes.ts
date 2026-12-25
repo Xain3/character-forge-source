@@ -2,6 +2,7 @@ import type {SavedLink} from '../features/cards/savedCards';
 import type {ImageExportOptions} from '../features/assets/imageExport';
 import type {ReferenceRole} from '../features/assets/referenceCapacity';
 import type {CharacterSummary} from '../features/projects/CharacterLibrary';
+import type {CharacterNames} from '../features/projects/characterNames';
 
 export type Card = SavedLink & {
   id: string;
@@ -105,9 +106,8 @@ export type Run = {
   origin?: 'upload';
   active_run_ids_at_upload?: string[];
 };
-export type Project = {
+export type Project = CharacterNames & {
   id: string;
-  name: string;
   linked_children?: number;
   instructions: string;
   cards: Card[];
