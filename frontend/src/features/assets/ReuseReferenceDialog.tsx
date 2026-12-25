@@ -70,10 +70,12 @@ export function ReuseReferenceDialog({
   }
   const [targetCardId, setTargetCardId] = useState(() => {
     if (fixedRole) return '';
-    const eligible = cards.filter((card) =>
-      referenceRoles.some((value) => supports(card.id, value)),
+    const target = cards.find(
+      (card) =>
+        (defaultTargetCardId === undefined || card.id === defaultTargetCardId) &&
+        referenceRoles.some((value) => supports(card.id, value)),
     );
-    return eligible.find((card) => card.id === defaultTargetCardId)?.id || eligible[0]?.id || '';
+    return target?.id ?? '';
   });
   const [scope, setScope] = useState<'project' | 'card'>(fixedRole ? 'project' : 'card');
   const projectRoles = fixedRole
@@ -86,8 +88,12 @@ export function ReuseReferenceDialog({
         )
       : [];
   const [role, setRole] = useState<ReferenceRole>(() => {
-    if (fixedRole || !targetCardId) return fixedRole || 'character';
-    const supported = referenceRoles.filter((value) => supports(targetCardId, value));
+    if (fixedRole) return fixedRole;
+    const supported = referenceRoles.filter((value) =>
+      targetCardId ? supports(targetCardId, value) : cards.some((card) => supports(card.id, value)),
+    );
+    if (!targetCardId)
+      return supported.includes('character') ? 'character' : (supported[0] ?? 'character');
     const characterLimit = referenceLimitForCard(targetCardId, 'character');
     const characterCount = effectiveReferences(
       references,
@@ -143,7 +149,10 @@ export function ReuseReferenceDialog({
       : []),
   ];
   const candidateIds = new Set([...selectedRemovalIds, ...candidates.map((ref) => ref.id)]);
-  const candidateReferences = references.filter((ref) => candidateIds.has(ref.id));
+  // The reused image counts toward capacity but cannot be explicitly removed.
+  const candidateReferences = references.filter(
+    (ref) => ref.id !== asset.id && candidateIds.has(ref.id),
+  );
   const galleries =
     requiredTotalRemovals > 0
       ? referenceRoles.map((item) => ({
@@ -164,7 +173,7 @@ export function ReuseReferenceDialog({
     );
 
   useEffect(() => {
-    // Shared singleton references never displace a card's override.
+    // Project-wide additions should not preselect a card-specific override.
     if (!needsRemovalPrompt || scope === 'project') return;
     const key = `${scope}:${targetCardId}:${role}`;
     if (defaultSelectionKey.current === key) return;
@@ -173,10 +182,11 @@ export function ReuseReferenceDialog({
       (reference) => reference.role === role && !reference.card_id,
     );
     const ownReference = references.find(
-      (reference) => reference.role === role && reference.card_id === targetCardId,
+      (reference) =>
+        reference.id !== asset.id && reference.role === role && reference.card_id === targetCardId,
     );
     if (!hasGeneral && ownReference) setSelectedRemovalIds([ownReference.id]);
-  }, [scope, targetCardId, role, needsRemovalPrompt, references]);
+  }, [scope, targetCardId, role, needsRemovalPrompt, references, asset.id]);
 
   useEffect(() => {
     const initial = dialog.current?.querySelector<HTMLElement>(

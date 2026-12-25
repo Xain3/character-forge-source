@@ -315,7 +315,8 @@ it('requires removals for each card when project-wide workflow limits differ', (
   const submit = screen.getByRole<HTMLButtonElement>('button', {name: 'Use reference'});
   expect(submit.disabled).toBe(true);
   const singleRef = screen.getByRole('button', {name: /Single ref/});
-  if (singleRef.getAttribute('aria-pressed') !== 'true') fireEvent.click(singleRef);
+  expect(singleRef).toHaveAttribute('aria-pressed', 'false');
+  fireEvent.click(singleRef);
   expect(submit.disabled).toBe(true);
   fireEvent.click(singleRef);
   fireEvent.click(screen.getByRole('button', {name: /One/}));
@@ -491,3 +492,81 @@ it('does not offer the reused image as a removal candidate', () => {
   fireEvent.click(screen.getByRole('radio', {name: /Composition reference/}));
   expect(screen.queryByRole('button', {name: /Layout/})).toBeNull();
 });
+
+it('counts the reused image toward capacity but never offers it for removal', () => {
+  const onConfirm = vi.fn();
+  const asset = {id: 'layout', role: 'composition', name: 'Layout', path: 'layout.png'};
+  render(
+    <ReuseReferenceDialog
+      asset={asset}
+      cards={[{id: 'A', title: 'Portrait'}]}
+      references={[asset, {id: 'source', role: 'source', name: 'Source', path: 'source.png'}]}
+      supportedRolesForCard={() => ['source', 'composition', 'style']}
+      referenceLimitForCard={() => 1}
+      totalLimit={2}
+      onClose={vi.fn()}
+      onConfirm={onConfirm}
+    />,
+  );
+  fireEvent.click(screen.getByRole('radio', {name: /Style reference/}));
+  const submit = screen.getByRole('button', {name: 'Use reference'});
+  expect(submit).toBeDisabled();
+  expect(screen.queryByRole('button', {name: /Layout/})).toBeNull();
+  fireEvent.click(screen.getByRole('radio', {name: 'Project-wide'}));
+  expect(screen.queryByRole('button', {name: /Layout/})).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name: /Source/}));
+  fireEvent.click(submit);
+  expect(onConfirm).toHaveBeenCalledWith('style', null, ['source']);
+});
+
+it('skips the reused image when suggesting a card-specific removal', () => {
+  const onConfirm = vi.fn();
+  const asset = {id: 'one', role: 'character', name: 'One', path: 'one.png', card_id: 'A'};
+  render(
+    <ReuseReferenceDialog
+      asset={asset}
+      cards={[{id: 'A', title: 'Portrait'}]}
+      references={[asset, {...asset, id: 'two', name: 'Two'}]}
+      supportedRolesForCard={() => ['character']}
+      referenceLimitForCard={() => 2}
+      totalLimit={5}
+      onClose={vi.fn()}
+      onConfirm={onConfirm}
+    />,
+  );
+  expect(screen.queryByRole('button', {name: /One/})).toBeNull();
+  expect(screen.getByRole('button', {name: /Two/})).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(screen.getByRole('button', {name: 'Use reference'}));
+  expect(onConfirm).toHaveBeenCalledWith('character', 'A', ['two']);
+});
+
+it.each(['unsupported', 'missing'])(
+  'requires an explicit target when the originating card is %s',
+  (defaultTargetCardId) => {
+    const onConfirm = vi.fn();
+    render(
+      <ReuseReferenceDialog
+        asset={{id: 'image', role: 'output', name: 'Image', path: 'image.png'}}
+        cards={[
+          {id: 'unsupported', title: 'Text only'},
+          {id: 'other', title: 'Watercolor'},
+        ]}
+        defaultTargetCardId={defaultTargetCardId}
+        references={[]}
+        supportedRolesForCard={(id) => (id === 'other' ? ['style'] : [])}
+        referenceLimitForCard={(id, role) => (id === 'other' && role === 'style' ? 1 : 0)}
+        totalLimit={5}
+        onClose={vi.fn()}
+        onConfirm={onConfirm}
+      />,
+    );
+    const submit = screen.getByRole('button', {name: 'Use reference'});
+    expect(submit).toBeDisabled();
+    expect(screen.getByRole('radio', {name: /Style reference/})).toBeChecked();
+    const target = screen.getByRole('option', {name: 'Watercolor'});
+    expect(target).toHaveAttribute('aria-selected', 'false');
+    fireEvent.click(target);
+    fireEvent.click(submit);
+    expect(onConfirm).toHaveBeenCalledWith('style', 'other', []);
+  },
+);
