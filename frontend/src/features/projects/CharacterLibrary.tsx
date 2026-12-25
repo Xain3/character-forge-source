@@ -562,6 +562,9 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                       ? t('workspace.characterIdentity', {label, name: character.name})
                       : undefined
                   }
+                  aria-description={
+                    !full && label !== character.name ? describeMarker(character.marker) : undefined
+                  }
                   onClick={() => onOpen(character.id)}
                 >
                   <CharacterMarker marker={character.marker} />

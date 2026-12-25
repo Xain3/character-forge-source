@@ -16,6 +16,8 @@ def linked_dependents(s, project_id, item_id=None, kind=None):
                 # removal would make that persisted intent impossible to resolve.
                 linked_persistence.read(s, child_id)
             item = {'id': child.id, 'name': child.body['name']}
+            if marker := child.body.get('marker'):
+                item['marker'] = marker
             if child.body.get('trashed_at'):
                 item['trashed'] = True
             affected.append(item)

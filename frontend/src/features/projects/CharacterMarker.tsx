@@ -41,12 +41,13 @@ export function useMarkerDescription() {
     });
 }
 
-export function CharacterMarker({marker}: {marker?: Marker}) {
+export function CharacterMarker({id, marker}: {id?: string; marker?: Marker}) {
   const describe = useMarkerDescription();
   if (!marker) return null;
   const description = describe(marker);
   return (
     <span
+      id={id}
       className="character-marker"
       data-color={marker.color}
       role="img"

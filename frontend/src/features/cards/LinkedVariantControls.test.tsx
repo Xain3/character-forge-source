@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import {afterEach, expect, it, vi} from 'vitest';
-import {cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import '../../i18n/i18n';
-import {LinkedCardControls, LinkedVariantControls} from './LinkedVariantControls';
+import {LinkedCardControls, LinkedDependents, LinkedVariantControls} from './LinkedVariantControls';
 import type {Project} from '../../workspace/workspaceTypes';
 
 afterEach(() => {
@@ -21,6 +21,33 @@ const project: Project = {
   linked_version: 'v1',
   linked_fields: {instructions: {owner: 'root', mode: 'local'}},
 };
+
+it('distinguishes same-name dependents using their persisted markers, including in trash', async () => {
+  const dependents = [
+    {id: 'one', name: 'Child', marker: {shapes: ['star'], color: 'rose'}},
+    {id: 'two', name: 'Child', marker: {shapes: ['moon'], color: 'blue'}},
+    {id: 'three', name: 'Child', marker: {shapes: ['circle'], color: 'teal'}, trashed: true},
+  ];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => ({ok: true, json: async () => ({dependents})})),
+  );
+  const source = {...project, linked_children: 3};
+  const onOpen = vi.fn();
+  render(<LinkedDependents project={source} projects={[source]} busy={false} onOpen={onOpen} />);
+
+  const first = await screen.findByRole('button', {
+    name: 'Open Child',
+    description: 'Rose marker: Star',
+  });
+  const second = screen.getByRole('button', {name: 'Open Child', description: 'Blue marker: Moon'});
+  fireEvent.click(first);
+  fireEvent.click(second);
+  expect(onOpen.mock.calls).toEqual([['one'], ['two']]);
+  const trashed = screen.getByRole('img', {name: 'Teal marker: Circle'}).closest('li')!;
+  expect(trashed.textContent).toContain('Child');
+  expect(within(trashed).queryByRole('button')).toBeNull();
+});
 
 it('saves before confirmation and submits the version reviewed after saving', async () => {
   const requests: {url: string; body: any}[] = [];

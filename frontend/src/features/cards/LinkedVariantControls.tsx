@@ -1,15 +1,15 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useId, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {api} from '../../shared/api';
 import {compactCharacterName} from '../projects/characterNames';
-import {CharacterMarker} from '../projects/CharacterMarker';
+import {CharacterMarker, type Marker} from '../projects/CharacterMarker';
 import {InterfaceError, interfaceError} from '../../i18n/i18n';
 import type {Card, Project, ProjectSummary} from '../../workspace/workspaceTypes';
 import '../../styles/linked-variants.css';
 
 type State = {
   version: string;
-  dependents: {id: string; name: string; trashed?: boolean}[];
+  dependents: {id: string; name: string; marker?: Marker; trashed?: boolean}[];
   hidden: {cards: string[]; references: string[]};
 };
 type Props = {
@@ -300,6 +300,7 @@ export function LinkedDependents({
 }) {
   const {t} = useTranslation();
   const [dependents, setDependents] = useState<State['dependents']>([]);
+  const markerIdPrefix = useId();
   const hasLinkedChildren = projects.some(
     (item) =>
       (item.id === project.id && !!item.linked_children) ||
@@ -335,14 +336,14 @@ export function LinkedDependents({
       <ul>
         {dependents.map((item) => (
           <li key={item.id}>
-            <CharacterMarker marker={projects.find((child) => child.id === item.id)?.marker} />{' '}
-            {item.name}
+            <CharacterMarker id={markerIdPrefix + item.id} marker={item.marker} /> {item.name}
             {item.trashed ? (
               ' ' + t('workspace.variant.inTrash')
             ) : (
               <button
                 type="button"
                 title={item.name}
+                aria-describedby={item.marker ? markerIdPrefix + item.id : undefined}
                 disabled={busy}
                 onClick={() => onOpen(item.id)}
               >

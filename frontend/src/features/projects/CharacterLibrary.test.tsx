@@ -214,6 +214,28 @@ describe('character library actions', () => {
     }
   });
 
+  it('describes the marker on sidebar buttons that use a display name', () => {
+    const character = {
+      id: 'a',
+      name: 'Alexandra Smith',
+      display_name: 'Sandy',
+      marker: {shapes: ['star' as const], color: 'rose' as const},
+    };
+    render(
+      <CharacterLibrary
+        activeId="a"
+        characters={[character]}
+        busy={false}
+        onOpen={vi.fn()}
+        onAction={vi.fn()}
+        loadTrash={vi.fn()}
+        onRestore={vi.fn()}
+      />,
+    );
+    const button = screen.getByRole('button', {name: 'Sandy (Alexandra Smith)'});
+    expect(button.getAttribute('aria-description')).toBe('Rose marker: Star');
+  });
+
   it('supports keyboard menus and preserves unsaved instructions during a pending save and rename', async () => {
     const state = setup();
     render(<App />);

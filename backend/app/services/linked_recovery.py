@@ -226,6 +226,7 @@ def _state_version(s, project_id):
 
 def _materialize_snapshot(s, manifest, project_id, data_dir, created_files, tag_choices):
     """Temporarily replay captured ancestors so the normal detach code does the identity remapping."""
+    current_marker = s.get(Record, project_id).body.get('marker')
     saved = {}
     chain_records = manifest['chain_records']
     try:
@@ -276,6 +277,8 @@ def _materialize_snapshot(s, manifest, project_id, data_dir, created_files, tag_
     snapshot_project = manifest['project']
     project_body = deepcopy(snapshot_project['body'])
     project_body.pop('trashed_at', None)
+    if current_marker is not None:
+        project_body['marker'] = current_marker
     parent = project_body.get('variant', {}).get('parent_id')
     project_body['variant'] = {'mode': 'independent', 'parent_id': parent}
     project_body['instructions'] = manifest['resolved']['fields']['instructions']

@@ -1883,7 +1883,9 @@ def test_linked_dependents_guard_removal_and_detach_preserves_work(studio):
                      body={'role': 'character', 'path': 'linked-ref.png', 'name': 'Reference'}))
         s.flush()
         child = create(s, root, 'Child').id
-    assert client.get(card_api_path(client, card, '/linked-dependents')).json()['dependents'] == [{'id': child, 'name': 'Child'}]
+    marker = client.get(f'/api/projects/{child}').json()['marker']
+    assert client.get(card_api_path(client, card, '/linked-dependents')).json()['dependents'] == [
+        {'id': child, 'name': 'Child', 'marker': marker}]
     assert client.get('/api/assets/linked-ref/linked-dependents').json()['dependents'][0]['id'] == child
     assert client.delete(card_api_path(client, card)).status_code == 409
     assert client.delete('/api/assets/linked-ref/reference').status_code == 409
@@ -2114,10 +2116,11 @@ def test_trashed_linked_child_still_protects_source(studio):
     with session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         child = create(s, root, 'Child').id
+    marker = client.get(f'/api/projects/{child}').json()['marker']
     assert client.delete(f'/api/projects/{child}').status_code == 200
     assert next(item for item in client.get('/api/projects').json() if item['id'] == root)['linked_children'] == 1
     assert client.get(f'/api/projects/{root}/linked-dependents').json()['dependents'] == [
-        {'id': child, 'name': 'Child', 'trashed': True}]
+        {'id': child, 'name': 'Child', 'marker': marker, 'trashed': True}]
     assert client.delete(f'/api/projects/{root}').status_code == 409
     assert client.post(f'/api/projects/{child}/restore').status_code == 200
     version = client.get(f'/api/projects/{child}/linked-state').json()['version']
