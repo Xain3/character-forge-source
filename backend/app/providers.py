@@ -48,6 +48,8 @@ def openai(snapshot, progress, cancelled):
     refs = snapshot['references']
     if refs:
         payload['prompt'] += '\n\nReference image order: ' + ', '.join(f"{i+1}: {r['role']}" for i, r in enumerate(refs))
+        if any(ref['role'] == 'composition' for ref in refs):
+            payload['prompt'] += '\nUse the composition reference to guide framing, layout, and spatial arrangement.'
     progress('Generating image; this provider does not report percentage progress.', None)
     with httpx.Client(timeout=600) as client, ExitStack() as stack:
         if refs:

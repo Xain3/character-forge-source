@@ -14,12 +14,13 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 from sqlalchemy.orm import Session as DBSession
 
 from .db import Record, records
+from .character_markers import new_marker
 from .domain import CardIn, SavedSource, validate_graph
 from .linked_resolution import Resolved, ResolutionError, freeze, resolve
 from .reference_limits import ROLES, effective_limit, get_reference_limits, provider_limits, replaces_shared
 
 SCHEMA_VERSION = 1
-REFERENCE_ROLES = frozenset({'source', 'character', 'style', 'frame'})
+REFERENCE_ROLES = frozenset((*ROLES, 'frame'))
 FIELD_NAMES = frozenset({'instructions'})
 CARD_FIELDS = frozenset({'title', 'prompt', 'provider', 'parameters', 'workflow_id', 'parent_id',
                          'model_override', 'tags', 'export_options', 'preset_source'})
@@ -254,6 +255,7 @@ def create(s: DBSession, parent_id: str, name: str) -> Record:
         raise LinkedConflict('Invalid character name.')
     read(s, parent_id)
     row = Record(id=uuid4().hex, kind='project', body={
+        'marker': new_marker(s),
         'name': name.strip(), 'instructions': '', 'variant': empty_state(parent_id)})
     s.add(row)
     s.flush()

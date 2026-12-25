@@ -14,9 +14,10 @@ from fastapi import HTTPException
 from .. import saved_cards as library, linked_lifecycle, linked_persistence, recovery_snapshot
 from ..db import Record, records, serialize
 from ..domain import validate_graph
+from ..character_markers import new_marker
 from ..service import ACTIVE, get
 
-COVER_ASSET_ROLES = ('source', 'character', 'style', 'frame', 'output', 'finished')
+COVER_ASSET_ROLES = linked_persistence.REFERENCE_ROLES | {'output', 'finished'}
 
 def cover_asset_available(data_dir, asset):
     return asset.body.get('role') in COVER_ASSET_ROLES and (data_dir / 'assets' / asset.body.get('path', '')).is_file()
@@ -91,7 +92,12 @@ def trashed_projects(session_factory, data_dir, mark_edited):
 
 def create_project(session_factory, data_dir, mark_edited, body):
     with session_factory.begin() as s:
-        r = Record(kind='project', body=body.model_dump()); s.add(r); s.flush(); mark_edited(s, r.id); return serialize(r)
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        r = Record(kind='project', body={**body.model_dump(exclude_none=True), 'marker': new_marker(s)})
+        s.add(r)
+        s.flush()
+        mark_edited(s, r.id)
+        return serialize(r)
 
 
 def edit_project(session_factory, data_dir, mark_edited, id: str, body):
@@ -100,8 +106,9 @@ def edit_project(session_factory, data_dir, mark_edited, id: str, body):
         r = get(s,id,'project')
         if linked_persistence._state(r) is not None:
             raise HTTPException(409, 'Use linked field controls to edit this character.')
-        if any(r.body.get(k) != v for k, v in body.model_dump().items()):
-            r.body = {**r.body, **body.model_dump()}
+        changes = {'instructions': body.instructions, **body.model_dump(exclude_unset=True)}
+        if any(r.body.get(k) != v for k, v in changes.items()):
+            r.body = {**r.body, **changes}
             mark_edited(s, id)
         return serialize(r)
 
@@ -110,8 +117,9 @@ def rename_project(session_factory, data_dir, mark_edited, id: str, body):
     with session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         r = get(s, id, 'project')
-        if r.body['name'] != body.name:
-            r.body = {**r.body, 'name': body.name}
+        changes = body.model_dump(exclude_unset=True)
+        if any(r.body.get(k) != v for k, v in changes.items()):
+            r.body = {**r.body, **changes}
             mark_edited(s, id)
         return serialize(r)
 
@@ -141,6 +149,7 @@ def duplicate_project(session_factory, data_dir, mark_edited, id: str, body):
                 except linked_persistence.LinkedConflict as exc:
                     raise HTTPException(409, str(exc)) from exc
             project_body = deepcopy(source.body)
+            project_body['marker'] = new_marker(s)
             if resolved is not None:
                 project_body['instructions'] = resolved.fields['instructions']
             project_body.pop('trashed_at', None)
@@ -148,7 +157,7 @@ def duplicate_project(session_factory, data_dir, mark_edited, id: str, body):
             project_body.pop('last_opened_at', None)
             project_body.pop('cover_asset_id', None)
             project_body.pop('variant', None)
-            project_body['name'] = body.name
+            project_body.update(name=body.name, display_name=body.display_name)
             project = Record(id=uuid4().hex, kind='project', body=project_body)
             s.add(project)
             if resolved is None:
@@ -168,7 +177,7 @@ def duplicate_project(session_factory, data_dir, mark_edited, id: str, body):
                           [s.get(Record, key) for key in resolved.references])
                 reference_scopes = linked_persistence.reference_card_origins(resolved) if resolved is not None else {}
                 for asset in assets:
-                    if asset.body.get('role') not in ('source', 'character', 'style', 'frame'): continue
+                    if asset.body.get('role') not in linked_persistence.REFERENCE_ROLES: continue
                     card_id = reference_scopes.get(asset.id, asset.body.get('card_id'))
                     if card_id is not None and (not isinstance(card_id, str) or card_id not in ids):
                         continue
@@ -271,9 +280,11 @@ def _bulk_trash_preview(s, project_ids, folder_review=None, data_dir=None):
                 for row in s.query(Record).order_by(Record.kind, Record.id).all()]
     version = hashlib.sha256(json.dumps([sorted(project_ids), folder_review.model_dump() if folder_review else None, snapshot], sort_keys=True, separators=(',', ':'),
                                         ensure_ascii=False).encode()).hexdigest()
-    return {'selected': [{'id': key, 'name': projects[key].body.get('name', '')}
+    return {'selected': [{'id': key, 'name': projects[key].body.get('name', ''),
+                          'marker': projects[key].body.get('marker')}
                          for key in project_ids],
             'affected': [{'id': key, 'name': projects[key].body.get('name', ''),
+                          'marker': projects[key].body.get('marker'),
                           'trashed': bool(projects[key].body.get('trashed_at'))}
                          for key in sorted(affected)],
             'boundary': boundary, 'blockers': blockers,
@@ -386,13 +397,26 @@ def record_project_open(session_factory, data_dir, mark_edited, id: str):
         return serialize(project)
 
 
+def set_marker(session_factory, id, body):
+    with session_factory.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        project = get(s, id, 'project')
+        current = project.body.get('marker')
+        if current and current['shapes'][0] == body.shape:
+            marker = {**current, 'color': body.color}
+        else:
+            marker = new_marker(s, body.shape, body.color)
+        project.body = {**project.body, 'marker': marker}
+        return marker
+
+
 def set_character_cover(session_factory, data_dir, mark_edited, id: str, body):
     with session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         project = get(s, id, 'project')
         if body.asset_id is not None:
             asset = s.get(Record, body.asset_id)
-            if not asset or asset.kind != 'asset' or asset.project_id != id or asset.body.get('role') not in ('source', 'character', 'style', 'frame', 'output', 'finished') or not (data_dir / 'assets' / asset.body.get('path', '')).is_file():
+            if not asset or asset.kind != 'asset' or asset.project_id != id or not cover_asset_available(data_dir, asset):
                 raise HTTPException(400, 'Choose an available character image.')
         project.body = {**project.body, 'cover_asset_id': body.asset_id}
         return {'cover_asset_id': body.asset_id}

@@ -2,6 +2,7 @@ import {BulkCharacterTrash, type CharacterFolderReview} from './BulkCharacterTra
 import React, {useEffect, useRef, useState} from 'react';
 import {trapDialogTab} from '../../shared/dialogFocus';
 import {Folder as FolderIcon} from '../../shared/icons';
+import {CharacterMarker, useMarkerDescription, type Marker} from './CharacterMarker';
 import {useTranslation} from 'react-i18next';
 import {InterfaceError, interfaceError} from '../../i18n/i18n';
 import '../../styles/folder-browser.css';
@@ -12,7 +13,7 @@ import {
 } from '../cards/BulkReferencePreservationDialog';
 
 export type Folder = {id: string; name: string; item_ids: string[]};
-type Item = {id: string; name: string};
+type Item = {id: string; name: string; marker?: Marker};
 type Request = (path: string, method?: string, body?: unknown) => Promise<unknown>;
 type Dialog =
   {kind: 'create' | 'rename' | 'delete'; folder?: Folder} | {kind: 'membership'; item: Item};
@@ -41,6 +42,7 @@ export function FolderBrowser<T extends Item>({
   children,
 }: Props<T>) {
   const {t} = useTranslation();
+  const describeMarker = useMarkerDescription();
   const [folders, setFolders] = useState<Folder[]>([]),
     [view, setView] = useState('all');
   const [loaded, setLoaded] = useState(false),
@@ -509,6 +511,7 @@ export function FolderBrowser<T extends Item>({
             disabled={!loaded || pending}
             onClick={() => void startMembership(item)}
             aria-label={t('workspace.folders.manageItem', {name: item.name})}
+            aria-description={describeMarker(item.marker)}
             title={t('workspace.folders.manageItem', {name: item.name})}
           >
             <FolderIcon size={18} aria-hidden="true" />
@@ -531,7 +534,10 @@ export function FolderBrowser<T extends Item>({
             ref={dialogRef}
             tabIndex={-1}
           >
-            <h2>{title}</h2>
+            <h2>
+              {dialog.kind === 'membership' && <CharacterMarker marker={dialog.item.marker} />}{' '}
+              {title}
+            </h2>
             {!!error && (
               <div role="alert" className="character-dialog-error">
                 {interfaceError(error)}
@@ -639,7 +645,8 @@ export function FolderBrowser<T extends Item>({
                               {shared(id) ? (
                                 <fieldset>
                                   <legend>
-                                    {itemName} — {t('workspace.folders.shared')}
+                                    <CharacterMarker marker={item?.marker} /> {itemName} —{' '}
+                                    {t('workspace.folders.shared')}
                                   </legend>
                                   {!item && <p>{t('workspace.folders.retained')}</p>}
                                   <label className="folder-choice">
@@ -688,7 +695,7 @@ export function FolderBrowser<T extends Item>({
                                     }}
                                   />
                                   <span>
-                                    {itemName}
+                                    <CharacterMarker marker={item?.marker} /> {itemName}
                                     {!item && <small> {t('workspace.folders.retained')}</small>}
                                   </span>
                                 </label>

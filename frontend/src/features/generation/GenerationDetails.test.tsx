@@ -23,6 +23,11 @@ const run = {
   revision_of: 'original',
   source_asset_id: 'previous',
   snapshot: {
+    references: [
+      {id: 'layout', role: 'composition'},
+      {id: 'palette', role: 'style'},
+      {id: 'identity', role: 'character1'},
+    ],
     prompt: 'Change only the cloak to blue',
     card: {prompt: 'Original portrait', parameters: {quality: 'high'}},
     feedback: 'Change only the cloak to blue',
@@ -55,6 +60,15 @@ describe('saved generation details', () => {
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole('menuitem', {name: 'View Metadata'}));
     const metadata = screen.getByRole('dialog', {name: 'Metadata: Portrait'});
+    expect(
+      within(metadata).getByText('Composition reference').parentElement?.textContent,
+    ).toContain('layout');
+    expect(within(metadata).getByText('Style reference').parentElement?.textContent).toContain(
+      'palette',
+    );
+    expect(within(metadata).getByText('Character reference').parentElement?.textContent).toContain(
+      'identity',
+    );
     expect(JSON.parse(metadata.querySelector('pre')!.textContent!)).toEqual({asset, run});
     expect(within(metadata).queryByRole('textbox')).toBeNull();
     const close = within(metadata).getByRole('button', {name: 'Close generation details'});

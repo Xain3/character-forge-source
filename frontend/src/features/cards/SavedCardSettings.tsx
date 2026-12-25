@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {Info} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
 import i18n from '../../i18n/i18n';
@@ -65,8 +65,8 @@ const descriptions: Record<string, string> = {
   "Output format supported by Character Forge's image pipeline.": 'outputFormat',
   'Compression level; only applicable to JPEG and WebP output.': 'compression',
 };
-const serializeTags = (tags: string[]) =>
-  tags.map((tag) => tag.replace(/\\/g, '\\\\').replace(/,/g, '\\,')).join(', ');
+const serializeTags = (tags: string[], separator = ', ') =>
+  tags.map((tag) => tag.replace(/\\/g, '\\\\').replace(/,/g, '\\,')).join(separator);
 function parseTags(text: string) {
   const tags: string[] = [];
   let tag = '',
@@ -92,6 +92,7 @@ type Props = {
   parametersText: string;
   setParametersText: (value: string) => void;
   context?: CardSettingsContext;
+  templateDraft?: boolean;
 };
 export function SavedCardSettings({
   draft,
@@ -99,20 +100,34 @@ export function SavedCardSettings({
   parametersText,
   setParametersText,
   context,
+  templateDraft = false,
 }: Props) {
   const {t} = useTranslation(undefined, {i18n});
   const [exportOpen, setExportOpen] = useState(false);
-  const [tagsText, setTagsText] = useState(() => serializeTags(draft.tags || []));
+  const [tagsText, setTagsText] = useState(() =>
+    serializeTags(draft.tags || [], templateDraft ? ',' : ', '),
+  );
+  useEffect(() => {
+    const tags = draft.tags || [];
+    setTagsText((current) => {
+      const parsed = parseTags(current);
+      return parsed.length === tags.length && parsed.every((tag, index) => tag === tags[index])
+        ? current
+        : serializeTags(tags, templateDraft ? ',' : ', ');
+    });
+  }, [draft.tags, templateDraft]);
   const modelId = draft.model_override || context?.defaultModel || '';
   const model = context?.models.find((item) => item.id === modelId);
   const schema = model?.parameters || context?.customParameters || {};
   let parameters = draft.parameters;
+  let parametersValid = true;
   try {
     const parsed: unknown = JSON.parse(parametersText);
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
       parameters = parsed as Record<string, unknown>;
+    else parametersValid = false;
   } catch {
-    /* Preserve the last valid values while editing JSON. */
+    parametersValid = false;
   }
   const size = schema.size;
   const friendlySize =
@@ -130,6 +145,7 @@ export function SavedCardSettings({
     return key ? t('workspace.parameterEnums.' + key) : String(value);
   };
   function updateParameter(name: string, value: unknown) {
+    if (templateDraft && !parametersValid) return;
     const next = {...parameters};
     if (value === undefined) delete next[name];
     else next[name] = value;
@@ -174,147 +190,158 @@ export function SavedCardSettings({
             !context.workflows.some((item) => item.id === draft.workflow_id)
           }
         />
-        <label>
-          {t('workspace.messagePrompt')}
-          <textarea
-            rows={5}
-            value={draft.prompt}
-            onChange={(e) => change({prompt: e.target.value})}
-          />
-        </label>
-        {friendlySize && size && (
-          <>
-            <SizeControl
-              key={modelId}
-              definition={size}
-              value={parameters.size}
-              onChange={(value) => updateParameter('size', value)}
+        {!templateDraft && (
+          <label>
+            {t('workspace.messagePrompt')}
+            <textarea
+              rows={5}
+              value={draft.prompt}
+              onChange={(e) => change({prompt: e.target.value})}
             />
-            <hr className="generation-settings-divider" />
-          </>
+          </label>
         )}
-        {draft.provider === 'openai' && (
-          <details
-            className="advanced-settings"
-            onInvalidCapture={(e) => {
-              e.currentTarget.open = true;
-            }}
-          >
-            <summary>{t('workspace.otherParameters')}</summary>
-            <div className="parameter-fields">
-              {Object.entries(schema)
-                .filter(
-                  ([name, definition]) =>
-                    (name !== 'size' || !friendlySize) &&
-                    (!definition.requires ||
-                      definition.requires.values.includes(
-                        parameters[definition.requires.parameter],
-                      )),
-                )
-                .map(([name, definition]) => {
-                  const type = definition.type || 'string',
-                    label = t('workspace.parameterLabel', {
-                      parameter: name,
-                      type: parameterTypes[type]
-                        ? t('workspace.parameterTypes.' + parameterTypes[type])
-                        : type,
-                    }),
-                    value = parameters[name] ?? definition.default ?? '';
-                  return (
-                    <div className="parameter-field" key={name}>
-                      <span className="parameter-label">
-                        {label}
-                        {definition.description && (
-                          <button
-                            type="button"
-                            className="parameter-info"
-                            aria-label={t('workspace.parameterInformation', {parameter: name})}
-                            title={
-                              Object.prototype.hasOwnProperty.call(
-                                descriptions,
-                                definition.description,
-                              )
-                                ? t(
-                                    'workspace.parameterDescriptions.' +
-                                      descriptions[definition.description],
-                                  )
-                                : definition.description
-                            }
+        <fieldset
+          className={templateDraft ? 'layout-parameter-controls' : undefined}
+          disabled={templateDraft && !parametersValid}
+        >
+          {friendlySize && size && (
+            <>
+              <SizeControl
+                key={modelId}
+                definition={size}
+                value={parameters.size}
+                onChange={(value) => updateParameter('size', value)}
+              />
+              <hr className="generation-settings-divider" />
+            </>
+          )}
+          {draft.provider === 'openai' && (
+            <details
+              className="advanced-settings"
+              onInvalidCapture={(e) => {
+                e.currentTarget.open = true;
+              }}
+            >
+              <summary>{t('workspace.otherParameters')}</summary>
+              <div className="parameter-fields">
+                {Object.entries(schema)
+                  .filter(
+                    ([name, definition]) =>
+                      (name !== 'size' || !friendlySize) &&
+                      (!definition.requires ||
+                        definition.requires.values.includes(
+                          parameters[definition.requires.parameter],
+                        )),
+                  )
+                  .map(([name, definition]) => {
+                    const type = definition.type || 'string',
+                      label = t('workspace.parameterLabel', {
+                        parameter: name,
+                        type: parameterTypes[type]
+                          ? t('workspace.parameterTypes.' + parameterTypes[type])
+                          : type,
+                      }),
+                      value = parameters[name] ?? definition.default ?? '';
+                    return (
+                      <div className="parameter-field" key={name}>
+                        <span className="parameter-label">
+                          {label}
+                          {definition.description && (
+                            <button
+                              type="button"
+                              className="parameter-info"
+                              aria-label={t('workspace.parameterInformation', {parameter: name})}
+                              title={
+                                Object.prototype.hasOwnProperty.call(
+                                  descriptions,
+                                  definition.description,
+                                )
+                                  ? t(
+                                      'workspace.parameterDescriptions.' +
+                                        descriptions[definition.description],
+                                    )
+                                  : definition.description
+                              }
+                            >
+                              <Info size={14} />
+                            </button>
+                          )}
+                        </span>
+                        {definition.type === 'enum' && Array.isArray(definition.values) ? (
+                          <select
+                            aria-label={label}
+                            value={String(value)}
+                            onChange={(e) => updateParameter(name, e.target.value)}
                           >
-                            <Info size={14} />
-                          </button>
-                        )}
-                      </span>
-                      {definition.type === 'enum' && Array.isArray(definition.values) ? (
-                        <select
-                          aria-label={label}
-                          value={String(value)}
-                          onChange={(e) => updateParameter(name, e.target.value)}
-                        >
-                          {!definition.values.some((option) => String(option) === String(value)) &&
-                            value !== '' && (
-                              <option value={String(value)}>
-                                {t('workspace.customValue', {value: String(value)})}
+                            {!definition.values.some(
+                              (option) => String(option) === String(value),
+                            ) &&
+                              value !== '' && (
+                                <option value={String(value)}>
+                                  {t('workspace.customValue', {value: String(value)})}
+                                </option>
+                              )}
+                            {definition.values.map((option) => (
+                              <option key={String(option)} value={String(option)}>
+                                {enumLabel(name, option)}
                               </option>
-                            )}
-                          {definition.values.map((option) => (
-                            <option key={String(option)} value={String(option)}>
-                              {enumLabel(name, option)}
-                            </option>
-                          ))}
-                        </select>
-                      ) : definition.type === 'boolean' ? (
-                        <input
-                          aria-label={label}
-                          type="checkbox"
-                          checked={value === true}
-                          onChange={(e) => updateParameter(name, e.target.checked)}
-                        />
-                      ) : (
-                        <input
-                          aria-label={label}
-                          type={
-                            definition.type === 'integer' || definition.type === 'number'
-                              ? 'number'
-                              : 'text'
-                          }
-                          step={
-                            definition.type === 'integer'
-                              ? 1
-                              : definition.type === 'number'
-                                ? 'any'
-                                : undefined
-                          }
-                          min={definition.minimum}
-                          max={definition.maximum}
-                          value={String(value)}
-                          onChange={(e) =>
-                            updateParameter(
-                              name,
-                              e.target.value === ''
-                                ? undefined
-                                : definition.type === 'integer'
-                                  ? Number.parseInt(e.target.value, 10)
-                                  : definition.type === 'number'
-                                    ? Number(e.target.value)
-                                    : e.target.value,
-                            )
-                          }
-                        />
-                      )}
-                    </div>
-                  );
-                })}
-              {!Object.keys(schema).length && (
-                <p className="muted">
-                  {t(
-                    model ? 'workspace.noParameterMetadata' : 'workspace.noModelParameterMetadata',
-                  )}
-                </p>
-              )}
-            </div>
-          </details>
-        )}
+                            ))}
+                          </select>
+                        ) : definition.type === 'boolean' ? (
+                          <input
+                            aria-label={label}
+                            type="checkbox"
+                            checked={value === true}
+                            onChange={(e) => updateParameter(name, e.target.checked)}
+                          />
+                        ) : (
+                          <input
+                            aria-label={label}
+                            type={
+                              definition.type === 'integer' || definition.type === 'number'
+                                ? 'number'
+                                : 'text'
+                            }
+                            step={
+                              definition.type === 'integer'
+                                ? 1
+                                : definition.type === 'number'
+                                  ? 'any'
+                                  : undefined
+                            }
+                            min={definition.minimum}
+                            max={definition.maximum}
+                            value={String(value)}
+                            onChange={(e) =>
+                              updateParameter(
+                                name,
+                                e.target.value === ''
+                                  ? undefined
+                                  : definition.type === 'integer'
+                                    ? Number.parseInt(e.target.value, 10)
+                                    : definition.type === 'number'
+                                      ? Number(e.target.value)
+                                      : e.target.value,
+                              )
+                            }
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                {!Object.keys(schema).length && (
+                  <p className="muted">
+                    {t(
+                      model
+                        ? 'workspace.noParameterMetadata'
+                        : 'workspace.noModelParameterMetadata',
+                    )}
+                  </p>
+                )}
+              </div>
+            </details>
+          )}
+        </fieldset>
         {draft.provider === 'comfyui' && (
           <label>
             {t('workspace.workflow')}
@@ -345,7 +372,11 @@ export function SavedCardSettings({
           <summary>{t('workspace.advanced')}</summary>
           <label>
             {t('components.layouts.provider')}
-            <select value={draft.provider} onChange={(e) => switchProvider(e.target.value)}>
+            <select
+              value={draft.provider}
+              disabled={templateDraft && !parametersValid}
+              onChange={(e) => switchProvider(e.target.value)}
+            >
               <option value="openai">OpenAI Images</option>
               <option value="comfyui">ComfyUI</option>
             </select>
@@ -355,6 +386,7 @@ export function SavedCardSettings({
               {t('workspace.openaiModelOverride')}
               <select
                 value={draft.model_override || ''}
+                disabled={templateDraft && !parametersValid}
                 onChange={(e) => {
                   const model_override = e.target.value || null,
                     next = defaults(model_override || context?.defaultModel || '');
@@ -386,6 +418,11 @@ export function SavedCardSettings({
               onChange={(e) => setParametersText(e.target.value)}
             />
           </label>
+          {templateDraft && !parametersValid && (
+            <p className="muted" role="status">
+              {t('components.layouts.invalidParameterJson')}
+            </p>
+          )}
           {draft.provider === 'comfyui' && (
             <p className="muted">{t('workspace.parameterMappingsHelp')}</p>
           )}
@@ -410,6 +447,13 @@ export function SavedCardSettings({
           </div>
           <button type="button" className="secondary" onClick={() => setExportOpen(true)}>
             {t('workspace.editExportOptions')}
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => change({export_options: null})}
+          >
+            {t('components.layouts.defaultExportOptions')}
           </button>
         </div>
       </section>
