@@ -25,6 +25,8 @@ def create_linked_variant(deps: GalleryDependencies, id: str, body: ProjectNameI
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
             get(s, id, 'project')
             child = linked_persistence.create(s, id, body.name)
+            if body.display_name:
+                child.body = {**child.body, 'display_name': body.display_name}
             deps.mark_edited(s, child.id)
             return serialize(child)
     except linked_persistence.LinkedConflict as exc:

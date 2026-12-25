@@ -846,6 +846,16 @@ def test_default_export_format_persists_and_validates(client):
     settings['default_export_format'] = 'gif'
     assert client.put('/api/settings', json=settings).status_code == 422
 
+def test_sidebar_order_persists_and_validates(client):
+    settings = client.get('/api/settings').json()
+    assert settings['sidebar_order'] == 'hybrid'
+    for order in ('instructions_first', 'hybrid', 'images_first'):
+        settings['sidebar_order'] = order
+        assert client.put('/api/settings', json=settings).status_code == 200
+        assert client.get('/api/settings').json()['sidebar_order'] == order
+    settings['sidebar_order'] = 'invalid'
+    assert client.put('/api/settings', json=settings).status_code == 422
+
 def test_template_count_placement_persists_and_validates(client):
     settings = client.get('/api/settings').json()
     assert settings['template_count_placement'] == 'right'

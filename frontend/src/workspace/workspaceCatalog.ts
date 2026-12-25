@@ -13,21 +13,25 @@ export const referenceKeys = {
     title: 'workspace.references.source.title',
     help: 'workspace.references.source.help',
     action: 'workspace.references.source.action',
+    replace: 'workspace.references.source.replace',
   },
   character: {
     title: 'workspace.references.character.title',
     help: 'workspace.references.character.help',
     action: 'workspace.references.character.action',
+    replace: 'workspace.references.character.replace',
   },
   style: {
     title: 'workspace.references.style.title',
     help: 'workspace.references.style.help',
     action: 'workspace.references.style.action',
+    replace: 'workspace.references.style.replace',
   },
   composition: {
     title: 'workspace.references.composition.title',
     help: 'workspace.references.composition.help',
     action: 'workspace.references.composition.action',
+    replace: 'workspace.references.composition.replace',
   },
 };
 export const referenceRoleKeys = {

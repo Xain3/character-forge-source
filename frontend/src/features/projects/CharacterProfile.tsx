@@ -23,7 +23,7 @@ export function CharacterProfile({project, onChange, onSave}: Props) {
     );
   }
   return (
-    <div className="shared character-profile">
+    <div className="character-profile">
       <details>
         <summary>
           {t('workspace.profile.title')}

@@ -11,13 +11,20 @@ afterEach(() => {
   localStorage.clear();
 });
 
-function setup() {
+function setup(extraCharacters: {id: string; name: string; last_opened_at: string}[] = []) {
   let characters = [
     {id: 'a', name: 'Alpha', last_opened_at: '2026-01-02'},
     {id: 'b', name: 'Beta', last_opened_at: '2026-01-01'},
+    ...extraCharacters,
   ];
   let trash: typeof characters = [];
   let instructions = 'original';
+  let settings = {
+    instructions: '',
+    comfyui_url: '',
+    openai_model: null,
+    startup_page: 'last_opened',
+  };
   const requests: {url: string; method: string; body: any}[] = [];
   let releaseSave: (() => void) | null = null;
   let releaseRefresh: (() => void) | null = null,
@@ -48,9 +55,10 @@ function setup() {
       if (failDelete && method === 'DELETE')
         return {ok: false, json: async () => ({detail: 'Stop active work first'})};
       let data: any = {};
-      if (url === '/api/settings')
-        data = {instructions: '', comfyui_url: '', openai_model: null, startup_page: 'last_opened'};
-      else if (url === '/api/presets') data = {};
+      if (url === '/api/settings') {
+        if (method === 'PUT') settings = body;
+        data = settings;
+      } else if (url === '/api/presets') data = {};
       else if (url === '/api/workflows' || url === '/api/providers') data = [];
       else if (url === '/api/projects/trash') {
         if (holdTrash)
@@ -77,7 +85,7 @@ function setup() {
         instructions = body.instructions;
       } else if (url.endsWith('/name')) {
         const item = characters.find((item) => url.includes('/' + item.id + '/'));
-        if (item) item.name = body.name;
+        if (item) Object.assign(item, body);
       } else if (
         url.endsWith('/duplicate') ||
         url.endsWith('/independent-variants') ||
@@ -185,11 +193,182 @@ describe('character library actions', () => {
       state.requests.filter((r) => r.url.endsWith('/a/instructions')).map((r) => r.body),
     ).toEqual([{description: 'Courier'}, {personality: 'Bold'}]);
   });
+
+  it('shows the active character and the two most recent others in the sidebar', async () => {
+    setup([
+      {id: 'c', name: 'Cedar', last_opened_at: '2026-01-03'},
+      {id: 'd', name: 'Dawn', last_opened_at: '2026-01-04'},
+      {id: 'e', name: 'Ember', last_opened_at: '2026-01-05'},
+    ]);
+    render(<App />);
+    await screen.findByRole('heading', {name: 'Alpha'});
+    expect(
+      Array.from(document.querySelectorAll('.project-list .project-name'), (n) => n.textContent),
+    ).toEqual(['Ember', 'Dawn', 'Alpha']);
+    fireEvent.click(screen.getByRole('button', {name: 'View all'}));
+    expect(await screen.findByRole('button', {name: 'C Cedar'})).toBeTruthy();
+    expect(screen.getByRole('button', {name: 'B Beta'})).toBeTruthy();
+  });
+
+  it.each([
+    [
+      'instructions_first',
+      ['character-instructions', 'character-source-image', 'character-reference-images'],
+    ],
+    [
+      'images_first',
+      ['character-source-image', 'character-reference-images', 'character-instructions'],
+    ],
+  ] as const)('saves %s without changing collapsed sections', async (value, expected) => {
+    setup();
+    const view = render(<App />);
+    const order = () =>
+      Array.from(document.querySelectorAll('.sidebar-section-trigger'), (button) =>
+        button.getAttribute('aria-controls'),
+      );
+    const references = await screen.findByRole('button', {name: 'Additional references'});
+    expect(order()).toEqual([
+      'character-source-image',
+      'character-instructions',
+      'character-reference-images',
+    ]);
+    expect(
+      screen.getByLabelText('Add character references').closest('.compact-upload'),
+    ).toBeTruthy();
+    fireEvent.click(references);
+    expect(screen.queryByLabelText('Add character references')).toBeNull();
+    expect(screen.queryByLabelText('Add style reference')).toBeNull();
+    expect(screen.queryByLabelText('Add composition reference')).toBeNull();
+    expect(screen.getByLabelText('Add source image')).toBeTruthy();
+    expect(screen.getByLabelText('Generation instructions')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', {name: 'Settings'}));
+    const select = (await screen.findByLabelText('Character sidebar order')) as HTMLSelectElement;
+    expect(select.value).toBe('hybrid');
+    fireEvent.change(select, {target: {value}});
+    fireEvent.submit(select.form!);
+    await waitFor(() => expect(order()).toEqual(expected));
+    expect(references.getAttribute('aria-expanded')).toBe('false');
+    view.unmount();
+    render(<App />);
+    expect(
+      (await screen.findByRole('button', {name: 'Additional references'})).getAttribute(
+        'aria-expanded',
+      ),
+    ).toBe('false');
+    expect(order()).toEqual(expected);
+  });
+
+  it('persists collapsed sidebar sections across character renders', async () => {
+    setup();
+    const view = render(<App />);
+    await screen.findByRole('heading', {name: 'Alpha'});
+
+    const references = screen.getByRole('button', {name: 'Additional references'});
+    const source = screen.getByRole('button', {name: 'Source image'});
+    const instructions = screen.getByRole('button', {name: 'Profile and instructions'});
+    fireEvent.click(source);
+    expect(screen.queryByLabelText('Add source image')).toBeNull();
+    expect(screen.getByLabelText('Add character references')).toBeTruthy();
+    expect(references.getAttribute('aria-expanded')).toBe('true');
+    expect(instructions.getAttribute('aria-expanded')).toBe('true');
+
+    fireEvent.click(references);
+    fireEvent.click(instructions);
+    expect(references.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByLabelText('Generation instructions')).toBeNull();
+    expect(JSON.parse(localStorage.getItem('character-forge:sidebar-sections')!)).toEqual({
+      source: false,
+      references: false,
+      instructions: false,
+    });
+
+    view.unmount();
+    render(<App />);
+    await screen.findByRole('heading', {name: 'Alpha'});
+    expect(
+      screen.getByRole('button', {name: 'Additional references'}).getAttribute('aria-expanded'),
+    ).toBe('false');
+    expect(
+      screen.getByRole('button', {name: 'Profile and instructions'}).getAttribute('aria-expanded'),
+    ).toBe('false');
+  });
+
+  it('sets and clears a display name without replacing the full workspace identity', async () => {
+    const state = setup();
+    render(<App />);
+    await screen.findByRole('heading', {name: 'Alpha'});
+    for (const display of ['  Ace  ', '']) {
+      fireEvent.click(screen.getByRole('button', {name: 'Actions for Alpha'}));
+      fireEvent.click(screen.getByRole('menuitem', {name: 'Rename'}));
+      const field = screen.getByLabelText<HTMLInputElement>(/Display name/);
+      expect(field.value).toBe(display ? '' : 'Ace');
+      fireEvent.change(field, {target: {value: display}});
+      fireEvent.click(screen.getByRole('button', {name: 'Rename'}));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(screen.getByRole('heading', {name: 'Alpha'})).toBeTruthy();
+      expect(screen.getByTitle('Alpha').querySelector('.project-name')?.textContent).toBe(
+        display ? 'Ace' : 'Alpha',
+      );
+    }
+    expect(state.requests.filter((r) => r.url.endsWith('/name')).map((r) => r.body)).toEqual([
+      {name: 'Alpha', display_name: 'Ace'},
+      {name: 'Alpha', display_name: null},
+    ]);
+  });
+
+  it('searches both names and disambiguates compact labels outside the visible subset', () => {
+    const character = {id: 'a', name: 'Alexandra Smith', display_name: 'Sandy'};
+    const props = {
+      characters: [character],
+      allCharacters: [character, {id: 'b', name: 'Alexandra Gray', display_name: 'SANDY'}],
+      busy: false,
+      onOpen: vi.fn(),
+      onAction: vi.fn(),
+      loadTrash: vi.fn(),
+      onRestore: vi.fn(),
+    };
+    const view = render(<CharacterLibrary {...props} activeId="a" />);
+    expect(screen.getByTitle(character.name).querySelector('.project-name')?.textContent).toBe(
+      character.name,
+    );
+    view.rerender(<CharacterLibrary {...props} full />);
+    const search = screen.getByLabelText('Search characters');
+    for (const value of ['sandy', 'SMITH']) {
+      fireEvent.change(search, {target: {value}});
+      const entry = within(screen.getByTitle(character.name));
+      expect(entry.getByText('Sandy')).toBeTruthy();
+      expect(entry.getByText(character.name)).toBeTruthy();
+    }
+  });
+
+  it('describes the marker on sidebar buttons that use a display name', () => {
+    const character = {
+      id: 'a',
+      name: 'Alexandra Smith',
+      display_name: 'Sandy',
+      marker: {shapes: ['star' as const], color: 'rose' as const},
+    };
+    render(
+      <CharacterLibrary
+        activeId="a"
+        characters={[character]}
+        busy={false}
+        onOpen={vi.fn()}
+        onAction={vi.fn()}
+        loadTrash={vi.fn()}
+        onRestore={vi.fn()}
+      />,
+    );
+    const button = screen.getByRole('button', {name: 'Sandy (Alexandra Smith)'});
+    expect(button.getAttribute('aria-description')).toBe('Rose marker: Star');
+  });
+
   it('supports keyboard menus and preserves unsaved instructions during a pending save and rename', async () => {
     const state = setup();
     render(<App />);
     await screen.findByRole('heading', {name: 'Alpha'});
     const input = screen.getByLabelText('Generation instructions');
+    expect(screen.getByText('Profile and instructions').closest('.side-head')).not.toBeNull();
     fireEvent.change(input, {target: {value: 'my draft'}});
     state.hold();
     fireEvent.blur(input);
@@ -569,6 +748,45 @@ it('filters and sorts the full library and switches views', async () => {
   expect(document.querySelector('.full-character-list .project-name')?.textContent).toBe('Alpha');
   fireEvent.click(screen.getByRole('button', {name: 'List'}));
   expect(document.querySelector('.full-character-list.list')).toBeTruthy();
+});
+
+it('identifies same-name characters in actions and saves the marker on the selected ID', async () => {
+  const onMarker = vi.fn().mockResolvedValue(undefined);
+  render(
+    <CharacterLibrary
+      full
+      characters={[
+        {id: 'one', name: 'Mara', marker: {shapes: ['star'], color: 'rose'}},
+        {id: 'two', name: 'Mara', marker: {shapes: ['star', 'moon'], color: 'rose'}},
+      ]}
+      busy={false}
+      onOpen={vi.fn()}
+      onAction={vi.fn()}
+      onMarker={onMarker}
+      loadTrash={vi.fn()}
+      onRestore={vi.fn()}
+    />,
+  );
+  const triggers = screen.getAllByRole('button', {name: 'Actions for Mara'});
+  expect(triggers.map((button) => button.getAttribute('aria-description'))).toEqual([
+    'Rose marker: Star',
+    'Rose marker: Star and Moon',
+  ]);
+  const trigger = triggers[1];
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole('menuitem', {name: 'Move to trash'}));
+  expect(
+    within(screen.getByRole('dialog')).getByRole('img', {name: 'Rose marker: Star and Moon'}),
+  ).toBeTruthy();
+  fireEvent.keyDown(document, {key: 'Escape'});
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole('menuitem', {name: 'Choose marker'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Triangle'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Teal'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Save marker'}));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(onMarker).toHaveBeenCalledWith('two', {shape: 'triangle', color: 'teal'});
+  expect(document.activeElement).toBe(trigger);
 });
 
 it('orders never-opened characters after opened characters with deterministic ties', () => {

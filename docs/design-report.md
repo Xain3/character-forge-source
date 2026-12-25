@@ -97,12 +97,18 @@ See [style.css](../frontend/src/styles/style.css), [button-interactions.css](../
 
 ## Common interface patterns
 
+[Character markers](../frontend/src/features/projects/CharacterMarker.tsx) pair
+an ordered sequence of shapes with a color on a dark backing in both themes.
+Show them beside names or over covers, including in selection and confirmation
+dialogs. The saved-card action shows one only for ambiguous destinations.
+Controls with explicit labels describe the marker separately for screen readers.
+
 These are CSS/HTML patterns, not necessarily independently exported React components. See [style.css](../frontend/src/styles/style.css) and the linked feature files.
 
 | Pattern | Structure and states | Examples |
 | --- | --- | --- |
 | Buttons and links | Default, `.primary`, `.secondary`, `.icon`, `.danger` and `.selected`; disabled opacity and visible focus outlines. Hover behavior has global overrides. | Primary generation action, icon settings button, export link. |
-| Form controls | Native inputs, textarea, select, checkbox, range and file input with labels. Text inputs have dark surfaces, borders and focus treatment. | Character instructions, model selection, reference upload. |
+| Form controls | Native inputs, textarea, select, checkbox, range and file input with labels. Text inputs have dark surfaces, borders and focus treatment. | Generation instructions, model selection, reference upload. |
 | Select and size controls | [FitSelect](../frontend/src/shared/FitSelect.tsx) fits the selected label while retaining a native menu; [SizeControl](../frontend/src/shared/SizeControl.tsx) combines ratio filtering, presets, custom dimensions and validation. | Model and generation settings. |
 | Tabs and toolbar | Horizontally scrollable tab row with an icon for each workspace section, an active underline and count badges; at narrow navigation widths, only the active tab shows its label and count. The generation and gallery toolbars stack their headings and actions as available width shrinks, then arrange actions in a compact grid while keeping split buttons together. Workspace search and its placeholder scale down beside the tabs at narrower widths, and search moves to its own row on small screens; it supports name and tag modes, grouped cross-section results, and a filter popover. Batch actions disclose when selected cards are hidden by the current search or filters. | Generation cards, templates, saved cards, gallery and history. |
 | Cards and image surfaces | Bordered dark containers, image areas, titles, metadata and actions. The generation card art is square in the later feature stylesheet; gallery images use a transparency checkerboard. | Generation cards, asset gallery, history rows. |
@@ -112,6 +118,18 @@ These are CSS/HTML patterns, not necessarily independently exported React compon
 | Disclosure and selection | Native `details`/`summary`, dropdown menus, checkboxes and split actions appear across feature controls. | Archived cards, card options, selection actions. |
 
 The code contains accessibility practices such as labels for icon buttons, `:focus-visible` styles and dialog roles. Focus management, Escape handling and keyboard behavior are implemented per feature—for example in [ImageViewer.tsx](../frontend/src/features/assets/ImageViewer.tsx) and [GenerationDetails.tsx](../frontend/src/features/generation/GenerationDetails.tsx)—so the common visual dialog shell alone does not guarantee identical behavior everywhere.
+
+### Card selection in dialogs
+
+Use the shared `CardPicker` for compact card choices rather than embedding board tiles and their actions. Rows and expandable slices share a main-image preview, title, provider and model or workflow, tags and contextual status. Search matches title, model and tags without changing layout. Small single selections with enough width and a fine hover pointer use a radio strip (Left/Right, then Enter); narrow, touch or larger selections use an inline combobox and listbox (Up/Down, then Enter). Multiple selection uses checkbox rows with optional accessories, keeping revision controls outside listbox options.
+
+**Card sets** uses the multiple-selection dialog for adding character or saved cards to a draft and applying a set to a character. Draft additions start empty; applying starts with every card in the inspected revision selected. Search preserves selections and saved revision choices. Only active cards are offered, without reference compatibility or archive filters.
+
+**Saved cards** uses the same dialog without switching workspace tabs. Character imports offer optional connection metadata for connected cards. Card set imports include set and revision controls; changing either resets the selection.
+
+**Project export** uses the shared multiple-selection picker for card inclusion. Search and filtering preserve selections. The export table remains focused on per-card format, size, versions and advanced options for the included cards.
+
+**Use as reference** shows capacity for the chosen role. Board order is preserved within groups: available targets first, then those requiring removal or unavailable. **Compatible only** keeps targets that need no manual removal, including automatic singleton replacements. A full card remains selectable so the user can review removals before confirming. Unsupported roles and archived cards are disabled; archived cards appear only on request. Changing to a role unsupported by the current target clears the selection rather than silently redirecting the image or changing the role. Selecting a card never changes the chosen role.
 
 ### Intentional overrides
 
@@ -149,6 +167,10 @@ Linked variants inherit each field separately until overridden or frozen.
 Resetting one field restores inheritance for that field alone. Duplicating or
 detaching a character copies its resolved values.
 
+## Character names
+
+Use [characterNames.ts](../frontend/src/features/projects/characterNames.ts) for character labels. The library shows `characterName` with the full name below it when different. For compact controls, pass the complete active character list to `compactCharacterName` so aliases that collide with another alias or full name fall back to the full name, even in filtered views. Check abbreviated prefixes with `isAmbiguousCharacterName` in truncated mode before displaying them. Keep the full name available to assistive technology and on hover, and use it for headings and destructive confirmations.
+
 ## Bulk character trash
 
 The character library exposes selection controls alongside its search and view
@@ -174,6 +196,10 @@ Preservation, recovery, folder and asset dialogs share [dialogFocus](../frontend
 
 ## Layout and responsive behavior
 
+- The saved-card **Add to** button shows the full character name when it fits. A shortened name must show at least five non-space characters and half the first name, and distinguish the destination from other characters. Otherwise the button reads **Add to character**. Its tooltip and accessible name retain the full destination.
+- The sidebar lists up to three recent characters. The active character keeps a slot when other sessions open newer characters. **View all** opens the full library.
+- **Character sidebar order** in Studio settings controls the visual and keyboard order across characters. **Reference images first** places Source image and Additional references above **Profile and instructions**. **Instructions first** moves the text editor above both. **Hybrid** (default) places it between them. The preference leaves generation prompts unchanged.
+- The three sections share the library heading typography, a 20px inset below the divider and 16px before the content. They start expanded and remember their state independently in this browser. Empty slots are compact upload rows. Attached images show thumbnails with replace and remove actions. The Additional references header shows the shared total including the source, even when collapsed. Replacement controls identify both the image role and filename.
 - Desktop uses an 88px header, a 272px sidebar and a flexible main region. At 1050px the sidebar narrows to 230px and the toolbar stacks.
 - At 720px the shell becomes vertical, the header is 76px high, the generation grid becomes one column, tabs scroll horizontally, and several workspace sidebar sections are hidden. The home sidebar has additional feature-specific behavior in [home-sidebar.css](../frontend/src/styles/home-sidebar.css).
 - The current generation grid uses `repeat(auto-fit, minmax(min(100%, 300px), 1fr))` with a `clamp(20px, 2vw, 36px)` gap outside the mobile override. Gallery cards use an auto-fill grid with a 270px minimum. Feature-specific breakpoints also exist at 600px and 560px.

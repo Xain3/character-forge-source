@@ -15,10 +15,8 @@ import {
   WandSparkles,
   Trash2,
   CircleHelp,
-  Info,
   PanelLeftClose,
   PanelLeftOpen,
-  RefreshCw,
   Wrench,
 } from './shared/icons';
 
@@ -34,6 +32,11 @@ import './styles/run-all.css';
 import './styles/image-viewer.css';
 import {CardExportOptionsDialog} from './features/assets/ImageExport';
 import {ProjectExport} from './features/projects/ProjectExport';
+import {
+  CharacterMarker,
+  useMarkerDescription,
+  type MarkerChoice,
+} from './features/projects/CharacterMarker';
 import {defaultExportOptions} from './features/assets/imageExport';
 import './styles/selected-card-actions.css';
 import {SavedCardEditor} from './features/cards/SavedCardEditor';
@@ -42,6 +45,14 @@ import {ThemeModeButton} from './features/settings/ThemeModeButton';
 import {cardMainImage, generationSeries, generationVersions} from './features/generation/versions';
 import {GenerationControls, VersionHistory} from './features/generation/GenerationControls';
 import {CharacterLibrary, type CharacterLibraryHandle} from './features/projects/CharacterLibrary';
+import {CharacterSidebarSections} from './features/projects/CharacterSidebarSections';
+import {CharacterNameFields} from './features/projects/CharacterNameFields';
+import {
+  compactCharacterName,
+  isAmbiguousCharacterName,
+  namePayload,
+  type CharacterNames,
+} from './features/projects/characterNames';
 import {FolderBrowser} from './features/projects/FolderBrowser';
 import {assetUsages} from './features/assets/AssetUsage';
 import type {PrimitivePreset} from './features/cards/PrimitivePresets';
@@ -78,7 +89,7 @@ import './styles/studio-settings.css';
 import './styles/generation-cards.css';
 import './styles/workspace-toolbar.css';
 
-import {api, file, configuredDeveloperMode} from './shared/api';
+import {api, configuredDeveloperMode} from './shared/api';
 import diagnosticsI18n from './i18n/diagnosticsI18n';
 import {LazyViewBoundary} from './shared/LazyViewBoundary';
 import {WorkflowEditor} from './features/settings/WorkflowEditor';
@@ -95,15 +106,13 @@ import {removeSourceCard, type CardPreservationPreview} from './features/cards/s
 import {CardPreservationDialog} from './features/cards/CardPreservationDialog';
 import {ReuseReferenceDialog} from './features/assets/ReuseReferenceDialog';
 import {useReferenceActions} from './features/assets/useReferenceActions';
-import {referenceRoles} from './features/assets/referenceCapacity';
-
 import {workspaceSearchResults} from './workspace/workspaceSearchResults';
 import {useWorkspaceCatalogs} from './workspace/useWorkspaceCatalogs';
 import {useProjectLifecycle} from './features/projects/useProjectLifecycle';
 import {CharacterProfile} from './features/projects/CharacterProfile';
 import {useCardDraft} from './features/cards/useCardDraft';
 import {useCardExport} from './features/cards/useCardExport';
-import {referenceKeys, statusKeys, catalogKey} from './workspace/workspaceCatalog';
+import {statusKeys, catalogKey} from './workspace/workspaceCatalog';
 import type {
   Card,
   StudioSettings,
@@ -171,6 +180,7 @@ const settingsPayload = (settings: StudioSettings) => {
 
 export function App({developerMode: initialDeveloperMode = false}: {developerMode?: boolean} = {}) {
   const {t} = useTranslation();
+  const describeMarker = useMarkerDescription();
   const [developerMode, setDeveloperMode] = useState(initialDeveloperMode);
   const [showCharacterLibrary, setShowCharacterLibrary] = useState(false);
   const [homeSidebarExpanded, setHomeSidebarExpanded] = useState(false);
@@ -219,14 +229,6 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   });
   const [savedEditing, setSavedEditing] = useState<Card | null>(null);
   const savedEditingVersion = useRef<string | undefined>(undefined);
-  const [librarySelection, setLibrarySelection] = useState<'character' | 'template' | null>(null);
-  const librarySelectionVersion = useRef<string | undefined>(undefined);
-  const [templateSelection, setTemplateSelection] = useState<{
-    templateId: string;
-    revision: number;
-    ids: string[];
-  }>({templateId: '', revision: 1, ids: []});
-  const [includeLibraryConnections, setIncludeLibraryConnections] = useState(false);
   const [layoutDirty, setLayoutDirty] = useState(false);
   const layoutDirtyRef = useRef(false);
   const [busy, setBusy] = useState(false),
@@ -244,7 +246,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       open_character_on_startup: true,
       total_reference_limit: null,
     }),
-    [name, setName] = useState('');
+    [names, setNames] = useState<CharacterNames>({name: ''});
   const [cardReview, setCardReview] = useState<{
     card: Card;
     preview: CardPreservationPreview;
@@ -305,10 +307,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   }
   function setTab(next: string) {
     if (next !== tab && tab === 'templates' && !leaveLayout()) return false;
-    if (next !== tab) {
-      setLibrarySelection(null);
-      setSelected([]);
-    }
+    if (next !== tab) setSelected([]);
     setTabState(next);
     setInitialTemplateId(undefined);
     setSearchAll(false);
@@ -471,10 +470,6 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     setBusy,
     setNotice,
   });
-  useEffect(() => {
-    setLibrarySelection(null);
-    setTemplateSelection({templateId: '', revision: 1, ids: []});
-  }, [project?.id]);
 
   const {
     upload,
@@ -601,6 +596,11 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
         .map(([key, definition]) => [key, definition.default]),
     );
   }
+  async function saveMarker(id: string, choice: MarkerChoice) {
+    await api('/projects/' + id + '/marker', 'PATCH', choice);
+    markCharactersChanged();
+    await refresh();
+  }
   function openSettings() {
     setSettingsDraft({...settings});
     setModal('settings');
@@ -608,7 +608,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   async function characterAction(
     action: 'rename' | 'duplicate' | 'createFrom' | 'delete' | 'variant',
     character: ProjectSummary,
-    newName: string,
+    newNames: CharacterNames,
     variant?: {mode: 'independent' | 'linked'; copy_generated: boolean; copy_finished: boolean},
   ) {
     const leaves =
@@ -622,7 +622,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       const renamed: ProjectSummary | undefined = await api(
         '/projects/' + character.id + '/name',
         'PATCH',
-        {name: newName},
+        newNames,
       );
       markCharactersChanged();
       setProjects((items) =>
@@ -630,15 +630,13 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           item.id === character.id
             ? {
                 ...item,
-                name: newName,
+                ...newNames,
                 ...(renamed?.last_edited_at ? {last_edited_at: renamed.last_edited_at} : {}),
               }
             : item,
         ),
       );
-      setProject((current) =>
-        current?.id === character.id ? {...current, name: newName} : current,
-      );
+      setProject((current) => (current?.id === character.id ? {...current, ...newNames} : current));
     } else if (action === 'delete') {
       await api('/projects/' + character.id, 'DELETE');
       markCharactersChanged();
@@ -652,9 +650,9 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           (variant?.mode === 'linked' ? '/linked-variants' : '/independent-variants'),
         'POST',
         variant?.mode === 'linked'
-          ? {name: newName}
+          ? newNames
           : {
-              name: newName,
+              ...newNames,
               copy_generated: variant?.copy_generated ?? false,
               copy_finished: variant?.copy_finished ?? false,
             },
@@ -662,7 +660,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       await openProject(copy.id, true);
     } else {
       const copy: ProjectSummary = await api('/projects/' + character.id + '/duplicate', 'POST', {
-        name: newName,
+        ...newNames,
         include_references: action === 'duplicate',
       });
       await openProject(copy.id, true);
@@ -831,7 +829,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 className="icon"
                 aria-label={t('workspace.newCharacter')}
                 onClick={() => {
-                  setName('');
+                  setNames({name: ''});
                   setModal('project');
                 }}
               >
@@ -865,15 +863,18 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 setShowCharacterLibrary(true);
               })
             }
+            allCharacters={projects}
             characters={[...projects]
-              .filter((item) => item.last_opened_at)
+              .filter((item) => item.last_opened_at || item.id === project?.id)
               .sort(
                 (a, b) =>
+                  // Reserve a slot for the active character. The library displays the three by recency.
+                  Number(b.id === project?.id) - Number(a.id === project?.id) ||
                   (b.last_opened_at || '').localeCompare(a.last_opened_at || '') ||
                   a.name.localeCompare(b.name) ||
                   a.id.localeCompare(b.id),
               )
-              .slice(0, 5)}
+              .slice(0, 3)}
             activeId={project?.id}
             busy={busy}
             onOpen={(id) =>
@@ -883,6 +884,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               })
             }
             onAction={characterAction}
+            onMarker={saveMarker}
             loadTrash={() => api('/projects/trash')}
             onRestore={async (id) => {
               await api('/projects/' + id + '/restore', 'POST');
@@ -892,117 +894,24 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           />
           {project && (
             <>
-              <div className="side-head refs-heading">
-                {t('workspace.referenceImages')}{' '}
-                <span>
-                  {t('workspace.referenceLimit', {
-                    count: sharedReferences.length,
-                    number: formatNumber(sharedReferences.length),
-                    limit:
-                      settings.total_reference_limit == null
-                        ? '∞'
-                        : formatNumber(settings.total_reference_limit),
-                  })}
-                </span>
-              </div>
-              {referenceRoles.map((role) => {
-                const images = sharedReferences.filter((a) => a.role === role);
-                const limit =
-                  settings.reference_limits?.[role] ?? (role === 'composition' ? 1 : null);
-                const unsupported = role === 'composition' && !supportsSharedComposition;
-                const replace = t(
-                  role === 'composition'
-                    ? 'workspace.replaceComposition'
-                    : 'workspace.replaceAsset',
-                );
-                const title = t(referenceKeys[role].title);
-                const help = t(referenceKeys[role].help);
-                const action = t(referenceKeys[role].action);
-                const singletonReplacement = limit === 1 && images.length > 0;
-                return (
-                  <section className="reference-group" key={role}>
-                    <div className="ref-label">
-                      <div className="ref-title">
-                        {title}
-                        <button
-                          type="button"
-                          className="ref-info"
-                          aria-label={t('workspace.referenceHelp', {title, help})}
-                          title={help}
-                        >
-                          <Info size={14} />
-                        </button>
-                      </div>
-                      <span>
-                        {limit != null && limit > 1
-                          ? t('workspace.upToReferences', {
-                              count: limit,
-                              number: formatNumber(limit),
-                            })
-                          : t('workspace.optional')}
-                      </span>
-                    </div>
-                    {unsupported && (
-                      <small className="muted">
-                        {t('generationDetails.compositionProjectUnsupported')}
-                      </small>
-                    )}
-                    <div className="reference-images">
-                      {images.map((a) => (
-                        <div className="ref-image" key={a.id}>
-                          <img src={file(a.id)} alt={a.name} />
-                          {a.linked?.inherited && (
-                            <span className="linked-reference-label">
-                              {t('workspace.variant.referenceInherited')}
-                            </span>
-                          )}
-                          <label className="ref-replace" title={replace}>
-                            <RefreshCw size={13} aria-hidden="true" />
-                            <input
-                              type="file"
-                              accept="image/*"
-                              disabled={busy || unsupported}
-                              aria-label={replace}
-                              onChange={(e) => {
-                                const next = e.target.files?.[0];
-                                if (next) void act(() => replaceReference(a, next));
-                                e.target.value = '';
-                              }}
-                            />
-                          </label>
-                          <button
-                            aria-label={t('workspace.removeAsset', {name: a.name})}
-                            onClick={() => void act(() => removeReference(a))}
-                          >
-                            <X size={13} />
-                          </button>
-                        </div>
-                      ))}
-                      {!unsupported && !singletonReplacement && !uploadNeedsRemoval(role) && (
-                        <label className="upload" title={action}>
-                          <Plus size={20} />
-                          <input
-                            aria-label={action}
-                            type="file"
-                            accept="image/*"
-                            onChange={(e) => {
-                              const f = e.target.files?.[0];
-                              if (f) void act(() => upload(role, f));
-                              e.target.value = '';
-                            }}
-                          />
-                        </label>
-                      )}
-                    </div>
-                  </section>
-                );
-              })}
-              <CharacterProfile
-                key={project.id}
-                project={project}
-                onChange={updateInstructionDraft}
-                onSave={saveInstructions}
-              />
+              <CharacterSidebarSections
+                settings={settings}
+                busy={busy}
+                sharedReferences={sharedReferences}
+                supportsSharedComposition={supportsSharedComposition}
+                uploadNeedsRemoval={uploadNeedsRemoval}
+                upload={upload}
+                replaceReference={replaceReference}
+                removeReference={removeReference}
+                act={act}
+              >
+                <CharacterProfile
+                  key={project.id}
+                  project={project}
+                  onChange={updateInstructionDraft}
+                  onSave={saveInstructions}
+                />
+              </CharacterSidebarSections>
               <LinkedDependents
                 project={project}
                 projects={projects}
@@ -1093,6 +1002,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 <CharacterLibrary
                   full
                   characters={items}
+                  allCharacters={projects}
                   folderAction={membership}
                   folderFiltered={view !== 'all'}
                   onBulkTrashDone={reload}
@@ -1102,11 +1012,12 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   loadError={libraryStatus === 'error' ? libraryError : null}
                   onRetry={() => void act(() => initializeLibrary(false))}
                   onCreate={() => {
-                    setName('');
+                    setNames({name: ''});
                     setModal('project');
                   }}
                   onOpen={(id) => void act(() => openProject(id))}
                   onAction={characterAction}
+                  onMarker={saveMarker}
                   loadTrash={() => api('/projects/trash')}
                   onRestore={async (id) => {
                     await api('/projects/' + id + '/restore', 'POST');
@@ -1136,7 +1047,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               <button
                 className="primary"
                 onClick={() => {
-                  setName('');
+                  setNames({name: ''});
                   setModal('project');
                 }}
               >
@@ -1159,20 +1070,33 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   </button>
                 </div>
                 <div className="home-gallery">
-                  {projects.map((item) => (
-                    <button
-                      key={item.id}
-                      aria-label={t('workspace.library.openCharacter', {name: item.name})}
-                      onClick={() => void act(() => openProject(item.id))}
-                    >
-                      {item.cover_asset_id ? (
-                        <img src={'/api/assets/' + item.cover_asset_id + '/file'} alt="" />
-                      ) : (
-                        <span className="avatar">{item.name.charAt(0).toUpperCase()}</span>
-                      )}
-                      <span>{item.name}</span>
-                    </button>
-                  ))}
+                  {projects.map((item) => {
+                    const label = compactCharacterName(item, projects);
+                    return (
+                      <button
+                        key={item.id}
+                        title={item.name}
+                        aria-description={describeMarker(item.marker)}
+                        aria-label={t('workspace.library.openCharacter', {
+                          name:
+                            label === item.name
+                              ? label
+                              : t('workspace.characterIdentity', {label, name: item.name}),
+                        })}
+                        onClick={() => void act(() => openProject(item.id))}
+                      >
+                        <span className="home-portrait">
+                          <CharacterMarker marker={item.marker} />
+                          {item.cover_asset_id ? (
+                            <img src={'/api/assets/' + item.cover_asset_id + '/file'} alt="" />
+                          ) : (
+                            <span className="avatar">{label.charAt(0).toUpperCase()}</span>
+                          )}
+                        </span>
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </section>
               <div className="feature-row">
@@ -1186,7 +1110,10 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               <div className="page-heading">
                 <div>
                   <div className="eyebrow">{t('workspace.characterWorkspace')}</div>
-                  <h1>{project.name}</h1>
+                  <h1>
+                    <CharacterMarker marker={project.marker} />
+                    {project.name}
+                  </h1>
                   <p className="muted">{t('workspace.workspaceTagline')}</p>
                 </div>
                 <ProjectExport
@@ -1359,95 +1286,6 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   )}
                 </div>
               )}
-              {!searchAll &&
-                librarySelection &&
-                ((librarySelection === 'character' && tab === 'board') ||
-                  (librarySelection === 'template' && tab === 'templates')) && (
-                  <div className="library-selection-toast" role="status">
-                    <div>
-                      <strong>
-                        {t('components.savedCards.selection', {
-                          count:
-                            librarySelection === 'character'
-                              ? selected.length
-                              : templateSelection.ids.length,
-                          number: formatNumber(
-                            librarySelection === 'character'
-                              ? selected.length
-                              : templateSelection.ids.length,
-                          ),
-                        })}
-                      </strong>
-                      <p>{t('components.savedCards.selectionHelp')}</p>
-                      {librarySelection === 'character' &&
-                        selected.some(
-                          (id) => project.cards.find((card) => card.id === id)?.parent_id,
-                        ) && (
-                          <label>
-                            <input
-                              type="checkbox"
-                              checked={includeLibraryConnections}
-                              onChange={(e) => setIncludeLibraryConnections(e.target.checked)}
-                            />
-                            {t('components.savedCards.includeConnections')}
-                          </label>
-                        )}
-                    </div>
-                    <div className="actions">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          setLibrarySelection(null);
-                          setSelected([]);
-                          setTabState('saved-cards');
-                        }}
-                      >
-                        {t('components.savedCards.cancelSelection')}
-                      </button>
-                      <button
-                        type="button"
-                        className="primary"
-                        disabled={
-                          busy ||
-                          !(librarySelection === 'character'
-                            ? selected.length
-                            : templateSelection.ids.length)
-                        }
-                        onClick={() =>
-                          void act(async () => {
-                            if (librarySelection === 'character')
-                              await api('/projects/' + project.id + '/cards/batch-save', 'POST', {
-                                card_ids: selected,
-                                include_connection: includeLibraryConnections,
-                                ...(project.variant?.mode === 'linked'
-                                  ? {expected_version: librarySelectionVersion.current}
-                                  : {}),
-                              });
-                            else
-                              await api(
-                                '/card-templates/' +
-                                  encodeURIComponent(templateSelection.templateId) +
-                                  '/saved-cards',
-                                'POST',
-                                {
-                                  card_ids: templateSelection.ids,
-                                  revision: templateSelection.revision,
-                                },
-                              );
-                            await refresh(project.id);
-                            setSelected([]);
-                            setLibrarySelection(null);
-                            setTabState('saved-cards');
-                            setNotice(new InterfaceError('components.savedCards.selectionSaved'));
-                          })
-                        }
-                      >
-                        {t('components.savedCards.addSelection')}
-                      </button>
-                    </div>
-                  </div>
-                )}
               {!searchAll && tab === 'board' && (
                 <GenerationBoard
                   project={project}
@@ -1611,20 +1449,14 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 act={act}
                 refresh={refresh}
                 notify={setNotice}
-                showBoard={() => {
-                  setLibrarySelection(null);
-                  setTabState('board');
-                }}
+                showBoard={() => setTabState('board')}
                 workflows={workflows}
-                models={activeModels}
                 settingsContext={savedCardSettings}
                 onDirtyChange={setLayoutDirty}
                 openaiDefaults={(model) =>
                   openaiParameterDefaults(model || settings.openai_model || defaultModel)
                 }
                 countPlacement={settings.template_count_placement}
-                selection={librarySelection === 'template' ? templateSelection : null}
-                onSelectionChange={setTemplateSelection}
                 presets={customPresets}
               />
             </LazyViewBoundary>
@@ -1632,27 +1464,26 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           {project && !searchAll && tab === 'saved-cards' && (
             <LazyViewBoundary onDismiss={() => setTab('board')}>
               <SavedCards
+                key={project.id}
                 searchQuery={searchQuery}
                 searchFields={searchFields}
                 filterTags={filterTags}
                 project={project}
+                projects={projects}
                 busy={busy}
                 api={api}
                 act={act}
                 refresh={refresh}
                 notify={setNotice}
                 showBoard={() => setTab('board')}
+                destinationMarker={
+                  isAmbiguousCharacterName(project.id, project.name, projects)
+                    ? project.marker
+                    : undefined
+                }
                 settingsContext={savedCardSettings}
                 defaults={openaiParameterDefaults(settings.openai_model || defaultModel)}
                 presets={customPresets}
-                startSelection={(source) => {
-                  librarySelectionVersion.current = project.linked_version;
-                  setSelected([]);
-                  setTemplateSelection({templateId: '', revision: 1, ids: []});
-                  setIncludeLibraryConnections(false);
-                  setLibrarySelection(source);
-                  setTabState(source === 'character' ? 'board' : 'templates');
-                }}
               />
             </LazyViewBoundary>
           )}
@@ -1912,24 +1743,18 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   if (!leaveLayout()) return;
                   void act(async () => {
                     await saveBeforeNavigation();
-                    const p = await api('/projects', 'POST', {name, instructions: ''});
+                    const p = await api('/projects', 'POST', {
+                      ...namePayload(names),
+                      instructions: '',
+                    });
                     await openProject(p.id, true);
                     setModal(null);
                   });
                 }}
               >
                 <p className="muted">{t('workspace.projectIntro')}</p>
-                <label>
-                  {t('workspace.characterName')}
-                  <input
-                    autoFocus
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder={t('workspace.characterNamePlaceholder')}
-                  />
-                </label>
-                <button className="primary" disabled={busy}>
+                <CharacterNameFields value={names} onChange={setNames} />
+                <button className="primary" disabled={busy || !names.name.trim()}>
                   {t('workspace.createCharacter')}
                 </button>
               </form>

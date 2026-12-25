@@ -1,4 +1,12 @@
 {
+  "cardPicker": {
+    "search": "Search title, model, or #tag",
+    "compatibleOnly": "Compatible only",
+    "archived": "Archived ({{count}})",
+    "archivedBadge": "Archived",
+    "noResults": "No matching cards",
+    "selected": "Selected: {{title}}"
+  },
   "imageExport": {
     "options": "Export options",
     "downloadAs": "Download as…",
@@ -220,6 +228,13 @@
     "referenceCompositionHelp": "Guide framing and layout. Replaces any current composition reference.",
     "referenceCharacterLimit": "The character reference limit ({{count}}) has been reached.",
     "referenceTargetCard": "Target card",
+    "referenceRestoreCard": "Restore this card to use it.",
+    "referenceUnsupported": "{{role}} unsupported",
+    "referenceCapacity": "{{role}}: {{used}}/{{limit}}",
+    "referenceReplacement": "{{role}}: {{used}}/{{limit}} · Replaces existing",
+    "referenceFull": "{{role}}: {{used}}/{{limit}} · Full, removal required",
+    "referenceTotalFull": "{{role}}: {{used}}/{{limit}} · Total limit reached, removal required",
+    "referenceUnavailable": "Reference limits prevent adding this image.",
     "referenceScope": "Reference scope",
     "referenceProjectScope": "Project-wide",
     "referenceProjectScopeHelp": "Available to every card in this project.",
