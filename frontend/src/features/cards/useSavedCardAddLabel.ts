@@ -7,7 +7,10 @@ const cleanName = (name?: string) =>
   typeof name === 'string' ? name.trim().replace(/\s+/g, ' ') : '';
 
 const comparisonKey = (name: string) =>
-  name.normalize().toLocaleLowerCase().replace(/\u03c2/g, '\u03c3');
+  name
+    .normalize()
+    .toLocaleLowerCase()
+    .replace(/\u03c2/g, '\u03c3');
 
 function fittingPrefix(name: string, fits: (prefix: string) => boolean) {
   if (!Intl.Segmenter) return '';
@@ -67,9 +70,7 @@ export function useSavedCardAddLabel(
       if (!prefix) return setLabel(fallback);
       const key = comparisonKey(prefix);
       const ambiguous = projects.some(
-        (other) =>
-          other.id !== id &&
-          comparisonKey(cleanName(other.name)).startsWith(key),
+        (other) => other.id !== id && comparisonKey(cleanName(other.name)).startsWith(key),
       );
       setLabel(ambiguous ? fallback : shortened(prefix));
     };

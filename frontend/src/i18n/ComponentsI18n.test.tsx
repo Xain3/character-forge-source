@@ -218,7 +218,7 @@ describe('component interface localization', () => {
     const api = vi.fn().mockResolvedValue([{id: 'saved', card}]);
     const project = {...libraryProps.project, name: 'ΑΛΕΞΑΣΤΡΑ Smith'};
     const other = {id: 'other', name: 'ΑΛΕΞΑΣΤΡΑ Gray'};
-    let width = 'Add to ΑΛΕΞΑΣ…'.length;
+    const width = 'Add to ΑΛΕΞΑΣ…'.length;
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
       this: HTMLElement,
     ) {
