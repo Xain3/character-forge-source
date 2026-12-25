@@ -166,6 +166,32 @@ describe('component interface localization', () => {
     expect(await screen.findByRole('button', {name: 'Add to character'})).toBeInTheDocument();
   });
 
+  it('includes a unique display name in the saved-card button accessible name', async () => {
+    const api = vi.fn().mockResolvedValue([{id: 'saved', card}]);
+    const project = {
+      ...libraryProps.project,
+      name: 'Alexandra Smith',
+      display_name: 'Sandy',
+    };
+    const view = render(
+      <SavedCards {...libraryProps} project={project} projects={[project]} api={api} />,
+    );
+
+    const button = await screen.findByRole('button', {
+      name: 'Add to Sandy (full character name: Alexandra Smith)',
+    });
+    expect(button).toHaveTextContent('Add to Sandy');
+    expect(button).toHaveAttribute('title', 'Add to Alexandra Smith');
+
+    const collision = {id: 'other', name: 'Sandra Jones', display_name: 'SANDY'};
+    view.rerender(
+      <SavedCards {...libraryProps} project={project} projects={[project, collision]} api={api} />,
+    );
+    expect(await screen.findByRole('button', {name: 'Add to Alexandra Smith'})).toHaveTextContent(
+      'Add to Alexandra Smith',
+    );
+  });
+
   it('only shortens a destination to a recognizable, unique prefix as the row resizes', async () => {
     const api = vi.fn().mockResolvedValue([{id: 'saved', card}]);
     const project = {...libraryProps.project, name: 'Alexandra Smith'};

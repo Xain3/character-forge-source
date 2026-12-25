@@ -2,15 +2,11 @@ import {useLayoutEffect, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import i18n from '../../i18n/i18n';
 import type {ProjectSummary} from '../../workspace/workspaceTypes';
-
-const cleanName = (name?: string) =>
-  typeof name === 'string' ? name.trim().replace(/\s+/g, ' ') : '';
-
-const comparisonKey = (name: string) =>
-  name
-    .normalize()
-    .toLocaleLowerCase()
-    .replace(/\u03c2/g, '\u03c3');
+import {
+  cleanName,
+  compactCharacterName,
+  isAmbiguousCharacterName,
+} from '../projects/characterNames';
 
 function fittingPrefix(name: string, fits: (prefix: string) => boolean) {
   if (!Intl.Segmenter) return '';
@@ -30,13 +26,17 @@ function fittingPrefix(name: string, fits: (prefix: string) => boolean) {
 }
 
 export function useSavedCardAddLabel(
-  {id, name}: {id: string; name?: string},
+  {id, name, display_name}: {id: string; name?: string; display_name?: string | null},
   projects: ProjectSummary[],
   firstCardId?: string,
 ) {
   const {t} = useTranslation(undefined, {i18n});
   const rowRef = useRef<HTMLDivElement>(null);
   const character = cleanName(name);
+  const compactName = compactCharacterName(
+    {id, name: character, display_name: cleanName(display_name)},
+    projects,
+  );
   const fallback = t('components.savedCards.add');
   const fullLabel = character
     ? t('components.savedCards.addToCharacter', {name: character})
@@ -44,13 +44,16 @@ export function useSavedCardAddLabel(
   const fallbackAccessibleLabel = character
     ? t('components.savedCards.addToCharacterFallback', {fallback, name: character})
     : fallback;
-  const [label, setLabel] = useState(fullLabel);
+  const compactLabel = compactName
+    ? t('components.savedCards.addToCharacter', {name: compactName})
+    : fallback;
+  const [label, setLabel] = useState(compactLabel);
 
   useLayoutEffect(() => {
     const row = rowRef.current;
-    if (!row || !character) return;
-    // All saved cards share one destination and row width. Measure independently
-    // of the visible button so a shorter fallback can expand again on resize.
+    if (!row || !compactName) return;
+    // Measure independently of the visible button so a shorter fallback can
+    // expand again on resize.
     const probe = document.createElement('button');
     probe.className = 'saved-card-add-button saved-card-add-measure';
     const shortened = (prefix: string) =>
@@ -62,16 +65,13 @@ export function useSavedCardAddLabel(
         return probe.getBoundingClientRect().width <= width;
       };
       row.appendChild(probe);
-      const prefix = fits(fullLabel)
+      const prefix = fits(compactLabel)
         ? null
-        : fittingPrefix(character, (value) => fits(shortened(value)));
+        : fittingPrefix(compactName, (value) => fits(shortened(value)));
       probe.remove();
-      if (prefix === null) return setLabel(fullLabel);
+      if (prefix === null) return setLabel(compactLabel);
       if (!prefix) return setLabel(fallback);
-      const key = comparisonKey(prefix);
-      const ambiguous = projects.some(
-        (other) => other.id !== id && comparisonKey(cleanName(other.name)).startsWith(key),
-      );
+      const ambiguous = isAmbiguousCharacterName(id, prefix, projects, true);
       setLabel(ambiguous ? fallback : shortened(prefix));
     };
     fit();
@@ -84,12 +84,17 @@ export function useSavedCardAddLabel(
       window.removeEventListener('resize', fit);
       document.fonts?.removeEventListener('loadingdone', fit);
     };
-  }, [character, id, projects, firstCardId, fullLabel, fallback, t]);
+  }, [compactName, id, projects, firstCardId, compactLabel, fallback, t]);
+
   return {
     rowRef,
     fullLabel,
-    label: character ? label : fallback,
+    label: compactName ? label : fallback,
     accessibleLabel:
-      character && label === fallback ? fallbackAccessibleLabel : character ? fullLabel : fallback,
+      !character || label === fallback
+        ? fallbackAccessibleLabel
+        : compactName !== character
+          ? t('components.savedCards.addToCharacterAccessible', {label, name: character})
+          : fullLabel,
   };
 }

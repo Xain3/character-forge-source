@@ -91,7 +91,7 @@ def trashed_projects(session_factory, data_dir, mark_edited):
 
 def create_project(session_factory, data_dir, mark_edited, body):
     with session_factory.begin() as s:
-        r = Record(kind='project', body=body.model_dump()); s.add(r); s.flush(); mark_edited(s, r.id); return serialize(r)
+        r = Record(kind='project', body=body.model_dump(exclude_none=True)); s.add(r); s.flush(); mark_edited(s, r.id); return serialize(r)
 
 
 def edit_project(session_factory, data_dir, mark_edited, id: str, body):
@@ -100,8 +100,9 @@ def edit_project(session_factory, data_dir, mark_edited, id: str, body):
         r = get(s,id,'project')
         if linked_persistence._state(r) is not None:
             raise HTTPException(409, 'Use linked field controls to edit this character.')
-        if any(r.body.get(k) != v for k, v in body.model_dump().items()):
-            r.body = {**r.body, **body.model_dump()}
+        changes = {'instructions': body.instructions, **body.model_dump(exclude_unset=True)}
+        if any(r.body.get(k) != v for k, v in changes.items()):
+            r.body = {**r.body, **changes}
             mark_edited(s, id)
         return serialize(r)
 
@@ -110,8 +111,9 @@ def rename_project(session_factory, data_dir, mark_edited, id: str, body):
     with session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         r = get(s, id, 'project')
-        if r.body['name'] != body.name:
-            r.body = {**r.body, 'name': body.name}
+        changes = body.model_dump(exclude_unset=True)
+        if any(r.body.get(k) != v for k, v in changes.items()):
+            r.body = {**r.body, **changes}
             mark_edited(s, id)
         return serialize(r)
 
@@ -148,7 +150,7 @@ def duplicate_project(session_factory, data_dir, mark_edited, id: str, body):
             project_body.pop('last_opened_at', None)
             project_body.pop('cover_asset_id', None)
             project_body.pop('variant', None)
-            project_body['name'] = body.name
+            project_body.update(name=body.name, display_name=body.display_name)
             project = Record(id=uuid4().hex, kind='project', body=project_body)
             s.add(project)
             if resolved is None:

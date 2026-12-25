@@ -125,6 +125,10 @@ The code contains accessibility practices such as labels for icon buttons, `:foc
 
 For responsibility boundaries and integration guidance for concurrent work, see [frontend refactor integration](frontend-refactor-integration.md).
 
+## Character names
+
+Use [characterNames.ts](../frontend/src/features/projects/characterNames.ts) for character labels. The library shows `characterName` with the full name below it when different. For compact controls, pass the complete active character list to `compactCharacterName` so aliases that collide with another alias or full name fall back to the full name, even in filtered views. Check abbreviated prefixes with `isAmbiguousCharacterName` in truncated mode before displaying them. Keep the full name available to assistive technology and on hover, and use it for headings and destructive confirmations.
+
 ## Bulk character trash
 
 The character library exposes selection controls alongside its search and view

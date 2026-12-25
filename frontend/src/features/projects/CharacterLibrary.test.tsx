@@ -77,7 +77,7 @@ function setup() {
         instructions = body.instructions;
       } else if (url.endsWith('/name')) {
         const item = characters.find((item) => url.includes('/' + item.id + '/'));
-        if (item) item.name = body.name;
+        if (item) Object.assign(item, body);
       } else if (
         url.endsWith('/duplicate') ||
         url.endsWith('/independent-variants') ||
@@ -166,6 +166,54 @@ function setup() {
 }
 
 describe('character library actions', () => {
+  it('sets and clears a display name without replacing the full workspace identity', async () => {
+    const state = setup();
+    render(<App />);
+    await screen.findByRole('heading', {name: 'Alpha'});
+    for (const display of ['  Ace  ', '']) {
+      fireEvent.click(screen.getByRole('button', {name: 'Actions for Alpha'}));
+      fireEvent.click(screen.getByRole('menuitem', {name: 'Rename'}));
+      const field = screen.getByLabelText<HTMLInputElement>(/Display name/);
+      expect(field.value).toBe(display ? '' : 'Ace');
+      fireEvent.change(field, {target: {value: display}});
+      fireEvent.click(screen.getByRole('button', {name: 'Rename'}));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(screen.getByRole('heading', {name: 'Alpha'})).toBeTruthy();
+      expect(screen.getByTitle('Alpha').querySelector('.project-name')?.textContent).toBe(
+        display ? 'Ace' : 'Alpha',
+      );
+    }
+    expect(state.requests.filter((r) => r.url.endsWith('/name')).map((r) => r.body)).toEqual([
+      {name: 'Alpha', display_name: 'Ace'},
+      {name: 'Alpha', display_name: null},
+    ]);
+  });
+
+  it('searches both names and disambiguates compact labels outside the visible subset', () => {
+    const character = {id: 'a', name: 'Alexandra Smith', display_name: 'Sandy'};
+    const props = {
+      characters: [character],
+      allCharacters: [character, {id: 'b', name: 'Alexandra Gray', display_name: 'SANDY'}],
+      busy: false,
+      onOpen: vi.fn(),
+      onAction: vi.fn(),
+      loadTrash: vi.fn(),
+      onRestore: vi.fn(),
+    };
+    const view = render(<CharacterLibrary {...props} activeId="a" />);
+    expect(screen.getByTitle(character.name).querySelector('.project-name')?.textContent).toBe(
+      character.name,
+    );
+    view.rerender(<CharacterLibrary {...props} full />);
+    const search = screen.getByLabelText('Search characters');
+    for (const value of ['sandy', 'SMITH']) {
+      fireEvent.change(search, {target: {value}});
+      const entry = within(screen.getByTitle(character.name));
+      expect(entry.getByText('Sandy')).toBeTruthy();
+      expect(entry.getByText(character.name)).toBeTruthy();
+    }
+  });
+
   it('supports keyboard menus and preserves unsaved instructions during a pending save and rename', async () => {
     const state = setup();
     render(<App />);

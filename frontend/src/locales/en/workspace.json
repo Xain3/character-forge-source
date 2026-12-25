@@ -170,6 +170,7 @@
     "collapseSidebar": "Collapse sidebar",
     "expandSidebar": "Expand sidebar",
     "characterMenu": "Actions for {{name}}",
+    "characterIdentity": "{{label}} ({{name}})",
     "characterCopyName": "{{name}} copy",
     "characterVariantUnavailable": "Character variants are not available yet.",
     "characterActions": {
@@ -494,6 +495,7 @@
     "selectWorkflowMappings": "select a workflow to view mappings",
     "projectIntro": "Start with a name. Add reference images or describe your character in shared instructions.",
     "characterName": "Character name",
+    "characterDisplayName": "Display name (optional, up to 30 characters)",
     "characterNamePlaceholder": "E.g. Thalia, the dusk ranger",
     "createCharacter": "Create character",
     "startPreset": "Start from a preset",

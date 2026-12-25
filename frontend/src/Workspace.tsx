@@ -42,6 +42,12 @@ import {ThemeModeButton} from './features/settings/ThemeModeButton';
 import {cardMainImage, generationSeries, generationVersions} from './features/generation/versions';
 import {GenerationControls, VersionHistory} from './features/generation/GenerationControls';
 import {CharacterLibrary, type CharacterLibraryHandle} from './features/projects/CharacterLibrary';
+import {CharacterNameFields} from './features/projects/CharacterNameFields';
+import {
+  compactCharacterName,
+  namePayload,
+  type CharacterNames,
+} from './features/projects/characterNames';
 import {FolderBrowser} from './features/projects/FolderBrowser';
 import {assetUsages} from './features/assets/AssetUsage';
 import type {PrimitivePreset} from './features/cards/PrimitivePresets';
@@ -243,7 +249,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       open_character_on_startup: true,
       total_reference_limit: null,
     }),
-    [name, setName] = useState('');
+    [names, setNames] = useState<CharacterNames>({name: ''});
   const [cardReview, setCardReview] = useState<{
     card: Card;
     preview: CardPreservationPreview;
@@ -605,7 +611,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   async function characterAction(
     action: 'rename' | 'duplicate' | 'createFrom' | 'delete' | 'variant',
     character: ProjectSummary,
-    newName: string,
+    newNames: CharacterNames,
     variant?: {mode: 'independent' | 'linked'; copy_generated: boolean; copy_finished: boolean},
   ) {
     const leaves =
@@ -619,7 +625,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       const renamed: ProjectSummary | undefined = await api(
         '/projects/' + character.id + '/name',
         'PATCH',
-        {name: newName},
+        newNames,
       );
       markCharactersChanged();
       setProjects((items) =>
@@ -627,15 +633,13 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           item.id === character.id
             ? {
                 ...item,
-                name: newName,
+                ...newNames,
                 ...(renamed?.last_edited_at ? {last_edited_at: renamed.last_edited_at} : {}),
               }
             : item,
         ),
       );
-      setProject((current) =>
-        current?.id === character.id ? {...current, name: newName} : current,
-      );
+      setProject((current) => (current?.id === character.id ? {...current, ...newNames} : current));
     } else if (action === 'delete') {
       await api('/projects/' + character.id, 'DELETE');
       markCharactersChanged();
@@ -649,9 +653,9 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           (variant?.mode === 'linked' ? '/linked-variants' : '/independent-variants'),
         'POST',
         variant?.mode === 'linked'
-          ? {name: newName}
+          ? newNames
           : {
-              name: newName,
+              ...newNames,
               copy_generated: variant?.copy_generated ?? false,
               copy_finished: variant?.copy_finished ?? false,
             },
@@ -659,7 +663,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       await openProject(copy.id, true);
     } else {
       const copy: ProjectSummary = await api('/projects/' + character.id + '/duplicate', 'POST', {
-        name: newName,
+        ...newNames,
         include_references: action === 'duplicate',
       });
       await openProject(copy.id, true);
@@ -828,7 +832,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 className="icon"
                 aria-label={t('workspace.newCharacter')}
                 onClick={() => {
-                  setName('');
+                  setNames({name: ''});
                   setModal('project');
                 }}
               >
@@ -862,6 +866,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 setShowCharacterLibrary(true);
               })
             }
+            allCharacters={projects}
             characters={[...projects]
               .filter((item) => item.last_opened_at)
               .sort(
@@ -1100,6 +1105,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 <CharacterLibrary
                   full
                   characters={items}
+                  allCharacters={projects}
                   folderAction={membership}
                   folderFiltered={view !== 'all'}
                   onBulkTrashDone={reload}
@@ -1109,7 +1115,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   loadError={libraryStatus === 'error' ? libraryError : null}
                   onRetry={() => void act(() => initializeLibrary(false))}
                   onCreate={() => {
-                    setName('');
+                    setNames({name: ''});
                     setModal('project');
                   }}
                   onOpen={(id) => void act(() => openProject(id))}
@@ -1143,7 +1149,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               <button
                 className="primary"
                 onClick={() => {
-                  setName('');
+                  setNames({name: ''});
                   setModal('project');
                 }}
               >
@@ -1166,20 +1172,29 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   </button>
                 </div>
                 <div className="home-gallery">
-                  {projects.map((item) => (
-                    <button
-                      key={item.id}
-                      aria-label={t('workspace.library.openCharacter', {name: item.name})}
-                      onClick={() => void act(() => openProject(item.id))}
-                    >
-                      {item.cover_asset_id ? (
-                        <img src={'/api/assets/' + item.cover_asset_id + '/file'} alt="" />
-                      ) : (
-                        <span className="avatar">{item.name.charAt(0).toUpperCase()}</span>
-                      )}
-                      <span>{item.name}</span>
-                    </button>
-                  ))}
+                  {projects.map((item) => {
+                    const label = compactCharacterName(item, projects);
+                    return (
+                      <button
+                        key={item.id}
+                        title={item.name}
+                        aria-label={t('workspace.library.openCharacter', {
+                          name:
+                            label === item.name
+                              ? label
+                              : t('workspace.characterIdentity', {label, name: item.name}),
+                        })}
+                        onClick={() => void act(() => openProject(item.id))}
+                      >
+                        {item.cover_asset_id ? (
+                          <img src={'/api/assets/' + item.cover_asset_id + '/file'} alt="" />
+                        ) : (
+                          <span className="avatar">{label.charAt(0).toUpperCase()}</span>
+                        )}
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </section>
               <div className="feature-row">
@@ -1920,24 +1935,18 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   if (!leaveLayout()) return;
                   void act(async () => {
                     await saveBeforeNavigation();
-                    const p = await api('/projects', 'POST', {name, instructions: ''});
+                    const p = await api('/projects', 'POST', {
+                      ...namePayload(names),
+                      instructions: '',
+                    });
                     await openProject(p.id, true);
                     setModal(null);
                   });
                 }}
               >
                 <p className="muted">{t('workspace.projectIntro')}</p>
-                <label>
-                  {t('workspace.characterName')}
-                  <input
-                    autoFocus
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder={t('workspace.characterNamePlaceholder')}
-                  />
-                </label>
-                <button className="primary" disabled={busy}>
+                <CharacterNameFields value={names} onChange={setNames} />
+                <button className="primary" disabled={busy || !names.name.trim()}>
                   {t('workspace.createCharacter')}
                 </button>
               </form>

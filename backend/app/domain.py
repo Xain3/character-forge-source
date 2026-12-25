@@ -210,11 +210,20 @@ class PresetArchiveIn(Strict):
     base_version: str | None = None
     catalog_hash: str | None = None
     confirmed: StrictBool = False
-class ProjectIn(Strict):
+class ProjectIdentityIn(Strict):
     name: str = Field(min_length=1, max_length=120)
+    display_name: str | None = Field(default=None, max_length=30)
+
+    @field_validator('display_name', mode='before')
+    @classmethod
+    def normalize_display_name(cls, value):
+        if isinstance(value, str):
+            return ' '.join(value.split()) or None
+        return value
+
+class ProjectIn(ProjectIdentityIn):
     instructions: str = ''
-class ProjectNameIn(Strict):
-    name: str = Field(min_length=1, max_length=120)
+class ProjectNameIn(ProjectIdentityIn):
     @field_validator('name')
     @classmethod
     def normalize_name(cls, value):
