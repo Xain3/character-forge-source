@@ -1840,7 +1840,7 @@ describe('character workspace', () => {
     await waitFor(() =>
       expect(screen.getAllByRole('button', {name: 'Delete saved card'})).toHaveLength(1),
     );
-    fireEvent.click(screen.getByRole('button', {name: 'Add card'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Add to Thalia'}));
     await screen.findByRole('heading', {name: 'Copied child'});
     expect(
       requests.some((r) => r.url === '/api/projects/p/saved-cards/1' && r.method === 'POST'),

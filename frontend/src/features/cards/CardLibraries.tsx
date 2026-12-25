@@ -11,7 +11,13 @@ import {matchesSearch, type WorkspaceSearchFields} from '../../workspace/Workspa
 export {LayoutTemplates} from './LayoutTemplates';
 
 type Card = {id: string; title: string; parent_id: string | null};
-type Project = {id: string; cards: Card[]; variant?: {mode: string}; linked_version?: string};
+type Project = {
+  id: string;
+  name?: string;
+  cards: Card[];
+  variant?: {mode: string};
+  linked_version?: string;
+};
 type SavedCard = SavedDetail;
 type Props = {
   searchQuery?: string;
@@ -73,6 +79,8 @@ export function SavedCards({
   useEffect(() => {
     void actRef.current(() => loadRef.current());
   }, [includeArchived]);
+  const characterName =
+    typeof project.name === 'string' ? project.name.trim().replace(/\s+/g, ' ') : '';
   return (
     <section className="template-controls">
       <div className="saved-library-actions">
@@ -169,6 +177,17 @@ export function SavedCards({
                 <div className="actions">
                   <button
                     type="button"
+                    className="saved-card-add-button"
+                    aria-label={
+                      characterName
+                        ? t('components.savedCards.addToCharacter', {name: characterName})
+                        : t('components.savedCards.add')
+                    }
+                    title={
+                      characterName
+                        ? t('components.savedCards.addToCharacter', {name: characterName})
+                        : t('components.savedCards.add')
+                    }
                     disabled={busy || item.archived}
                     onClick={() =>
                       void act(async () => {
@@ -188,7 +207,11 @@ export function SavedCards({
                       })
                     }
                   >
-                    {t('components.savedCards.add')}
+                    <span className="saved-card-add-label">
+                      {characterName
+                        ? t('components.savedCards.addToCharacter', {name: characterName})
+                        : t('components.savedCards.add')}
+                    </span>
                   </button>
                   <button
                     type="button"

@@ -134,6 +134,38 @@ describe('component interface localization', () => {
     expect(confirm).toHaveBeenCalledWith('Supprimer cette carte ?');
   });
 
+  it('guards missing and blank character names in the saved-card add label', async () => {
+    const api = vi.fn().mockResolvedValue([
+      {
+        id: 'saved',
+        card: {title: 'Hero', provider: 'openai'},
+        connection_metadata: null,
+      },
+    ]);
+    const longName =
+      'A very long character name with enough text to demonstrate the ellipsis guard';
+    const view = render(
+      <SavedCards
+        {...libraryProps}
+        project={{id: 'p', name: `  ${longName}  `, cards: [card]}}
+        api={api}
+      />,
+    );
+
+    const namedButton = await screen.findByRole('button', {name: `Add to ${longName}`});
+    expect(namedButton).toHaveAttribute('title', `Add to ${longName}`);
+    expect(namedButton).toHaveClass('saved-card-add-button');
+    expect(namedButton.querySelector('.saved-card-add-label')).toHaveClass('saved-card-add-label');
+
+    view.rerender(
+      <SavedCards {...libraryProps} project={{id: 'p', name: '   ', cards: [card]}} api={api} />,
+    );
+    expect(await screen.findByRole('button', {name: 'Add to character'})).toBeInTheDocument();
+
+    view.rerender(<SavedCards {...libraryProps} project={{id: 'p', cards: [card]}} api={api} />);
+    expect(await screen.findByRole('button', {name: 'Add to character'})).toBeInTheDocument();
+  });
+
   it('sends locale-independent library notices and run-all fallback errors to the parent', async () => {
     const notify = vi.fn(),
       onError = vi.fn();
@@ -143,8 +175,8 @@ describe('component interface localization', () => {
         {id: 'saved', card: {title: 'Hero', provider: 'openai'}, connection_metadata: null},
       ]);
     const view = render(<SavedCards {...libraryProps} notify={notify} api={api} />);
-    await screen.findByRole('button', {name: 'Add card'});
-    fireEvent.click(screen.getByRole('button', {name: 'Add card'}));
+    await screen.findByRole('button', {name: 'Add to character'});
+    fireEvent.click(screen.getByRole('button', {name: 'Add to character'}));
     await waitFor(() => expect(notify).toHaveBeenCalled());
     const notice = notify.mock.calls[0][0];
     expect(notice).toBeInstanceOf(InterfaceError);
