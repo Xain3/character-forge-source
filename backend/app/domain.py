@@ -18,6 +18,13 @@ DEFAULT_INSTRUCTIONS = 'Preserve the identity of the referenced subject across v
 class Strict(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
+MarkerShape = Literal['diamond', 'circle', 'star', 'triangle', 'heart', 'square', 'cross', 'moon']
+MarkerColor = Literal['violet', 'teal', 'gold', 'blue', 'rose', 'green']
+
+class CharacterMarkerIn(Strict):
+    shape: MarkerShape
+    color: MarkerColor
+
 class FolderNameIn(Strict):
     name: str = Field(min_length=1, max_length=120)
 

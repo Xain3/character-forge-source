@@ -34,6 +34,12 @@ import './styles/run-all.css';
 import './styles/image-viewer.css';
 import {CardExportOptionsDialog} from './features/assets/ImageExport';
 import {ProjectExport} from './features/projects/ProjectExport';
+import {
+  CharacterMarker,
+  ambiguousDestination,
+  useMarkerDescription,
+  type MarkerChoice,
+} from './features/projects/CharacterMarker';
 import {defaultExportOptions} from './features/assets/imageExport';
 import './styles/selected-card-actions.css';
 import {SavedCardEditor} from './features/cards/SavedCardEditor';
@@ -176,6 +182,7 @@ const settingsPayload = (settings: StudioSettings) => {
 
 export function App({developerMode: initialDeveloperMode = false}: {developerMode?: boolean} = {}) {
   const {t} = useTranslation();
+  const describeMarker = useMarkerDescription();
   const [developerMode, setDeveloperMode] = useState(initialDeveloperMode);
   const [showCharacterLibrary, setShowCharacterLibrary] = useState(false);
   const [homeSidebarExpanded, setHomeSidebarExpanded] = useState(false);
@@ -604,6 +611,11 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
         .map(([key, definition]) => [key, definition.default]),
     );
   }
+  async function saveMarker(id: string, choice: MarkerChoice) {
+    await api('/projects/' + id + '/marker', 'PATCH', choice);
+    markCharactersChanged();
+    await refresh();
+  }
   function openSettings() {
     setSettingsDraft({...settings});
     setModal('settings');
@@ -885,6 +897,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               })
             }
             onAction={characterAction}
+            onMarker={saveMarker}
             loadTrash={() => api('/projects/trash')}
             onRestore={async (id) => {
               await api('/projects/' + id + '/restore', 'POST');
@@ -1120,6 +1133,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   }}
                   onOpen={(id) => void act(() => openProject(id))}
                   onAction={characterAction}
+                  onMarker={saveMarker}
                   loadTrash={() => api('/projects/trash')}
                   onRestore={async (id) => {
                     await api('/projects/' + id + '/restore', 'POST');
@@ -1178,6 +1192,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                       <button
                         key={item.id}
                         title={item.name}
+                        aria-description={describeMarker(item.marker)}
                         aria-label={t('workspace.library.openCharacter', {
                           name:
                             label === item.name
@@ -1186,11 +1201,14 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                         })}
                         onClick={() => void act(() => openProject(item.id))}
                       >
-                        {item.cover_asset_id ? (
-                          <img src={'/api/assets/' + item.cover_asset_id + '/file'} alt="" />
-                        ) : (
-                          <span className="avatar">{label.charAt(0).toUpperCase()}</span>
-                        )}
+                        <span className="home-portrait">
+                          <CharacterMarker marker={item.marker} />
+                          {item.cover_asset_id ? (
+                            <img src={'/api/assets/' + item.cover_asset_id + '/file'} alt="" />
+                          ) : (
+                            <span className="avatar">{label.charAt(0).toUpperCase()}</span>
+                          )}
+                        </span>
                         <span>{label}</span>
                       </button>
                     );
@@ -1208,7 +1226,10 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               <div className="page-heading">
                 <div>
                   <div className="eyebrow">{t('workspace.characterWorkspace')}</div>
-                  <h1>{project.name}</h1>
+                  <h1>
+                    <CharacterMarker marker={project.marker} />
+                    {project.name}
+                  </h1>
                   <p className="muted">{t('workspace.workspaceTagline')}</p>
                 </div>
                 <ProjectExport
@@ -1665,6 +1686,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 refresh={refresh}
                 notify={setNotice}
                 showBoard={() => setTab('board')}
+                destinationMarker={ambiguousDestination(project, projects)}
                 settingsContext={savedCardSettings}
                 defaults={openaiParameterDefaults(settings.openai_model || defaultModel)}
                 presets={customPresets}

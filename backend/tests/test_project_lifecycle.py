@@ -47,6 +47,44 @@ def new_project(client):
     return client.post('/api/projects', json={'name': 'Original', 'instructions': 'Keep markings'}).json()['id']
 
 
+def test_identity_markers_distinguish_copies_variants_and_trashed_characters(studio):
+    client, _, _ = studio
+    source = new_project(client)
+    path = '/api/projects/' + source
+    original = client.get(path).json()['marker']
+    markers = [original]
+    for route, options in [('duplicate', {'include_references': False}), ('independent-variants', {}),
+                           ('linked-variants', {})]:
+        copy = client.post(f'{path}/{route}', json={'name': 'Original', **options}).json()
+        markers.append(copy['marker'])
+    assert len({tuple(m['shapes']) for m in markers}) == len(markers)
+    assert client.patch(path + '/name', json={'name': 'Renamed'}).json()['marker'] == original
+    child_path = '/api/projects/' + copy['id']
+    custom = {'shape': original['shapes'][0], 'color': original['color']}
+    changed = client.patch(child_path + '/marker', json=custom).json()
+    assert changed['shapes'][0] == custom['shape'] and len(changed['shapes']) == 2
+    assert client.patch(child_path + '/marker', json={**custom, 'color': 'unknown'}).status_code == 422
+    assert client.get(child_path).json()['marker'] == changed
+    assert client.get(path).json()['marker'] == original
+    assert client.delete(child_path).is_success
+    another = new_project(client)
+    assert client.patch(f'/api/projects/{another}/marker', json=custom).json()['shapes'] != changed['shapes']
+    assert client.get('/api/projects/trash').json()[0]['marker'] == changed
+
+
+def test_assign_legacy_markers_once_without_editing_the_characters(studio):
+    from app.character_markers import assign_missing
+    client, session, _ = studio
+    with session.begin() as s:
+        s.add_all(Record(kind='project', body={'name': 'Same'}) for _ in range(75))
+    assign_missing(session)
+    projects = client.get('/api/projects').json()
+    assert len({tuple(p['marker']['shapes']) for p in projects}) == 75
+    assert all('last_edited_at' not in p for p in projects)
+    assign_missing(session)
+    assert client.get('/api/projects').json() == projects
+
+
 def test_independent_variant_copies_selected_assets_without_history(studio):
     client, session, assets = studio
     source = new_project(client)

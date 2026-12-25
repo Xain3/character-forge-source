@@ -2,6 +2,7 @@ import {useEffect, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {api} from '../../shared/api';
 import {compactCharacterName} from '../projects/characterNames';
+import {CharacterMarker} from '../projects/CharacterMarker';
 import {InterfaceError, interfaceError} from '../../i18n/i18n';
 import type {Card, Project, ProjectSummary} from '../../workspace/workspaceTypes';
 import '../../styles/linked-variants.css';
@@ -85,6 +86,7 @@ export function LinkedVariantControls({
   }
   return (
     <section className="linked-variant-controls" aria-label={t('workspace.variant.controls')}>
+      <CharacterMarker marker={source?.marker} />{' '}
       <strong title={source?.name}>{t('workspace.variant.linkedTo', {name: sourceName})}</strong>
       <p>
         {t('workspace.variant.instructionStatus', {
@@ -333,6 +335,7 @@ export function LinkedDependents({
       <ul>
         {dependents.map((item) => (
           <li key={item.id}>
+            <CharacterMarker marker={projects.find((child) => child.id === item.id)?.marker} />{' '}
             {item.name}
             {item.trashed ? (
               ' ' + t('workspace.variant.inTrash')

@@ -4,6 +4,7 @@ import {createPortal} from 'react-dom';
 import {useTranslation} from 'react-i18next';
 import {formatDate, formatList, interfaceError} from '../../i18n/i18n';
 import {api} from '../../shared/api';
+import {CharacterMarker, type Marker} from './CharacterMarker';
 
 export type CharacterFolderReview = {
   folder_id: string;
@@ -14,7 +15,7 @@ export type CharacterFolderReview = {
 };
 
 type Review = {
-  selected: {id: string; name: string}[];
+  selected: {id: string; name: string; marker?: Marker}[];
   affected: {id: string; name: string; trashed: boolean}[];
   boundary: {
     id: string;
@@ -181,7 +182,10 @@ export function BulkCharacterTrash({
             <p>{t('workspace.bulkTrash.selected')}</p>
             <ul>
               {review.selected.map((item) => (
-                <li key={item.id}>{item.name}</li>
+                <li className="marker-caption" key={item.id}>
+                  <CharacterMarker marker={item.marker} />
+                  {item.name}
+                </li>
               ))}
             </ul>
             {review.affected.some((item) => item.trashed) && (

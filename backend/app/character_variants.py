@@ -15,6 +15,7 @@ from .db import Record, records, serialize
 from .domain import IndependentVariantIn, validate_graph
 from .service import get, mark_project_edited
 from . import linked_persistence
+from .character_markers import new_marker
 
 
 def create_independent_variant(id: str, body: IndependentVariantIn, *, session_factory, data_dir: Path):
@@ -30,6 +31,7 @@ def create_independent_variant(id: str, body: IndependentVariantIn, *, session_f
                 except linked_persistence.LinkedConflict as exc:
                     raise HTTPException(409, str(exc)) from exc
             data = deepcopy(source.body)
+            data['marker'] = new_marker(s)
             if resolved is not None:
                 data['instructions'] = resolved.fields['instructions']
             for key in ('trashed_at', 'last_edited_at', 'last_opened_at', 'cover_asset_id'):

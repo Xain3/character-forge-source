@@ -1,4 +1,5 @@
 import type {SavedLink} from '../features/cards/savedCards';
+import type {Marker} from '../features/projects/CharacterMarker';
 import type {ImageExportOptions} from '../features/assets/imageExport';
 import type {ReferenceRole} from '../features/assets/referenceCapacity';
 import type {CharacterSummary} from '../features/projects/CharacterLibrary';
@@ -109,6 +110,7 @@ export type Run = {
 export type Project = CharacterNames & {
   id: string;
   linked_children?: number;
+  marker?: Marker;
   instructions: string;
   cards: Card[];
   archived_cards?: Card[];

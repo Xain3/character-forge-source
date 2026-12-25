@@ -5,6 +5,7 @@ from fastapi.staticfiles import StaticFiles
 from .db import Session, DATA, ROOT
 from .service import mark_project_edited
 from . import recovery_snapshot
+from .character_markers import assign_missing
 from .config import developer_mode_enabled, load_config
 from .services import folder_support, projects as project_service
 from .services.dependencies import EditDependencies, GalleryDependencies
@@ -23,6 +24,7 @@ async def lifespan(app):
     app.state.language_config = load_config()
     app.state.developer_mode = developer_mode_enabled()
     command.upgrade(Config(str(ROOT / 'backend' / 'alembic.ini')), 'head')
+    assign_missing(Session)
     cleanup_incomplete_project_copies()
     cleanup_deleted_folder_assets()
     recovery_snapshot.cleanup_after_commit(session_factory=Session, data_dir=DATA)

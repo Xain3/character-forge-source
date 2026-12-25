@@ -10,6 +10,13 @@ import {
 import {LinkedCharacterRecoveryDialog} from './LinkedCharacterRecoveryDialog';
 import React, {useEffect, useId, useImperativeHandle, useRef, useState} from 'react';
 import {trapDialogTab} from '../../shared/dialogFocus';
+import {
+  CharacterMarker,
+  MarkerPicker,
+  useMarkerDescription,
+  type Marker,
+  type MarkerChoice,
+} from './CharacterMarker';
 import {MoreHorizontal, Trash2, X} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
 import {formatNumber, interfaceError} from '../../i18n/i18n';
@@ -23,6 +30,7 @@ export type CharacterSummary = CharacterNames & {
   last_edited_at?: string;
   last_opened_at?: string;
   cover_asset_id?: string | null;
+  marker?: Marker;
   saved_card_changes?: number;
   linked_children?: number;
   variant?: {parent_id: string; mode: 'independent' | 'linked'; has_overrides?: boolean};
@@ -62,6 +70,7 @@ type Props = {
   full?: boolean;
   onCreate?: () => void;
   loadCovers?: (id: string) => Promise<CoverOptions>;
+  onMarker?: (id: string, choice: MarkerChoice) => Promise<void>;
   onCover?: (id: string, asset: string | null) => Promise<void>;
   folderAction?: (character: CharacterSummary) => React.ReactNode;
   folderFiltered?: boolean;
@@ -88,6 +97,7 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
       full = false,
       onCreate,
       loadCovers,
+      onMarker,
       onCover,
       loading = false,
       loadError = null,
@@ -101,6 +111,8 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
     ref,
   ) {
     const {t} = useTranslation();
+    const describeMarker = useMarkerDescription();
+    const [markerTarget, setMarkerTarget] = useState<CharacterSummary | null>(null);
     const [bulkSelecting, setBulkSelecting] = useState(false);
     const [bulkSelected, setBulkSelected] = useState<string[]>([]);
     const [bulkReview, setBulkReview] = useState<string[] | null>(null);
@@ -133,7 +145,7 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
     const dialogRef = useRef<HTMLElement>(null),
       returnFocus = useRef<HTMLElement | null>(null),
       trashRef = useRef<HTMLButtonElement>(null);
-    const isDialogOpen = !!dialog || trashOpen || !!coverCharacter;
+    const isDialogOpen = !!dialog || trashOpen || !!coverCharacter || !!markerTarget;
 
     useEffect(() => {
       if (!menu) return;
@@ -156,6 +168,7 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
           setDialog(null);
           setTrashOpen(false);
           setCoverCharacter(null);
+          setMarkerTarget(null);
         }
         if (event.key === 'Tab') trapDialogTab(event, node);
       };
@@ -238,11 +251,13 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
         setPending(false);
       }
     }
-    const title = dialog
-      ? t(`workspace.characterActions.${dialog.action}`)
-      : coverCharacter
-        ? t('workspace.library.coverTitle', {name: coverCharacter.name})
-        : t('workspace.trash');
+    const title = markerTarget
+      ? t('workspace.marker.choose')
+      : dialog
+        ? t(`workspace.characterActions.${dialog.action}`)
+        : coverCharacter
+          ? t('workspace.library.coverTitle', {name: coverCharacter.name})
+          : t('workspace.trash');
     const shown = [...characters]
       .filter((c) => matchesCharacterName(c, query))
       .sort((a, b) => {
@@ -270,6 +285,7 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
           className={character.variant ? `variant-branch ${character.variant.mode}` : undefined}
         >
           <button type="button" title={character.name} onClick={() => onOpen(character.id)}>
+            <CharacterMarker marker={character.marker} />
             {compactCharacterName(character, allCharacters)}
           </button>
           {character.variant && (
@@ -330,6 +346,19 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
         setCoverCharacter(null);
       } catch (error) {
         setError(error);
+      } finally {
+        setPending(false);
+      }
+    }
+    async function saveMarker(choice: MarkerChoice) {
+      if (!markerTarget || !onMarker) return;
+      setPending(true);
+      setError(null);
+      try {
+        await onMarker(markerTarget.id, choice);
+        setMarkerTarget(null);
+      } catch (reason) {
+        setError(reason);
       } finally {
         setPending(false);
       }
@@ -513,6 +542,7 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                       type="checkbox"
                       checked={bulkSelected.includes(character.id)}
                       aria-label={t('workspace.bulkTrash.selectCharacter', {name: character.name})}
+                      aria-description={describeMarker(character.marker)}
                       onChange={(event) => {
                         const checked = event.currentTarget.checked;
                         setBulkSelected((current) =>
@@ -534,6 +564,7 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                   }
                   onClick={() => onOpen(character.id)}
                 >
+                  <CharacterMarker marker={character.marker} />
                   {full && character.cover_asset_id ? (
                     <img
                       className="character-cover"
@@ -558,6 +589,7 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                   <button
                     className="icon character-menu-trigger"
                     aria-label={t('workspace.characterMenu', {name: character.name})}
+                    aria-description={describeMarker(character.marker)}
                     aria-haspopup="menu"
                     aria-expanded={menu === character.id}
                     onClick={(event) => {
@@ -622,6 +654,21 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                           {t(`workspace.characterActions.${action}`)}
                         </button>
                       ))}
+                      {onMarker && character.marker && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            returnFocus.current = triggerRef.current;
+                            setMenu(null);
+                            setError(null);
+                            setLoadFailed(false);
+                            setMarkerTarget(character);
+                          }}
+                        >
+                          {t('workspace.marker.choose')}
+                        </button>
+                      )}
                       {full && loadCovers && onCover && (
                         <button
                           type="button"
@@ -666,6 +713,7 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                 setDialog(null);
                 setTrashOpen(false);
                 setCoverCharacter(null);
+                setMarkerTarget(null);
               }
             }}
           >
@@ -687,6 +735,7 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                     setDialog(null);
                     setTrashOpen(false);
                     setCoverCharacter(null);
+                    setMarkerTarget(null);
                   }}
                 >
                   <X />
@@ -707,8 +756,22 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                   {t('workspace.retry')}
                 </button>
               )}
-              {coverCharacter ? (
+              {markerTarget?.marker ? (
                 <>
+                  <p className="marker-caption">
+                    <CharacterMarker marker={markerTarget.marker} />
+                    {markerTarget.name}
+                  </p>
+                  <MarkerPicker
+                    marker={markerTarget.marker}
+                    disabled={pending || busy}
+                    onCancel={() => setMarkerTarget(null)}
+                    onSave={(choice) => void saveMarker(choice)}
+                  />
+                </>
+              ) : coverCharacter ? (
+                <>
+                  <CharacterMarker marker={coverCharacter.marker} />
                   <p>{t('workspace.library.coverHelp')}</p>
                   {coverUnavailable && (
                     <p role="status">{t('workspace.library.coverUnavailable')}</p>
@@ -766,7 +829,8 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                     void submit();
                   }}
                 >
-                  <p>
+                  <p className="marker-caption">
+                    <CharacterMarker marker={dialog.character.marker} />
                     {t(`workspace.characterActionHelp.${dialog.action}`, {
                       name: dialog.character.name,
                     })}
@@ -846,8 +910,12 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                   <ul className="trash-list">
                     {trash.map((character) => (
                       <li key={character.id}>
-                        <span>{character.name}</span>
+                        <span className="marker-caption">
+                          <CharacterMarker marker={character.marker} />
+                          {character.name}
+                        </span>
                         <button
+                          aria-description={describeMarker(character.marker)}
                           disabled={pending}
                           onClick={() => {
                             setError(null);
