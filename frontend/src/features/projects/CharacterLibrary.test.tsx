@@ -166,6 +166,36 @@ function setup() {
 }
 
 describe('character library actions', () => {
+  it('persists collapsed sidebar sections across character renders', async () => {
+    setup();
+    const view = render(<App />);
+    await screen.findByRole('heading', {name: 'Alpha'});
+
+    const references = screen.getByRole('button', {name: /REFERENCE IMAGES/});
+    const instructions = screen.getByRole('button', {name: 'Character instructions'});
+    expect(references.getAttribute('aria-expanded')).toBe('true');
+    expect(instructions.getAttribute('aria-expanded')).toBe('true');
+
+    fireEvent.click(references);
+    fireEvent.click(instructions);
+    expect(references.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByLabelText('Character instructions')).toBeNull();
+    expect(JSON.parse(localStorage.getItem('character-forge:sidebar-sections')!)).toEqual({
+      references: false,
+      instructions: false,
+    });
+
+    view.unmount();
+    render(<App />);
+    await screen.findByRole('heading', {name: 'Alpha'});
+    expect(
+      screen.getByRole('button', {name: /REFERENCE IMAGES/}).getAttribute('aria-expanded'),
+    ).toBe('false');
+    expect(
+      screen.getByRole('button', {name: 'Character instructions'}).getAttribute('aria-expanded'),
+    ).toBe('false');
+  });
+
   it('sets and clears a display name without replacing the full workspace identity', async () => {
     const state = setup();
     render(<App />);

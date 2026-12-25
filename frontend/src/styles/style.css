@@ -20,6 +20,11 @@
 .mode-indicator{font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;color:var(--color-accent);border:1px solid var(--color-border-selected);border-radius:4px;padding:6px 9px;white-space:nowrap}
 .developer-menu{display:flex;align-items:center;gap:7px}.developer-tools-trigger{color:var(--color-accent)}.developer-tools-trigger:hover{color:var(--color-accent-hover)}.modal.developer-tools{width:min(540px,100%)}
 .refs-heading{margin-bottom:20px}
+.sidebar-section-trigger{width:100%;justify-content:space-between;border:0;background:transparent;text-align:left}
+.sidebar-section-trigger:hover,.sidebar-section-trigger:focus-visible{color:var(--color-text-primary)}
+.sidebar-section-title{display:flex;align-items:center;gap:6px}
+.side-head.sidebar-section-trigger{padding:0}
+.shared .ref-label.sidebar-section-trigger{margin:0 0 11px;padding:0;color:var(--color-text-primary)}
 .template-controls{margin:20px 0}
 .template-controls form{margin-top:24px}
 .template-controls label{max-width:500px}
