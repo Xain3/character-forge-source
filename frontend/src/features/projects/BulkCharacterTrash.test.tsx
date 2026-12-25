@@ -18,8 +18,8 @@ it('reviews selected characters and submits the reviewed boundaries', async () =
       selected: [{id: 'root', name: 'Root'}],
       affected: [
         {id: 'root', name: 'Root'},
-        {id: 'child', name: 'Child'},
-        {id: 'leaf', name: 'Grandchild'},
+        {id: 'child', name: 'Child', marker: {color: 'rose', shapes: ['star']}},
+        {id: 'leaf', name: 'Grandchild', marker: {color: 'blue', shapes: ['moon']}},
       ],
       boundary: [
         {id: 'child', name: 'Child', descendants: ['leaf'], card_count: 1, reference_count: 2},
@@ -33,7 +33,12 @@ it('reviews selected characters and submits the reviewed boundaries', async () =
   const dialog = screen.getByRole('dialog');
   expect(await within(dialog).findByText('Root')).toBeTruthy();
   expect(within(dialog).getByText(/Child/)).toBeTruthy();
-  expect(within(dialog).getByText('Linked descendants: Grandchild')).toBeTruthy();
+  expect(
+    within(dialog).getByRole('img', {name: 'Rose marker: Star'}).closest('li'),
+  ).toHaveTextContent('Child');
+  expect(
+    within(dialog).getByRole('img', {name: 'Blue marker: Moon'}).closest('li'),
+  ).toHaveTextContent('Grandchild');
   const move = within(dialog).getByRole('button', {name: 'Move to trash'});
   await waitFor(() => expect(move).toBeEnabled());
   fireEvent.click(move);
@@ -50,12 +55,13 @@ it('reviews selected characters and submits the reviewed boundaries', async () =
 it('blocks confirmation when a required reference is missing', async () => {
   vi.mocked(api).mockResolvedValueOnce({
     selected: [{id: 'root', name: 'Root'}],
-    affected: [],
+    affected: [{id: 'child', name: 'Child', marker: {color: 'rose', shapes: ['star']}}],
     boundary: [],
     blockers: [{id: 'child', name: 'Child', reason: 'missing_reference'}],
     version: 'v',
   });
   render(<BulkCharacterTrash ids={['root']} onClose={() => {}} onDone={async () => {}} />);
+  expect(await screen.findByRole('img', {name: 'Rose marker: Star'})).toBeInTheDocument();
   expect(await screen.findByText(/A reference file is missing or unavailable/)).toBeTruthy();
   expect(screen.getByRole('button', {name: 'Move to trash'})).toBeDisabled();
 });

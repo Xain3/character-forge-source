@@ -3,6 +3,7 @@ import {ChevronRight, Plus} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
 import i18n, {formatNumber, InterfaceError} from '../../i18n/i18n';
 import {SavedCardEditor} from './SavedCardEditor';
+import {CharacterMarker, useMarkerDescription, type Marker} from '../projects/CharacterMarker';
 import type {SavedCopy, SavedDetail} from './savedCards';
 import type {CardSettingsContext} from './SavedCardSettings';
 import {PresetUpdate} from './PresetUpdate';
@@ -34,6 +35,7 @@ type Props = {
   refresh: () => Promise<void>;
   notify: (message: InterfaceError) => void;
   showBoard: () => void;
+  destinationMarker?: Marker;
   startSelection: (source: 'character' | 'template') => void;
   defaults: Record<string, unknown>;
   settingsContext?: CardSettingsContext;
@@ -52,12 +54,14 @@ export function SavedCards({
   refresh,
   notify,
   showBoard,
+  destinationMarker,
   startSelection,
   defaults,
   settingsContext,
   presets = [],
 }: Props) {
   const {t} = useTranslation(undefined, {i18n});
+  const describeMarker = useMarkerDescription();
   const [saved, setSaved] = useState<SavedCard[]>([]),
     [loaded, setLoaded] = useState(false);
   const [includeArchived, setIncludeArchived] = useState(false),
@@ -88,6 +92,7 @@ export function SavedCards({
     project,
     projects,
     visibleSaved[0]?.id,
+    destinationMarker,
   );
   return (
     <section className="template-controls">
@@ -187,6 +192,7 @@ export function SavedCards({
                     type="button"
                     className="saved-card-add-button"
                     aria-label={accessibleLabel}
+                    aria-description={describeMarker(destinationMarker)}
                     title={fullLabel}
                     disabled={busy || item.archived}
                     onClick={() =>
@@ -207,6 +213,7 @@ export function SavedCards({
                       })
                     }
                   >
+                    <CharacterMarker marker={destinationMarker} />
                     <span className="saved-card-add-label">{label}</span>
                   </button>
                   <button

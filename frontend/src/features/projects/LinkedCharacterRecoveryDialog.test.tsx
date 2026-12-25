@@ -16,10 +16,10 @@ it('offers a source restore and a snapshot recovery with explicit missing-tag ch
   vi.mocked(api)
     .mockResolvedValueOnce({
       version: 'review-v1',
-      character: {id: 'child', name: 'Child'},
+      character: {id: 'child', name: 'Child', marker: {color: 'rose', shapes: ['star']}},
       source_chain: [
         {id: 'child', name: 'Child', trashed: true},
-        {id: 'root', name: 'Root', trashed: true},
+        {id: 'root', name: 'Root', trashed: true, marker: {color: 'blue', shapes: ['moon']}},
       ],
       source_chain_available: true,
       source_chain_error: null,
@@ -37,6 +37,10 @@ it('offers a source restore and a snapshot recovery with explicit missing-tag ch
   render(<LinkedCharacterRecoveryDialog id="child" onClose={() => {}} onDone={done} />);
   const dialog = screen.getByRole('dialog');
   expect(await within(dialog).findByText(/complete independent snapshot/)).toBeInTheDocument();
+  expect(within(dialog).getByRole('img', {name: 'Rose marker: Star'})).toBeInTheDocument();
+  expect(
+    within(dialog).getByRole('img', {name: 'Blue marker: Moon'}).closest('li'),
+  ).toHaveTextContent('Root');
   fireEvent.click(within(dialog).getByLabelText('Family'));
   fireEvent.change(within(dialog).getByLabelText('Red'), {target: {value: 'skip'}});
   fireEvent.change(within(dialog).getByLabelText('Rare'), {target: {value: 'skip'}});

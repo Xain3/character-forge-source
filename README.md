@@ -187,6 +187,11 @@ The application and worker read the same environment file at startup; restart bo
 
 ## Workflow
 
+Characters can share a name. Each gets a persistent marker, including copies
+and variants. Use **Choose marker** in the character menu to change its shape
+or color. Smaller symbols distinguish repeated shapes, even without color.
+Renaming a character keeps its marker, and Trash reserves it for restore.
+
 When creating or renaming a character, set an optional **Display name** (up to 30 characters) for compact controls. For example, use “Alex Smith” for “Alexandra Smith of the Western Highlands”. Clear the field to use the full name again. The character library shows and searches both names. The workspace heading, deletion confirmations and exports keep the full name. Copies and variants have their own display names, initially blank.
 
 The Character Forge logo returns to the home page; select a character in the library to reopen its workspace. In Settings, **On startup** offers the home page, the last opened character (the default, remembered in this browser), or the last edited character. Edits include character instructions, cards, references, saved tokens, and result selections; viewing a workspace or background generation does not count as an edit. Existing characters without edit history use their creation date until edited. If the last opened character is unavailable, the first available character opens instead.

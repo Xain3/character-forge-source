@@ -97,6 +97,12 @@ See [style.css](../frontend/src/styles/style.css), [button-interactions.css](../
 
 ## Common interface patterns
 
+[Character markers](../frontend/src/features/projects/CharacterMarker.tsx) pair
+an ordered sequence of shapes with a color on a dark backing in both themes.
+Show them beside names or over covers, including in selection and confirmation
+dialogs. The saved-card action shows one only for ambiguous destinations.
+Controls with explicit labels describe the marker separately for screen readers.
+
 These are CSS/HTML patterns, not necessarily independently exported React components. See [style.css](../frontend/src/styles/style.css) and the linked feature files.
 
 | Pattern | Structure and states | Examples |

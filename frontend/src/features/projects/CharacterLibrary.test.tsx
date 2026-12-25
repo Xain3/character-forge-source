@@ -214,6 +214,28 @@ describe('character library actions', () => {
     }
   });
 
+  it('describes the marker on sidebar buttons that use a display name', () => {
+    const character = {
+      id: 'a',
+      name: 'Alexandra Smith',
+      display_name: 'Sandy',
+      marker: {shapes: ['star' as const], color: 'rose' as const},
+    };
+    render(
+      <CharacterLibrary
+        activeId="a"
+        characters={[character]}
+        busy={false}
+        onOpen={vi.fn()}
+        onAction={vi.fn()}
+        loadTrash={vi.fn()}
+        onRestore={vi.fn()}
+      />,
+    );
+    const button = screen.getByRole('button', {name: 'Sandy (Alexandra Smith)'});
+    expect(button.getAttribute('aria-description')).toBe('Rose marker: Star');
+  });
+
   it('supports keyboard menus and preserves unsaved instructions during a pending save and rename', async () => {
     const state = setup();
     render(<App />);
@@ -598,6 +620,45 @@ it('filters and sorts the full library and switches views', async () => {
   expect(document.querySelector('.full-character-list .project-name')?.textContent).toBe('Alpha');
   fireEvent.click(screen.getByRole('button', {name: 'List'}));
   expect(document.querySelector('.full-character-list.list')).toBeTruthy();
+});
+
+it('identifies same-name characters in actions and saves the marker on the selected ID', async () => {
+  const onMarker = vi.fn().mockResolvedValue(undefined);
+  render(
+    <CharacterLibrary
+      full
+      characters={[
+        {id: 'one', name: 'Mara', marker: {shapes: ['star'], color: 'rose'}},
+        {id: 'two', name: 'Mara', marker: {shapes: ['star', 'moon'], color: 'rose'}},
+      ]}
+      busy={false}
+      onOpen={vi.fn()}
+      onAction={vi.fn()}
+      onMarker={onMarker}
+      loadTrash={vi.fn()}
+      onRestore={vi.fn()}
+    />,
+  );
+  const triggers = screen.getAllByRole('button', {name: 'Actions for Mara'});
+  expect(triggers.map((button) => button.getAttribute('aria-description'))).toEqual([
+    'Rose marker: Star',
+    'Rose marker: Star and Moon',
+  ]);
+  const trigger = triggers[1];
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole('menuitem', {name: 'Move to trash'}));
+  expect(
+    within(screen.getByRole('dialog')).getByRole('img', {name: 'Rose marker: Star and Moon'}),
+  ).toBeTruthy();
+  fireEvent.keyDown(document, {key: 'Escape'});
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole('menuitem', {name: 'Choose marker'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Triangle'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Teal'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Save marker'}));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(onMarker).toHaveBeenCalledWith('two', {shape: 'triangle', color: 'teal'});
+  expect(document.activeElement).toBe(trigger);
 });
 
 it('orders never-opened characters after opened characters with deterministic ties', () => {

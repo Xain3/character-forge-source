@@ -1,5 +1,27 @@
 {
   "workspace": {
+    "marker": {
+      "choose": "Choose marker",
+      "save": "Save marker",
+      "description": "{{color}} marker: {{shapes}}",
+      "help": "If another character already uses this shape, a smaller symbol will distinguish yours. Changing the color keeps the same symbols.",
+      "shape": "Shape",
+      "color": "Color",
+      "diamond": "Diamond",
+      "circle": "Circle",
+      "star": "Star",
+      "triangle": "Triangle",
+      "heart": "Heart",
+      "square": "Square",
+      "cross": "Cross",
+      "moon": "Moon",
+      "violet": "Violet",
+      "teal": "Teal",
+      "gold": "Gold",
+      "blue": "Blue",
+      "rose": "Rose",
+      "green": "Green"
+    },
     "bulkTrash": {
       "select": "Select characters",
       "stopSelecting": "Cancel selection",
@@ -17,7 +39,7 @@
       "folderAlsoDeleted": "The folder will also be deleted. Retained characters stay in the library.",
       "detachHelp": "These surviving linked characters will be detached and keep their current settings, cards, and references. Their descendants stay linked to them.",
       "boundaryCounts": "Cards: {{cards}} · References: {{references}} · Descendants: {{descendants}}",
-      "descendantNames": "Linked descendants: {{names}}",
+      "descendantNames": "Linked descendants",
       "blocked": "Resolve these issues before moving the characters to trash:",
       "activeRun": "Cancel or finish active runs first.",
       "missingReference": "A reference file is missing or unavailable.",

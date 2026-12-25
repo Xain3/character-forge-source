@@ -7,6 +7,7 @@ import {
   compactCharacterName,
   isAmbiguousCharacterName,
 } from '../projects/characterNames';
+import type {Marker} from '../projects/CharacterMarker';
 
 function fittingPrefix(name: string, fits: (prefix: string) => boolean) {
   if (!Intl.Segmenter) return '';
@@ -29,6 +30,7 @@ export function useSavedCardAddLabel(
   {id, name, display_name}: {id: string; name?: string; display_name?: string | null},
   projects: ProjectSummary[],
   firstCardId?: string,
+  marker?: Marker,
 ) {
   const {t} = useTranslation(undefined, {i18n});
   const rowRef = useRef<HTMLDivElement>(null);
@@ -62,6 +64,10 @@ export function useSavedCardAddLabel(
       const width = row.getBoundingClientRect().width;
       const fits = (text: string) => {
         probe.textContent = text;
+        const markerElement = marker
+          ? row.querySelector('.saved-card-add-button .character-marker')
+          : null;
+        if (markerElement) probe.prepend(markerElement.cloneNode(true));
         return probe.getBoundingClientRect().width <= width;
       };
       row.appendChild(probe);
@@ -84,8 +90,7 @@ export function useSavedCardAddLabel(
       window.removeEventListener('resize', fit);
       document.fonts?.removeEventListener('loadingdone', fit);
     };
-  }, [compactName, id, projects, firstCardId, compactLabel, fallback, t]);
-
+  }, [compactName, id, projects, firstCardId, compactLabel, fallback, marker, t]);
   return {
     rowRef,
     fullLabel,
