@@ -241,6 +241,7 @@ describe('character library actions', () => {
     render(<App />);
     await screen.findByRole('heading', {name: 'Alpha'});
     const input = screen.getByLabelText('Character instructions');
+    expect(screen.getByText('Character instructions').closest('.ref-label')).not.toBeNull();
     fireEvent.change(input, {target: {value: 'my draft'}});
     state.hold();
     fireEvent.blur(input);
