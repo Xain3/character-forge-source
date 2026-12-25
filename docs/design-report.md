@@ -119,6 +119,18 @@ These are CSS/HTML patterns, not necessarily independently exported React compon
 
 The code contains accessibility practices such as labels for icon buttons, `:focus-visible` styles and dialog roles. Focus management, Escape handling and keyboard behavior are implemented per feature—for example in [ImageViewer.tsx](../frontend/src/features/assets/ImageViewer.tsx) and [GenerationDetails.tsx](../frontend/src/features/generation/GenerationDetails.tsx)—so the common visual dialog shell alone does not guarantee identical behavior everywhere.
 
+### Card selection in dialogs
+
+Use the shared `CardPicker` for compact card choices rather than embedding board tiles and their actions. Rows and expandable slices share a main-image preview, title, provider and model or workflow, tags and contextual status. Search matches title, model and tags without changing layout. Small single selections with enough width and a fine hover pointer use a radio strip (Left/Right, then Enter); narrow, touch or larger selections use an inline combobox and listbox (Up/Down, then Enter). Multiple selection uses checkbox rows with optional accessories, keeping revision controls outside listbox options.
+
+**Card sets** uses the multiple-selection dialog for adding character or saved cards to a draft and applying a set to a character. Draft additions start empty; applying starts with every card in the inspected revision selected. Search preserves selections and saved revision choices. Only active cards are offered, without reference compatibility or archive filters.
+
+**Saved cards** uses the same dialog without switching workspace tabs. Character imports offer optional connection metadata for connected cards. Card set imports include set and revision controls; changing either resets the selection.
+
+**Project export** uses the shared multiple-selection picker for card inclusion. Search and filtering preserve selections. The export table remains focused on per-card format, size, versions and advanced options for the included cards.
+
+**Use as reference** shows capacity for the chosen role. Board order is preserved within groups: available targets first, then those requiring removal or unavailable. **Compatible only** keeps targets that need no manual removal, including automatic singleton replacements. A full card remains selectable so the user can review removals before confirming. Unsupported roles and archived cards are disabled; archived cards appear only on request. Changing to a role unsupported by the current target clears the selection rather than silently redirecting the image or changing the role. Selecting a card never changes the chosen role.
+
 ### Intentional overrides
 
 | Override | Reason |

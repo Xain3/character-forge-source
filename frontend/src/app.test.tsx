@@ -1815,8 +1815,12 @@ describe('character workspace', () => {
     fireEvent.click(screen.getByRole('button', {name: 'Saved cards'}));
     await screen.findByText('No saved cards yet.');
     fireEvent.click(screen.getByRole('button', {name: 'Add from character'}));
-    expect(screen.getByText('0 cards selected')).toBeInTheDocument();
-    fireEvent.click(screen.getByLabelText('Select Child'));
+    const picker = within(screen.getByRole('dialog', {name: 'Add from character'}));
+    expect(picker.getByText('0 cards selected')).toBeInTheDocument();
+    fireEvent.change(picker.getByRole('searchbox'), {target: {value: 'child'}});
+    expect(picker.queryByRole('checkbox', {name: 'Parent'})).toBeNull();
+    fireEvent.click(picker.getByRole('checkbox', {name: 'Child'}));
+    expect(picker.queryByRole('alert')).toBeNull();
     fireEvent.click(
       screen.getByLabelText('Include connection metadata (connections are not restored)'),
     );
@@ -1826,8 +1830,10 @@ describe('character workspace', () => {
       card_ids: ['b'],
       include_connection: true,
     });
-    fireEvent.click(screen.getByRole('button', {name: 'Add from character'}));
-    fireEvent.click(screen.getByLabelText('Select Child'));
+    const reopen = screen.getByRole('button', {name: 'Add from character'});
+    await waitFor(() => expect(reopen).toHaveFocus());
+    fireEvent.click(reopen);
+    fireEvent.click(screen.getByRole('checkbox', {name: 'Child'}));
     fireEvent.click(screen.getByRole('button', {name: 'Add'}));
     await waitFor(() =>
       expect(screen.getAllByRole('button', {name: 'Delete saved card'})).toHaveLength(2),
@@ -1866,6 +1872,15 @@ describe('character workspace', () => {
       cards: [first, second],
       revisions: [{revision: 1, cards: [first, second]}],
     };
+    const custom = {
+      ...detail,
+      id: 'custom',
+      name: 'Custom',
+      builtin: false,
+      revision: 2,
+      cards: [second],
+      revisions: [...detail.revisions, {revision: 2, cards: [second]}],
+    };
     const requests: {url: string; method: string; body: any}[] = [];
     let saved: any[] = [];
     vi.stubGlobal(
@@ -1887,9 +1902,10 @@ describe('character workspace', () => {
         else if (url === '/api/projects') data = [{id: 'p', name: 'Thalia'}];
         else if (url === '/api/projects/p')
           data = {id: 'p', name: 'Thalia', instructions: '', cards: [], assets: [], runs: []};
-        else if (url === '/api/card-templates') data = [detail];
+        else if (url === '/api/card-templates') data = [detail, custom];
         else if (url === '/api/card-templates/basic') data = detail;
-        else if (url === '/api/card-templates/basic/saved-cards') {
+        else if (url === '/api/card-templates/custom') data = custom;
+        else if (url === '/api/card-templates/custom/saved-cards') {
           saved = body.card_ids.map((id: string) => ({id, card: id === 'a' ? first : second}));
           data = saved;
         } else if (url === '/api/saved-cards/drafts') {
@@ -1902,16 +1918,31 @@ describe('character workspace', () => {
     render(<App />);
     await screen.findByRole('heading', {name: 'Thalia'});
     fireEvent.click(screen.getByRole('button', {name: 'Saved cards'}));
+    await screen.findByText('No saved cards yet.');
     fireEvent.click(screen.getByRole('button', {name: 'Add from card set'}));
-    fireEvent.click(await screen.findByLabelText('Select First'));
-    fireEvent.click(screen.getByLabelText('Select Second'));
+    const picker = await screen.findByRole('dialog', {name: 'Add from card set'});
+    fireEvent.click(within(picker).getByRole('checkbox', {name: 'First'}));
+    fireEvent.change(within(picker).getByLabelText('Card set'), {target: {value: 'custom'}});
+    await waitFor(() => expect(screen.getByLabelText('Inspect revision')).toHaveValue('2'));
+    expect(screen.getByText('0 cards selected')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', {name: 'Second'}));
+    fireEvent.change(screen.getByLabelText('Inspect revision'), {target: {value: '1'}});
+    expect(screen.getByRole('checkbox', {name: 'Second'})).not.toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', {name: 'First'}));
+    fireEvent.change(screen.getByRole('searchbox', {name: 'Filter cards'}), {
+      target: {value: 'second'},
+    });
+    fireEvent.click(screen.getByRole('checkbox', {name: 'Second'}));
     expect(screen.getByText('2 cards selected')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', {name: 'Add'}));
     await screen.findByRole('heading', {name: 'First'});
-    expect(requests.find((r) => r.url === '/api/card-templates/basic/saved-cards')?.body).toEqual({
+    expect(requests.find((r) => r.url === '/api/card-templates/custom/saved-cards')?.body).toEqual({
       card_ids: ['a', 'b'],
       revision: 1,
     });
+    await waitFor(() =>
+      expect(screen.getByRole('button', {name: 'Add from card set'})).toHaveFocus(),
+    );
     fireEvent.click(screen.getByRole('button', {name: 'Create new'}));
     const editor = screen.getByRole('dialog');
     fireEvent.change(within(editor).getByLabelText('Card title'), {target: {value: 'Original'}});

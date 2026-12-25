@@ -361,6 +361,7 @@
     "selectedExportHeight": "Shared maximum height (px)",
     "selectedExportDownload": "Download ZIP",
     "projectExportVersionShortcuts": "Version selection shortcuts",
+    "projectExportFilterCards": "Filter cards",
     "projectExportTableLabel": "Card export settings",
     "projectExportScrollHint": "Scroll the table to see all cards and settings.",
     "projectExportAllVersions": "All versions",
