@@ -127,6 +127,8 @@ Use the shared `CardPicker` for compact card choices rather than embedding board
 
 **Saved cards** uses the same dialog without switching workspace tabs. Character imports offer optional connection metadata for connected cards. Card set imports include set and revision controls; changing either resets the selection.
 
+**Project export** uses the shared multiple-selection picker for card inclusion. Search and filtering preserve selections. The export table remains focused on per-card format, size, versions and advanced options for the included cards.
+
 **Use as reference** shows capacity for the chosen role. Board order is preserved within groups: available targets first, then those requiring removal or unavailable. **Compatible only** keeps targets that need no manual removal, including automatic singleton replacements. A full card remains selectable so the user can review removals before confirming. Unsupported roles and archived cards are disabled; archived cards appear only on request. Changing to a role unsupported by the current target clears the selection rather than silently redirecting the image or changing the role. Selecting a card never changes the chosen role.
 
 ### Intentional overrides
