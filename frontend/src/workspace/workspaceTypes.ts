@@ -39,6 +39,7 @@ export type StudioSettings = {
   open_character_on_startup: boolean;
   startup_page?: StartupPage | null;
   default_export_format?: ImageExportOptions['format'];
+  sidebar_order?: 'images_first' | 'instructions_first' | 'hybrid';
   template_count_placement?: 'right' | 'below';
   reference_limits?: Partial<Record<ReferenceRole, number | null>>;
   total_reference_limit?: number | null;

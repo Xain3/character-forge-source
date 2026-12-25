@@ -482,6 +482,7 @@ class SettingsIn(Strict):
     open_character_on_startup: bool = True
     startup_page: Literal['home', 'last_opened', 'last_edited'] | None = None
     default_export_format: Literal['original', 'png', 'jpeg', 'webp'] = 'original'
+    sidebar_order: Literal['images_first', 'instructions_first', 'hybrid'] = 'hybrid'
     template_count_placement: Literal['right', 'below'] = 'right'
     reference_limits: dict[ReferenceRole, int | None] | None = Field(
         default=None, exclude=True

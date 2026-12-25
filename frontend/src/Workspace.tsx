@@ -15,10 +15,8 @@ import {
   WandSparkles,
   Trash2,
   CircleHelp,
-  Info,
   PanelLeftClose,
   PanelLeftOpen,
-  RefreshCw,
   Wrench,
 } from './shared/icons';
 
@@ -47,6 +45,7 @@ import {ThemeModeButton} from './features/settings/ThemeModeButton';
 import {cardMainImage, generationSeries, generationVersions} from './features/generation/versions';
 import {GenerationControls, VersionHistory} from './features/generation/GenerationControls';
 import {CharacterLibrary, type CharacterLibraryHandle} from './features/projects/CharacterLibrary';
+import {CharacterSidebarSections} from './features/projects/CharacterSidebarSections';
 import {CharacterNameFields} from './features/projects/CharacterNameFields';
 import {
   compactCharacterName,
@@ -90,7 +89,7 @@ import './styles/studio-settings.css';
 import './styles/generation-cards.css';
 import './styles/workspace-toolbar.css';
 
-import {api, file, configuredDeveloperMode} from './shared/api';
+import {api, configuredDeveloperMode} from './shared/api';
 import diagnosticsI18n from './i18n/diagnosticsI18n';
 import {LazyViewBoundary} from './shared/LazyViewBoundary';
 import {WorkflowEditor} from './features/settings/WorkflowEditor';
@@ -107,14 +106,12 @@ import {removeSourceCard, type CardPreservationPreview} from './features/cards/s
 import {CardPreservationDialog} from './features/cards/CardPreservationDialog';
 import {ReuseReferenceDialog} from './features/assets/ReuseReferenceDialog';
 import {useReferenceActions} from './features/assets/useReferenceActions';
-import {referenceRoles} from './features/assets/referenceCapacity';
-
 import {workspaceSearchResults} from './workspace/workspaceSearchResults';
 import {useWorkspaceCatalogs} from './workspace/useWorkspaceCatalogs';
 import {useProjectLifecycle} from './features/projects/useProjectLifecycle';
 import {useCardDraft} from './features/cards/useCardDraft';
 import {useCardExport} from './features/cards/useCardExport';
-import {referenceKeys, statusKeys, catalogKey} from './workspace/workspaceCatalog';
+import {statusKeys, catalogKey} from './workspace/workspaceCatalog';
 import type {
   Card,
   StudioSettings,
@@ -865,14 +862,16 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
             }
             allCharacters={projects}
             characters={[...projects]
-              .filter((item) => item.last_opened_at)
+              .filter((item) => item.last_opened_at || item.id === project?.id)
               .sort(
                 (a, b) =>
+                  // Reserve a slot for the active character. The library displays the three by recency.
+                  Number(b.id === project?.id) - Number(a.id === project?.id) ||
                   (b.last_opened_at || '').localeCompare(a.last_opened_at || '') ||
                   a.name.localeCompare(b.name) ||
                   a.id.localeCompare(b.id),
               )
-              .slice(0, 5)}
+              .slice(0, 3)}
             activeId={project?.id}
             busy={busy}
             onOpen={(id) =>
@@ -892,127 +891,29 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           />
           {project && (
             <>
-              <div className="side-head refs-heading">
-                {t('workspace.referenceImages')}{' '}
-                <span>
-                  {t('workspace.referenceLimit', {
-                    count: sharedReferences.length,
-                    number: formatNumber(sharedReferences.length),
-                    limit:
-                      settings.total_reference_limit == null
-                        ? '∞'
-                        : formatNumber(settings.total_reference_limit),
-                  })}
-                </span>
-              </div>
-              {referenceRoles.map((role) => {
-                const images = sharedReferences.filter((a) => a.role === role);
-                const limit =
-                  settings.reference_limits?.[role] ?? (role === 'composition' ? 1 : null);
-                const unsupported = role === 'composition' && !supportsSharedComposition;
-                const replace = t(
-                  role === 'composition'
-                    ? 'workspace.replaceComposition'
-                    : 'workspace.replaceAsset',
-                );
-                const title = t(referenceKeys[role].title);
-                const help = t(referenceKeys[role].help);
-                const action = t(referenceKeys[role].action);
-                const singletonReplacement = limit === 1 && images.length > 0;
-                return (
-                  <section className="reference-group" key={role}>
-                    <div className="ref-label">
-                      <div className="ref-title">
-                        {title}
-                        <button
-                          type="button"
-                          className="ref-info"
-                          aria-label={t('workspace.referenceHelp', {title, help})}
-                          title={help}
-                        >
-                          <Info size={14} />
-                        </button>
-                      </div>
-                      <span>
-                        {limit != null && limit > 1
-                          ? t('workspace.upToReferences', {
-                              count: limit,
-                              number: formatNumber(limit),
-                            })
-                          : t('workspace.optional')}
-                      </span>
-                    </div>
-                    {unsupported && (
-                      <small className="muted">
-                        {t('generationDetails.compositionProjectUnsupported')}
-                      </small>
-                    )}
-                    <div className="reference-images">
-                      {images.map((a) => (
-                        <div className="ref-image" key={a.id}>
-                          <img src={file(a.id)} alt={a.name} />
-                          {a.linked?.inherited && (
-                            <span className="linked-reference-label">
-                              {t('workspace.variant.referenceInherited')}
-                            </span>
-                          )}
-                          <label className="ref-replace" title={replace}>
-                            <RefreshCw size={13} aria-hidden="true" />
-                            <input
-                              type="file"
-                              accept="image/*"
-                              disabled={busy || unsupported}
-                              aria-label={replace}
-                              onChange={(e) => {
-                                const next = e.target.files?.[0];
-                                if (next) void act(() => replaceReference(a, next));
-                                e.target.value = '';
-                              }}
-                            />
-                          </label>
-                          <button
-                            aria-label={t('workspace.removeAsset', {name: a.name})}
-                            onClick={() => void act(() => removeReference(a))}
-                          >
-                            <X size={13} />
-                          </button>
-                        </div>
-                      ))}
-                      {!unsupported && !singletonReplacement && !uploadNeedsRemoval(role) && (
-                        <label className="upload" title={action}>
-                          <Plus size={20} />
-                          <input
-                            aria-label={action}
-                            type="file"
-                            accept="image/*"
-                            onChange={(e) => {
-                              const f = e.target.files?.[0];
-                              if (f) void act(() => upload(role, f));
-                              e.target.value = '';
-                            }}
-                          />
-                        </label>
-                      )}
-                    </div>
-                  </section>
-                );
-              })}
-              <div className="shared">
-                <label>
-                  {t('workspace.characterInstructions')}
-                  <textarea
-                    aria-label={t('workspace.characterInstructions')}
-                    value={project.instructions}
-                    onChange={(e) => {
-                      updateInstructionDraft(project.id, e.target.value);
-                      setProject({...project, instructions: e.target.value});
-                    }}
-                    onBlur={() => saveInstructions(project)}
-                    placeholder={t('workspace.appearancePlaceholder')}
-                  />
-                </label>
+              <CharacterSidebarSections
+                settings={settings}
+                busy={busy}
+                sharedReferences={sharedReferences}
+                supportsSharedComposition={supportsSharedComposition}
+                uploadNeedsRemoval={uploadNeedsRemoval}
+                upload={upload}
+                replaceReference={replaceReference}
+                removeReference={removeReference}
+                act={act}
+              >
+                <textarea
+                  aria-label={t('workspace.characterInstructions')}
+                  value={project.instructions}
+                  onChange={(event) => {
+                    updateInstructionDraft(project.id, event.target.value);
+                    setProject({...project, instructions: event.target.value});
+                  }}
+                  onBlur={() => saveInstructions(project)}
+                  placeholder={t('workspace.appearancePlaceholder')}
+                />
                 <p>{t('workspace.sharedInstructionsHelp')}</p>
-              </div>
+              </CharacterSidebarSections>
               <LinkedDependents
                 project={project}
                 projects={projects}

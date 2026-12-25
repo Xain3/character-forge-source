@@ -178,6 +178,10 @@
     "brandTagline": "YOUR CHARACTER. EVERY POSSIBILITY.",
     "defaultOpenaiModel": "Default OpenAI model",
     "defaultExportFormat": "Default export format",
+    "sidebarOrder": "Character sidebar order",
+    "imagesFirst": "Reference images first",
+    "instructionsFirst": "Instructions first",
+    "hybridOrder": "Hybrid (source → text → references)",
     "templateCountPlacement": "Card count position in sets",
     "templateCountRight": "Right of name",
     "templateCountBelow": "Below name",
@@ -314,14 +318,12 @@
     "trashHelp": "Characters in trash can be restored to your library.",
     "trashEmpty": "Trash is empty.",
     "restoreCharacter": "Restore {{name}}",
-    "referenceImages": "REFERENCE IMAGES",
+    "additionalReferences": "Additional references",
+    "totalReferences": "Total including source",
+    "referenceUnavailable": "No slots available",
     "referenceLimit": "{{number}}/{{limit}}",
     "referenceHelp": "{{title}}: {{help}}",
-    "upToReferences": "UP TO {{number}}",
-    "optional": "OPTIONAL",
     "removeAsset": "Remove {{name}}",
-    "replaceAsset": "Replace source image",
-    "replaceComposition": "Replace composition image",
     "characterInstructions": "Character instructions",
     "appearancePlaceholder": "Appearance, anatomy, details to preserve…",
     "sharedInstructionsHelp": "Applied to every generation card.",
@@ -660,22 +662,26 @@
       "source": {
         "title": "Source image",
         "help": "The starting image for generating variations.",
-        "action": "Add source image"
+        "action": "Add source image",
+        "replace": "Replace source image: {{name}}"
       },
       "character": {
         "title": "Character references",
         "help": "Additional images to help preserve the character’s identity.",
-        "action": "Add reference"
+        "action": "Add character references",
+        "replace": "Replace character image: {{name}}"
       },
       "style": {
         "title": "Style reference",
         "help": "An image to guide the visual style without copying its subject.",
-        "action": "Add style image"
+        "action": "Add style reference",
+        "replace": "Replace style image: {{name}}"
       },
       "composition": {
         "title": "Composition reference",
         "help": "An image to guide framing, layout, and spatial arrangement.",
-        "action": "Add composition image"
+        "action": "Add composition reference",
+        "replace": "Replace composition image: {{name}}"
       }
     },
     "presets": {
