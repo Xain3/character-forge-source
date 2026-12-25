@@ -2,15 +2,11 @@ import {useLayoutEffect, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import i18n from '../../i18n/i18n';
 import type {ProjectSummary} from '../../workspace/workspaceTypes';
-
-const cleanName = (name?: string | null) =>
-  typeof name === 'string' ? name.trim().replace(/\s+/g, ' ') : '';
-
-const comparisonKey = (name: string) =>
-  name
-    .normalize()
-    .toLocaleLowerCase()
-    .replace(/\u03c2/g, '\u03c3');
+import {
+  cleanName,
+  compactCharacterName,
+  isAmbiguousCharacterName,
+} from '../projects/characterNames';
 
 function fittingPrefix(name: string, fits: (prefix: string) => boolean) {
   if (!Intl.Segmenter) return '';
@@ -37,19 +33,10 @@ export function useSavedCardAddLabel(
   const {t} = useTranslation(undefined, {i18n});
   const rowRef = useRef<HTMLDivElement>(null);
   const character = cleanName(name);
-  const requestedCompactName = cleanName(display_name);
-  const compactNameIsAmbiguous = requestedCompactName
-    ? projects.some(
-        (other) =>
-          other.id !== id &&
-          [other.name, other.display_name].some(
-            (otherName) =>
-              comparisonKey(cleanName(otherName)) === comparisonKey(requestedCompactName),
-          ),
-      )
-    : false;
-  const compactName =
-    requestedCompactName && !compactNameIsAmbiguous ? requestedCompactName : character;
+  const compactName = compactCharacterName(
+    {id, name: character, display_name: cleanName(display_name)},
+    projects,
+  );
   const fallback = t('components.savedCards.add');
   const fullLabel = character
     ? t('components.savedCards.addToCharacter', {name: character})
@@ -84,14 +71,7 @@ export function useSavedCardAddLabel(
       probe.remove();
       if (prefix === null) return setLabel(compactLabel);
       if (!prefix) return setLabel(fallback);
-      const key = comparisonKey(prefix);
-      const ambiguous = projects.some(
-        (other) =>
-          other.id !== id &&
-          [other.name, other.display_name].some((otherName) =>
-            comparisonKey(cleanName(otherName)).startsWith(key),
-          ),
-      );
+      const ambiguous = isAmbiguousCharacterName(id, prefix, projects, true);
       setLabel(ambiguous ? fallback : shortened(prefix));
     };
     fit();
