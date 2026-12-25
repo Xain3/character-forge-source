@@ -123,6 +123,7 @@
       "add": "Add to character",
       "addToCharacter": "Add to {{name}}",
       "addToCharacterFallback": "{{fallback}} (destination: {{name}})",
+      "addToCharacterAccessible": "{{label}} (full character name: {{name}})",
       "addToCharacterShort": "Add to {{name}}…",
       "confirmDelete": "Archive this saved card? Its history remains recoverable, and existing copies keep working.",
       "deleted": "Saved card deleted",

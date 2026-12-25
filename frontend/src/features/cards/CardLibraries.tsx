@@ -16,6 +16,7 @@ type Card = {id: string; title: string; parent_id: string | null};
 type Project = {
   id: string;
   name?: string;
+  display_name?: string | null;
   cards: Card[];
   variant?: {mode: string};
   linked_version?: string;
