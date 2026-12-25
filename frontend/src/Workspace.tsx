@@ -1552,7 +1552,6 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 notify={setNotice}
                 showBoard={() => setTabState('board')}
                 workflows={workflows}
-                models={activeModels}
                 settingsContext={savedCardSettings}
                 onDirtyChange={setLayoutDirty}
                 openaiDefaults={(model) =>
