@@ -862,14 +862,16 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
             }
             allCharacters={projects}
             characters={[...projects]
-              .filter((item) => item.last_opened_at)
+              .filter((item) => item.last_opened_at || item.id === project?.id)
               .sort(
                 (a, b) =>
+                  // Reserve a slot for the active character. The library displays the three by recency.
+                  Number(b.id === project?.id) - Number(a.id === project?.id) ||
                   (b.last_opened_at || '').localeCompare(a.last_opened_at || '') ||
                   a.name.localeCompare(b.name) ||
                   a.id.localeCompare(b.id),
               )
-              .slice(0, 5)}
+              .slice(0, 3)}
             activeId={project?.id}
             busy={busy}
             onOpen={(id) =>
@@ -890,7 +892,6 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           {project && (
             <>
               <CharacterSidebarSections
-                project={project}
                 settings={settings}
                 busy={busy}
                 sharedReferences={sharedReferences}
@@ -900,10 +901,19 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 replaceReference={replaceReference}
                 removeReference={removeReference}
                 act={act}
-                updateInstructionDraft={updateInstructionDraft}
-                saveInstructions={saveInstructions}
-                setProject={setProject}
-              />
+              >
+                <textarea
+                  aria-label={t('workspace.characterInstructions')}
+                  value={project.instructions}
+                  onChange={(event) => {
+                    updateInstructionDraft(project.id, event.target.value);
+                    setProject({...project, instructions: event.target.value});
+                  }}
+                  onBlur={() => saveInstructions(project)}
+                  placeholder={t('workspace.appearancePlaceholder')}
+                />
+                <p>{t('workspace.sharedInstructionsHelp')}</p>
+              </CharacterSidebarSections>
               <LinkedDependents
                 project={project}
                 projects={projects}

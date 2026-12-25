@@ -2,6 +2,7 @@
 import {cleanup, fireEvent, render, screen} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
 import styles from '../styles/style.css?raw';
+import sidebarStyles from '../styles/character-sidebar.css?raw';
 import {SidebarSection} from './SidebarSection';
 
 afterEach(() => {
@@ -17,7 +18,6 @@ function renderInstructions() {
       title="Instructions"
       contentId="instructions"
       className="shared"
-      triggerClassName="ref-label sidebar-section-trigger"
     >
       <textarea />
     </SidebarSection>,
@@ -47,7 +47,7 @@ it('keeps the controlled panel available while collapsed', () => {
 });
 
 it('uses the heading font size for instructions', () => {
-  render(<style>{styles}</style>);
+  render(<style>{styles + sidebarStyles}</style>);
   const button = renderInstructions();
   expect(getComputedStyle(screen.getByText('Instructions')).fontSize).toBe(
     getComputedStyle(button).fontSize,

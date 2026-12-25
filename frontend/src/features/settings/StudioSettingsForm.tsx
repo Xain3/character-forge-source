@@ -88,6 +88,22 @@ export function StudioSettingsForm({
               </select>
             </label>
             <label>
+              {t('workspace.sidebarOrder')}
+              <select
+                value={settingsDraft.sidebar_order ?? 'hybrid'}
+                onChange={(e) =>
+                  setSettingsDraft({
+                    ...settingsDraft,
+                    sidebar_order: e.target.value as StudioSettings['sidebar_order'],
+                  })
+                }
+              >
+                <option value="images_first">{t('workspace.imagesFirst')}</option>
+                <option value="instructions_first">{t('workspace.instructionsFirst')}</option>
+                <option value="hybrid">{t('workspace.hybridOrder')}</option>
+              </select>
+            </label>
+            <label>
               {t('workspace.templateCountPlacement')}
               <select
                 value={settingsDraft.template_count_placement || 'right'}

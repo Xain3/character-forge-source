@@ -11,13 +11,20 @@ afterEach(() => {
   localStorage.clear();
 });
 
-function setup() {
+function setup(extraCharacters: {id: string; name: string; last_opened_at: string}[] = []) {
   let characters = [
     {id: 'a', name: 'Alpha', last_opened_at: '2026-01-02'},
     {id: 'b', name: 'Beta', last_opened_at: '2026-01-01'},
+    ...extraCharacters,
   ];
   let trash: typeof characters = [];
   let instructions = 'original';
+  let settings = {
+    instructions: '',
+    comfyui_url: '',
+    openai_model: null,
+    startup_page: 'last_opened',
+  };
   const requests: {url: string; method: string; body: any}[] = [];
   let releaseSave: (() => void) | null = null;
   let releaseRefresh: (() => void) | null = null,
@@ -48,9 +55,10 @@ function setup() {
       if (failDelete && method === 'DELETE')
         return {ok: false, json: async () => ({detail: 'Stop active work first'})};
       let data: any = {};
-      if (url === '/api/settings')
-        data = {instructions: '', comfyui_url: '', openai_model: null, startup_page: 'last_opened'};
-      else if (url === '/api/presets') data = {};
+      if (url === '/api/settings') {
+        if (method === 'PUT') settings = body;
+        data = settings;
+      } else if (url === '/api/presets') data = {};
       else if (url === '/api/workflows' || url === '/api/providers') data = [];
       else if (url === '/api/projects/trash') {
         if (holdTrash)
@@ -166,13 +174,79 @@ function setup() {
 }
 
 describe('character library actions', () => {
+  it('shows the active character and the two most recent others in the sidebar', async () => {
+    setup([
+      {id: 'c', name: 'Cedar', last_opened_at: '2026-01-03'},
+      {id: 'd', name: 'Dawn', last_opened_at: '2026-01-04'},
+      {id: 'e', name: 'Ember', last_opened_at: '2026-01-05'},
+    ]);
+    render(<App />);
+    await screen.findByRole('heading', {name: 'Alpha'});
+    expect(
+      Array.from(document.querySelectorAll('.project-list .project-name'), (n) => n.textContent),
+    ).toEqual(['Ember', 'Dawn', 'Alpha']);
+    fireEvent.click(screen.getByRole('button', {name: 'View all'}));
+    expect(await screen.findByRole('button', {name: 'C Cedar'})).toBeTruthy();
+    expect(screen.getByRole('button', {name: 'B Beta'})).toBeTruthy();
+  });
+
+  it.each([
+    [
+      'instructions_first',
+      ['character-instructions', 'character-source-image', 'character-reference-images'],
+    ],
+    [
+      'images_first',
+      ['character-source-image', 'character-reference-images', 'character-instructions'],
+    ],
+  ] as const)('saves %s without changing collapsed sections', async (value, expected) => {
+    setup();
+    const view = render(<App />);
+    const order = () =>
+      Array.from(document.querySelectorAll('.sidebar-section-trigger'), (button) =>
+        button.getAttribute('aria-controls'),
+      );
+    const references = await screen.findByRole('button', {name: 'Additional references'});
+    expect(order()).toEqual([
+      'character-source-image',
+      'character-instructions',
+      'character-reference-images',
+    ]);
+    expect(screen.getByLabelText('Add reference').closest('.compact-upload')).toBeTruthy();
+    fireEvent.click(references);
+    expect(screen.queryByLabelText('Add reference')).toBeNull();
+    expect(screen.queryByLabelText('Add style image')).toBeNull();
+    expect(screen.queryByLabelText('Add composition image')).toBeNull();
+    expect(screen.getByLabelText('Add source image')).toBeTruthy();
+    expect(screen.getByLabelText('Character instructions')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', {name: 'Settings'}));
+    const select = (await screen.findByLabelText('Character sidebar order')) as HTMLSelectElement;
+    expect(select.value).toBe('hybrid');
+    fireEvent.change(select, {target: {value}});
+    fireEvent.submit(select.form!);
+    await waitFor(() => expect(order()).toEqual(expected));
+    expect(references.getAttribute('aria-expanded')).toBe('false');
+    view.unmount();
+    render(<App />);
+    expect(
+      (await screen.findByRole('button', {name: 'Additional references'})).getAttribute(
+        'aria-expanded',
+      ),
+    ).toBe('false');
+    expect(order()).toEqual(expected);
+  });
+
   it('persists collapsed sidebar sections across character renders', async () => {
     setup();
     const view = render(<App />);
     await screen.findByRole('heading', {name: 'Alpha'});
 
-    const references = screen.getByRole('button', {name: /REFERENCE IMAGES/});
+    const references = screen.getByRole('button', {name: 'Additional references'});
+    const source = screen.getByRole('button', {name: 'Source image'});
     const instructions = screen.getByRole('button', {name: 'Character instructions'});
+    fireEvent.click(source);
+    expect(screen.queryByLabelText('Add source image')).toBeNull();
+    expect(screen.getByLabelText('Add reference')).toBeTruthy();
     expect(references.getAttribute('aria-expanded')).toBe('true');
     expect(instructions.getAttribute('aria-expanded')).toBe('true');
 
@@ -181,6 +255,7 @@ describe('character library actions', () => {
     expect(references.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByLabelText('Character instructions')).toBeNull();
     expect(JSON.parse(localStorage.getItem('character-forge:sidebar-sections')!)).toEqual({
+      source: false,
       references: false,
       instructions: false,
     });
@@ -189,7 +264,7 @@ describe('character library actions', () => {
     render(<App />);
     await screen.findByRole('heading', {name: 'Alpha'});
     expect(
-      screen.getByRole('button', {name: /REFERENCE IMAGES/}).getAttribute('aria-expanded'),
+      screen.getByRole('button', {name: 'Additional references'}).getAttribute('aria-expanded'),
     ).toBe('false');
     expect(
       screen.getByRole('button', {name: 'Character instructions'}).getAttribute('aria-expanded'),
@@ -271,7 +346,7 @@ describe('character library actions', () => {
     render(<App />);
     await screen.findByRole('heading', {name: 'Alpha'});
     const input = screen.getByLabelText('Character instructions');
-    expect(screen.getByText('Character instructions').closest('.ref-label')).not.toBeNull();
+    expect(screen.getByText('Character instructions').closest('.side-head')).not.toBeNull();
     fireEvent.change(input, {target: {value: 'my draft'}});
     state.hold();
     fireEvent.blur(input);

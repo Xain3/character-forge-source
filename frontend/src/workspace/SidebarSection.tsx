@@ -3,7 +3,7 @@ import {ChevronDown, ChevronRight} from '../shared/icons';
 
 const sidebarSectionsStorageKey = 'character-forge:sidebar-sections';
 
-export type SidebarSectionKey = 'references' | 'instructions';
+export type SidebarSectionKey = 'source' | 'references' | 'instructions';
 
 function readSidebarSections() {
   try {
@@ -33,7 +33,6 @@ export function SidebarSection({
   aside,
   children,
   className,
-  triggerClassName,
   contentId,
 }: {
   storageKey: SidebarSectionKey;
@@ -41,31 +40,32 @@ export function SidebarSection({
   aside?: ReactNode;
   children: ReactNode;
   className?: string;
-  triggerClassName: string;
   contentId: string;
 }) {
   const [open, setOpen] = useState(() => readSidebarSection(storageKey));
 
   return (
-    <div className={className}>
-      <button
-        type="button"
-        className={triggerClassName}
-        aria-expanded={open}
-        aria-controls={contentId}
-        onClick={() => {
-          const next = !open;
-          setOpen(next);
-          saveSidebarSection(storageKey, next);
-        }}
-      >
-        <span className="sidebar-section-title">
-          {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-          {title}
-        </span>
+    <div className={className ? `sidebar-section ${className}` : 'sidebar-section'}>
+      <div className="sidebar-section-header">
+        <button
+          type="button"
+          className="side-head sidebar-section-trigger"
+          aria-expanded={open}
+          aria-controls={contentId}
+          onClick={() => {
+            const next = !open;
+            setOpen(next);
+            saveSidebarSection(storageKey, next);
+          }}
+        >
+          <span className="sidebar-section-title">
+            {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            {title}
+          </span>
+        </button>
         {aside}
-      </button>
-      <div id={contentId} hidden={!open}>
+      </div>
+      <div className="sidebar-section-content" id={contentId} hidden={!open}>
         {open && children}
       </div>
     </div>
