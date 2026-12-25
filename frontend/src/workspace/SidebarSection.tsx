@@ -5,21 +5,25 @@ const sidebarSectionsStorageKey = 'character-forge:sidebar-sections';
 
 export type SidebarSectionKey = 'references' | 'instructions';
 
-export function readSidebarSection(key: SidebarSectionKey) {
+function readSidebarSections() {
   try {
-    const value = JSON.parse(window.localStorage.getItem(sidebarSectionsStorageKey) || '{}');
-    return typeof value?.[key] === 'boolean' ? value[key] : true;
+    return JSON.parse(window.localStorage.getItem(sidebarSectionsStorageKey) || '{}');
   } catch {
-    return true;
+    return {};
   }
+}
+
+export function readSidebarSection(key: SidebarSectionKey) {
+  const value = readSidebarSections()?.[key];
+  return typeof value === 'boolean' ? value : true;
 }
 
 function saveSidebarSection(key: SidebarSectionKey, open: boolean) {
   try {
-    const value = JSON.parse(window.localStorage.getItem(sidebarSectionsStorageKey) || '{}');
-    window.localStorage.setItem(sidebarSectionsStorageKey, JSON.stringify({...value, [key]: open}));
+    const sections = {...readSidebarSections(), [key]: open};
+    window.localStorage.setItem(sidebarSectionsStorageKey, JSON.stringify(sections));
   } catch {
-    window.localStorage.setItem(sidebarSectionsStorageKey, JSON.stringify({[key]: open}));
+    // Keep using the in-memory state when storage is unavailable or full.
   }
 }
 
@@ -61,7 +65,9 @@ export function SidebarSection({
         </span>
         {aside}
       </button>
-      {open && <div id={contentId}>{children}</div>}
+      <div id={contentId} hidden={!open}>
+        {open && children}
+      </div>
     </div>
   );
 }
