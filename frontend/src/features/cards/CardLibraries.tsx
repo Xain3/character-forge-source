@@ -7,6 +7,8 @@ import type {SavedCopy, SavedDetail} from './savedCards';
 import type {CardSettingsContext} from './SavedCardSettings';
 import {PresetUpdate} from './PresetUpdate';
 import type {PrimitivePreset} from './PrimitivePresets';
+import {useSavedCardAddLabel} from './useSavedCardAddLabel';
+import type {ProjectSummary} from '../../workspace/workspaceTypes';
 import {matchesSearch, type WorkspaceSearchFields} from '../../workspace/WorkspaceSearch';
 export {LayoutTemplates} from './LayoutTemplates';
 
@@ -24,6 +26,7 @@ type Props = {
   searchFields?: WorkspaceSearchFields;
   filterTags?: (tags: string[]) => boolean;
   project: Project;
+  projects: ProjectSummary[];
   busy: boolean;
   api: (path: string, method?: string, body?: unknown) => Promise<unknown>;
   act: (fn: () => Promise<unknown>) => Promise<void>;
@@ -41,6 +44,7 @@ export function SavedCards({
   searchFields = 'name',
   filterTags = () => true,
   project,
+  projects,
   busy,
   api,
   act,
@@ -79,8 +83,7 @@ export function SavedCards({
   useEffect(() => {
     void actRef.current(() => loadRef.current());
   }, [includeArchived]);
-  const characterName =
-    typeof project.name === 'string' ? project.name.trim().replace(/\s+/g, ' ') : '';
+  const {rowRef, fullLabel, label} = useSavedCardAddLabel(project, projects, visibleSaved[0]?.id);
   return (
     <section className="template-controls">
       <div className="saved-library-actions">
@@ -118,7 +121,7 @@ export function SavedCards({
           <p className="muted">{t('components.savedCards.empty')}</p>
         ) : (
           <div className="saved-card-list">
-            {visibleSaved.map((item) => (
+            {visibleSaved.map((item, index) => (
               <article className="model-manager-row saved-library-card" key={item.id}>
                 <div className="saved-library-heading">
                   <h3>{item.card.title}</h3>
@@ -174,20 +177,12 @@ export function SavedCards({
                     ))}
                   </select>
                 </label>
-                <div className="actions">
+                <div className="actions" ref={index === 0 ? rowRef : undefined}>
                   <button
                     type="button"
                     className="saved-card-add-button"
-                    aria-label={
-                      characterName
-                        ? t('components.savedCards.addToCharacter', {name: characterName})
-                        : t('components.savedCards.add')
-                    }
-                    title={
-                      characterName
-                        ? t('components.savedCards.addToCharacter', {name: characterName})
-                        : t('components.savedCards.add')
-                    }
+                    aria-label={fullLabel}
+                    title={fullLabel}
                     disabled={busy || item.archived}
                     onClick={() =>
                       void act(async () => {
@@ -207,11 +202,7 @@ export function SavedCards({
                       })
                     }
                   >
-                    <span className="saved-card-add-label">
-                      {characterName
-                        ? t('components.savedCards.addToCharacter', {name: characterName})
-                        : t('components.savedCards.add')}
-                    </span>
+                    <span className="saved-card-add-label">{label}</span>
                   </button>
                   <button
                     type="button"

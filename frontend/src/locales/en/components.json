@@ -122,6 +122,7 @@
       "added": "Saved card added without a connection",
       "add": "Add to character",
       "addToCharacter": "Add to {{name}}",
+      "addToCharacterShort": "Add to {{name}}…",
       "confirmDelete": "Archive this saved card? Its history remains recoverable, and existing copies keep working.",
       "deleted": "Saved card deleted",
       "delete": "Delete saved card"

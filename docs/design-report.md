@@ -150,6 +150,7 @@ Preservation, recovery, folder and asset dialogs share [dialogFocus](../frontend
 
 ## Layout and responsive behavior
 
+- The saved-card **Add to** button shows the full character name when it fits. A shortened name must show at least five non-space characters and half the first name, and distinguish the destination from other characters. Otherwise the button reads **Add to character**. Its tooltip and accessible name retain the full destination.
 - Desktop uses an 88px header, a 272px sidebar and a flexible main region. At 1050px the sidebar narrows to 230px and the toolbar stacks.
 - At 720px the shell becomes vertical, the header is 76px high, the generation grid becomes one column, tabs scroll horizontally, and several workspace sidebar sections are hidden. The home sidebar has additional feature-specific behavior in [home-sidebar.css](../frontend/src/styles/home-sidebar.css).
 - The current generation grid uses `repeat(auto-fit, minmax(min(100%, 300px), 1fr))` with a `clamp(20px, 2vw, 36px)` gap outside the mobile override. Gallery cards use an auto-fill grid with a 270px minimum. Feature-specific breakpoints also exist at 600px and 560px.

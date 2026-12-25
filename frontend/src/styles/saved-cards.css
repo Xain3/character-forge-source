@@ -2,8 +2,8 @@
 .saved-library-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-bottom:20px}
 .saved-library-archived{display:flex;align-items:center;gap:8px;margin-top:20px}
 .saved-library-card .actions{min-width:0}
-.saved-card-add-button{max-width:100%;min-width:0;overflow:hidden}
-.saved-card-add-label{display:inline-block;max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+.saved-card-add-button{max-width:100%;min-width:0;overflow-wrap:anywhere}
+.saved-card-add-measure{position:fixed;left:0;top:0;visibility:hidden;width:max-content;max-width:none;white-space:nowrap}
 .library-selection-toast{position:fixed;z-index:90;bottom:20px;left:50%;transform:translateX(-50%);display:flex;align-items:center;justify-content:space-between;gap:24px;width:min(560px,calc(100% - 32px));padding:16px 20px;border:1px solid var(--color-border-control);border-radius:10px;background:var(--color-surface-raised);box-shadow:0 8px 32px var(--color-shadow-strong)}
 .library-selection-toast p{margin:4px 0;color:var(--color-text-muted);font-size:.8rem}
 .library-selection-toast label{display:flex;align-items:center;gap:6px;margin:8px 0 0;font-size:.75rem}

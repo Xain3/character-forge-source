@@ -1643,6 +1643,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 searchFields={searchFields}
                 filterTags={filterTags}
                 project={project}
+                projects={projects}
                 busy={busy}
                 api={api}
                 act={act}
