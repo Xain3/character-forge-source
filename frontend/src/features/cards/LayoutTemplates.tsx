@@ -98,6 +98,7 @@ export function LayoutTemplates({
   refresh,
   notify,
   showBoard,
+  workflows = [],
   onDirtyChange,
   openaiDefaults,
   countPlacement = 'right',
