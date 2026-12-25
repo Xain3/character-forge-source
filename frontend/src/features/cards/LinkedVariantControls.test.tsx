@@ -3,7 +3,7 @@ import {afterEach, expect, it, vi} from 'vitest';
 import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import '../../i18n/i18n';
 import {LinkedCardControls, LinkedDependents, LinkedVariantControls} from './LinkedVariantControls';
-import type {Project} from '../../workspace/workspaceTypes';
+import type {Project, ProjectSummary} from '../../workspace/workspaceTypes';
 
 afterEach(() => {
   cleanup();
@@ -192,4 +192,30 @@ it('explains that hidden local card changes are archived before detaching', asyn
       expected_version: 'v2',
     }),
   );
+});
+
+it('updates dependent marker after projects refresh', async () => {
+  const source = {...project, linked_children: 1};
+  let child: ProjectSummary = {
+    id: 'one',
+    name: 'Child',
+    marker: {shapes: ['star'], color: 'rose'},
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => ({ok: true, json: async () => ({dependents: [child]})})),
+  );
+  const view = () => (
+    <LinkedDependents
+      project={{...source}}
+      projects={[source, child]}
+      busy={false}
+      onOpen={vi.fn()}
+    />
+  );
+  const {rerender} = render(view());
+  await screen.findByRole('button', {description: 'Rose marker: Star'});
+  child = {...child, name: 'Updated', marker: {shapes: ['moon'], color: 'blue'}};
+  rerender(view());
+  await screen.findByRole('button', {name: 'Open Updated', description: 'Blue marker: Moon'});
 });

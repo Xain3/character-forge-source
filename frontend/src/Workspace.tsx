@@ -36,7 +36,6 @@ import {CardExportOptionsDialog} from './features/assets/ImageExport';
 import {ProjectExport} from './features/projects/ProjectExport';
 import {
   CharacterMarker,
-  ambiguousDestination,
   useMarkerDescription,
   type MarkerChoice,
 } from './features/projects/CharacterMarker';
@@ -51,6 +50,7 @@ import {CharacterLibrary, type CharacterLibraryHandle} from './features/projects
 import {CharacterNameFields} from './features/projects/CharacterNameFields';
 import {
   compactCharacterName,
+  isAmbiguousCharacterName,
   namePayload,
   type CharacterNames,
 } from './features/projects/characterNames';
@@ -1686,7 +1686,11 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 refresh={refresh}
                 notify={setNotice}
                 showBoard={() => setTab('board')}
-                destinationMarker={ambiguousDestination(project, projects)}
+                destinationMarker={
+                  isAmbiguousCharacterName(project.id, project.name, projects)
+                    ? project.marker
+                    : undefined
+                }
                 settingsContext={savedCardSettings}
                 defaults={openaiParameterDefaults(settings.openai_model || defaultModel)}
                 presets={customPresets}

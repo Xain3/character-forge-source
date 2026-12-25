@@ -2,7 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import {trapDialogTab} from '../../shared/dialogFocus';
 import {createPortal} from 'react-dom';
 import {useTranslation} from 'react-i18next';
-import {formatDate, formatList, interfaceError} from '../../i18n/i18n';
+import {formatDate, interfaceError} from '../../i18n/i18n';
 import {api} from '../../shared/api';
 import {CharacterMarker, type Marker} from './CharacterMarker';
 
@@ -16,7 +16,7 @@ export type CharacterFolderReview = {
 
 type Review = {
   selected: {id: string; name: string; marker?: Marker}[];
-  affected: {id: string; name: string; trashed: boolean}[];
+  affected: {id: string; name: string; marker?: Marker; trashed: boolean}[];
   boundary: {
     id: string;
     name: string;
@@ -138,6 +138,7 @@ export function BulkCharacterTrash({
     }
   }
 
+  const affected = new Map(review?.affected.map((item) => [item.id, item]));
   return createPortal(
     <div className="overlay">
       <section
@@ -165,7 +166,8 @@ export function BulkCharacterTrash({
                 <p>{t('workspace.bulkTrash.snapshotWarning')}</p>
                 <ul>
                   {warning.failures.map((item) => (
-                    <li key={item.id}>
+                    <li className="marker-caption" key={item.id}>
+                      <CharacterMarker marker={affected.get(item.id)?.marker} />
                       {item.name}: {item.reason}{' '}
                       {item.fallback_captured_at
                         ? t('workspace.bulkTrash.snapshotFallback', {
@@ -195,7 +197,10 @@ export function BulkCharacterTrash({
                   {review.affected
                     .filter((item) => item.trashed)
                     .map((item) => (
-                      <li key={item.id}>{item.name}</li>
+                      <li className="marker-caption" key={item.id}>
+                        <CharacterMarker marker={affected.get(item.id)?.marker} />
+                        {item.name}
+                      </li>
                     ))}
                 </ul>
               </>
@@ -205,7 +210,8 @@ export function BulkCharacterTrash({
                 <p>{t('workspace.bulkTrash.detachHelp')}</p>
                 <ul>
                   {review.boundary.map((item) => (
-                    <li key={item.id}>
+                    <li className="marker-caption" key={item.id}>
+                      <CharacterMarker marker={affected.get(item.id)?.marker} />
                       {item.name} —{' '}
                       {t('workspace.bulkTrash.boundaryCounts', {
                         cards: item.card_count ?? 0,
@@ -213,17 +219,20 @@ export function BulkCharacterTrash({
                         descendants: item.descendants.length,
                       })}
                       {item.descendants.length > 0 && (
-                        <p>
-                          {t('workspace.bulkTrash.descendantNames', {
-                            names: formatList(
-                              item.descendants.map(
-                                (id) =>
-                                  review.affected.find((affected) => affected.id === id)?.name ||
-                                  id,
-                              ),
-                            ),
-                          })}
-                        </p>
+                        <>
+                          <p>{t('workspace.bulkTrash.descendantNames')}</p>
+                          <ul>
+                            {item.descendants.map((id) => {
+                              const descendant = affected.get(id);
+                              return (
+                                <li key={id}>
+                                  <CharacterMarker marker={descendant?.marker} />
+                                  {descendant?.name || id}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </>
                       )}
                     </li>
                   ))}
@@ -235,7 +244,8 @@ export function BulkCharacterTrash({
                 <p>{t('workspace.bulkTrash.blocked')}</p>
                 <ul>
                   {review.blockers.map((item) => (
-                    <li key={item.id + item.reason}>
+                    <li className="marker-caption" key={item.id + item.reason}>
+                      <CharacterMarker marker={affected.get(item.id)?.marker} />
                       {item.name}:{' '}
                       {item.reason === 'active_run'
                         ? t('workspace.bulkTrash.activeRun')

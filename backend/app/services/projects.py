@@ -284,6 +284,7 @@ def _bulk_trash_preview(s, project_ids, folder_review=None, data_dir=None):
                           'marker': projects[key].body.get('marker')}
                          for key in project_ids],
             'affected': [{'id': key, 'name': projects[key].body.get('name', ''),
+                          'marker': projects[key].body.get('marker'),
                           'trashed': bool(projects[key].body.get('trashed_at'))}
                          for key in sorted(affected)],
             'boundary': boundary, 'blockers': blockers,

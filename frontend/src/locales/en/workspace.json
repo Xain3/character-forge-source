@@ -39,7 +39,7 @@
       "folderAlsoDeleted": "The folder will also be deleted. Retained characters stay in the library.",
       "detachHelp": "These surviving linked characters will be detached and keep their current settings, cards, and references. Their descendants stay linked to them.",
       "boundaryCounts": "Cards: {{cards}} · References: {{references}} · Descendants: {{descendants}}",
-      "descendantNames": "Linked descendants: {{names}}",
+      "descendantNames": "Linked descendants",
       "blocked": "Resolve these issues before moving the characters to trash:",
       "activeRun": "Cancel or finish active runs first.",
       "missingReference": "A reference file is missing or unavailable.",

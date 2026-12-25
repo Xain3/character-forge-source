@@ -13,6 +13,12 @@ from .. import linked_lifecycle, linked_persistence, recovery_snapshot
 from ..db import Record, records, serialize
 
 
+def _source_chain_summary(s, chain):
+    return [{'id': row.id, 'name': row.body.get('name', ''), 'marker': row.body.get('marker'),
+             'trashed': bool(row.body.get('trashed_at'))}
+            for row in (s.get(Record, key) for key in chain)]
+
+
 def _review(s, project_id, data_dir):
     project = s.get(Record, project_id, populate_existing=True)
     if project is None or project.kind != 'project' or not project.body.get('trashed_at'):
@@ -49,9 +55,7 @@ def _review(s, project_id, data_dir):
     version = hashlib.sha256(json.dumps([project_id, state], sort_keys=True, separators=(',', ':'),
                                         ensure_ascii=False).encode()).hexdigest()
     return {'version': version,
-            'source_chain': [{'id': key, 'name': s.get(Record, key).body.get('name', ''),
-                              'trashed': bool(s.get(Record, key).body.get('trashed_at'))}
-                             for key in chain],
+            'source_chain': _source_chain_summary(s, chain),
             'available_folders': [{'id': folder.id, 'name': folder.body.get('name', '')}
                                   for folder in available],
             'missing_folder_ids': missing}
@@ -114,10 +118,9 @@ def preview_recovery(session_factory, data_dir, project_id):
                  for row in s.query(Record).order_by(Record.kind, Record.id).all()]
         version = hashlib.sha256(json.dumps([project_id, state], sort_keys=True, separators=(',', ':'),
                                             ensure_ascii=False).encode()).hexdigest()
-        return {'version': version, 'character': {'id': project_id, 'name': project.body.get('name', '')},
-                'source_chain': [{'id': key, 'name': s.get(Record, key).body.get('name', ''),
-                                  'trashed': bool(s.get(Record, key).body.get('trashed_at'))}
-                                 for key in chain],
+        return {'version': version, 'character': {'id': project_id, 'name': project.body.get('name', ''),
+                                                    'marker': project.body.get('marker')},
+                'source_chain': _source_chain_summary(s, chain),
                 'source_chain_available': bool(chain) and chain_error is None,
                 'source_chain_error': chain_error,
                 'snapshot_available': snapshot_ready, 'snapshot_error': snapshot_error,

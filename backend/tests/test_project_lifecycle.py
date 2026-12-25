@@ -2862,6 +2862,8 @@ def test_bulk_character_trash_review_and_apply_routes(studio):
     assert response.status_code == 200, response.text
     preview = response.json()
     assert [item['id'] for item in preview['boundary']] == [child]
+    assert {item['id']: item['marker'] for item in preview['affected']} == {
+        key: client.get(f'/api/projects/{key}').json()['marker'] for key in (source, child)}
     assert client.post('/api/projects/bulk-trash/apply', json={
         'project_ids': [source], 'expected_version': preview['version'],
         'detach_ids': [child], 'confirmed': True, 'unexpected': True,
@@ -2983,6 +2985,11 @@ def test_source_chain_recovery_routes_require_review_and_restore_in_place(studio
     assert response.status_code == 200, response.text
     preview = client.get(f'/api/projects/{child}/restore/source-chain/preview')
     assert preview.status_code == 200, preview.text
+    recovery = client.get(f'/api/projects/{child}/restore/preview').json()
+    assert recovery['source_chain'] == preview.json()['source_chain']
+    markers = {item['id']: item['marker'] for item in review['selected']}
+    assert recovery['character']['marker'] == markers[child]
+    assert {item['id']: item['marker'] for item in recovery['source_chain']} == markers
     payload = {'expected_version': preview.json()['version'], 'folder_ids': [], 'confirmed': True}
     assert client.post(f'/api/projects/{child}/restore/source-chain', json=payload).status_code == 200
     with session() as s:

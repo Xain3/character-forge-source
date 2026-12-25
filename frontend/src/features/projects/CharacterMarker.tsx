@@ -20,17 +20,6 @@ type Color = (typeof colors)[number];
 export type Marker = {shapes: Shape[]; color: Color};
 export type MarkerChoice = {shape: Shape; color: Color};
 
-export function ambiguousDestination(
-  current: {id: string; name: string; marker?: Marker},
-  projects: {id: string; name: string}[],
-) {
-  const key = (name: string) => name.trim().replace(/\s+/g, ' ').normalize().toLocaleLowerCase();
-  const name = key(current.name);
-  return projects.some((item) => item.id !== current.id && key(item.name) === name)
-    ? current.marker
-    : undefined;
-}
-
 export function useMarkerDescription() {
   const {t} = useTranslation();
   return (marker?: Marker) =>

@@ -326,6 +326,7 @@ export function LinkedDependents({
     };
   }, [project.id, project.linked_version, hasLinkedChildren]);
   if (!dependents.length) return null;
+  const activeById = new Map(projects.map((item) => [item.id, item]));
   return (
     <section
       className="linked-variant-controls"
@@ -334,29 +335,29 @@ export function LinkedDependents({
       <strong>{t('workspace.variant.dependencyHeading')}</strong>
       <p>{t('workspace.variant.sourceProtected')}</p>
       <ul>
-        {dependents.map((item) => (
-          <li key={item.id}>
-            <CharacterMarker id={markerIdPrefix + item.id} marker={item.marker} /> {item.name}
-            {item.trashed ? (
-              ' ' + t('workspace.variant.inTrash')
-            ) : (
-              <button
-                type="button"
-                title={item.name}
-                aria-describedby={item.marker ? markerIdPrefix + item.id : undefined}
-                disabled={busy}
-                onClick={() => onOpen(item.id)}
-              >
-                {t('workspace.variant.openDependent', {
-                  name: compactCharacterName(
-                    projects.find((p) => p.id === item.id) ?? item,
-                    projects,
-                  ),
-                })}
-              </button>
-            )}
-          </li>
-        ))}
+        {dependents.map((dependent) => {
+          const item = dependent.trashed ? dependent : (activeById.get(dependent.id) ?? dependent);
+          return (
+            <li key={item.id}>
+              <CharacterMarker id={markerIdPrefix + item.id} marker={item.marker} /> {item.name}
+              {dependent.trashed ? (
+                ' ' + t('workspace.variant.inTrash')
+              ) : (
+                <button
+                  type="button"
+                  title={item.name}
+                  aria-describedby={item.marker ? markerIdPrefix + item.id : undefined}
+                  disabled={busy}
+                  onClick={() => onOpen(item.id)}
+                >
+                  {t('workspace.variant.openDependent', {
+                    name: compactCharacterName(item, projects),
+                  })}
+                </button>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
