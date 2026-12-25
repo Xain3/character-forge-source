@@ -180,9 +180,12 @@ describe('component interface localization', () => {
     const view = render(
       <SavedCards {...libraryProps} project={project} projects={[project, other]} api={api} />,
     );
-    const button = await screen.findByRole('button', {name: 'Add to Alexandra Smith'});
+    const button = await screen.findByRole('button', {
+      name: 'Add to character (destination: Alexandra Smith)',
+    });
     expect(button).toHaveTextContent('Add to character');
     expect(button).toHaveAttribute('title', 'Add to Alexandra Smith');
+    expect(button).toHaveAccessibleName('Add to character (destination: Alexandra Smith)');
 
     function resize(example: string) {
       width = example.length;
@@ -209,6 +212,27 @@ describe('component interface localization', () => {
     expect(button).toHaveTextContent('Add to character');
     resize('Add to Alexan…');
     expect(button).toHaveTextContent('Add to Alexan…');
+  });
+
+  it('treats Greek final and medial sigma as equivalent in ambiguous prefixes', async () => {
+    const api = vi.fn().mockResolvedValue([{id: 'saved', card}]);
+    const project = {...libraryProps.project, name: 'ΑΛΕΞΑΣΤΡΑ Smith'};
+    const other = {id: 'other', name: 'ΑΛΕΞΑΣΤΡΑ Gray'};
+    let width = 'Add to ΑΛΕΞΑΣ…'.length;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const size = this instanceof HTMLButtonElement ? (this.textContent ?? '').length : width;
+      return new DOMRect(0, 0, size, 20);
+    });
+    render(
+      <SavedCards {...libraryProps} project={project} projects={[project, other]} api={api} />,
+    );
+
+    const button = await screen.findByRole('button', {
+      name: 'Add to character (destination: ΑΛΕΞΑΣΤΡΑ Smith)',
+    });
+    expect(button).toHaveTextContent('Add to character');
   });
 
   it('sends locale-independent library notices and run-all fallback errors to the parent', async () => {

@@ -83,7 +83,11 @@ export function SavedCards({
   useEffect(() => {
     void actRef.current(() => loadRef.current());
   }, [includeArchived]);
-  const {rowRef, fullLabel, label} = useSavedCardAddLabel(project, projects, visibleSaved[0]?.id);
+  const {rowRef, fullLabel, accessibleLabel, label} = useSavedCardAddLabel(
+    project,
+    projects,
+    visibleSaved[0]?.id,
+  );
   return (
     <section className="template-controls">
       <div className="saved-library-actions">
@@ -181,7 +185,7 @@ export function SavedCards({
                   <button
                     type="button"
                     className="saved-card-add-button"
-                    aria-label={fullLabel}
+                    aria-label={accessibleLabel}
                     title={fullLabel}
                     disabled={busy || item.archived}
                     onClick={() =>

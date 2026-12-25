@@ -6,6 +6,9 @@ import type {ProjectSummary} from '../../workspace/workspaceTypes';
 const cleanName = (name?: string) =>
   typeof name === 'string' ? name.trim().replace(/\s+/g, ' ') : '';
 
+const comparisonKey = (name: string) =>
+  name.normalize().toLocaleLowerCase().replace(/\u03c2/g, '\u03c3');
+
 function fittingPrefix(name: string, fits: (prefix: string) => boolean) {
   if (!Intl.Segmenter) return '';
   const characters = Array.from(new Intl.Segmenter().segment(name), (part) => part.segment);
@@ -35,6 +38,9 @@ export function useSavedCardAddLabel(
   const fullLabel = character
     ? t('components.savedCards.addToCharacter', {name: character})
     : fallback;
+  const fallbackAccessibleLabel = character
+    ? t('components.savedCards.addToCharacterFallback', {fallback, name: character})
+    : fallback;
   const [label, setLabel] = useState(fullLabel);
 
   useLayoutEffect(() => {
@@ -59,18 +65,11 @@ export function useSavedCardAddLabel(
       probe.remove();
       if (prefix === null) return setLabel(fullLabel);
       if (!prefix) return setLabel(fallback);
-      const key = prefix
-        .normalize()
-        .toLocaleLowerCase()
-        .replace(/\u03c2/g, '\u03c3');
+      const key = comparisonKey(prefix);
       const ambiguous = projects.some(
         (other) =>
           other.id !== id &&
-          cleanName(other.name)
-            .normalize()
-            .toLocaleLowerCase()
-            .replace(/\u03c2/g, '\u03c3')
-            .startsWith(key),
+          comparisonKey(cleanName(other.name)).startsWith(key),
       );
       setLabel(ambiguous ? fallback : shortened(prefix));
     };
@@ -85,5 +84,11 @@ export function useSavedCardAddLabel(
       document.fonts?.removeEventListener('loadingdone', fit);
     };
   }, [character, id, projects, firstCardId, fullLabel, fallback, t]);
-  return {rowRef, fullLabel, label: character ? label : fallback};
+  return {
+    rowRef,
+    fullLabel,
+    label: character ? label : fallback,
+    accessibleLabel:
+      character && label === fallback ? fallbackAccessibleLabel : character ? fullLabel : fallback,
+  };
 }
