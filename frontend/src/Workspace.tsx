@@ -998,19 +998,19 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 );
               })}
               <div className="shared">
-                <label>
-                  {t('workspace.characterInstructions')}
-                  <textarea
-                    aria-label={t('workspace.characterInstructions')}
-                    value={project.instructions}
-                    onChange={(e) => {
-                      updateInstructionDraft(project.id, e.target.value);
-                      setProject({...project, instructions: e.target.value});
-                    }}
-                    onBlur={() => saveInstructions(project)}
-                    placeholder={t('workspace.appearancePlaceholder')}
-                  />
-                </label>
+                <div className="ref-label">
+                  <span>{t('workspace.characterInstructions')}</span>
+                </div>
+                <textarea
+                  aria-label={t('workspace.characterInstructions')}
+                  value={project.instructions}
+                  onChange={(e) => {
+                    updateInstructionDraft(project.id, e.target.value);
+                    setProject({...project, instructions: e.target.value});
+                  }}
+                  onBlur={() => saveInstructions(project)}
+                  placeholder={t('workspace.appearancePlaceholder')}
+                />
                 <p>{t('workspace.sharedInstructionsHelp')}</p>
               </div>
               <LinkedDependents
