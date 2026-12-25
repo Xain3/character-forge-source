@@ -15,13 +15,9 @@ import {
   WandSparkles,
   Trash2,
   CircleHelp,
-  Info,
   PanelLeftClose,
   PanelLeftOpen,
-  RefreshCw,
   Wrench,
-  ChevronDown,
-  ChevronRight,
 } from './shared/icons';
 
 // Keep shared styles eager and in their established order while optional views load lazily.
@@ -49,6 +45,7 @@ import {ThemeModeButton} from './features/settings/ThemeModeButton';
 import {cardMainImage, generationSeries, generationVersions} from './features/generation/versions';
 import {GenerationControls, VersionHistory} from './features/generation/GenerationControls';
 import {CharacterLibrary, type CharacterLibraryHandle} from './features/projects/CharacterLibrary';
+import {CharacterSidebarSections} from './features/projects/CharacterSidebarSections';
 import {CharacterNameFields} from './features/projects/CharacterNameFields';
 import {
   compactCharacterName,
@@ -67,26 +64,6 @@ import {retainCards} from './features/cards/cardSelection';
 import type {TagRename, TagType} from './features/assets/ImageTags';
 import {caseFold} from './shared/caseFold';
 import type {Rule} from './features/assets/tagRules';
-
-const sidebarSectionsStorageKey = 'character-forge:sidebar-sections';
-
-function readSidebarSection(key: 'references' | 'instructions') {
-  try {
-    const value = JSON.parse(window.localStorage.getItem(sidebarSectionsStorageKey) || '{}');
-    return typeof value?.[key] === 'boolean' ? value[key] : true;
-  } catch {
-    return true;
-  }
-}
-
-function saveSidebarSection(key: 'references' | 'instructions', open: boolean) {
-  try {
-    const value = JSON.parse(window.localStorage.getItem(sidebarSectionsStorageKey) || '{}');
-    window.localStorage.setItem(sidebarSectionsStorageKey, JSON.stringify({...value, [key]: open}));
-  } catch {
-    window.localStorage.setItem(sidebarSectionsStorageKey, JSON.stringify({[key]: open}));
-  }
-}
 import './styles/image-tags.css';
 import {
   WorkspaceSearch,
@@ -112,7 +89,7 @@ import './styles/studio-settings.css';
 import './styles/generation-cards.css';
 import './styles/workspace-toolbar.css';
 
-import {api, file, configuredDeveloperMode} from './shared/api';
+import {api, configuredDeveloperMode} from './shared/api';
 import diagnosticsI18n from './i18n/diagnosticsI18n';
 import {LazyViewBoundary} from './shared/LazyViewBoundary';
 import {WorkflowEditor} from './features/settings/WorkflowEditor';
@@ -129,14 +106,12 @@ import {removeSourceCard, type CardPreservationPreview} from './features/cards/s
 import {CardPreservationDialog} from './features/cards/CardPreservationDialog';
 import {ReuseReferenceDialog} from './features/assets/ReuseReferenceDialog';
 import {useReferenceActions} from './features/assets/useReferenceActions';
-import {referenceRoles} from './features/assets/referenceCapacity';
-
 import {workspaceSearchResults} from './workspace/workspaceSearchResults';
 import {useWorkspaceCatalogs} from './workspace/useWorkspaceCatalogs';
 import {useProjectLifecycle} from './features/projects/useProjectLifecycle';
 import {useCardDraft} from './features/cards/useCardDraft';
 import {useCardExport} from './features/cards/useCardExport';
-import {referenceKeys, statusKeys, catalogKey} from './workspace/workspaceCatalog';
+import {statusKeys, catalogKey} from './workspace/workspaceCatalog';
 import type {
   Card,
   StudioSettings,
@@ -208,10 +183,6 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   const [developerMode, setDeveloperMode] = useState(initialDeveloperMode);
   const [showCharacterLibrary, setShowCharacterLibrary] = useState(false);
   const [homeSidebarExpanded, setHomeSidebarExpanded] = useState(false);
-  const [referencesOpen, setReferencesOpen] = useState(() => readSidebarSection('references'));
-  const [instructionsOpen, setInstructionsOpen] = useState(() =>
-    readSidebarSection('instructions'),
-  );
   const [libraryStatus, setLibraryStatus] = useState<'loading' | 'ready' | 'error'>('loading'),
     [libraryError, setLibraryError] = useState<unknown>(null);
   const [developerToolsOpen, setDeveloperToolsOpen] = useState(false);
@@ -918,161 +889,21 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           />
           {project && (
             <>
-              <button
-                type="button"
-                className="side-head refs-heading sidebar-section-trigger"
-                aria-expanded={referencesOpen}
-                aria-controls="character-reference-images"
-                onClick={() => {
-                  const open = !referencesOpen;
-                  setReferencesOpen(open);
-                  saveSidebarSection('references', open);
-                }}
-              >
-                <span className="sidebar-section-title">
-                  {referencesOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                  {t('workspace.referenceImages')}
-                </span>
-                <span>
-                  {t('workspace.referenceLimit', {
-                    count: sharedReferences.length,
-                    number: formatNumber(sharedReferences.length),
-                    limit:
-                      settings.total_reference_limit == null
-                        ? '∞'
-                        : formatNumber(settings.total_reference_limit),
-                  })}
-                </span>
-              </button>
-              {referencesOpen && (
-                <div id="character-reference-images">
-                  {referenceRoles.map((role) => {
-                    const images = sharedReferences.filter((a) => a.role === role);
-                    const limit =
-                      settings.reference_limits?.[role] ?? (role === 'composition' ? 1 : null);
-                    const unsupported = role === 'composition' && !supportsSharedComposition;
-                    const replace = t(
-                      role === 'composition'
-                        ? 'workspace.replaceComposition'
-                        : 'workspace.replaceAsset',
-                    );
-                    const title = t(referenceKeys[role].title);
-                    const help = t(referenceKeys[role].help);
-                    const action = t(referenceKeys[role].action);
-                    const singletonReplacement = limit === 1 && images.length > 0;
-                    return (
-                      <section className="reference-group" key={role}>
-                        <div className="ref-label">
-                          <div className="ref-title">
-                            {title}
-                            <button
-                              type="button"
-                              className="ref-info"
-                              aria-label={t('workspace.referenceHelp', {title, help})}
-                              title={help}
-                            >
-                              <Info size={14} />
-                            </button>
-                          </div>
-                          <span>
-                            {limit != null && limit > 1
-                              ? t('workspace.upToReferences', {
-                                  count: limit,
-                                  number: formatNumber(limit),
-                                })
-                              : t('workspace.optional')}
-                          </span>
-                        </div>
-                        {unsupported && (
-                          <small className="muted">
-                            {t('generationDetails.compositionProjectUnsupported')}
-                          </small>
-                        )}
-                        <div className="reference-images">
-                          {images.map((a) => (
-                            <div className="ref-image" key={a.id}>
-                              <img src={file(a.id)} alt={a.name} />
-                              {a.linked?.inherited && (
-                                <span className="linked-reference-label">
-                                  {t('workspace.variant.referenceInherited')}
-                                </span>
-                              )}
-                              <label className="ref-replace" title={replace}>
-                                <RefreshCw size={13} aria-hidden="true" />
-                                <input
-                                  type="file"
-                                  accept="image/*"
-                                  disabled={busy || unsupported}
-                                  aria-label={replace}
-                                  onChange={(e) => {
-                                    const next = e.target.files?.[0];
-                                    if (next) void act(() => replaceReference(a, next));
-                                    e.target.value = '';
-                                  }}
-                                />
-                              </label>
-                              <button
-                                aria-label={t('workspace.removeAsset', {name: a.name})}
-                                onClick={() => void act(() => removeReference(a))}
-                              >
-                                <X size={13} />
-                              </button>
-                            </div>
-                          ))}
-                          {!unsupported && !singletonReplacement && !uploadNeedsRemoval(role) && (
-                            <label className="upload" title={action}>
-                              <Plus size={20} />
-                              <input
-                                aria-label={action}
-                                type="file"
-                                accept="image/*"
-                                onChange={(e) => {
-                                  const f = e.target.files?.[0];
-                                  if (f) void act(() => upload(role, f));
-                                  e.target.value = '';
-                                }}
-                              />
-                            </label>
-                          )}
-                        </div>
-                      </section>
-                    );
-                  })}
-                </div>
-              )}
-              <div className="shared">
-                <button
-                  type="button"
-                  className="ref-label sidebar-section-trigger"
-                  aria-expanded={instructionsOpen}
-                  aria-controls="character-instructions"
-                  onClick={() => {
-                    const open = !instructionsOpen;
-                    setInstructionsOpen(open);
-                    saveSidebarSection('instructions', open);
-                  }}
-                >
-                  <span className="sidebar-section-title">
-                    {instructionsOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                    {t('workspace.characterInstructions')}
-                  </span>
-                </button>
-                {instructionsOpen && (
-                  <div id="character-instructions">
-                    <textarea
-                      aria-label={t('workspace.characterInstructions')}
-                      value={project.instructions}
-                      onChange={(e) => {
-                        updateInstructionDraft(project.id, e.target.value);
-                        setProject({...project, instructions: e.target.value});
-                      }}
-                      onBlur={() => saveInstructions(project)}
-                      placeholder={t('workspace.appearancePlaceholder')}
-                    />
-                    <p>{t('workspace.sharedInstructionsHelp')}</p>
-                  </div>
-                )}
-              </div>
+              <CharacterSidebarSections
+                project={project}
+                settings={settings}
+                busy={busy}
+                sharedReferences={sharedReferences}
+                supportsSharedComposition={supportsSharedComposition}
+                uploadNeedsRemoval={uploadNeedsRemoval}
+                upload={upload}
+                replaceReference={replaceReference}
+                removeReference={removeReference}
+                act={act}
+                updateInstructionDraft={updateInstructionDraft}
+                saveInstructions={saveInstructions}
+                setProject={setProject}
+              />
               <LinkedDependents
                 project={project}
                 projects={projects}
