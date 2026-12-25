@@ -212,11 +212,13 @@ describe('character library actions', () => {
       'character-instructions',
       'character-reference-images',
     ]);
-    expect(screen.getByLabelText('Add reference').closest('.compact-upload')).toBeTruthy();
+    expect(
+      screen.getByLabelText('Add character references').closest('.compact-upload'),
+    ).toBeTruthy();
     fireEvent.click(references);
-    expect(screen.queryByLabelText('Add reference')).toBeNull();
-    expect(screen.queryByLabelText('Add style image')).toBeNull();
-    expect(screen.queryByLabelText('Add composition image')).toBeNull();
+    expect(screen.queryByLabelText('Add character references')).toBeNull();
+    expect(screen.queryByLabelText('Add style reference')).toBeNull();
+    expect(screen.queryByLabelText('Add composition reference')).toBeNull();
     expect(screen.getByLabelText('Add source image')).toBeTruthy();
     expect(screen.getByLabelText('Character instructions')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', {name: 'Settings'}));
@@ -246,7 +248,7 @@ describe('character library actions', () => {
     const instructions = screen.getByRole('button', {name: 'Character instructions'});
     fireEvent.click(source);
     expect(screen.queryByLabelText('Add source image')).toBeNull();
-    expect(screen.getByLabelText('Add reference')).toBeTruthy();
+    expect(screen.getByLabelText('Add character references')).toBeTruthy();
     expect(references.getAttribute('aria-expanded')).toBe('true');
     expect(instructions.getAttribute('aria-expanded')).toBe('true');
 

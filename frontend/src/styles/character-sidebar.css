@@ -113,18 +113,14 @@
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
 }
-.sidebar-section-header .ref-count {
-  font-weight: 600;
-  min-width: 24px;
-  text-align: center;
-  background: var(--color-surface-control);
-  border-radius: 8px;
-  padding: 3px 4px;
+.additional-references .sidebar-section-header {
+  display: grid;
+  gap: 4px;
 }
 .reference-total {
   display: flex;
   justify-content: space-between;
-  margin-top: 12px;
+  width: 100%;
 }
 .compact-reference {
   display: flex;
@@ -155,10 +151,6 @@
 @media (min-width: 721px) and (max-width: 1050px) {
   .sidebar-section .side-head {
     letter-spacing: 0.35px;
-  }
-  .sidebar-section-header .ref-count {
-    min-width: 16px;
-    padding-inline: 2px;
   }
   .sidebar-section-title {
     gap: 4px;

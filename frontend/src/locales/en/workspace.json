@@ -324,8 +324,6 @@
     "referenceLimit": "{{number}}/{{limit}}",
     "referenceHelp": "{{title}}: {{help}}",
     "removeAsset": "Remove {{name}}",
-    "replaceAsset": "Replace source image",
-    "replaceComposition": "Replace composition image",
     "characterInstructions": "Character instructions",
     "appearancePlaceholder": "Appearance, anatomy, details to preserve…",
     "sharedInstructionsHelp": "Applied to every generation card.",
@@ -664,22 +662,26 @@
       "source": {
         "title": "Source image",
         "help": "The starting image for generating variations.",
-        "action": "Add source image"
+        "action": "Add source image",
+        "replace": "Replace source image: {{name}}"
       },
       "character": {
         "title": "Character references",
         "help": "Additional images to help preserve the character’s identity.",
-        "action": "Add reference"
+        "action": "Add character references",
+        "replace": "Replace character image: {{name}}"
       },
       "style": {
         "title": "Style reference",
         "help": "An image to guide the visual style without copying its subject.",
-        "action": "Add style image"
+        "action": "Add style reference",
+        "replace": "Replace style image: {{name}}"
       },
       "composition": {
         "title": "Composition reference",
         "help": "An image to guide framing, layout, and spatial arrangement.",
-        "action": "Add composition image"
+        "action": "Add composition reference",
+        "replace": "Replace composition image: {{name}}"
       }
     },
     "presets": {

@@ -2532,14 +2532,14 @@ describe('character workspace', () => {
     ).toBeTruthy();
     expect(screen.queryByLabelText('Add source image')).toBeNull();
     expect(screen.queryByText('Keep their identity. Explore the possibilities.')).toBeNull();
-    expect(screen.getByLabelText('Add style image')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Add style image'), {
+    expect(screen.getByLabelText('Add style reference')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Add style reference'), {
       target: {files: [new File(['image'], 'style.png', {type: 'image/png'})]},
     });
-    await waitFor(() => expect(screen.queryByLabelText('Add style image')).toBeNull());
-    expect(screen.queryByLabelText('Replace style image')).toBeNull();
+    await waitFor(() => expect(screen.queryByLabelText('Add style reference')).toBeNull());
+    expect(screen.getByLabelText('Replace style image: style-new.png')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', {name: 'Remove style-new.png'}));
-    await screen.findByLabelText('Add style image');
+    await screen.findByLabelText('Add style reference');
     fireEvent.click(screen.getByRole('button', {name: 'Remove source.png'}));
     await screen.findByLabelText('Add source image');
     fireEvent.change(screen.getByLabelText('Add source image'), {
@@ -2552,7 +2552,7 @@ describe('character workspace', () => {
         .at(-1)
         ?.body.get('role'),
     ).toBe('source');
-    fireEvent.change(screen.getByLabelText('Add reference'), {
+    fireEvent.change(screen.getByLabelText('Add character references'), {
       target: {files: [new File(['image'], 'new.png', {type: 'image/png'})]},
     });
     await screen.findByAltText('character-new.png');
@@ -2563,18 +2563,18 @@ describe('character workspace', () => {
         ?.body.get('role'),
     ).toBe('character');
     expect(screen.getByAltText('character-new.png')).toBeTruthy();
-    expect(screen.queryByLabelText('Add reference')).toBeNull();
-    fireEvent.change(screen.getByLabelText('Add composition image'), {
+    expect(screen.queryByLabelText('Add character references')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Add composition reference'), {
       target: {files: [new File(['image'], 'layout.png', {type: 'image/png'})]},
     });
     await screen.findByAltText('composition-new.png');
     expect(screen.getByText('5/5')).toBeTruthy();
-    expect(screen.queryByLabelText('Add composition image')).toBeNull();
-    expect(screen.queryByLabelText('Add style image')).toBeNull();
-    expect(screen.getByLabelText('Replace composition image')).toBeTruthy();
+    expect(screen.queryByLabelText('Add composition reference')).toBeNull();
+    expect(screen.queryByLabelText('Add style reference')).toBeNull();
+    expect(screen.getByLabelText('Replace composition image: composition-new.png')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', {name: 'Remove composition-new.png'}));
-    await screen.findByLabelText('Add composition image');
-    expect(screen.getByLabelText('Add style image')).toBeTruthy();
+    await screen.findByLabelText('Add composition reference');
+    expect(screen.getByLabelText('Add style reference')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
   });
   it('keeps the previous model selected when saving fails', async () => {
