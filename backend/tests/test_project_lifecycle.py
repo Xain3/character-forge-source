@@ -47,6 +47,44 @@ def new_project(client):
     return client.post('/api/projects', json={'name': 'Original', 'instructions': 'Keep markings'}).json()['id']
 
 
+def test_identity_markers_distinguish_copies_variants_and_trashed_characters(studio):
+    client, _, _ = studio
+    source = new_project(client)
+    path = '/api/projects/' + source
+    original = client.get(path).json()['marker']
+    markers = [original]
+    for route, options in [('duplicate', {'include_references': False}), ('independent-variants', {}),
+                           ('linked-variants', {})]:
+        copy = client.post(f'{path}/{route}', json={'name': 'Original', **options}).json()
+        markers.append(copy['marker'])
+    assert len({tuple(m['shapes']) for m in markers}) == len(markers)
+    assert client.patch(path + '/name', json={'name': 'Renamed'}).json()['marker'] == original
+    child_path = '/api/projects/' + copy['id']
+    custom = {'shape': original['shapes'][0], 'color': original['color']}
+    changed = client.patch(child_path + '/marker', json=custom).json()
+    assert changed['shapes'][0] == custom['shape'] and len(changed['shapes']) == 2
+    assert client.patch(child_path + '/marker', json={**custom, 'color': 'unknown'}).status_code == 422
+    assert client.get(child_path).json()['marker'] == changed
+    assert client.get(path).json()['marker'] == original
+    assert client.delete(child_path).is_success
+    another = new_project(client)
+    assert client.patch(f'/api/projects/{another}/marker', json=custom).json()['shapes'] != changed['shapes']
+    assert client.get('/api/projects/trash').json()[0]['marker'] == changed
+
+
+def test_assign_legacy_markers_once_without_editing_the_characters(studio):
+    from app.character_markers import assign_missing
+    client, session, _ = studio
+    with session.begin() as s:
+        s.add_all(Record(kind='project', body={'name': 'Same'}) for _ in range(75))
+    assign_missing(session)
+    projects = client.get('/api/projects').json()
+    assert len({tuple(p['marker']['shapes']) for p in projects}) == 75
+    assert all('last_edited_at' not in p for p in projects)
+    assign_missing(session)
+    assert client.get('/api/projects').json() == projects
+
+
 def test_independent_variant_copies_selected_assets_without_history(studio):
     client, session, assets = studio
     source = new_project(client)
@@ -1420,6 +1458,35 @@ def test_event_stream_notifies_clients_when_history_visibility_changes(studio):
     asyncio.run(check_notifications())
 
 
+def test_display_name_round_trip_and_legacy_writes(studio):
+    client, _, _ = studio
+    created = client.post('/api/projects', json={'name': 'Alexandra Smith', 'display_name': '  Alex   S  '}).json()
+    path = '/api/projects/' + created['id']
+    assert created['display_name'] == 'Alex S'
+    assert client.get('/api/projects').json()[0]['display_name'] == 'Alex S'
+    assert client.patch(path + '/name', json={'name': 'Alexandra'}).json()['display_name'] == 'Alex S'
+    assert client.put(path, json={'name': 'Alexandra', 'instructions': 'Keep'}).json()['display_name'] == 'Alex S'
+    assert client.patch(path + '/name', json={'name': 'Alexandra', 'display_name': 'a' * 30}).status_code == 200
+    for invalid in ('a' * 31, 42):
+        assert client.patch(path + '/name', json={'name': 'Alexandra', 'display_name': invalid}).status_code == 422
+    assert client.get(path).json()['display_name'] == 'a' * 30
+    assert client.patch(path + '/name', json={'name': 'Alexandra', 'display_name': '   '}).status_code == 200
+    assert not client.get(path).json().get('display_name')
+
+
+@pytest.mark.parametrize('route,options', [
+    ('duplicate', {'include_references': False}), ('independent-variants', {}), ('linked-variants', {}),
+])
+def test_display_name_is_local_to_each_copy(studio, route, options):
+    client, _, _ = studio
+    source = client.post('/api/projects', json={'name': 'Source', 'display_name': 'Original'}).json()
+    path = '/api/projects/' + source['id'] + '/' + route
+    for alias in ({}, {'display_name': 'Winter'}):
+        child = client.post(path, json={'name': 'Winter variant', **options, **alias}).json()
+        assert client.get('/api/projects/' + child['id']).json().get('display_name') == alias.get('display_name')
+    assert client.get('/api/projects/' + source['id']).json()['display_name'] == 'Original'
+
+
 def test_instruction_updates_do_not_overwrite_concurrent_rename(studio):
     client, session, _ = studio
     project = new_project(client)
@@ -1816,7 +1883,9 @@ def test_linked_dependents_guard_removal_and_detach_preserves_work(studio):
                      body={'role': 'character', 'path': 'linked-ref.png', 'name': 'Reference'}))
         s.flush()
         child = create(s, root, 'Child').id
-    assert client.get(card_api_path(client, card, '/linked-dependents')).json()['dependents'] == [{'id': child, 'name': 'Child'}]
+    marker = client.get(f'/api/projects/{child}').json()['marker']
+    assert client.get(card_api_path(client, card, '/linked-dependents')).json()['dependents'] == [
+        {'id': child, 'name': 'Child', 'marker': marker}]
     assert client.get('/api/assets/linked-ref/linked-dependents').json()['dependents'][0]['id'] == child
     assert client.delete(card_api_path(client, card)).status_code == 409
     assert client.delete('/api/assets/linked-ref/reference').status_code == 409
@@ -2047,10 +2116,11 @@ def test_trashed_linked_child_still_protects_source(studio):
     with session.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         child = create(s, root, 'Child').id
+    marker = client.get(f'/api/projects/{child}').json()['marker']
     assert client.delete(f'/api/projects/{child}').status_code == 200
     assert next(item for item in client.get('/api/projects').json() if item['id'] == root)['linked_children'] == 1
     assert client.get(f'/api/projects/{root}/linked-dependents').json()['dependents'] == [
-        {'id': child, 'name': 'Child', 'trashed': True}]
+        {'id': child, 'name': 'Child', 'marker': marker, 'trashed': True}]
     assert client.delete(f'/api/projects/{root}').status_code == 409
     assert client.post(f'/api/projects/{child}/restore').status_code == 200
     version = client.get(f'/api/projects/{child}/linked-state').json()['version']
@@ -2792,6 +2862,8 @@ def test_bulk_character_trash_review_and_apply_routes(studio):
     assert response.status_code == 200, response.text
     preview = response.json()
     assert [item['id'] for item in preview['boundary']] == [child]
+    assert {item['id']: item['marker'] for item in preview['affected']} == {
+        key: client.get(f'/api/projects/{key}').json()['marker'] for key in (source, child)}
     assert client.post('/api/projects/bulk-trash/apply', json={
         'project_ids': [source], 'expected_version': preview['version'],
         'detach_ids': [child], 'confirmed': True, 'unexpected': True,
@@ -2913,6 +2985,11 @@ def test_source_chain_recovery_routes_require_review_and_restore_in_place(studio
     assert response.status_code == 200, response.text
     preview = client.get(f'/api/projects/{child}/restore/source-chain/preview')
     assert preview.status_code == 200, preview.text
+    recovery = client.get(f'/api/projects/{child}/restore/preview').json()
+    assert recovery['source_chain'] == preview.json()['source_chain']
+    markers = {item['id']: item['marker'] for item in review['selected']}
+    assert recovery['character']['marker'] == markers[child]
+    assert {item['id']: item['marker'] for item in recovery['source_chain']} == markers
     payload = {'expected_version': preview.json()['version'], 'folder_ids': [], 'confirmed': True}
     assert client.post(f'/api/projects/{child}/restore/source-chain', json=payload).status_code == 200
     with session() as s:

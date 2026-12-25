@@ -7,6 +7,7 @@ from pathlib import Path
 from fastapi import HTTPException
 
 from ..db import Record, records
+from ..character_markers import new_marker
 from ..domain import CardIn, ProjectIn
 from ..service import ACTIVE
 
@@ -101,7 +102,8 @@ def toggle_developer_samples(session_factory, data_dir, scoped_folders, mark_pro
             seeded = True
             for sample in samples:
                 project = Record(id=DEVELOPER_SAMPLE_PREFIX + sample['id'], kind='project',
-                                 body=ProjectIn(name=sample['name'], instructions=sample['instructions']).model_dump())
+                                 body={**ProjectIn(name=sample['name'], instructions=sample['instructions']).model_dump(),
+                                       'marker': new_marker(s)})
                 s.add(project)
                 s.flush()
                 mark_project_edited(s, project.id)

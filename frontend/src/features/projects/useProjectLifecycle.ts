@@ -127,10 +127,9 @@ export function useProjectLifecycle({
               instructionSave.current && current?.id === id
                 ? current.linked_version
                 : updated.linked_version,
-            name:
-              characterVersion !== characterRevision.current && current?.id === id
-                ? current.name
-                : updated.name,
+            ...(characterVersion !== characterRevision.current && current?.id === id
+              ? {name: current.name, display_name: current.display_name}
+              : {}),
             instructions:
               instructionDraft.current?.id === id
                 ? instructionDraft.current.value

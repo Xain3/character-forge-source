@@ -10,6 +10,7 @@
 .project-export-dialog fieldset{border:0;padding:0;margin:0;min-width:0;min-height:0}
 .project-export-dialog .alert{position:static;transform:none;max-width:none;margin:12px 0}
 .project-export-dialog :focus-visible{outline:2px solid var(--color-focus);outline-offset:3px}
+.project-export-dialog > form > .card-picker{margin:12px 0}
 .project-export-shortcuts{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
 .project-export-shortcuts button{font-size:.75rem;padding:6px 9px}
 .project-export-dialog fieldset.project-export-shared{display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin:12px 0}

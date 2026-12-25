@@ -10,23 +10,24 @@ DEVELOPER_MODE_FLAG = $(if $(strip $(DEVELOPER_MODE)),$(if $(filter 1,$(words $(
 .DEFAULT_GOAL := help
 .PHONY: help run build start start-build stop clean-start \
 	test test-startup \
-	install-deps install-deps-node install-all-deps worktree-setup
+	install-deps install-deps-node install-all-deps worktree-setup \
+	check-python-deps check-build-deps
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
 
 # Run
-run: ## Start the worker only
+run: check-python-deps ## Start the worker only
 	bash ./run.sh
 
-build: ## Build frontend, migrate, start the API only
+build: check-build-deps ## Build frontend, migrate, start the API only
 	$(STUDIO) $(DEVELOPER_MODE_FLAG)
 
 
-start: ## Migrate and start API + worker (existing frontend build)
+start: check-python-deps ## Migrate and start API + worker (existing frontend build)
 	$(STUDIO) $(DEVELOPER_MODE_FLAG) --with-worker --skip-build
 
-start-build: ## Build frontend, migrate, start API + worker
+start-build: check-build-deps ## Build frontend, migrate, start API + worker
 	$(STUDIO) $(DEVELOPER_MODE_FLAG) --with-worker
 
 stop: ## Stop this checkout's processes
@@ -46,12 +47,26 @@ dev-no-build: ## Start the development environment without building the frontend
 test: ## Run tests: all by default; ARGS="--backend", "--frontend" or file paths
 	$(RUN_TEST) $(ARGS)
 
-test-startup: ## Smoke-test API and worker startup
+test-startup: check-python-deps ## Smoke-test API and worker startup
 	bash ./common/scripts/test_startup.sh
 
 # Dependencies
 worktree-setup: ## Install isolated worktree dependencies from lockfiles
 	sh ./common/scripts/setup_worktree.sh
+
+check-python-deps:
+	@if [ ! -x "$(PY)" ]; then \
+		printf '%s\n' 'Missing this worktree’s Python environment (.venv).' >&2; \
+		printf '%s\n' 'Run "make worktree-setup" to install isolated dependencies for this worktree.' >&2; \
+		exit 1; \
+	fi
+
+check-build-deps: check-python-deps
+	@if [ ! -d frontend/node_modules ]; then \
+		printf '%s\n' 'Missing this worktree’s frontend dependencies (frontend/node_modules).' >&2; \
+		printf '%s\n' 'Run "make worktree-setup" to install isolated dependencies for this worktree.' >&2; \
+		exit 1; \
+	fi
 
 install-deps: ## Sync Python deps from uv.lock and report issues
 	uv sync --locked

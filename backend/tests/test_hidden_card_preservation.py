@@ -215,6 +215,38 @@ def test_snapshot_recovery_preserves_hidden_override_archive(request):
     assert recovered['cards'][0]['prompt'] == 'Hidden local edit'
 
 
+def test_snapshot_recovery_preserves_backfilled_marker(studio):
+    from app.character_markers import assign_missing
+
+    client, session, _ = studio
+    root = new_project(client)
+    child = client.post(f'/api/projects/{root}/linked-variants', json={'name': 'Child'}).json()['id']
+    with session.begin() as s:
+        project = s.get(Record, child)
+        project.body = {key: value for key, value in project.body.items() if key != 'marker'}
+
+    path = f'/api/projects/{child}'
+    assert client.delete(path).status_code == 200
+    with session.begin() as s:
+        snapshot = s.get(Record, 'recovery-' + child).body
+        assert 'marker' not in snapshot['project']['body']
+        assert 'marker' not in snapshot['chain_records'][child]['project']['body']
+
+    assign_missing(session)
+    trashed = next(project for project in client.get('/api/projects/trash').json() if project['id'] == child)
+    marker = trashed['marker']
+    review = client.get(path + '/restore/preview').json()
+    restored = client.post(path + '/restore/snapshot', json={
+        'expected_version': review['version'],
+        'folder_ids': [],
+        'tag_choices': {},
+        'confirmed': True,
+    })
+    assert restored.status_code == 200, restored.text
+    assert restored.json()['marker'] == marker
+    assert client.get(path).json()['marker'] == marker
+
+
 def test_hidden_card_collision_rolls_back_source_removal(request):
     client, session, _ = request.getfixturevalue('studio')
     root, child, _, source, projected, _ = make_hidden(client)

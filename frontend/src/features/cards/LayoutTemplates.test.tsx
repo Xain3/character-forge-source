@@ -87,8 +87,22 @@ describe('layout template manager', () => {
       requests.push({path, method, body});
       if (path === '/card-templates')
         return [{id: 'custom', name: 'Custom', builtin: false, card_count: 2}];
-      if (path === '/saved-cards?include_archived=true')
-        return [{id: 's', card: card('source', 'Saved')}];
+      if (path === '/saved-cards?include_archived=true') {
+        const latest = {...card('source', 'Saved'), model_override: 'Flare', tags: ['hero']};
+        return [
+          {
+            id: 's',
+            card: latest,
+            revision: 2,
+            archived: false,
+            revisions: [
+              {revision: 1, card: {...latest, prompt: 'Original prompt'}},
+              {revision: 2, card: latest},
+            ],
+          },
+          {id: 'archived', archived: true, card: card('hidden', 'Archived card')},
+        ];
+      }
       if (path === '/card-templates/custom' && method === 'PUT') {
         detail = {...detail, name: body.name, cards: body.cards, revision: 3};
         return detail;
@@ -114,8 +128,19 @@ describe('layout template manager', () => {
     const editor = screen.getByRole('region', {name: 'Card set draft editor'});
     fireEvent.change(within(editor).getByLabelText('Draft name'), {target: {value: 'Revised'}});
     fireEvent.click(within(editor).getByRole('button', {name: 'Add from saved'}));
-    fireEvent.click(within(editor).getByLabelText('Saved'));
-    fireEvent.click(within(editor).getByRole('button', {name: 'Add to draft'}));
+    const picker = within(screen.getByRole('dialog', {name: 'Select saved cards for draft'}));
+    expect(picker.getAllByRole('checkbox')).toHaveLength(1);
+    const search = picker.getByRole('searchbox');
+    fireEvent.change(search, {target: {value: 'flare'}});
+    fireEvent.click(picker.getByRole('checkbox', {name: 'Saved'}));
+    const revision = picker.getByRole('combobox', {name: 'Saved revision for Saved'});
+    expect(revision).toHaveValue('2');
+    fireEvent.change(revision, {target: {value: '1'}});
+    fireEvent.change(search, {target: {value: 'other'}});
+    expect(picker.getByText('Selected: Saved')).toBeVisible();
+    fireEvent.change(search, {target: {value: '#hero'}});
+    expect(picker.getByRole('combobox')).toHaveValue('1');
+    fireEvent.click(picker.getByRole('button', {name: 'Add to draft'}));
     const savedPosition = within(editor).getByLabelText('Position for Saved');
     fireEvent.change(savedPosition, {target: {value: '2'}});
     fireEvent.blur(savedPosition);
@@ -140,6 +165,8 @@ describe('layout template manager', () => {
     expect(body.base_revision).toBe(2);
     expect(body.cards.map((c: any) => c.title)).toEqual(['First', 'Saved', 'Second']);
     expect(body.cards[1]).toMatchObject({
+      prompt: 'Original prompt',
+      saved_source: {saved_card_id: 's', revision: 1},
       parent_id: 'a',
       provider: 'comfyui',
       workflow_id: 'workflow',
@@ -301,6 +328,9 @@ describe('layout template manager', () => {
     fireEvent.change(screen.getByLabelText('Inspect revision'), {target: {value: '1'}});
     fireEvent.click(screen.getByRole('button', {name: 'Select cards from set for character'}));
     const picker = screen.getByRole('dialog', {name: 'Select cards to add to character'});
+    fireEvent.change(within(picker).getByRole('searchbox'), {target: {value: 'parent'}});
+    expect(within(picker).queryByRole('checkbox', {name: 'Earlier child'})).toBeNull();
+    expect(within(picker).getByText('Selected: Earlier child')).toBeVisible();
     fireEvent.click(within(picker).getByLabelText('Earlier parent'));
     expect(within(picker).getByRole('alert')).toHaveTextContent('parent is not selected');
     fireEvent.click(within(picker).getByRole('button', {name: 'Add to character'}));
@@ -341,25 +371,55 @@ describe('layout template manager', () => {
     render(
       <LayoutTemplates
         {...props}
-        project={{id: 'p', cards: [card('a', 'Alpha'), card('b', 'Beta')]}}
+        project={{
+          id: 'p',
+          cards: [
+            {...card('a', 'Alpha'), main_image_id: 'preview'},
+            {...card('b', 'Beta'), provider: 'comfyui', workflow_id: 'workflow', tags: ['sky']},
+          ],
+          runs: [
+            {
+              id: 'r',
+              card_id: 'a',
+              title: 'Alpha',
+              status: 'completed',
+              message: '',
+              outputs: ['preview'],
+              selected: 'preview',
+              snapshot: {},
+            },
+          ],
+        }}
         api={api}
       />,
     );
     fireEvent.click(await screen.findByRole('button', {name: 'New blank draft'}));
-    fireEvent.click(screen.getByRole('button', {name: 'Add from character'}));
+    const opener = screen.getByRole('button', {name: 'Add from character'});
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = screen.getByRole('dialog', {name: 'Select character cards for draft'});
+    const search = within(dialog).getByRole('searchbox', {name: 'Filter cards'});
+    expect(search).toHaveFocus();
+    expect(within(dialog).getAllByRole('checkbox')).toHaveLength(2);
+    expect(within(dialog).getByRole('button', {name: 'Add to draft'})).toBeDisabled();
+    expect(within(dialog).getByRole('presentation')).toHaveAttribute(
+      'src',
+      '/api/assets/preview/file',
+    );
     fireEvent.click(screen.getByLabelText('Alpha'));
-    fireEvent.change(screen.getByRole('searchbox', {name: 'Filter cards'}), {
-      target: {value: 'Beta'},
-    });
+    fireEvent.change(search, {target: {value: '#sky'}});
     expect(screen.queryByLabelText('Alpha')).toBeNull();
-    expect(screen.getByLabelText('Beta')).toBeInTheDocument();
-    fireEvent.change(screen.getByRole('searchbox', {name: 'Filter cards'}), {
-      target: {value: 'zzz'},
-    });
-    expect(screen.getByText('No cards match the filter.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Beta')).toHaveAccessibleDescription('comfyui · Workflow #sky');
+    fireEvent.change(search, {target: {value: 'zzz'}});
+    expect(within(dialog).getByRole('status')).toHaveTextContent('No matching cards');
+    fireEvent.keyDown(search, {key: 'Escape'});
+    expect(within(dialog).getByLabelText('Alpha')).toBeChecked();
+    fireEvent.keyDown(search, {key: 'Escape'});
+    expect(opener).toHaveFocus();
+    expect(dialog).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', {name: 'Close draft'}));
     fireEvent.click(screen.getByRole('button', {name: 'New blank draft'}));
-    expect(screen.queryByRole('region', {name: 'Select character cards for draft'})).toBeNull();
+    expect(screen.queryByRole('dialog', {name: 'Select character cards for draft'})).toBeNull();
     fireEvent.click(screen.getByRole('button', {name: 'Add from character'}));
     expect(screen.getByLabelText('Alpha')).not.toBeChecked();
     expect(screen.getByRole('searchbox', {name: 'Filter cards'})).toHaveValue('');
@@ -375,12 +435,13 @@ describe('layout template manager', () => {
     fireEvent.click(within(editor).getByRole('button', {name: 'Add from character'}));
     fireEvent.click(within(editor).getByLabelText('Source'));
     expect(within(editor).getByText('1 card selected')).toBeInTheDocument();
+    fireEvent.click(within(editor).getByRole('button', {name: 'Cancel'}));
     fireEvent.click(within(editor).getByRole('button', {name: 'Close draft'}));
 
     fireEvent.click(screen.getByRole('button', {name: 'New blank draft'}));
     editor = screen.getByRole('region', {name: 'Card set draft editor'});
     expect(
-      within(editor).queryByRole('region', {name: 'Select character cards for draft'}),
+      within(editor).queryByRole('dialog', {name: 'Select character cards for draft'}),
     ).not.toBeInTheDocument();
     fireEvent.click(within(editor).getByRole('button', {name: 'Add from character'}));
     expect(within(editor).getByText('0 cards selected')).toBeInTheDocument();

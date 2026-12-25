@@ -13,6 +13,12 @@ from .. import linked_lifecycle, linked_persistence, recovery_snapshot
 from ..db import Record, records, serialize
 
 
+def _source_chain_summary(s, chain):
+    return [{'id': row.id, 'name': row.body.get('name', ''), 'marker': row.body.get('marker'),
+             'trashed': bool(row.body.get('trashed_at'))}
+            for row in (s.get(Record, key) for key in chain)]
+
+
 def _review(s, project_id, data_dir):
     project = s.get(Record, project_id, populate_existing=True)
     if project is None or project.kind != 'project' or not project.body.get('trashed_at'):
@@ -49,9 +55,7 @@ def _review(s, project_id, data_dir):
     version = hashlib.sha256(json.dumps([project_id, state], sort_keys=True, separators=(',', ':'),
                                         ensure_ascii=False).encode()).hexdigest()
     return {'version': version,
-            'source_chain': [{'id': key, 'name': s.get(Record, key).body.get('name', ''),
-                              'trashed': bool(s.get(Record, key).body.get('trashed_at'))}
-                             for key in chain],
+            'source_chain': _source_chain_summary(s, chain),
             'available_folders': [{'id': folder.id, 'name': folder.body.get('name', '')}
                                   for folder in available],
             'missing_folder_ids': missing}
@@ -114,10 +118,9 @@ def preview_recovery(session_factory, data_dir, project_id):
                  for row in s.query(Record).order_by(Record.kind, Record.id).all()]
         version = hashlib.sha256(json.dumps([project_id, state], sort_keys=True, separators=(',', ':'),
                                             ensure_ascii=False).encode()).hexdigest()
-        return {'version': version, 'character': {'id': project_id, 'name': project.body.get('name', '')},
-                'source_chain': [{'id': key, 'name': s.get(Record, key).body.get('name', ''),
-                                  'trashed': bool(s.get(Record, key).body.get('trashed_at'))}
-                                 for key in chain],
+        return {'version': version, 'character': {'id': project_id, 'name': project.body.get('name', ''),
+                                                    'marker': project.body.get('marker')},
+                'source_chain': _source_chain_summary(s, chain),
                 'source_chain_available': bool(chain) and chain_error is None,
                 'source_chain_error': chain_error,
                 'snapshot_available': snapshot_ready, 'snapshot_error': snapshot_error,
@@ -226,6 +229,7 @@ def _state_version(s, project_id):
 
 def _materialize_snapshot(s, manifest, project_id, data_dir, created_files, tag_choices):
     """Temporarily replay captured ancestors so the normal detach code does the identity remapping."""
+    current_marker = s.get(Record, project_id).body.get('marker')
     saved = {}
     chain_records = manifest['chain_records']
     try:
@@ -276,6 +280,8 @@ def _materialize_snapshot(s, manifest, project_id, data_dir, created_files, tag_
     snapshot_project = manifest['project']
     project_body = deepcopy(snapshot_project['body'])
     project_body.pop('trashed_at', None)
+    if current_marker is not None:
+        project_body['marker'] = current_marker
     parent = project_body.get('variant', {}).get('parent_id')
     project_body['variant'] = {'mode': 'independent', 'parent_id': parent}
     project_body['instructions'] = manifest['resolved']['fields']['instructions']

@@ -14,6 +14,13 @@ import {useTranslation} from 'react-i18next';
 import i18n, {formatNumber, InterfaceError} from '../../i18n/i18n';
 import '../../styles/layout-templates.css';
 import {CardOptions} from './CardOptions';
+import {CardSelectionDialog, type CardProject} from './CardSelectionDialog';
+import {
+  TemplateRevision,
+  templateCards,
+  type Template,
+  type TemplateDetail,
+} from './TemplateRevision';
 import {SavedCardEditor, SavedIndicators} from './SavedCardEditor';
 import {cardContent, copyStatus, type SavedCopy, type SavedDetail} from './savedCards';
 import {SavedCardSettings, type CardSettingsContext} from './SavedCardSettings';
@@ -22,18 +29,6 @@ import type {PrimitivePreset} from './PrimitivePresets';
 import {matchesSearch, type WorkspaceSearchFields} from '../../workspace/WorkspaceSearch';
 
 type Card = SavedCopy;
-type Template = {
-  id: string;
-  name: string;
-  builtin: boolean;
-  card_count: number;
-  saved_card_changes?: number;
-};
-type Detail = Template & {
-  revision: number;
-  cards: Card[];
-  revisions: {revision: number; cards: Card[]}[];
-};
 type DraftCard = Card & {
   parametersText: string;
   pendingSaved?: boolean;
@@ -50,12 +45,7 @@ type Props = {
   searchQuery?: string;
   searchFields?: WorkspaceSearchFields;
   initialTemplateId?: string;
-  project: {
-    id: string;
-    cards: {id: string; title: string; parent_id: string | null}[];
-    variant?: {mode: string};
-    linked_version?: string;
-  };
+  project: CardProject;
   busy: boolean;
   api: (path: string, method?: string, body?: unknown) => Promise<unknown>;
   act: (fn: () => Promise<unknown>) => Promise<void>;
@@ -67,8 +57,6 @@ type Props = {
   onDirtyChange?: (dirty: boolean) => void;
   openaiDefaults?: (model: string | null) => Record<string, unknown>;
   countPlacement?: 'right' | 'below';
-  selection?: {templateId: string; revision: number; ids: string[]} | null;
-  onSelectionChange?: (selection: {templateId: string; revision: number; ids: string[]}) => void;
   settingsContext?: CardSettingsContext;
   presets?: PrimitivePreset[];
 };
@@ -110,36 +98,28 @@ export function LayoutTemplates({
   refresh,
   notify,
   showBoard,
+  workflows = [],
   onDirtyChange,
   openaiDefaults,
   countPlacement = 'right',
-  selection,
-  onSelectionChange,
   settingsContext,
   presets = [],
 }: Props) {
   const {t} = useTranslation(undefined, {i18n});
   const [templates, setTemplates] = useState<Template[]>([]),
     [chosen, setChosen] = useState(initialTemplateId),
-    [detail, setDetail] = useState<Detail | null>(null),
+    [detail, setDetail] = useState<TemplateDetail | null>(null),
     [revision, setRevision] = useState<number | null>(null);
   const selectedTemplateRef = useRef(chosen);
   const [draft, setDraft] = useState<Draft | null>(null),
     [savedCards, setSavedCards] = useState<SavedDetail[]>([]),
     [validation, setValidation] = useState('');
   const [editingCard, setEditingCard] = useState<Card | null>(null);
-  const [savingDraft, setSavingDraft] = useState(false),
-    [pickerFilter, setPickerFilter] = useState('');
-  const [applying, setApplying] = useState(false),
-    [applyIds, setApplyIds] = useState<string[]>([]);
+  const [savingDraft, setSavingDraft] = useState(false);
   const [addingBlank, setAddingBlank] = useState(false),
-    [picker, setPicker] = useState<'saved' | 'character' | null>(null),
-    [picked, setPicked] = useState<string[]>([]),
-    [pickedRevisions, setPickedRevisions] = useState<Record<string, number>>({});
+    [picker, setPicker] = useState<'saved' | 'character' | 'template' | null>(null);
   const [filter, setFilter] = useState('');
-  const applyDialog = useRef<HTMLElement>(null),
-    applyReturnFocus = useRef<HTMLElement | null>(null),
-    actionMenu = useRef<HTMLDetailsElement>(null);
+  const actionMenu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     const close = (e: PointerEvent) => {
       if (actionMenu.current && !actionMenu.current.contains(e.target as Node))
@@ -148,16 +128,6 @@ export function LayoutTemplates({
     document.addEventListener('pointerdown', close);
     return () => document.removeEventListener('pointerdown', close);
   }, []);
-  useEffect(() => {
-    if (!applying) return;
-    applyReturnFocus.current = document.activeElement as HTMLElement;
-    (
-      applyDialog.current?.querySelector<HTMLElement>(
-        'input:not(:disabled),button:not(:disabled)',
-      ) || applyDialog.current
-    )?.focus();
-    return () => applyReturnFocus.current?.focus();
-  }, [applying]);
   useEffect(() => {
     onDirtyChange?.(!!draft?.dirty);
     return () => onDirtyChange?.(false);
@@ -169,7 +139,7 @@ export function LayoutTemplates({
     setSavedCards(Array.isArray(saved) ? saved : []);
   }
   async function loadDetail(id: string) {
-    const result = (await api('/card-templates/' + encodeURIComponent(id))) as Detail;
+    const result = (await api('/card-templates/' + encodeURIComponent(id))) as TemplateDetail;
     return result && Array.isArray(result.cards) && Array.isArray(result.revisions) ? result : null;
   }
   const loadRef = useRef(load);
@@ -178,18 +148,10 @@ export function LayoutTemplates({
   loadDetailRef.current = loadDetail;
   const actRef = useRef(act);
   actRef.current = act;
-  function resetPicker() {
-    setPicker(null);
-    setPicked([]);
-    setPickedRevisions({});
-    setPickerFilter('');
-  }
   function chooseTemplate(id: string) {
-    resetPicker();
+    setPicker(null);
     selectedTemplateRef.current = id;
     setChosen(id);
-    setApplying(false);
-    if (selection) onSelectionChange?.({templateId: id, revision: 1, ids: []});
   }
   useEffect(() => {
     void actRef.current(() => loadRef.current());
@@ -221,11 +183,7 @@ export function LayoutTemplates({
         templateName(template).toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()),
     ),
   ].filter((template) => matchesSearch(templateName(template), [], searchQuery, searchFields));
-  const viewed =
-    detail &&
-    (revision === detail.revision
-      ? detail.cards
-      : detail.revisions.find((item) => item.revision === revision)?.cards);
+  const viewed = detail && templateCards(detail, revision);
   const draftDisabled = busy || savingDraft;
   function discard() {
     return !draft?.dirty || window.confirm(t('components.layouts.discardDraft'));
@@ -238,7 +196,7 @@ export function LayoutTemplates({
     viewedRevision: number | null = null,
   ) {
     if (!discard()) return false;
-    resetPicker();
+    setPicker(null);
     setValidation('');
     setDraft({
       name: draftName,
@@ -248,7 +206,6 @@ export function LayoutTemplates({
       viewedRevision,
       dirty: false,
     });
-    setApplying(false);
     void act(async () => {
       const items = await api('/saved-cards?include_archived=true');
       setSavedCards(Array.isArray(items) ? items : []);
@@ -369,7 +326,6 @@ export function LayoutTemplates({
         )) as {id: string};
         const id = asNew ? result.id : pendingDraft.sourceId!;
         if (selectedTemplateRef.current === selectedAtStart) {
-          resetPicker();
           setDraft((current) => (current === pendingDraft ? null : current));
           setFilter('');
           chooseTemplate(id);
@@ -402,7 +358,7 @@ export function LayoutTemplates({
           disabled={draftDisabled}
           onClick={() => {
             if (discard()) {
-              resetPicker();
+              setPicker(null);
               setDraft(null);
             }
           }}
@@ -571,10 +527,7 @@ export function LayoutTemplates({
                 key={kind}
                 onClick={() => {
                   if (kind === 'blank') setAddingBlank(true);
-                  else {
-                    resetPicker();
-                    setPicker(kind);
-                  }
+                  else setPicker(kind);
                 }}
               >
                 <AddGlyph />
@@ -591,180 +544,66 @@ export function LayoutTemplates({
             ))}
           </div>
         </div>
-        {picker && (
-          <section
-            aria-label={t(
+        {picker && picker !== 'template' && (
+          <CardSelectionDialog
+            key={picker}
+            source={
               picker === 'saved'
-                ? 'components.layouts.selectSaved'
-                : 'components.layouts.selectCharacter',
-            )}
-          >
-            <h4>
-              {t(
-                picker === 'saved'
-                  ? 'components.layouts.selectSaved'
-                  : 'components.layouts.selectCharacter',
-              )}
-            </h4>
-            <p>
-              {t('components.layouts.selectedCount', {
-                count: picked.length,
-                number: formatNumber(picked.length),
-              })}
-            </p>
-            <label>
-              {t('components.layouts.filterCards')}
-              <input
-                type="search"
-                value={pickerFilter}
-                onChange={(e) => setPickerFilter(e.target.value)}
-              />
-            </label>
-            {!(picker === 'saved' ? savedCards.filter((item) => !item.archived) : project.cards)
-              .length ? (
-              <p>
-                {t(
-                  picker === 'saved'
-                    ? 'components.layouts.noSavedCards'
-                    : 'components.layouts.noCharacterCards',
-                )}
-              </p>
-            ) : (
-              !(
-                picker === 'saved'
-                  ? savedCards.filter((item) => !item.archived).map((item) => item.card)
-                  : project.cards
-              ).some((item) =>
-                item.title.toLocaleLowerCase().includes(pickerFilter.trim().toLocaleLowerCase()),
-              ) && <p>{t('components.layouts.noMatchingCards')}</p>
-            )}
-            <div className="layout-picker-list">
-              {(picker === 'saved'
-                ? savedCards
-                    .filter((item) => !item.archived)
-                    .map((item) => ({id: item.id, title: item.card.title}))
-                : project.cards
-              )
-                .filter((item) =>
-                  item.title.toLocaleLowerCase().includes(pickerFilter.trim().toLocaleLowerCase()),
-                )
-                .map((item) => (
-                  <div key={item.id}>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={picked.includes(item.id)}
-                        onChange={(e) =>
-                          setPicked((ids) =>
-                            e.target.checked
-                              ? [...ids, item.id]
-                              : ids.filter((id) => id !== item.id),
-                          )
-                        }
-                      />
-                      {item.title}
-                    </label>
-                    {picker === 'saved' && picked.includes(item.id) && (
-                      <label>
-                        {t('components.savedHistory.revision')}
-                        <select
-                          value={
-                            pickedRevisions[item.id] ||
-                            savedCards.find((card) => card.id === item.id)?.revision ||
-                            1
-                          }
-                          onChange={(e) =>
-                            setPickedRevisions((revs) => ({
-                              ...revs,
-                              [item.id]: Number(e.target.value),
-                            }))
-                          }
-                        >
-                          {[...(savedCards.find((card) => card.id === item.id)?.revisions || [])]
-                            .reverse()
-                            .map((rev) => (
-                              <option key={rev.revision} value={rev.revision}>
-                                {t('components.layouts.revisionNumber', {
-                                  number: formatNumber(rev.revision),
-                                })}
-                              </option>
-                            ))}
-                        </select>
-                      </label>
-                    )}
-                  </div>
-                ))}
-            </div>
-            {picker === 'character' && (
-              <p className="muted">{t('components.layouts.characterSaveNotice')}</p>
-            )}
-            {picker === 'character' &&
-              (project.cards as Card[]).some(
-                (card) =>
-                  picked.includes(card.id) && card.parent_id && !picked.includes(card.parent_id),
-              ) && <p role="alert">{t('components.layouts.omittedParent')}</p>}
-            <div className="actions">
-              <button type="button" onClick={() => setPicker(null)}>
-                {t('common.cancel')}
-              </button>
-              <button
-                type="button"
-                disabled={!picked.length}
-                onClick={() => {
-                  if (picker === 'saved') {
-                    const cards = savedCards
-                      .filter((item) => picked.includes(item.id))
-                      .map((item) => {
-                        const rev = pickedRevisions[item.id] || item.revision;
-                        const source =
-                          item.revisions?.find((entry) => entry.revision === rev)?.card ||
-                          item.card;
-                        return draftCard({
-                          ...source,
-                          id: newId(),
-                          parent_id: null,
-                          saved_source: {saved_card_id: item.id, revision: rev},
-                        });
-                      });
-                    update((d) => ({...d, cards: [...d.cards, ...cards]}));
-                  } else {
-                    const source = (project.cards as Card[]).filter((card) =>
-                        picked.includes(card.id),
-                      ),
-                      ids = new Map(source.map((card) => [card.id, newId()]));
-                    const cards = source.map((card) => {
-                      const saved = savedCards.find(
-                          (item) => item.id === card.saved_source?.saved_card_id,
-                        ),
-                        status = copyStatus(card, saved);
-                      const pendingSaved =
-                        !card.saved_source ||
-                        !saved ||
-                        !!(
-                          status?.missing ||
-                          status?.archived ||
-                          status?.outdated ||
-                          status?.overridden
-                        );
-                      return {
-                        ...draftCard({
-                          ...cardContent(card),
-                          id: ids.get(card.id)!,
-                          parent_id: card.parent_id ? ids.get(card.parent_id) || null : null,
-                          saved_source: pendingSaved ? null : card.saved_source,
-                        }),
-                        pendingSaved,
-                      };
+                ? {kind: picker, cards: savedCards, destination: 'draft'}
+                : {kind: picker, project, destination: 'draft'}
+            }
+            workflows={workflows}
+            defaultModel={settingsContext?.defaultModel}
+            busy={draftDisabled}
+            onCancel={() => setPicker(null)}
+            onConfirm={({ids: picked, revisions: pickedRevisions}) => {
+              if (picker === 'saved') {
+                const cards = savedCards
+                  .filter((item) => !item.archived && picked.includes(item.id))
+                  .map((item) => {
+                    const rev = pickedRevisions[item.id] || item.revision;
+                    const source =
+                      item.revisions?.find((entry) => entry.revision === rev)?.card || item.card;
+                    return draftCard({
+                      ...source,
+                      id: newId(),
+                      parent_id: null,
+                      saved_source: {saved_card_id: item.id, revision: rev},
                     });
-                    update((d) => ({...d, cards: [...d.cards, ...cards]}));
-                  }
-                  setPicker(null);
-                }}
-              >
-                {t('components.layouts.confirmAdd')}
-              </button>
-            </div>
-          </section>
+                  });
+                update((d) => ({...d, cards: [...d.cards, ...cards]}));
+              } else {
+                const source = project.cards.filter((card) => picked.includes(card.id)),
+                  ids = new Map(source.map((card) => [card.id, newId()]));
+                const cards = source.map((card) => {
+                  const saved = savedCards.find(
+                      (item) => item.id === card.saved_source?.saved_card_id,
+                    ),
+                    status = copyStatus(card, saved);
+                  const pendingSaved =
+                    !card.saved_source ||
+                    !saved ||
+                    !!(
+                      status?.missing ||
+                      status?.archived ||
+                      status?.outdated ||
+                      status?.overridden
+                    );
+                  return {
+                    ...draftCard({
+                      ...cardContent(card),
+                      id: ids.get(card.id)!,
+                      parent_id: card.parent_id ? ids.get(card.parent_id) || null : null,
+                      saved_source: pendingSaved ? null : card.saved_source,
+                    }),
+                    pendingSaved,
+                  };
+                });
+                update((d) => ({...d, cards: [...d.cards, ...cards]}));
+              }
+              setPicker(null);
+            }}
+          />
         )}
         {validation && <p role="alert">{validation}</p>}
         <div className="form-actions">
@@ -842,212 +681,139 @@ export function LayoutTemplates({
             !!searchQuery.trim() && !visibleTemplates.some((template) => template.id === chosen)
           }
         >
-          {!selection && (
-            <div className="layout-destinations">
-              <section className="layout-destination">
-                <h3>
-                  <LayoutTemplate size={17} aria-hidden="true" />
-                  {t('components.layouts.templateDestination')}
-                </h3>
-                {!draft && detail && viewed && (
-                  <details
-                    ref={actionMenu}
-                    className="layout-action-menu"
-                    onKeyDown={(e) => {
-                      if (e.key === 'Escape') {
-                        e.currentTarget.removeAttribute('open');
-                        e.currentTarget.querySelector<HTMLElement>('summary')?.focus();
-                      }
+          <div className="layout-destinations">
+            <section className="layout-destination">
+              <h3>
+                <LayoutTemplate size={17} aria-hidden="true" />
+                {t('components.layouts.templateDestination')}
+              </h3>
+              {!draft && detail && viewed && (
+                <details
+                  ref={actionMenu}
+                  className="layout-action-menu"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.currentTarget.removeAttribute('open');
+                      e.currentTarget.querySelector<HTMLElement>('summary')?.focus();
+                    }
+                  }}
+                >
+                  <summary
+                    aria-disabled={draftDisabled}
+                    onClick={(e) => {
+                      if (draftDisabled) e.preventDefault();
                     }}
                   >
-                    <summary
-                      aria-disabled={draftDisabled}
-                      onClick={(e) => {
-                        if (draftDisabled) e.preventDefault();
-                      }}
-                    >
-                      {t('components.layouts.addToTemplate')}{' '}
-                      <ChevronDown size={16} aria-hidden="true" />
-                    </summary>
-                    <div className="layout-action-menu-items">
-                      {(['saved', 'character', 'blank'] as const).map((kind) => (
-                        <button
-                          type="button"
-                          key={kind}
-                          disabled={busy}
-                          onClick={(e) => {
-                            e.currentTarget.closest('details')?.removeAttribute('open');
-                            if (
-                              begin(
-                                viewed,
-                                detail.name,
-                                detail.builtin ? null : detail.id,
-                                detail.builtin ? null : detail.revision,
-                                revision,
-                              )
-                            ) {
-                              if (kind === 'blank') setAddingBlank(true);
-                              else setPicker(kind);
-                            }
-                          }}
-                        >
-                          {t(
-                            kind === 'saved'
-                              ? 'components.layouts.addSavedToTemplate'
-                              : kind === 'character'
-                                ? 'components.layouts.addCharacterToTemplate'
-                                : 'components.layouts.addBlankToTemplate',
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  </details>
-                )}
-                <button type="button" disabled={draftDisabled} onClick={() => begin([], '', null)}>
-                  {t('components.layouts.blank')}
-                </button>
-              </section>
-              <section className="layout-destination">
-                <h3>
-                  <UserRound size={17} aria-hidden="true" />
-                  {t('components.layouts.characterDestination')}
-                </h3>
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={draftDisabled || !selected || !viewed || viewed.length === 0}
-                  onClick={() => {
-                    if (discard()) {
-                      setDraft(null);
-                      setApplyIds((viewed || []).map((card) => card.id));
-                      setApplying(true);
-                    }
-                  }}
-                >
-                  {t('components.layouts.add')}
-                </button>
-                <p className="muted">{t('components.layouts.applyExplanation')}</p>
-              </section>
-              {selected && !selected.builtin && (
-                <button
-                  type="button"
-                  className="danger"
-                  disabled={draftDisabled}
-                  onClick={() => {
-                    if (discard() && window.confirm(t('components.layouts.confirmDelete')))
-                      void act(async () => {
-                        const selectedAtStart = selectedTemplateRef.current;
-                        await api('/card-templates/' + encodeURIComponent(chosen), 'DELETE');
-                        await load();
-                        if (selectedTemplateRef.current === selectedAtStart) {
-                          setDraft(null);
-                          chooseTemplate('basic');
-                        }
-                      });
-                  }}
-                >
-                  {t('components.layouts.delete')}
-                </button>
+                    {t('components.layouts.addToTemplate')}{' '}
+                    <ChevronDown size={16} aria-hidden="true" />
+                  </summary>
+                  <div className="layout-action-menu-items">
+                    {(['saved', 'character', 'blank'] as const).map((kind) => (
+                      <button
+                        type="button"
+                        key={kind}
+                        disabled={busy}
+                        onClick={(e) => {
+                          e.currentTarget.closest('details')?.removeAttribute('open');
+                          if (
+                            begin(
+                              viewed,
+                              detail.name,
+                              detail.builtin ? null : detail.id,
+                              detail.builtin ? null : detail.revision,
+                              revision,
+                            )
+                          ) {
+                            if (kind === 'blank') setAddingBlank(true);
+                            else setPicker(kind);
+                          }
+                        }}
+                      >
+                        {t(
+                          kind === 'saved'
+                            ? 'components.layouts.addSavedToTemplate'
+                            : kind === 'character'
+                              ? 'components.layouts.addCharacterToTemplate'
+                              : 'components.layouts.addBlankToTemplate',
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </details>
               )}
-            </div>
-          )}
-          {applying && viewed && revision !== null && (
-            <div className="overlay">
-              <section
-                ref={applyDialog}
-                className="modal layout-apply-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-label={t('components.layouts.selectTemplateCards')}
-                tabIndex={-1}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
-                    e.stopPropagation();
-                    if (!busy) setApplying(false);
-                  }
-                  if (e.key === 'Tab') {
-                    const items = Array.from(
-                      e.currentTarget.querySelectorAll<HTMLElement>(
-                        'button:not(:disabled),input:not(:disabled)',
-                      ),
-                    );
-                    if (e.shiftKey && document.activeElement === items[0]) {
-                      e.preventDefault();
-                      items.at(-1)?.focus();
-                    } else if (!e.shiftKey && document.activeElement === items.at(-1)) {
-                      e.preventDefault();
-                      items[0]?.focus();
-                    }
+              <button type="button" disabled={draftDisabled} onClick={() => begin([], '', null)}>
+                {t('components.layouts.blank')}
+              </button>
+            </section>
+            <section className="layout-destination">
+              <h3>
+                <UserRound size={17} aria-hidden="true" />
+                {t('components.layouts.characterDestination')}
+              </h3>
+              <button
+                type="button"
+                className="primary"
+                disabled={draftDisabled || !selected || !viewed || viewed.length === 0}
+                onClick={() => {
+                  if (discard()) {
+                    setDraft(null);
+                    setPicker('template');
                   }
                 }}
               >
-                <h3>{t('components.layouts.selectTemplateCards')}</h3>
-                <p>
-                  {t('components.layouts.selectedCount', {
-                    count: applyIds.length,
-                    number: formatNumber(applyIds.length),
-                  })}
-                </p>
-                <div className="layout-picker-list">
-                  {viewed.map((card) => (
-                    <label key={card.id}>
-                      <input
-                        type="checkbox"
-                        checked={applyIds.includes(card.id)}
-                        onChange={(e) =>
-                          setApplyIds((ids) =>
-                            e.target.checked
-                              ? [...ids, card.id]
-                              : ids.filter((id) => id !== card.id),
-                          )
-                        }
-                      />
-                      {card.title}
-                    </label>
-                  ))}
-                </div>
-                {viewed.some(
-                  (card) =>
-                    applyIds.includes(card.id) &&
-                    card.parent_id &&
-                    !applyIds.includes(card.parent_id),
-                ) && <p role="alert">{t('components.layouts.omittedParent')}</p>}
-                <div className="form-actions">
-                  <button type="button" disabled={busy} onClick={() => setApplying(false)}>
-                    {t('common.cancel')}
-                  </button>
-                  <button
-                    type="button"
-                    className="primary"
-                    disabled={busy || !applyIds.length}
-                    onClick={() =>
-                      void act(async () => {
-                        await api(
-                          '/projects/' +
-                            project.id +
-                            '/card-templates/' +
-                            encodeURIComponent(chosen),
-                          'POST',
-                          {
-                            revision,
-                            card_ids: applyIds,
-                            ...(project.variant?.mode === 'linked'
-                              ? {expected_version: project.linked_version}
-                              : {}),
-                          },
-                        );
-                        setApplying(false);
-                        await refresh();
-                        notify(new InterfaceError('components.layouts.added'));
-                        showBoard();
-                      })
-                    }
-                  >
-                    {t('components.layouts.confirmApply')}
-                  </button>
-                </div>
-              </section>
-            </div>
+                {t('components.layouts.add')}
+              </button>
+              <p className="muted">{t('components.layouts.applyExplanation')}</p>
+            </section>
+            {selected && !selected.builtin && (
+              <button
+                type="button"
+                className="danger"
+                disabled={draftDisabled}
+                onClick={() => {
+                  if (discard() && window.confirm(t('components.layouts.confirmDelete')))
+                    void act(async () => {
+                      const selectedAtStart = selectedTemplateRef.current;
+                      await api('/card-templates/' + encodeURIComponent(chosen), 'DELETE');
+                      await load();
+                      if (selectedTemplateRef.current === selectedAtStart) {
+                        setDraft(null);
+                        chooseTemplate('basic');
+                      }
+                    });
+                }}
+              >
+                {t('components.layouts.delete')}
+              </button>
+            )}
+          </div>
+          {picker === 'template' && viewed && revision !== null && (
+            <CardSelectionDialog
+              source={{kind: 'template', cards: viewed, destination: 'character'}}
+              workflows={workflows}
+              defaultModel={settingsContext?.defaultModel}
+              busy={busy}
+              onCancel={() => setPicker(null)}
+              onConfirm={({ids: applyIds}) =>
+                void act(async () => {
+                  await api(
+                    '/projects/' + project.id + '/card-templates/' + encodeURIComponent(chosen),
+                    'POST',
+                    {
+                      revision,
+                      card_ids: applyIds,
+                      ...(project.variant?.mode === 'linked'
+                        ? {expected_version: project.linked_version}
+                        : {}),
+                    },
+                  );
+                  setPicker(null);
+                  await refresh();
+                  notify(new InterfaceError('components.layouts.added'));
+                  showBoard();
+                })
+              }
+            />
           )}
           {detail && draft
             ? draftEditor
@@ -1055,87 +821,39 @@ export function LayoutTemplates({
                 <section className="layout-inspect" aria-label={t('components.layouts.inspect')}>
                   <div className="layout-inspect-heading">
                     <h3>{t('components.layouts.inspect')}</h3>
-                    {!selection && (
-                      <button
-                        type="button"
-                        className="icon layout-edit-button"
-                        aria-label={t(
-                          detail.builtin
-                            ? 'components.layouts.copyBasic'
-                            : 'components.layouts.editLayout',
-                        )}
-                        disabled={busy || !viewed}
-                        onClick={() =>
-                          begin(
-                            viewed || [],
-                            detail.name,
-                            detail.builtin ? null : detail.id,
-                            detail.builtin ? null : detail.revision,
-                            revision,
-                          )
-                        }
-                      >
-                        <Pencil size={20} />
-                      </button>
-                    )}
-                  </div>
-                  <label>
-                    {t('components.layouts.revision')}
-                    <select
-                      value={revision ?? ''}
-                      onChange={(e) => {
-                        const next = Number(e.target.value);
-                        setRevision(next);
-                        setApplying(false);
-                        if (selection)
-                          onSelectionChange?.({templateId: chosen, revision: next, ids: []});
-                      }}
+                    <button
+                      type="button"
+                      className="icon layout-edit-button"
+                      aria-label={t(
+                        detail.builtin
+                          ? 'components.layouts.copyBasic'
+                          : 'components.layouts.editLayout',
+                      )}
+                      disabled={busy || !viewed}
+                      onClick={() =>
+                        begin(
+                          viewed || [],
+                          detail.name,
+                          detail.builtin ? null : detail.id,
+                          detail.builtin ? null : detail.revision,
+                          revision,
+                        )
+                      }
                     >
-                      {[
-                        ...new Set([
-                          detail.revision,
-                          ...detail.revisions.map((item) => item.revision),
-                        ]),
-                      ]
-                        .sort((a, b) => b - a)
-                        .map((value) => (
-                          <option key={value} value={value}>
-                            {t('components.layouts.revisionNumber', {number: formatNumber(value)})}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
+                      <Pencil size={20} />
+                    </button>
+                  </div>
+                  <TemplateRevision
+                    detail={detail}
+                    revision={revision}
+                    onChange={(next) => {
+                      setRevision(next);
+                      setPicker(null);
+                    }}
+                  />
                   <ol className="layout-list">
                     {viewed?.map((card) => (
                       <li key={card.id}>
-                        {selection && revision !== null && (
-                          <label className="template-card-selection">
-                            <input
-                              type="checkbox"
-                              aria-label={t('components.savedCards.selectTemplateCard', {
-                                title: card.title,
-                              })}
-                              checked={
-                                selection.templateId === chosen &&
-                                selection.revision === revision &&
-                                selection.ids.includes(card.id)
-                              }
-                              onChange={(e) => {
-                                const ids =
-                                  selection.templateId === chosen && selection.revision === revision
-                                    ? selection.ids
-                                    : [];
-                                onSelectionChange?.({
-                                  templateId: chosen,
-                                  revision,
-                                  ids: e.target.checked
-                                    ? [...ids, card.id]
-                                    : ids.filter((id) => id !== card.id),
-                                });
-                              }}
-                            />
-                          </label>
-                        )}
                         <strong>
                           {card.title}
                           <SavedIndicators
@@ -1147,7 +865,7 @@ export function LayoutTemplates({
                             )}
                           />
                         </strong>
-                        {!selection && !detail.builtin && revision === detail.revision && (
+                        {!detail.builtin && revision === detail.revision && (
                           <PresetUpdate
                             card={card}
                             kind="template"
@@ -1259,7 +977,7 @@ export function LayoutTemplates({
                     ))}
                   </ol>
                   {!viewed?.length && <p className="muted">{t('components.layouts.empty')}</p>}
-                  {!selection && !detail.builtin && revision !== detail.revision && (
+                  {!detail.builtin && revision !== detail.revision && (
                     <div className="actions">
                       <button
                         type="button"

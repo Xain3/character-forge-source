@@ -18,6 +18,13 @@ DEFAULT_INSTRUCTIONS = 'Preserve the identity of the referenced subject across v
 class Strict(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
+MarkerShape = Literal['diamond', 'circle', 'star', 'triangle', 'heart', 'square', 'cross', 'moon']
+MarkerColor = Literal['violet', 'teal', 'gold', 'blue', 'rose', 'green']
+
+class CharacterMarkerIn(Strict):
+    shape: MarkerShape
+    color: MarkerColor
+
 class FolderNameIn(Strict):
     name: str = Field(min_length=1, max_length=120)
 
@@ -210,11 +217,20 @@ class PresetArchiveIn(Strict):
     base_version: str | None = None
     catalog_hash: str | None = None
     confirmed: StrictBool = False
-class ProjectIn(Strict):
+class ProjectIdentityIn(Strict):
     name: str = Field(min_length=1, max_length=120)
+    display_name: str | None = Field(default=None, max_length=30)
+
+    @field_validator('display_name', mode='before')
+    @classmethod
+    def normalize_display_name(cls, value):
+        if isinstance(value, str):
+            return ' '.join(value.split()) or None
+        return value
+
+class ProjectIn(ProjectIdentityIn):
     instructions: str = ''
-class ProjectNameIn(Strict):
-    name: str = Field(min_length=1, max_length=120)
+class ProjectNameIn(ProjectIdentityIn):
     @field_validator('name')
     @classmethod
     def normalize_name(cls, value):
@@ -466,6 +482,7 @@ class SettingsIn(Strict):
     open_character_on_startup: bool = True
     startup_page: Literal['home', 'last_opened', 'last_edited'] | None = None
     default_export_format: Literal['original', 'png', 'jpeg', 'webp'] = 'original'
+    sidebar_order: Literal['images_first', 'instructions_first', 'hybrid'] = 'hybrid'
     template_count_placement: Literal['right', 'below'] = 'right'
     reference_limits: dict[ReferenceRole, int | None] | None = Field(
         default=None, exclude=True
