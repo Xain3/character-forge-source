@@ -43,14 +43,20 @@ it('applies composition mappings per card and replaces a shared layout at capaci
       onConfirm={onConfirm}
     />,
   );
+  const unmapped = screen.getByRole('option', {name: 'unmapped'});
+  expect(unmapped).toHaveAttribute('aria-disabled', 'false');
+  expect(unmapped).toHaveAttribute('aria-selected', 'true');
+  fireEvent.click(unmapped);
+  expect(unmapped).toHaveAttribute('aria-selected', 'true');
   fireEvent.click(screen.getByRole('radio', {name: 'Project-wide'}));
   expect(screen.queryByRole('radio', {name: /Composition reference/})).toBeNull();
   expect(screen.getByText(/Every card must support composition/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('radio', {name: 'This card'}));
   fireEvent.click(screen.getByRole('radio', {name: /Composition reference/}));
-  const unmapped = screen.getByRole('option', {name: 'unmapped'});
-  expect(unmapped).toHaveAttribute('aria-disabled', 'true');
-  expect(unmapped).toHaveAccessibleDescription(/Composition reference unsupported/);
+  const unsupportedUnmapped = screen.getByRole('option', {name: 'unmapped'});
+  expect(unsupportedUnmapped).toHaveAttribute('aria-disabled', 'true');
+  expect(unsupportedUnmapped).toHaveAttribute('aria-selected', 'false');
+  expect(unsupportedUnmapped).toHaveAccessibleDescription(/Composition reference unsupported/);
   fireEvent.click(screen.getByRole('option', {name: 'mapped'}));
   expect(screen.getByRole('radio', {name: /Composition reference/})).toBeChecked();
   expect(screen.getByRole('option', {name: 'mapped'})).toHaveAttribute('aria-selected', 'true');
@@ -83,21 +89,69 @@ it('requires a new target when switching between disjoint workflow roles', () =>
   expect(search).toHaveFocus();
   const [hero, style] = screen.getAllByRole('option');
   expect(hero).toHaveAttribute('aria-selected', 'true');
+  expect(style).toHaveAttribute('aria-disabled', 'true');
   expect(style).toHaveAccessibleDescription(/Character reference unsupported/);
   fireEvent.click(style);
   expect(hero).toHaveAttribute('aria-selected', 'true');
+  expect(style).toHaveAttribute('aria-selected', 'false');
   fireEvent.click(screen.getByRole('checkbox', {name: 'Archived (1)'}));
   expect(screen.getByRole('option', {name: 'Old portrait'})).toHaveAttribute(
     'aria-disabled',
     'true',
   );
   fireEvent.click(screen.getByRole('radio', {name: /Style reference/}));
+  expect(hero).toHaveAttribute('aria-selected', 'false');
+  expect(style).toHaveAttribute('aria-disabled', 'false');
+  fireEvent.click(style);
+  expect(style).toHaveAttribute('aria-selected', 'true');
   const submit = screen.getByRole('button', {name: 'Use reference'});
-  expect(submit).toBeDisabled();
+  expect(submit).toBeEnabled();
   fireEvent.change(search, {target: {value: 'watercolor'}});
   fireEvent.keyDown(search, {key: 'Enter'});
   fireEvent.click(submit);
   expect(onConfirm).toHaveBeenCalledWith('style', 'style', []);
+});
+
+it('clears an incompatible target rather than changing roles implicitly', () => {
+  const onConfirm = vi.fn();
+  render(
+    <ReuseReferenceDialog
+      asset={{id: 'image', role: 'output', name: 'Image', path: 'image.png'}}
+      cards={[
+        {id: 'style', title: 'Watercolor'},
+        {id: 'character', title: 'Hero'},
+      ]}
+      defaultTargetCardId="character"
+      references={[]}
+      supportedRolesForCard={(id) => (id === 'style' ? ['style'] : ['character'])}
+      referenceLimitForCard={() => 3}
+      totalLimit={5}
+      onClose={vi.fn()}
+      onConfirm={onConfirm}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole('radio', {name: /Style reference/}));
+  expect(screen.queryByRole('option', {name: 'Hero'})).toHaveAttribute('aria-selected', 'false');
+  expect(screen.getByRole('option', {name: 'Hero'})).toHaveAttribute('aria-disabled', 'true');
+  expect(screen.getByRole('option', {name: 'Watercolor'})).toHaveAttribute(
+    'aria-disabled',
+    'false',
+  );
+  expect(screen.getByRole('button', {name: 'Use reference'})).toBeDisabled();
+
+  fireEvent.click(screen.getByRole('option', {name: 'Watercolor'}));
+  fireEvent.click(screen.getByRole('radio', {name: /Character reference/}));
+  expect(screen.queryByRole('option', {name: 'Watercolor'})).toHaveAttribute(
+    'aria-selected',
+    'false',
+  );
+  expect(screen.getByRole('option', {name: 'Hero'})).toHaveAttribute('aria-disabled', 'false');
+  expect(screen.getByRole('button', {name: 'Use reference'})).toBeDisabled();
+
+  fireEvent.click(screen.getByRole('option', {name: 'Hero'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Use reference'}));
+  expect(onConfirm).toHaveBeenCalledWith('character', 'character', []);
 });
 
 it('distinguishes full cards from unsupported cards and preserves explicit removal', () => {

@@ -196,15 +196,11 @@ export function ReuseReferenceDialog({
 
   function changeScope(nextScope: 'project' | 'card') {
     setScope(nextScope);
-    const supported =
-      nextScope === 'project'
-        ? projectRoles
-        : referenceRoles.filter((value) =>
-            targetCardId
-              ? supports(targetCardId, value)
-              : cards.some((card) => supports(card.id, value)),
-          );
-    if (!supported.includes(role)) setRole(supported[0] || 'character');
+    if (nextScope === 'project') {
+      if (!projectRoles.includes(role)) setRole(projectRoles[0] || 'character');
+    } else if (targetCardId && !supports(targetCardId, role)) {
+      setTargetCardId('');
+    }
     setSelectedRemovalIds([]);
   }
 
@@ -361,7 +357,7 @@ export function ReuseReferenceDialog({
             selectedIds={targetCardId ? [targetCardId] : []}
             disabled={pending}
             onChange={([id]) => {
-              if (id === targetCardId) return;
+              if (id === targetCardId || !supports(id, role)) return;
               setTargetCardId(id);
               setSelectedRemovalIds([]);
             }}
