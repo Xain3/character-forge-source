@@ -12,6 +12,21 @@ Use [Conventional Commits](https://www.conventionalcommits.org/) for commit subj
 
 Requires Python 3.12+ and Node.js 20.19+.
 
+For a fresh checkout or worktree, first install dependencies into that
+checkout/worktree:
+
+```bash
+make worktree-setup
+```
+
+This creates the checkout’s own `.venv` and `frontend/node_modules`; it does not
+reuse or replace environments in another checkout. Then start the application:
+
+```bash
+make start        # Use the existing frontend build
+make start-build  # Build the frontend, including when dependencies were just installed
+```
+
 After installing dependencies, start the API and generation worker together from one terminal:
 
 ```bash
