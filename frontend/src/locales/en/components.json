@@ -120,7 +120,10 @@
       "empty": "No saved cards yet.",
       "connection": "{{provider}} · Connection to {{title}} saved as metadata only; not restored.",
       "added": "Saved card added without a connection",
-      "add": "Add card",
+      "add": "Add to character",
+      "addToCharacter": "Add to {{name}}",
+      "addToCharacterFallback": "{{fallback}} (destination: {{name}})",
+      "addToCharacterShort": "Add to {{name}}…",
       "confirmDelete": "Archive this saved card? Its history remains recoverable, and existing copies keep working.",
       "deleted": "Saved card deleted",
       "delete": "Delete saved card"

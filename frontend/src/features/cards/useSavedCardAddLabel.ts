@@ -1,0 +1,95 @@
+import {useLayoutEffect, useRef, useState} from 'react';
+import {useTranslation} from 'react-i18next';
+import i18n from '../../i18n/i18n';
+import type {ProjectSummary} from '../../workspace/workspaceTypes';
+
+const cleanName = (name?: string) =>
+  typeof name === 'string' ? name.trim().replace(/\s+/g, ' ') : '';
+
+const comparisonKey = (name: string) =>
+  name
+    .normalize()
+    .toLocaleLowerCase()
+    .replace(/\u03c2/g, '\u03c3');
+
+function fittingPrefix(name: string, fits: (prefix: string) => boolean) {
+  if (!Intl.Segmenter) return '';
+  const characters = Array.from(new Intl.Segmenter().segment(name), (part) => part.segment);
+  const space = characters.indexOf(' ');
+  const firstLength = space < 0 ? characters.length : space;
+  let low = 0,
+    high = characters.length - 1;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (fits(characters.slice(0, mid).join('').trimEnd())) low = mid;
+    else high = mid - 1;
+  }
+  const prefix = characters.slice(0, low);
+  if (low * 2 < firstLength || prefix.filter((c) => c !== ' ').length < 5) return '';
+  return prefix.join('').trimEnd();
+}
+
+export function useSavedCardAddLabel(
+  {id, name}: {id: string; name?: string},
+  projects: ProjectSummary[],
+  firstCardId?: string,
+) {
+  const {t} = useTranslation(undefined, {i18n});
+  const rowRef = useRef<HTMLDivElement>(null);
+  const character = cleanName(name);
+  const fallback = t('components.savedCards.add');
+  const fullLabel = character
+    ? t('components.savedCards.addToCharacter', {name: character})
+    : fallback;
+  const fallbackAccessibleLabel = character
+    ? t('components.savedCards.addToCharacterFallback', {fallback, name: character})
+    : fallback;
+  const [label, setLabel] = useState(fullLabel);
+
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    if (!row || !character) return;
+    // All saved cards share one destination and row width. Measure independently
+    // of the visible button so a shorter fallback can expand again on resize.
+    const probe = document.createElement('button');
+    probe.className = 'saved-card-add-button saved-card-add-measure';
+    const shortened = (prefix: string) =>
+      t('components.savedCards.addToCharacterShort', {name: prefix});
+    const fit = () => {
+      const width = row.getBoundingClientRect().width;
+      const fits = (text: string) => {
+        probe.textContent = text;
+        return probe.getBoundingClientRect().width <= width;
+      };
+      row.appendChild(probe);
+      const prefix = fits(fullLabel)
+        ? null
+        : fittingPrefix(character, (value) => fits(shortened(value)));
+      probe.remove();
+      if (prefix === null) return setLabel(fullLabel);
+      if (!prefix) return setLabel(fallback);
+      const key = comparisonKey(prefix);
+      const ambiguous = projects.some(
+        (other) => other.id !== id && comparisonKey(cleanName(other.name)).startsWith(key),
+      );
+      setLabel(ambiguous ? fallback : shortened(prefix));
+    };
+    fit();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
+    observer?.observe(row);
+    if (!observer) window.addEventListener('resize', fit);
+    document.fonts?.addEventListener('loadingdone', fit);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', fit);
+      document.fonts?.removeEventListener('loadingdone', fit);
+    };
+  }, [character, id, projects, firstCardId, fullLabel, fallback, t]);
+  return {
+    rowRef,
+    fullLabel,
+    label: character ? label : fallback,
+    accessibleLabel:
+      character && label === fallback ? fallbackAccessibleLabel : character ? fullLabel : fallback,
+  };
+}

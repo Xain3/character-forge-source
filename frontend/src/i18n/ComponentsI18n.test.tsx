@@ -43,6 +43,7 @@ const run = {
 };
 const libraryProps = {
   project: {id: 'p', cards: [card]},
+  projects: [],
   busy: false,
   act: async (fn: () => Promise<unknown>) => {
     await fn();
@@ -134,6 +135,106 @@ describe('component interface localization', () => {
     expect(confirm).toHaveBeenCalledWith('Supprimer cette carte ?');
   });
 
+  it('guards missing and blank character names in the saved-card add label', async () => {
+    const api = vi.fn().mockResolvedValue([
+      {
+        id: 'saved',
+        card: {title: 'Hero', provider: 'openai'},
+        connection_metadata: null,
+      },
+    ]);
+    const longName =
+      'A very long character name with enough text to demonstrate the ellipsis guard';
+    const view = render(
+      <SavedCards
+        {...libraryProps}
+        project={{id: 'p', name: `  ${longName}  `, cards: [card]}}
+        api={api}
+      />,
+    );
+
+    const namedButton = await screen.findByRole('button', {name: `Add to ${longName}`});
+    expect(namedButton).toHaveAttribute('title', `Add to ${longName}`);
+    expect(namedButton).toHaveTextContent(`Add to ${longName}`);
+
+    view.rerender(
+      <SavedCards {...libraryProps} project={{id: 'p', name: '   ', cards: [card]}} api={api} />,
+    );
+    expect(await screen.findByRole('button', {name: 'Add to character'})).toBeInTheDocument();
+
+    view.rerender(<SavedCards {...libraryProps} project={{id: 'p', cards: [card]}} api={api} />);
+    expect(await screen.findByRole('button', {name: 'Add to character'})).toBeInTheDocument();
+  });
+
+  it('only shortens a destination to a recognizable, unique prefix as the row resizes', async () => {
+    const api = vi.fn().mockResolvedValue([{id: 'saved', card}]);
+    const project = {...libraryProps.project, name: 'Alexandra Smith'};
+    const other = {id: 'other', name: '  ALEXANDRA   Gray'};
+    let width = 'Add to Alexan…'.length;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const size = this instanceof HTMLButtonElement ? (this.textContent ?? '').length : width;
+      return new DOMRect(0, 0, size, 20);
+    });
+    const view = render(
+      <SavedCards {...libraryProps} project={project} projects={[project, other]} api={api} />,
+    );
+    const button = await screen.findByRole('button', {
+      name: 'Add to character (destination: Alexandra Smith)',
+    });
+    expect(button).toHaveTextContent('Add to character');
+    expect(button).toHaveAttribute('title', 'Add to Alexandra Smith');
+    expect(button).toHaveAccessibleName('Add to character (destination: Alexandra Smith)');
+
+    function resize(example: string) {
+      width = example.length;
+      fireEvent(window, new Event('resize'));
+    }
+    resize('Add to Alexandra S…');
+    expect(button).toHaveTextContent('Add to Alexandra S…');
+    expect(button).toHaveAccessibleName('Add to Alexandra Smith');
+    resize('Add to Alexandra Smith');
+    expect(button).toHaveTextContent('Add to Alexandra Smith');
+
+    resize('Add to Alexa…');
+    expect(button).toHaveTextContent('Add to character');
+    view.rerender(
+      <SavedCards {...libraryProps} project={project} projects={[project]} api={api} />,
+    );
+    expect(button).toHaveTextContent('Add to Alexa…');
+    resize('Add to Alex…');
+    expect(button).toHaveTextContent('Add to character');
+    resize('Add to Alexa…');
+    view.rerender(
+      <SavedCards {...libraryProps} project={{...project, name: 'Alexandrine'}} api={api} />,
+    );
+    expect(button).toHaveTextContent('Add to character');
+    resize('Add to Alexan…');
+    expect(button).toHaveTextContent('Add to Alexan…');
+  });
+
+  it('treats Greek final and medial sigma as equivalent in ambiguous prefixes', async () => {
+    const api = vi.fn().mockResolvedValue([{id: 'saved', card}]);
+    const project = {...libraryProps.project, name: 'ΑΛΕΞΑΣΤΡΑ Smith'};
+    const other = {id: 'other', name: 'ΑΛΕΞΑΣΤΡΑ Gray'};
+    const width = 'Add to ΑΛΕΞΑΣ…'.length;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const size = this instanceof HTMLButtonElement ? (this.textContent ?? '').length : width;
+      return new DOMRect(0, 0, size, 20);
+    });
+    render(
+      <SavedCards {...libraryProps} project={project} projects={[project, other]} api={api} />,
+    );
+
+    const button = await screen.findByRole('button', {
+      name: 'Add to character (destination: ΑΛΕΞΑΣΤΡΑ Smith)',
+    });
+    expect(button).toHaveTextContent('Add to character');
+  });
+
   it('sends locale-independent library notices and run-all fallback errors to the parent', async () => {
     const notify = vi.fn(),
       onError = vi.fn();
@@ -143,8 +244,8 @@ describe('component interface localization', () => {
         {id: 'saved', card: {title: 'Hero', provider: 'openai'}, connection_metadata: null},
       ]);
     const view = render(<SavedCards {...libraryProps} notify={notify} api={api} />);
-    await screen.findByRole('button', {name: 'Add card'});
-    fireEvent.click(screen.getByRole('button', {name: 'Add card'}));
+    await screen.findByRole('button', {name: 'Add to character'});
+    fireEvent.click(screen.getByRole('button', {name: 'Add to character'}));
     await waitFor(() => expect(notify).toHaveBeenCalled());
     const notice = notify.mock.calls[0][0];
     expect(notice).toBeInstanceOf(InterfaceError);
