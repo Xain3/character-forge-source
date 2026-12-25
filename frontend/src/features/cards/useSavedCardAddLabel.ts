@@ -59,7 +59,10 @@ export function useSavedCardAddLabel(
       probe.remove();
       if (prefix === null) return setLabel(fullLabel);
       if (!prefix) return setLabel(fallback);
-      const key = prefix.normalize().toLocaleLowerCase().replace(/\u03c2/g, '\u03c3');
+      const key = prefix
+        .normalize()
+        .toLocaleLowerCase()
+        .replace(/\u03c2/g, '\u03c3');
       const ambiguous = projects.some(
         (other) =>
           other.id !== id &&
