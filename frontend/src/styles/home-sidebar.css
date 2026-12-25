@@ -16,7 +16,6 @@
 .project-list .library-view-all{grid-column:1/-1;justify-self:end;margin:4px 0 0;white-space:nowrap}
 .sidebar-collapsed .project-row,.sidebar-collapsed .library-view-all{display:none}
 @media(max-width:720px){
- .sidebar-section.shared{display:block}
  .shell:has(.sidebar-collapsed) aside{width:100%;padding:6px 12px;align-items:flex-start}
  .shell:has(.sidebar-collapsed) .project-list{width:100%}
  aside>.side-bottom{display:flex;align-items:flex-start;margin-top:0;padding-top:0}

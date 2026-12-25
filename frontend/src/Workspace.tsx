@@ -812,15 +812,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
         </div>
       </header>
       <div className="shell">
-        <aside
-          className={
-            project &&
-            (project.variant?.mode === 'linked' ||
-              projects.some((item) => item.id === project.id && item.linked_children))
-              ? 'linked-character'
-              : undefined
-          }
-        >
+        <aside>
           <div className="side-head">
             <span className="side-head-title">{t('workspace.characterLibrary')}</span>
             <div className="side-head-actions">
