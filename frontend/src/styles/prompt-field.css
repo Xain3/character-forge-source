@@ -119,12 +119,29 @@ dialog.prompt-dialog {
 }
 .prompt-modes {
   display: flex;
+  width: 100%;
   margin-bottom: 14px;
-  gap: 6px;
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-button);
+  background: var(--color-surface-input);
 }
 .prompt-modes button {
-  flex: 1;
-  padding: 7px;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 7px 5px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.prompt-modes button + button {
+  border-inline-start: 1px solid var(--color-border-control);
+}
+.prompt-modes button[aria-pressed='true'] {
+  color: var(--color-on-accent);
+  background: var(--color-accent);
 }
 .prompt-dialog [aria-pressed='true'] {
   color: var(--color-accent-hover);
