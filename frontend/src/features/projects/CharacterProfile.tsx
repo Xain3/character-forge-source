@@ -7,6 +7,27 @@ type Props = {
   onSave: (project: Project, field: ProjectField) => void;
 };
 
+export function ProfileSummary({
+  project,
+  includeInstructions = false,
+}: {
+  project: Pick<Project, ProjectField>;
+  includeInstructions?: boolean;
+}) {
+  const {t} = useTranslation();
+  const fields: ProjectField[] = ['description', 'personality'];
+  if (includeInstructions) fields.push('instructions');
+  const filled = fields.filter((field) => project[field]?.trim());
+  if (!filled.length) return null;
+  return (
+    <span className="profile-summary">
+      {t('workspace.profile.filled', {
+        fields: filled.map((field) => t('workspace.profile.' + field)).join(' · '),
+      })}
+    </span>
+  );
+}
+
 export function CharacterProfile({project, onChange, onSave}: Props) {
   const {t} = useTranslation();
   function editor(field: ProjectField) {
@@ -28,6 +49,7 @@ export function CharacterProfile({project, onChange, onSave}: Props) {
         <summary>
           {t('workspace.profile.title')}
           <span>{t('workspace.profile.help')}</span>
+          <ProfileSummary project={project} />
         </summary>
         {editor('description')}
         {editor('personality')}

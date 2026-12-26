@@ -16,6 +16,7 @@ function sidebar(
 ) {
   return (
     <CharacterSidebarSections
+      project={{instructions: 'Use warm light', description: 'Courier', personality: ' '}}
       settings={{
         sidebar_order: order,
         instructions: '',
@@ -37,7 +38,9 @@ function sidebar(
       upload={vi.fn()}
       replaceReference={vi.fn()}
       removeReference={vi.fn()}
-      act={vi.fn()}
+      act={async (fn) => {
+        await fn();
+      }}
     >
       <textarea />
     </CharacterSidebarSections>
@@ -141,4 +144,42 @@ it('keeps desktop choices across resizing and restores mobile choices after remo
   expect(section('Additional references')).toHaveAttribute('aria-expanded', 'true');
   resize(false);
   expect(section('Additional references')).toHaveAttribute('aria-expanded', 'false');
+});
+
+it('shows only populated field names when the editor is collapsed', () => {
+  render(sidebar([]));
+  fireEvent.click(section('Profile and instructions'));
+  expect(screen.getByText('Added · Description · Generation instructions')).toBeVisible();
+  expect(screen.queryByText(/Courier|Use warm light/)).toBeNull();
+  fireEvent.click(section('Profile and instructions'));
+  expect(screen.queryByText(/Added ·/)).toBeNull();
+});
+
+it('keeps collapsed previews in sync with the current attachments', () => {
+  mobileViewport();
+  const view = render(sidebar(full));
+  expect(screen.getByRole('img', {name: 'source0.png'})).toBeVisible();
+  expect(screen.getAllByRole('img')).toHaveLength(5);
+  expect(screen.getByText('5/5')).toBeVisible();
+  view.rerender(sidebar(['style']));
+  expect(screen.getAllByRole('img')).toHaveLength(1);
+  expect(screen.getByRole('img', {name: /style0.png/})).toBeVisible();
+  expect(screen.getByLabelText('Add source image')).toBeInTheDocument();
+  view.rerender(sidebar([]));
+  expect(screen.queryByRole('img')).toBeNull();
+});
+
+it('respects the shared limit when adding a source from the closed header', () => {
+  mobileViewport();
+  const view = render(sidebar(['character', 'character', 'character', 'style', 'composition']));
+  expect(screen.queryByLabelText('Add source image')).toBeNull();
+  expect(screen.getByText('No slots available')).toBeVisible();
+  const empty = sidebar([]);
+  view.rerender(empty);
+  const file = new File(['image'], 'fox.png', {type: 'image/png'});
+  screen.getByLabelText('Add source image').focus();
+  fireEvent.change(screen.getByLabelText('Add source image'), {target: {files: [file]}});
+  expect(section('Source image')).toHaveFocus();
+  expect(empty.props.upload).toHaveBeenCalledWith('source', file);
+  expect(section('Source image')).toHaveAttribute('aria-expanded', 'false');
 });

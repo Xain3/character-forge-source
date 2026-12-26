@@ -1,15 +1,17 @@
-import type {ReactNode} from 'react';
+import {useRef, type ReactNode} from 'react';
 import {useTranslation} from 'react-i18next';
 import {formatNumber} from '../../i18n/i18n';
 import {file} from '../../shared/api';
 import {Info, Plus, RefreshCw, X} from '../../shared/icons';
 import {SidebarSection} from '../../workspace/SidebarSection';
 import {referenceKeys} from '../../workspace/workspaceCatalog';
-import type {Asset, StudioSettings} from '../../workspace/workspaceTypes';
+import {ProfileSummary} from './CharacterProfile';
+import type {Asset, Project, ProjectField, StudioSettings} from '../../workspace/workspaceTypes';
 import {referenceRoles, type ReferenceRole} from '../assets/referenceCapacity';
 
 export function CharacterSidebarSections({
   children,
+  project,
   settings,
   busy,
   sharedReferences,
@@ -21,6 +23,7 @@ export function CharacterSidebarSections({
   act,
 }: {
   children: ReactNode;
+  project: Pick<Project, ProjectField>;
   settings: StudioSettings;
   busy: boolean;
   sharedReferences: Asset[];
@@ -32,6 +35,10 @@ export function CharacterSidebarSections({
   act: (fn: () => Promise<unknown>) => Promise<void>;
 }) {
   const {t} = useTranslation();
+
+  const sourceTrigger = useRef<HTMLButtonElement>(null);
+  const sourceImage = sharedReferences.find((asset) => asset.role === 'source');
+  const sourceBlocked = !sourceImage && uploadNeedsRemoval('source');
 
   function referenceHelp(role: ReferenceRole) {
     const title = t(referenceKeys[role].title);
@@ -48,11 +55,34 @@ export function CharacterSidebarSections({
     );
   }
 
+  function uploadInput(role: ReferenceRole) {
+    return (
+      <input
+        aria-label={t(referenceKeys[role].action)}
+        type="file"
+        accept="image/*"
+        onChange={(event) => {
+          const next = event.target.files?.[0];
+          if (next) {
+            // The source upload input disappears when its thumbnail arrives.
+            if (role === 'source' && document.activeElement === event.currentTarget)
+              sourceTrigger.current?.focus();
+            void act(() => upload(role, next));
+          }
+          event.target.value = '';
+        }}
+      />
+    );
+  }
+
   function referenceGroup(role: ReferenceRole) {
     const images = sharedReferences.filter((asset) => asset.role === role);
     const limit = settings.reference_limits?.[role] ?? (role === 'composition' ? 1 : null);
     const unsupported = role === 'composition' && !supportsSharedComposition;
-    const canAdd = !unsupported && !(limit === 1 && images.length > 0) && !uploadNeedsRemoval(role);
+    const canAdd =
+      !unsupported &&
+      !(limit === 1 && images.length > 0) &&
+      (role === 'source' && !sourceImage ? !sourceBlocked : !uploadNeedsRemoval(role));
     const title = t(referenceKeys[role].title);
     const action = t(referenceKeys[role].action);
     const count = limit != null && limit > 1 && (
@@ -74,16 +104,7 @@ export function CharacterSidebarSections({
             {count}
           </>
         )}
-        <input
-          aria-label={action}
-          type="file"
-          accept="image/*"
-          onChange={(event) => {
-            const next = event.target.files?.[0];
-            if (next) void act(() => upload(role, next));
-            event.target.value = '';
-          }}
-        />
+        {uploadInput(role)}
       </label>
     );
     return (
@@ -145,13 +166,46 @@ export function CharacterSidebarSections({
     );
   }
 
+  const additional = referenceRoles
+    .filter((role) => role !== 'source')
+    .flatMap((role) =>
+      sharedReferences
+        .filter((asset) => asset.role === role)
+        .map((asset) => (
+          <img
+            key={asset.id}
+            src={file(asset.id)}
+            alt={t(referenceKeys[role].title) + ' · ' + asset.name}
+            title={asset.name}
+          />
+        )),
+    );
   const source = (
     <SidebarSection
       key="source"
+      triggerRef={sourceTrigger}
       storageKey="source"
       mobileDefaultOpen={settings.sidebar_order === 'images_first'}
       title={t(referenceKeys.source.title)}
       aside={referenceHelp('source')}
+      collapsedAction={
+        sourceImage ? (
+          <img
+            className="source-preview"
+            src={file(sourceImage.id)}
+            alt={sourceImage.name}
+            title={sourceImage.name}
+          />
+        ) : !sourceBlocked ? (
+          <label className="source-quick-add" title={t(referenceKeys.source.action)}>
+            <Plus size={18} aria-hidden="true" />
+            {uploadInput('source')}
+          </label>
+        ) : null
+      }
+      collapsedSummary={
+        sourceBlocked && <small className="muted">{t('workspace.referenceUnavailable')}</small>
+      }
       contentId="character-source-image"
     >
       {referenceGroup('source')}
@@ -163,6 +217,9 @@ export function CharacterSidebarSections({
       storageKey="references"
       title={t('workspace.additionalReferences')}
       className="additional-references"
+      collapsedSummary={
+        additional.length > 0 && <div className="reference-previews">{additional}</div>
+      }
       aside={
         <div className="reference-total">
           {t('workspace.totalReferences')}
@@ -190,6 +247,7 @@ export function CharacterSidebarSections({
       key="instructions"
       contentId="character-instructions"
       className="shared"
+      collapsedSummary={<ProfileSummary project={project} includeInstructions />}
     >
       {children}
     </SidebarSection>
