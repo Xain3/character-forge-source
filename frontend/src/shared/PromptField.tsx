@@ -88,7 +88,6 @@ export function PromptField({
                 type="button"
                 disabled={!past.length}
                 onClick={() => commit(past[past.length - 1], past.slice(0, -1), [...future, value])}
-                aria-label={t('components.prompt.undo')}
                 title={t('components.prompt.undo')}
               >
                 <RotateCcw size={16} aria-hidden="true" />
@@ -99,7 +98,6 @@ export function PromptField({
                 onClick={() =>
                   commit(future[future.length - 1], [...past, value], future.slice(0, -1))
                 }
-                aria-label={t('components.prompt.redo')}
                 title={t('components.prompt.redo')}
               >
                 <RotateCw size={16} aria-hidden="true" />
