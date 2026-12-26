@@ -2,7 +2,7 @@
 from fastapi import APIRouter
 from ..domain import CharacterMarkerIn
 
-from ..domain import BulkCharacterTrashApplyIn, BulkCharacterTrashPreviewIn, CharacterCoverIn, DuplicateProjectIn, ProjectIn, ProjectInstructionsIn, ProjectNameIn, RestoreCurrentSourceIn, RestoreSnapshotIn, RestoreSourceChainIn
+from ..domain import BulkCharacterTrashApplyIn, BulkCharacterTrashPreviewIn, CharacterCoverIn, DuplicateProjectIn, ProjectCreateIn, ProjectIn, ProjectInstructionsIn, ProjectNameIn, RestoreCurrentSourceIn, RestoreSnapshotIn, RestoreSourceChainIn
 from ..services import projects as project_service, linked_recovery
 
 
@@ -26,7 +26,7 @@ def create_router(session_factory, data_dir, mark_edited, require_no_linked_depe
         return project_service.apply_bulk_trash(session_factory(), data_dir(), body)
 
     @router.post('/api/projects', status_code=201)
-    def create_project(body: ProjectIn):
+    def create_project(body: ProjectCreateIn):
         return project_service.create_project(session_factory(), data_dir(), mark_edited(), body)
 
     @router.put('/api/projects/{id}')

@@ -16,6 +16,7 @@ from ..db import Record, records, serialize
 from ..domain import validate_graph
 from ..character_markers import new_marker
 from ..service import ACTIVE, get
+from . import template_support
 
 COVER_ASSET_ROLES = linked_persistence.REFERENCE_ROLES | {'output', 'finished'}
 
@@ -96,6 +97,8 @@ def create_project(session_factory, data_dir, mark_edited, body):
         r = Record(kind='project', body={**body.model_dump(exclude_none=True), 'marker': new_marker(s)})
         s.add(r)
         s.flush()
+        if body.template_id is not None:
+            s.add_all(template_support.project_cards(s, r.id, body.template_id, existing=[]))
         mark_edited(s, r.id)
         return serialize(r)
 

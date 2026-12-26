@@ -237,6 +237,8 @@ class ProjectIdentityIn(Strict):
 
 class ProjectIn(ProjectIdentityIn, ProjectText):
     pass
+class ProjectCreateIn(ProjectIn):
+    template_id: str | None = Field(default=None, min_length=1, pattern=r'\S', exclude=True)
 class ProjectNameIn(ProjectIdentityIn):
     @field_validator('name')
     @classmethod

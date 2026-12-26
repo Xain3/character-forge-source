@@ -1,7 +1,6 @@
 """Card set and preset-update operations."""
 from copy import deepcopy
 from contextlib import nullcontext
-from uuid import uuid4
 from fastapi import HTTPException
 from .. import saved_cards as library, builtin_presets, preset_updates, linked_persistence
 from ..db import Record, records, serialize
@@ -49,7 +48,7 @@ def apply_preset_update(deps: EditDependencies, kind: str, id: str, body: Preset
                 revisions = template_support.template_revisions(row)
                 revisions.append({'revision': revisions[-1]['revision'] + 1, 'cards': deepcopy(cards)})
                 row.body = {**row.body, 'cards': cards, 'revisions': revisions}
-                result = template_support.template_detail(deps.session_factory, row)
+                result = template_support.template_detail(s, row)
             # Keep the catalog lock until SQLite has committed the reviewed change.
             s.commit()
             return result
@@ -57,14 +56,14 @@ def apply_preset_update(deps: EditDependencies, kind: str, id: str, body: Preset
 
 def get_card_template(deps: EditDependencies, id: str):
     with deps.session_factory() as s:
-        detail = template_support.template_detail(deps.session_factory, None if id == 'basic' else get(s, id, 'card_template'))
+        detail = template_support.template_detail(s, None if id == 'basic' else get(s, id, 'card_template'))
         return detail
 
 
 def save_template_cards(deps: EditDependencies, id: str, body: TemplateSavedCardsIn):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        detail = template_support.template_detail(deps.session_factory, None if id == 'basic' else get(s, id, 'card_template'))
+        detail = template_support.template_detail(s, None if id == 'basic' else get(s, id, 'card_template'))
         revision = next((item for item in detail['revisions'] if item['revision'] == body.revision), None)
         if revision is None: raise HTTPException(404, 'Card set revision not found.')
         selected = set(body.card_ids)
@@ -87,7 +86,7 @@ def create_card_template_draft(deps: EditDependencies, body: TemplateDraftIn):
         template = Record(kind='card_template', body={'name': body.name, 'cards': cards,
                                                        'revisions': [{'revision': 1, 'cards': deepcopy(cards)}]})
         s.add(template); s.flush()
-        return template_support.template_detail(deps.session_factory, template)
+        return template_support.template_detail(s, template)
 
 
 def update_card_template(deps: EditDependencies, id: str, body: TemplateUpdateIn):
@@ -115,7 +114,7 @@ def update_card_template(deps: EditDependencies, id: str, body: TemplateUpdateIn
         template_support.validate_template_sources(s, cards)
         revisions.append({'revision': revisions[-1]['revision'] + 1, 'cards': deepcopy(cards)})
         template.body = {**template.body, 'name': body.name, 'cards': cards, 'revisions': revisions}
-        return template_support.template_detail(deps.session_factory, template)
+        return template_support.template_detail(s, template)
 
 
 def restore_card_template_revision(deps: EditDependencies, id: str, revision: int):
@@ -129,7 +128,7 @@ def restore_card_template_revision(deps: EditDependencies, id: str, revision: in
         validate_graph(cards)
         revisions.append({'revision': revisions[-1]['revision'] + 1, 'cards': deepcopy(cards)})
         template.body = {**template.body, 'cards': cards, 'revisions': revisions}
-        return template_support.template_detail(deps.session_factory, template)
+        return template_support.template_detail(s, template)
 
 
 def create_card_template(deps: EditDependencies, body: TemplateIn):
@@ -162,29 +161,9 @@ def apply_card_template(deps: EditDependencies, id: str, template_id: str, body:
                     raise linked_persistence.LinkedConflict('Linked character changed. Reload and try again.')
             except linked_persistence.LinkedConflict as exc:
                 raise HTTPException(409, str(exc)) from exc
-        if template_id == 'basic':
-            detail = template_support.template_detail(deps.session_factory, None)
-        else:
-            detail = template_support.template_detail(deps.session_factory, get(s, template_id, 'card_template'))
-        revision = detail['revision'] if body is None else body.revision
-        selected_revision = next((item for item in detail['revisions'] if item['revision'] == revision), None)
-        if selected_revision is None: raise HTTPException(404, 'Card set revision not found.')
-        all_cards = selected_revision['cards']
-        selected = {card['id'] for card in all_cards} if body is None else set(body.card_ids)
-        if body is not None and (len(selected) != len(body.card_ids) or not selected.issubset({card['id'] for card in all_cards})):
-            raise ValueError('Selected cards must be unique and belong to this card set revision.')
-        cards = [card for card in all_cards if card['id'] in selected]
-        ids = {card['id']: uuid4().hex for card in cards}
-        new_cards = []
-        for card in cards:
-            data = {**library.content(card), 'parent_id': card.get('parent_id')}
-            if card.get('saved_source'): data['saved_source'] = deepcopy(card['saved_source'])
-            if data['parent_id']: data['parent_id'] = ids.get(data['parent_id'])
-            data['provenance'] = {'template_id': template_id, 'revision': revision}
-            new_cards.append(Record(id=ids[card['id']], kind='card', project_id=id, body=data))
         existing = ([{'id': key, **value} for key, value in linked_view.resolved.cards.items()] if linked_view is not None
                     else [serialize(c) for c in records(s, 'card', id)])
-        validate_graph(existing + [{'id': c.id, **c.body} for c in new_cards])
+        new_cards = template_support.project_cards(s, id, template_id, existing, body)
         if new_cards: deps.mark_edited(s, id)
         s.add_all(new_cards); s.flush()
         linked_support.validate_linked_descendants(s, id)
