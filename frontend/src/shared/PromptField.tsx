@@ -1,5 +1,6 @@
 import {createContext, useContext, useState} from 'react';
 import {useTranslation} from 'react-i18next';
+import {RotateCcw, RotateCw} from 'lucide-react';
 import i18n from '../i18n/i18n';
 import '../styles/prompt-field.css';
 
@@ -87,8 +88,10 @@ export function PromptField({
                 type="button"
                 disabled={!past.length}
                 onClick={() => commit(past[past.length - 1], past.slice(0, -1), [...future, value])}
+                aria-label={t('components.prompt.undo')}
+                title={t('components.prompt.undo')}
               >
-                {t('components.prompt.undo')}
+                <RotateCcw size={16} aria-hidden="true" />
               </button>
               <button
                 type="button"
@@ -96,8 +99,10 @@ export function PromptField({
                 onClick={() =>
                   commit(future[future.length - 1], [...past, value], future.slice(0, -1))
                 }
+                aria-label={t('components.prompt.redo')}
+                title={t('components.prompt.redo')}
               >
-                {t('components.prompt.redo')}
+                <RotateCw size={16} aria-hidden="true" />
               </button>
             </>
           )}
