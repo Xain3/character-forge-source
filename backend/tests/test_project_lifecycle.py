@@ -95,6 +95,20 @@ def test_create_project_rolls_back_on_invalid_template(studio):
         assert records(s, 'card') == []
 
 
+def test_create_project_rejects_template_with_missing_parent(studio):
+    client, session, _ = studio
+    with session.begin() as s:
+        s.add(Record(id='broken-parent', kind='card_template', body={
+            'name': 'Broken',
+            'cards': [{'id': 'child', 'title': 'Child', 'parent_id': 'missing'}],
+        }))
+    response = client.post('/api/projects', json={'name': 'New', 'template_id': 'broken-parent'})
+    assert response.status_code == 400, response.text
+    with session() as s:
+        assert records(s, 'project') == []
+        assert records(s, 'card') == []
+
+
 def test_identity_markers_distinguish_copies_variants_and_trashed_characters(studio):
     client, _, _ = studio
     source = new_project(client)

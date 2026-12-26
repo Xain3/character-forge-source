@@ -63,6 +63,9 @@ def project_cards(s, project_id, template_id, existing, body: TemplateApplyIn | 
     selected_revision = next((item for item in detail['revisions'] if item['revision'] == revision), None)
     if selected_revision is None: raise HTTPException(404, 'Card set revision not found.')
     cards = selected_revision['cards']
+    # Validate stored template connections before remapping. `ids.get` below
+    # intentionally permits missing parents when the caller selects a subset.
+    validate_graph(cards)
     if body is not None:
         selected = set(body.card_ids)
         if len(selected) != len(body.card_ids) or not selected.issubset({card['id'] for card in cards}):

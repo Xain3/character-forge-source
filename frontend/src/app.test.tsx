@@ -1964,7 +1964,10 @@ describe('character workspace', () => {
       vi.fn(async (url: string, opts: RequestInit) => {
         if (url === '/api/card-templates') {
           if (!attempts++) return {ok: false, json: async () => ({detail: 'Offline'})};
-          return {ok: true, json: async () => [{id: 'custom', name: 'Portraits'}]};
+          return {
+            ok: true,
+            json: async () => [{id: 'custom', name: 'Portraits', builtin: false, card_count: 1}],
+          };
         }
         if (url === '/api/projects' && opts.method === 'POST') {
           posts.push(JSON.parse(String(opts.body)));
@@ -2016,8 +2019,8 @@ describe('character workspace', () => {
           return {
             ok: true,
             json: async () => [
-              {id: 'basic', name: 'Basic'},
-              {id: 'custom', name: 'Portraits'},
+              {id: 'basic', name: 'Basic', builtin: true, card_count: 8},
+              {id: 'custom', name: 'Basic', builtin: false, card_count: 1},
             ],
           };
         if (url === '/api/presets') data = {Pose: 'A dynamic pose'};
@@ -2027,6 +2030,9 @@ describe('character workspace', () => {
           data = {instructions: 'Preserve identity', comfyui_url: 'http://localhost:8188'};
         else if (url === '/api/projects' && method === 'POST') {
           exists = true;
+          if (body.template_id === 'custom') {
+            cards.push({id: 'template-card', title: 'Portrait', provider: 'openai'});
+          }
           data = {id: 'p', name: body.name};
         } else if (url === '/api/projects') data = exists ? [{id: 'p', name: 'Thalia'}] : [];
         else if (url === '/api/projects/p/cards') {
@@ -2046,7 +2052,8 @@ describe('character workspace', () => {
     if (start === 'template') {
       fireEvent.change(choice, {target: {value: 'template'}});
       expect(screen.getByRole('button', {name: 'Create character'})).toBeDisabled();
-      await screen.findByRole('option', {name: 'Portraits'});
+      expect(await screen.findByRole('option', {name: 'Basic — 1 card'})).toHaveValue('custom');
+      expect(screen.getByRole('option', {name: 'Basic (built-in) — 8 cards'})).toHaveValue('basic');
       fireEvent.change(screen.getByLabelText('Layout template'), {target: {value: 'custom'}});
     }
     fireEvent.click(screen.getByRole('button', {name: 'Create character'}));
@@ -2056,14 +2063,22 @@ describe('character workspace', () => {
     ).toEqual([
       {name: 'Thalia', instructions: '', ...(start === 'template' ? {template_id: 'custom'} : {})},
     ]);
-    fireEvent.click(screen.getByRole('button', {name: /Add a generation card/}));
-    fireEvent.click(screen.getByRole('button', {name: 'Save card'}));
-    await screen.findByRole('heading', {name: 'Pose'});
+    if (start === 'blank') {
+      expect(screen.queryByRole('heading', {name: 'Portrait'})).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', {name: /Add a generation card/}));
+      fireEvent.click(screen.getByRole('button', {name: 'Save card'}));
+    }
+    await screen.findByRole('heading', {name: start === 'template' ? 'Portrait' : 'Pose'});
+    const expectedCardId = start === 'template' ? 'template-card' : 'c';
     fireEvent.click(screen.getByRole('button', {name: 'Run all'}));
     await waitFor(() =>
       expect(
         requests.some(
-          (r) => r.url.endsWith('/runs') && r.body.pipeline && r.body.card_ids[0] === 'c',
+          (r) =>
+            r.url.endsWith('/runs') &&
+            r.body.pipeline &&
+            r.body.card_ids.length === 1 &&
+            r.body.card_ids[0] === expectedCardId,
         ),
       ).toBe(true),
     );

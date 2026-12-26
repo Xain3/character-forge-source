@@ -1,12 +1,12 @@
 import React, {useEffect, useState} from 'react';
 import {useTranslation} from 'react-i18next';
-import {interfaceError} from '../../i18n/i18n';
+import {formatNumber, interfaceError} from '../../i18n/i18n';
 import {api} from '../../shared/api';
 
 import {CharacterNameFields} from './CharacterNameFields';
 import type {CharacterNames} from './characterNames';
 
-type Template = {id: string; name: string; builtin: boolean};
+type Template = {id: string; name: string; builtin: boolean; card_count: number};
 
 export function CreateCharacterForm({
   busy,
@@ -97,7 +97,17 @@ export function CreateCharacterForm({
               <option value="">{t('workspace.chooseTemplate')}</option>
               {templates.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {item.builtin && item.id === 'basic' ? t('components.layouts.basic') : item.name}
+                  {t(
+                    item.builtin ? 'workspace.builtInTemplateOption' : 'workspace.templateOption',
+                    {
+                      name:
+                        item.builtin && item.id === 'basic'
+                          ? t('components.layouts.basic')
+                          : item.name,
+                      count: item.card_count,
+                      number: formatNumber(item.card_count),
+                    },
+                  )}
                 </option>
               ))}
             </select>
