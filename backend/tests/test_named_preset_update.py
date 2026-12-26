@@ -1,4 +1,7 @@
-from test_project_lifecycle import new_project, studio
+import test_project_lifecycle as lifecycle
+from test_project_lifecycle import new_project
+
+studio = lifecycle.studio
 
 
 def test_template_preset_update_names_revision(studio):
