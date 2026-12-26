@@ -389,7 +389,7 @@ export function SavedCardEditor({
             !loading &&
             !createMode && <p className="muted">{t('components.savedHistory.unlinked')}</p>
           )}
-          {!createMode && (
+          {!createMode && source && !source.archived && (
             <label>
               {t('components.savedHistory.revisionName')}
               <input
