@@ -252,7 +252,7 @@ describe('layout template manager', () => {
     });
     fireEvent.click(within(article).getByRole('button', {name: 'Edit export options'}));
     const exportDialog = screen.getByRole('dialog', {name: 'Export options for Configured'});
-    fireEvent.change(within(exportDialog).getByLabelText('Format'), {target: {value: 'png'}});
+    fireEvent.click(within(exportDialog).getByRole('radio', {name: 'PNG'}));
     fireEvent.click(within(exportDialog).getByRole('button', {name: 'Save export options'}));
     fireEvent.click(screen.getByRole('button', {name: 'Save new revision'}));
 

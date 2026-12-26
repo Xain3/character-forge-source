@@ -4,7 +4,7 @@ import {ChevronDown, Download, X} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
 import i18n, {InterfaceError, interfaceError} from '../../i18n/i18n';
 import {defaultExportOptions, downloadImageExport, type ImageExportOptions} from './imageExport';
-import {FitSelect} from '../../shared/FitSelect';
+import {RadioChoices} from '../../shared/RadioChoices';
 import '../../styles/image-export.css';
 
 export function ImageExport({
@@ -253,7 +253,7 @@ function ExportDialog({
     backgroundElements.forEach((element) => {
       element.inert = true;
     });
-    dialog.current?.querySelector<HTMLSelectElement>('select')?.focus();
+    dialog.current?.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.focus();
     return () => {
       request.current?.abort();
       backgroundElements.forEach((element, index) => {
@@ -393,18 +393,21 @@ function ExportDialog({
         )}
         <form onSubmit={(e) => void submit(e)}>
           <fieldset disabled={pending}>
-            <label>
-              {t('imageExport.format')}
-              <FitSelect
-                value={format}
-                onChange={(e) => setFormat(e.target.value as ImageExportOptions['format'])}
-              >
-                <option value="original">{t('imageExport.original')}</option>
-                <option value="png">{t('imageExport.png')}</option>
-                <option value="jpeg">{t('imageExport.jpeg')}</option>
-                <option value="webp">{t('imageExport.webp')}</option>
-              </FitSelect>
-            </label>
+            <RadioChoices
+              legend={t('imageExport.format')}
+              value={format}
+              onChange={setFormat}
+              options={[
+                {
+                  value: 'original',
+                  label: t('imageExport.originalLabel'),
+                  subtitle: t('imageExport.originalFormats'),
+                },
+                {value: 'png', label: t('imageExport.png')},
+                {value: 'jpeg', label: t('imageExport.jpeg')},
+                {value: 'webp', label: t('imageExport.webp')},
+              ]}
+            />
             <div className="two-col">
               <label>
                 {t('imageExport.width')}

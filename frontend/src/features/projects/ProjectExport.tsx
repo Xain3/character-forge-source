@@ -1,3 +1,4 @@
+import {RadioChoices} from '../../shared/RadioChoices';
 import React, {useCallback, useEffect, useId, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {ChevronDown, Download, X} from '../../shared/icons';
@@ -416,19 +417,22 @@ export function ProjectExportDialog({
         <form onSubmit={(event) => void submit(event)}>
           {selectedMode && (
             <fieldset disabled={pending} className="project-export-shared">
-              <label>
-                {t('workspace.selectedExportSharedFormat')}
-                <FitSelect
-                  value={sharedFormat}
-                  onChange={(event) => setSharedFormat(event.target.value as typeof sharedFormat)}
-                >
-                  <option value="">{t('workspace.selectedExportCardSettings')}</option>
-                  <option value="original">{t('imageExport.original')}</option>
-                  <option value="png">{t('imageExport.png')}</option>
-                  <option value="jpeg">{t('imageExport.jpeg')}</option>
-                  <option value="webp">{t('imageExport.webp')}</option>
-                </FitSelect>
-              </label>
+              <RadioChoices
+                legend={t('workspace.selectedExportSharedFormat')}
+                value={sharedFormat}
+                onChange={setSharedFormat}
+                options={[
+                  {value: '', label: t('workspace.selectedExportCardSettings')},
+                  {
+                    value: 'original',
+                    label: t('imageExport.originalLabel'),
+                    subtitle: t('imageExport.originalFormats'),
+                  },
+                  {value: 'png', label: t('imageExport.png')},
+                  {value: 'jpeg', label: t('imageExport.jpeg')},
+                  {value: 'webp', label: t('imageExport.webp')},
+                ]}
+              />
               <label className="project-export-size-toggle">
                 <input
                   type="checkbox"

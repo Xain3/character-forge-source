@@ -174,6 +174,30 @@ it('filters nested Boolean rules and confirms batch updates', async () => {
   expect(window.confirm).toHaveBeenCalled();
 });
 
+it('switches between matching all selected tags and matching any selected tag', async () => {
+  const tags = [
+    {id: 'p', name: 'portrait', count: 2},
+    {id: 'f', name: 'favorite', count: 1},
+  ];
+  const assets = [
+    {id: 'one', name: 'One', project_id: 'x', role: 'output', image_tag_ids: ['p', 'f']},
+    {id: 'two', name: 'Two', project_id: 'x', role: 'output', image_tag_ids: ['p']},
+  ];
+  const request = vi.fn(async (path: string) => (path === '/image-tags' ? tags : assets));
+  render(<ImageTags request={request} projectId="x" />);
+
+  await screen.findByText('One');
+  fireEvent.click(screen.getByText('Filter images', {selector: 'summary'}));
+  fireEvent.click(screen.getByLabelText('portrait'));
+  fireEvent.click(screen.getByLabelText('favorite'));
+  expect(screen.getByText('One')).toBeTruthy();
+  expect(screen.queryByText('Two')).toBeNull();
+
+  fireEvent.click(screen.getByRole('radio', {name: 'Any'}));
+  expect(screen.getByText('One')).toBeTruthy();
+  expect(screen.getByText('Two')).toBeTruthy();
+});
+
 it('removes case-fold-equivalent card tags in one confirmed request and refreshes the list', async () => {
   const request = vi.fn(async (path: string) => (path === '/image-tags' ? [] : {}));
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);

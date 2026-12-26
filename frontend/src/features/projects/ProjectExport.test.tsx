@@ -155,7 +155,7 @@ describe('project asset export', () => {
       fireEvent.click(old);
       fireEvent.click(screen.getByRole('checkbox', {name: /Token/}));
       fireEvent.click(screen.getByRole('checkbox', {name: /Prior/}));
-      fireEvent.change(screen.getByLabelText('Shared format'), {target: {value: 'png'}});
+      fireEvent.click(screen.getByRole('radio', {name: 'PNG'}));
       fireEvent.click(screen.getByLabelText('Override size for all cards'));
       fireEvent.change(screen.getByLabelText('Shared maximum width (px)'), {
         target: {value: '256'},
@@ -214,7 +214,7 @@ describe('project asset export', () => {
       expect(
         (within(previewRow).getByLabelText(/Lossy quality:/) as HTMLInputElement).disabled,
       ).toBe(true);
-      fireEvent.change(screen.getByLabelText('Shared format'), {target: {value: 'jpeg'}});
+      fireEvent.click(screen.getByRole('radio', {name: 'JPEG'}));
       if (!within(previewRow).queryByLabelText('JPEG background'))
         fireEvent.click(within(previewRow).getByText('More'));
       expect(
@@ -240,11 +240,11 @@ describe('project asset export', () => {
       ).toBe(true);
       expect(within(pose).getByText('No image selected')).toBeTruthy();
       fireEvent.click(screen.getByRole('checkbox', {name: /New/}));
-      fireEvent.change(screen.getByLabelText('Shared format'), {target: {value: 'webp'}});
+      fireEvent.click(screen.getByRole('radio', {name: 'WebP'}));
       fireEvent.click(screen.getByRole('button', {name: 'Download ZIP'}));
       expect((await screen.findByRole('alert')).textContent).toContain('Unavailable image');
       expect((screen.getByRole('checkbox', {name: /New/}) as HTMLInputElement).checked).toBe(true);
-      expect((screen.getByLabelText('Shared format') as HTMLSelectElement).value).toBe('webp');
+      expect((screen.getByRole('radio', {name: 'WebP'}) as HTMLInputElement).checked).toBe(true);
       fireEvent.click(screen.getByRole('button', {name: 'Download ZIP'}));
       await waitFor(() => expect(downloadProjectExport).toHaveBeenCalledTimes(2));
       expect(vi.mocked(downloadProjectExport).mock.calls[1][4]).toEqual(['new']);
