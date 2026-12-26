@@ -36,3 +36,28 @@ it('groups typing until blur and keeps independent history without a provider', 
   expect(history.getByRole('button', {name: 'Redo'})).toBeDisabled();
   expect(screen.getByLabelText('Edit')).toHaveValue('Original');
 });
+
+it('shares keyboard and button history for Ctrl and Command shortcuts', () => {
+  render(<Editor label="Prompt" />);
+  const field = screen.getByLabelText('Prompt');
+  const history = within(screen.getByRole('group', {name: 'Prompt actions for Prompt'}));
+  const undo = history.getByRole('button', {name: 'Undo'});
+  const redo = history.getByRole('button', {name: 'Redo'});
+  fireEvent.change(field, {target: {value: 'First'}});
+  fireEvent.blur(field);
+  fireEvent.change(field, {target: {value: 'Second'}});
+  expect(fireEvent.keyDown(field, {key: 'z', ctrlKey: true})).toBe(false);
+  expect(field).toHaveValue('First');
+  expect(redo).toBeEnabled();
+  fireEvent.click(redo);
+  expect(field).toHaveValue('Second');
+  fireEvent.keyDown(field, {key: 'z', metaKey: true});
+  fireEvent.keyDown(field, {key: 'Z', metaKey: true, shiftKey: true});
+  expect(field).toHaveValue('Second');
+  fireEvent.click(undo);
+  fireEvent.keyDown(field, {key: 'y', ctrlKey: true});
+  expect(field).toHaveValue('Second');
+  fireEvent.keyDown(field, {key: 'z', ctrlKey: true});
+  fireEvent.change(field, {target: {value: 'New'}});
+  expect(redo).toBeDisabled();
+});
