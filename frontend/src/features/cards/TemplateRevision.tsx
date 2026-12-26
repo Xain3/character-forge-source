@@ -13,7 +13,7 @@ export type Template = {
 export type TemplateDetail = Template & {
   revision: number;
   cards: SavedCopy[];
-  revisions: {revision: number; cards: SavedCopy[]}[];
+  revisions: {revision: number; name?: string | null; cards: SavedCopy[]}[];
 };
 
 export function templateCards(detail: TemplateDetail, revision: number | null) {
@@ -45,11 +45,14 @@ export function TemplateRevision({
       >
         {[...revisions]
           .sort((a, b) => b - a)
-          .map((value) => (
-            <option key={value} value={value}>
-              {t('components.layouts.revisionNumber', {number: formatNumber(value)})}
-            </option>
-          ))}
+          .map((value) => {
+            const name = detail.revisions.find((item) => item.revision === value)?.name;
+            return (
+              <option key={value} value={value}>
+                {name || t('components.layouts.revisionNumber', {number: formatNumber(value)})}
+              </option>
+            );
+          })}
       </select>
     </label>
   );

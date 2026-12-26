@@ -220,6 +220,7 @@
       "linked": "Using revision {{number}} · Latest revision {{latest}}",
       "archivedHelp": "This source is archived. You can load its history or save a separate card. Restore it in Saved cards before saving new revisions.",
       "revision": "Saved revision",
+      "revisionName": "Revision name (optional)",
       "revisionBadge": "Revision {{number}}",
       "latestRevision": "{{number}} (latest)",
       "load": "Load revision into draft",

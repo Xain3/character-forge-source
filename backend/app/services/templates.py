@@ -46,7 +46,11 @@ def apply_preset_update(deps: EditDependencies, kind: str, id: str, body: Preset
                 cards = [updated if item['id'] == card_id else deepcopy(item) for item in row.body['cards']]
                 validate_graph(cards)
                 revisions = template_support.template_revisions(row)
-                revisions.append({'revision': revisions[-1]['revision'] + 1, 'cards': deepcopy(cards)})
+                revision = {'revision': revisions[-1]['revision'] + 1, 'cards': deepcopy(cards)}
+                revision_name = getattr(body, 'revision_name', None)
+                if revision_name and revision_name.strip():
+                    revision['name'] = revision_name.strip()
+                revisions.append(revision)
                 row.body = {**row.body, 'cards': cards, 'revisions': revisions}
                 result = template_support.template_detail(s, row)
             # Keep the catalog lock until SQLite has committed the reviewed change.
@@ -112,7 +116,10 @@ def update_card_template(deps: EditDependencies, id: str, body: TemplateUpdateIn
         template_support.materialize_template_saved_cards(s, cards, body.create_saved_card_ids)
         template_support.prepare_draft_character_cards(s, cards, body.character_card_ids)
         template_support.validate_template_sources(s, cards)
-        revisions.append({'revision': revisions[-1]['revision'] + 1, 'cards': deepcopy(cards)})
+        revision = {'revision': revisions[-1]['revision'] + 1, 'cards': deepcopy(cards)}
+        if body.revision_name and body.revision_name.strip():
+            revision['name'] = body.revision_name.strip()
+        revisions.append(revision)
         template.body = {**template.body, 'name': body.name, 'cards': cards, 'revisions': revisions}
         return template_support.template_detail(s, template)
 

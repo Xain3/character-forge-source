@@ -275,14 +275,15 @@ export function SavedCards({
                       setRevisions((values) => ({...values, [item.id]: Number(e.target.value)}))
                     }
                   >
-                    {[...(item.revisions || [{revision: 1}])].reverse().map((rev) => (
+                    {[...(item.revisions || [{revision: 1, name: null}])].reverse().map((rev) => (
                       <option key={rev.revision} value={rev.revision}>
-                        {t(
-                          rev.revision === (item.revision || 1)
-                            ? 'components.savedHistory.latestRevision'
-                            : 'components.layouts.revisionNumber',
-                          {number: formatNumber(rev.revision)},
-                        )}
+                        {rev.name ||
+                          t(
+                            rev.revision === (item.revision || 1)
+                              ? 'components.savedHistory.latestRevision'
+                              : 'components.layouts.revisionNumber',
+                            {number: formatNumber(rev.revision)},
+                          )}
                       </option>
                     ))}
                   </select>
