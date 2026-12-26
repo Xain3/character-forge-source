@@ -4,6 +4,8 @@ import {applyFrontendDefault, interfaceError, InterfaceError} from './i18n/i18n'
 import diagnosticsI18n from './i18n/diagnosticsI18n';
 import {initializeTheme} from './features/settings/theme';
 import {api, configuredDeveloperMode} from './shared/api';
+import {PromptAction} from './shared/PromptField';
+import {PromptAssistance} from './shared/PromptAssistance';
 import {App} from './Workspace';
 
 export {api} from './shared/api';
@@ -32,7 +34,17 @@ if (root) {
         throw new InterfaceError('languageSettings.invalidConfig');
       const developerMode = configuredDeveloperMode(config);
       await applyFrontendDefault(config.frontend_language);
-      reactRoot.render(<App developerMode={developerMode} />);
+      reactRoot.render(
+        <PromptAction.Provider
+          value={
+            'prompt_assistance' in config && config.prompt_assistance === true
+              ? PromptAssistance
+              : null
+          }
+        >
+          <App developerMode={developerMode} />
+        </PromptAction.Provider>,
+      );
     } catch (error) {
       console.error(
         diagnosticsI18n.t('configFailed'),

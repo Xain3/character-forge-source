@@ -25,6 +25,14 @@ class CharacterMarkerIn(Strict):
     shape: MarkerShape
     color: MarkerColor
 
+class PromptSuggestionIn(Strict):
+    prompt: str = Field(max_length=20000)
+    instructions: str = Field(default='', max_length=2000)
+    kind: Literal['image', 'edit', 'shared']
+
+class PromptSuggestionOut(Strict):
+    prompt: str = Field(min_length=1, max_length=20000)
+
 class FolderNameIn(Strict):
     name: str = Field(min_length=1, max_length=120)
 

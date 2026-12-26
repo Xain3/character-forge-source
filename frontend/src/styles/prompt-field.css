@@ -14,3 +14,13 @@
   font-size: 0.8rem;
   padding: 5px 9px;
 }
+dialog.prompt-dialog {
+  width: min(540px, 94vw);
+  color: var(--color-text-primary);
+}
+.prompt-dialog::backdrop {
+  background: var(--color-overlay);
+}
+.prompt-dialog .prompt-actions {
+  justify-content: flex-end;
+}

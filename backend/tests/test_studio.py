@@ -3,6 +3,8 @@ import os
 import tempfile
 os.environ['DATA_DIR'] = tempfile.mkdtemp(prefix='forge-test-')
 import io
+import json
+import httpx
 import pytest
 from PIL import Image
 from fastapi.testclient import TestClient
@@ -865,7 +867,8 @@ def test_template_count_placement_persists_and_validates(client):
     settings['template_count_placement'] = 'invalid'
     assert client.put('/api/settings', json=settings).status_code == 422
 
-def test_backend_language_is_not_editable_from_studio_settings(client):
+def test_backend_language_is_not_editable_from_studio_settings(client, monkeypatch):
+    monkeypatch.delenv('PROMPT_MODEL', raising=False)
     with Session.begin() as s:
         s.add(Record(id='settings', kind='settings', body={'instructions': 'Legacy', 'comfyui_url': 'http://localhost:8188', 'backend_locale': 'en'}))
     settings = client.get('/api/settings').json()
@@ -890,6 +893,109 @@ def test_frontend_config_reports_backend_mode(client):
         assert client.get('/api/frontend-config').json()['developer_mode'] is True
     finally:
         app.state.developer_mode = original_mode
+
+@pytest.fixture
+def prompt_provider(monkeypatch):
+    for name in ('PROMPT_BASE_URL', 'PROMPT_API_KEY', 'PROMPT_REASONING_EFFORT'):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv('PROMPT_MODEL', 'prompt-test')
+    monkeypatch.setenv('OPENAI_API_KEY', 'image-test')
+    requests = []
+
+    async def send(self, request):
+        requests.append(request)
+        return httpx.Response(200, json={'choices': [
+            {'finish_reason': 'stop', 'message': {'content': '  Un ciel bleu  '}}
+        ]})
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, 'handle_async_request', send)
+    return requests
+
+
+def test_prompt_suggestion_requires_opt_in_and_separate_custom_key(client, prompt_provider, monkeypatch):
+    body = {'prompt': '', 'kind': 'image'}
+    for name, value in [('PROMPT_MODEL', ''), ('PROMPT_BASE_URL', 'https://example.org/v1'),
+                        ('PROMPT_REASONING_EFFORT', 'invalid')]:
+        with monkeypatch.context() as patch:
+            patch.setenv(name, value)
+            assert 'prompt_assistance' not in client.get('/api/frontend-config').json()
+            assert client.post('/api/prompt-suggestion', json=body).status_code == 503
+    assert not prompt_provider
+    config = client.get('/api/frontend-config')
+    assert config.json()['prompt_assistance'] is True
+    assert 'image-test' not in config.text and 'prompt-test' not in config.text
+    assert client.post('/api/prompt-suggestion', json=body).json() == {'prompt': 'Un ciel bleu'}
+    request, = prompt_provider
+    assert request.url == 'https://api.openai.com/v1/chat/completions'
+    assert request.headers['authorization'].split() == ['Bearer', 'image-test']
+    payload = json.loads(request.content)
+    assert 'reasoning_effort' not in payload
+    assert 'Generate' in payload['messages'][0]['content']
+    assert json.loads(payload['messages'][1]['content']) == {'prompt': '', 'instructions': ''}
+
+
+def test_prompt_suggestion_only_allows_http_on_loopback(client, prompt_provider, monkeypatch):
+    monkeypatch.setenv('PROMPT_API_KEY', 'custom-test')
+    body = {'prompt': 'A lake', 'kind': 'image'}
+    for host in ('example.org', '192.168.1.5'):
+        monkeypatch.setenv('PROMPT_BASE_URL', f'http://{host}/v1')
+        assert 'prompt_assistance' not in client.get('/api/frontend-config').json()
+        assert client.post('/api/prompt-suggestion', json=body).status_code == 503
+    assert not prompt_provider
+    for host in ('localhost', '127.0.0.1', '[::1]'):
+        monkeypatch.setenv('PROMPT_BASE_URL', f'http://{host}:8080/v1')
+        assert client.post('/api/prompt-suggestion', json=body).status_code == 200
+        assert prompt_provider[-1].url == f'http://{host}:8080/v1/chat/completions'
+
+
+def test_prompt_suggestion_only_sends_field_and_steering(client, prompt_provider, monkeypatch):
+    monkeypatch.setenv('PROMPT_BASE_URL', 'https://example.org/custom/v1/')
+    monkeypatch.setenv('PROMPT_API_KEY', 'custom-test')
+    monkeypatch.setenv('PROMPT_REASONING_EFFORT', 'low')
+    body = {'prompt': 'Ciel bleu, sans "{{nuages}}"', 'instructions': 'Plus clair'}
+    for kind in ('edit', 'shared'):
+        response = client.post('/api/prompt-suggestion', json={**body, 'kind': kind})
+        assert response.json() == {'prompt': 'Un ciel bleu'}
+        request = prompt_provider[-1]
+        assert request.url == 'https://example.org/custom/v1/chat/completions'
+        assert request.headers['authorization'].split() == ['Bearer', 'custom-test']
+        payload = json.loads(request.content)
+        assert payload['reasoning_effort'] == 'low'
+        assert payload['model'] == 'prompt-test'
+        system, user = payload['messages']
+        assert json.loads(user['content']) == body
+        assert ('edit request' if kind == 'edit' else 'reusable guidance') in system['content']
+    assert len(prompt_provider) == 2
+
+
+def test_prompt_suggestion_rejects_invalid_input_before_provider(client, prompt_provider):
+    body = {'prompt': '', 'instructions': '', 'kind': 'image'}
+    for invalid in ({'prompt': 'a' * 20001}, {'instructions': 'a' * 2001}, {'prompt': 42},
+                    {'kind': 'other'}, {'model': 'unexpected'}):
+        assert client.post('/api/prompt-suggestion', json=body | invalid).status_code == 422
+    assert not prompt_provider
+
+
+@pytest.mark.parametrize('reply', [
+    httpx.Response(401, text='private'),
+    httpx.Response(200, text='private'),
+    httpx.Response(200, json={'choices': [{'finish_reason': 'length', 'message': {'content': 'private'}}]}),
+    httpx.Response(200, json={'choices': [{'finish_reason': 'stop', 'message': {'content': ' '}}]}),
+    httpx.Response(200, json={'choices': [{'finish_reason': 'stop', 'message': {'content': 'x' * 20001}}]}),
+    httpx.ReadTimeout('private'),
+])
+def test_prompt_suggestion_fails_safely(client, prompt_provider, monkeypatch, reply):
+    async def send(self, request):
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, 'handle_async_request', send)
+    body = {'prompt': 'original', 'instructions': '', 'kind': 'image'}
+    response = client.post('/api/prompt-suggestion', json=body)
+    assert response.status_code == 502
+    assert 'private' not in response.text and 'image-test' not in response.text
+
 
 def test_developer_mode_guard_rejects_disabled_mode():
     from types import SimpleNamespace
