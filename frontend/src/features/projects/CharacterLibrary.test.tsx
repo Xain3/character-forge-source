@@ -267,7 +267,7 @@ describe('character library actions', () => {
     const source = screen.getByRole('button', {name: 'Source image'});
     const instructions = screen.getByRole('button', {name: 'Profile and instructions'});
     fireEvent.click(source);
-    expect(screen.queryByLabelText('Add source image')).toBeNull();
+    expect(screen.getByLabelText('Add source image').closest('.source-quick-add')).toBeTruthy();
     expect(screen.getByLabelText('Add character references')).toBeTruthy();
     expect(references.getAttribute('aria-expanded')).toBe('true');
     expect(instructions.getAttribute('aria-expanded')).toBe('true');

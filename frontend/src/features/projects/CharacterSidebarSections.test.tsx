@@ -3,6 +3,8 @@ import '@testing-library/jest-dom/vitest';
 import {act, cleanup, fireEvent, render, screen, within} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
 import {CharacterSidebarSections} from './CharacterSidebarSections';
+import {CharacterProfile} from './CharacterProfile';
+import type {Asset} from '../../workspace/workspaceTypes';
 
 afterEach(() => {
   cleanup();
@@ -16,6 +18,7 @@ function sidebar(
 ) {
   return (
     <CharacterSidebarSections
+      project={{instructions: 'Use warm light', description: 'Courier', personality: ' '}}
       settings={{
         sidebar_order: order,
         instructions: '',
@@ -37,7 +40,9 @@ function sidebar(
       upload={vi.fn()}
       replaceReference={vi.fn()}
       removeReference={vi.fn()}
-      act={vi.fn()}
+      act={async (fn) => {
+        await fn();
+      }}
     >
       <textarea />
     </CharacterSidebarSections>
@@ -141,4 +146,98 @@ it('keeps desktop choices across resizing and restores mobile choices after remo
   expect(section('Additional references')).toHaveAttribute('aria-expanded', 'true');
   resize(false);
   expect(section('Additional references')).toHaveAttribute('aria-expanded', 'false');
+});
+
+it('shows only populated field names when the editor is collapsed', () => {
+  render(sidebar([]));
+  fireEvent.click(section('Profile and instructions'));
+  expect(screen.getByText('Description and Generation instructions')).toBeVisible();
+  expect(screen.queryByText(/Courier|Use warm light/)).toBeNull();
+  fireEvent.click(section('Profile and instructions'));
+  expect(screen.queryByText('Description and Generation instructions')).toBeNull();
+});
+
+it('blocks repeat uploads while busy even if the source section is reopened', () => {
+  mobileViewport();
+  const {props} = sidebar([]);
+  const view = render(<CharacterSidebarSections {...props} busy />);
+  expect(screen.getByLabelText('Add source image')).toBeDisabled();
+  fireEvent.click(section('Source image'));
+  expect(screen.getByLabelText('Add source image')).toBeDisabled();
+  view.rerender(<CharacterSidebarSections {...props} busy={false} />);
+  expect(screen.getByLabelText('Add source image')).toBeEnabled();
+});
+
+it('updates both summaries when switching characters and editing the profile', () => {
+  const {props} = sidebar([]);
+  function character(id: string, description: string, personality: string, instructions: string) {
+    const project = {
+      id,
+      name: id,
+      description,
+      personality,
+      instructions,
+      cards: [],
+      assets: [],
+      runs: [],
+    };
+    return (
+      <CharacterSidebarSections {...props} project={project}>
+        <CharacterProfile key={id} project={project} onChange={vi.fn()} onSave={vi.fn()} />
+      </CharacterSidebarSections>
+    );
+  }
+  const view = render(character('a', 'Courier', ' ', 'Warm light'));
+  const summary = () => within(screen.getByText('Character profile').closest('summary')!);
+  expect(summary().getByText('Description')).toBeVisible();
+  expect(summary().queryByText(/Generation instructions/)).toBeNull();
+  fireEvent.click(section('Profile and instructions'));
+  view.rerender(character('b', '', 'Quiet', ''));
+  expect(screen.getByText('Personality')).toBeVisible();
+  expect(screen.queryByText(/Description/)).toBeNull();
+  fireEvent.click(section('Profile and instructions'));
+  expect(summary().getByText('Personality')).toBeVisible();
+  view.rerender(character('b', '', ' ', 'Lighting'));
+  expect(summary().queryByText(/Personality|Generation instructions/)).toBeNull();
+});
+
+it('marks inherited previews in both collapsed sections', () => {
+  mobileViewport();
+  const {props} = sidebar(['source', 'style', 'composition']);
+  const refs = props.sharedReferences.map((asset: Asset) => ({
+    ...asset,
+    linked: {origin_id: asset.id, inherited: asset.id !== '2'},
+  }));
+  render(<CharacterSidebarSections {...props} sharedReferences={refs} />);
+  expect(screen.getAllByRole('img', {name: /Inherited/})).toHaveLength(2);
+  expect(screen.getByRole('img', {name: /composition2.png/})).not.toHaveAccessibleName(/Inherited/);
+});
+
+it('keeps collapsed previews in sync with the current attachments', () => {
+  mobileViewport();
+  const view = render(sidebar(full));
+  expect(screen.getByRole('img', {name: 'source0.png'})).toBeVisible();
+  expect(screen.getAllByRole('img')).toHaveLength(5);
+  expect(screen.getByText('5/5')).toBeVisible();
+  view.rerender(sidebar(['style']));
+  expect(screen.getAllByRole('img')).toHaveLength(1);
+  expect(screen.getByRole('img', {name: /style0.png/})).toBeVisible();
+  expect(screen.getByLabelText('Add source image')).toBeInTheDocument();
+  view.rerender(sidebar([]));
+  expect(screen.queryByRole('img')).toBeNull();
+});
+
+it('respects the shared limit when adding a source from the closed header', () => {
+  mobileViewport();
+  const view = render(sidebar(['character', 'character', 'character', 'style', 'composition']));
+  expect(screen.queryByLabelText('Add source image')).toBeNull();
+  expect(screen.getByText('No slots available')).toBeVisible();
+  const empty = sidebar([]);
+  view.rerender(empty);
+  const file = new File(['image'], 'fox.png', {type: 'image/png'});
+  screen.getByLabelText('Add source image').focus();
+  fireEvent.change(screen.getByLabelText('Add source image'), {target: {files: [file]}});
+  expect(section('Source image')).toHaveFocus();
+  expect(empty.props.upload).toHaveBeenCalledWith('source', file);
+  expect(section('Source image')).toHaveAttribute('aria-expanded', 'false');
 });

@@ -1,4 +1,4 @@
-import {useState, useSyncExternalStore, type ReactNode} from 'react';
+import {useState, useSyncExternalStore, type ReactNode, type Ref} from 'react';
 import {ChevronDown, ChevronRight} from '../shared/icons';
 
 const sidebarSectionsStorageKey = 'character-forge:sidebar-sections';
@@ -44,6 +44,9 @@ export function SidebarSection({
   mobileDefaultOpen = false,
   title,
   aside,
+  triggerRef,
+  collapsedAction,
+  collapsedSummary,
   children,
   className,
   contentId,
@@ -52,6 +55,9 @@ export function SidebarSection({
   mobileDefaultOpen?: boolean;
   title: ReactNode;
   aside?: ReactNode;
+  triggerRef?: Ref<HTMLButtonElement>;
+  collapsedAction?: ReactNode;
+  collapsedSummary?: ReactNode;
   children: ReactNode;
   className?: string;
   contentId: string;
@@ -68,6 +74,7 @@ export function SidebarSection({
     <div className={className ? `sidebar-section ${className}` : 'sidebar-section'}>
       <div className="sidebar-section-header">
         <button
+          ref={triggerRef}
           type="button"
           className="side-head sidebar-section-trigger"
           aria-expanded={open}
@@ -83,8 +90,10 @@ export function SidebarSection({
             {title}
           </span>
         </button>
+        {!open && collapsedAction}
         {aside}
       </div>
+      {!open && collapsedSummary}
       <div className="sidebar-section-content" id={contentId} hidden={!open}>
         {open && children}
       </div>

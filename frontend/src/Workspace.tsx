@@ -887,6 +887,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           {project && (
             <>
               <CharacterSidebarSections
+                project={project}
                 settings={settings}
                 busy={busy}
                 sharedReferences={sharedReferences}
