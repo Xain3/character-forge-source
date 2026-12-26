@@ -328,7 +328,6 @@
     "removeAsset": "Remove {{name}}",
     "profile": {
       "title": "Character profile",
-      "filled": "Added · {{fields}}",
       "help": "Used in every card’s prompt",
       "description": "Description",
       "descriptionPlaceholder": "Appearance, role, and background…",

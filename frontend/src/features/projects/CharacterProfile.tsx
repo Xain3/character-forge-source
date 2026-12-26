@@ -1,4 +1,5 @@
 import {useTranslation} from 'react-i18next';
+import {formatList} from '../../i18n/i18n';
 import type {Project, ProjectField} from '../../workspace/workspaceTypes';
 
 type Props = {
@@ -21,9 +22,7 @@ export function ProfileSummary({
   if (!filled.length) return null;
   return (
     <span className="profile-summary">
-      {t('workspace.profile.filled', {
-        fields: filled.map((field) => t('workspace.profile.' + field)).join(' · '),
-      })}
+      {formatList(filled.map((field) => t('workspace.profile.' + field)))}
     </span>
   );
 }

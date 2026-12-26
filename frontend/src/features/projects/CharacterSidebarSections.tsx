@@ -2,7 +2,7 @@ import {useRef, type ReactNode} from 'react';
 import {useTranslation} from 'react-i18next';
 import {formatNumber} from '../../i18n/i18n';
 import {file} from '../../shared/api';
-import {Info, Plus, RefreshCw, X} from '../../shared/icons';
+import {GitBranch, Info, Plus, RefreshCw, X} from '../../shared/icons';
 import {SidebarSection} from '../../workspace/SidebarSection';
 import {referenceKeys} from '../../workspace/workspaceCatalog';
 import {ProfileSummary} from './CharacterProfile';
@@ -59,6 +59,7 @@ export function CharacterSidebarSections({
     return (
       <input
         aria-label={t(referenceKeys[role].action)}
+        disabled={busy && role === 'source'}
         type="file"
         accept="image/*"
         onChange={(event) => {
@@ -166,19 +167,22 @@ export function CharacterSidebarSections({
     );
   }
 
+  function preview(asset: Asset, role: ReferenceRole) {
+    const inherited = asset.linked?.inherited;
+    const name = role === 'source' ? asset.name : t(referenceKeys[role].title) + ' · ' + asset.name;
+    const label = inherited ? t('workspace.variant.referenceInherited') + ' · ' + name : name;
+    return (
+      <span className="reference-preview" key={asset.id} title={label}>
+        <img src={file(asset.id)} alt={label} />
+        {inherited && <GitBranch size={16} aria-hidden="true" />}
+      </span>
+    );
+  }
+
   const additional = referenceRoles
     .filter((role) => role !== 'source')
     .flatMap((role) =>
-      sharedReferences
-        .filter((asset) => asset.role === role)
-        .map((asset) => (
-          <img
-            key={asset.id}
-            src={file(asset.id)}
-            alt={t(referenceKeys[role].title) + ' · ' + asset.name}
-            title={asset.name}
-          />
-        )),
+      sharedReferences.filter((asset) => asset.role === role).map((asset) => preview(asset, role)),
     );
   const source = (
     <SidebarSection
@@ -190,12 +194,7 @@ export function CharacterSidebarSections({
       aside={referenceHelp('source')}
       collapsedAction={
         sourceImage ? (
-          <img
-            className="source-preview"
-            src={file(sourceImage.id)}
-            alt={sourceImage.name}
-            title={sourceImage.name}
-          />
+          preview(sourceImage, 'source')
         ) : !sourceBlocked ? (
           <label className="source-quick-add" title={t(referenceKeys.source.action)}>
             <Plus size={18} aria-hidden="true" />
