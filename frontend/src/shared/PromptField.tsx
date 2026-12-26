@@ -1,5 +1,6 @@
-import {createContext, useContext} from 'react';
+import {createContext, useContext, useId, useState} from 'react';
 import {useTranslation} from 'react-i18next';
+import {RotateCcw, RotateCw} from './icons';
 import i18n from '../i18n/i18n';
 import '../styles/prompt-field.css';
 
@@ -29,28 +30,102 @@ export function PromptField({
 }: Props) {
   const {t} = useTranslation(undefined, {i18n});
   const Action = useContext(PromptAction);
-  function apply(next: string) {
-    if (next === value) return;
+  const [past, setPast] = useState<string[]>([]);
+  const [future, setFuture] = useState<string[]>([]);
+  const [typing, setTyping] = useState(false);
+
+  function undo() {
+    if (past.length) commit(past[past.length - 1], past.slice(0, -1), [...future, value]);
+  }
+
+  function redo() {
+    if (future.length) commit(future[future.length - 1], [...past, value], future.slice(0, -1));
+  }
+
+  function commit(next: string, before: string[], after: string[]) {
+    setPast(before.slice(-20));
+    setFuture(after);
+    setTyping(false);
     onChange(next);
     onCommit?.(next);
   }
-  const field = (
-    <label>
-      {label}
-      <textarea {...props} value={value} onChange={(event) => onChange(event.target.value)} />
-    </label>
-  );
-  if (props.disabled || props.readOnly) return field;
+
+  const generatedId = useId();
+  const fieldId = props.id ?? generatedId;
+  const editable = !props.disabled && !props.readOnly;
   return (
-    <div className="prompt-field">
-      {field}
-      {Action && (
-        <div
-          className="prompt-actions"
-          role="group"
-          aria-label={t('components.prompt.actions', {field: label})}
-        >
-          <Action kind={kind} value={value} apply={apply} />
+    <div
+      className="prompt-field"
+      role={editable ? 'group' : undefined}
+      aria-label={editable ? t('components.prompt.actions', {field: label}) : undefined}
+    >
+      <div className="prompt-heading">
+        <label htmlFor={fieldId}>{label}</label>
+        {editable && (
+          <div className="prompt-history">
+            <button
+              type="button"
+              disabled={!past.length}
+              onClick={undo}
+              aria-label={t('components.prompt.undo')}
+              title={t('components.prompt.undo')}
+            >
+              <RotateCcw size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              disabled={!future.length}
+              onClick={redo}
+              aria-label={t('components.prompt.redo')}
+              title={t('components.prompt.redo')}
+            >
+              <RotateCw size={16} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+      </div>
+      <textarea
+        {...props}
+        id={fieldId}
+        onKeyDown={(event) => {
+          props.onKeyDown?.(event);
+          if (
+            event.defaultPrevented ||
+            !editable ||
+            event.altKey ||
+            !(event.ctrlKey || event.metaKey)
+          )
+            return;
+          const key = event.key.toLowerCase();
+          if (key === 'z' || (key === 'y' && event.ctrlKey && !event.metaKey)) {
+            event.preventDefault();
+            if (key === 'y' || event.shiftKey) redo();
+            else undo();
+          }
+        }}
+        onBlur={(event) => {
+          setTyping(false);
+          props.onBlur?.(event);
+        }}
+        value={value}
+        onChange={(event) => {
+          if (!typing) {
+            setPast([...past.slice(-19), value]);
+            setFuture([]);
+            setTyping(true);
+          }
+          onChange(event.target.value);
+        }}
+      />
+      {editable && Action && (
+        <div className="prompt-actions">
+          <Action
+            kind={kind}
+            value={value}
+            apply={(next) => {
+              if (next !== value) commit(next, [...past, value], []);
+            }}
+          />
         </div>
       )}
     </div>

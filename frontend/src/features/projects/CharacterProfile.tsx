@@ -31,29 +31,17 @@ export function ProfileSummary({
 export function CharacterProfile({project, onChange, onSave}: Props) {
   const {t} = useTranslation();
   function editor(field: ProjectField) {
-    if (field === 'instructions')
-      return (
-        <PromptField
-          key={project.id}
-          label={t('workspace.profile.instructions')}
-          kind="shared"
-          value={project.instructions ?? ''}
-          onChange={(value) => onChange(project.id, field, value)}
-          onBlur={() => onSave(project, field)}
-          onCommit={(value) => onSave({...project, instructions: value}, field)}
-          placeholder={t('workspace.profile.instructionsPlaceholder')}
-        />
-      );
     return (
-      <label>
-        {t(`workspace.profile.${field}`)}
-        <textarea
-          value={project[field] ?? ''}
-          onChange={(event) => onChange(project.id, field, event.target.value)}
-          onBlur={() => onSave(project, field)}
-          placeholder={t(`workspace.profile.${field}Placeholder`)}
-        />
-      </label>
+      <PromptField
+        key={`${project.id}:${field}`}
+        kind="shared"
+        label={t(`workspace.profile.${field}`)}
+        value={project[field] ?? ''}
+        onChange={(value) => onChange(project.id, field, value)}
+        onBlur={() => onSave(project, field)}
+        onCommit={(value) => onSave({...project, [field]: value}, field)}
+        placeholder={t(`workspace.profile.${field}Placeholder`)}
+      />
     );
   }
   return (

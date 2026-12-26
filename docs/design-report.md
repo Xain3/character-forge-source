@@ -150,6 +150,12 @@ separates who the character is from what to render. **Character profile**
 groups two optional free-form fields. The hint “Used in every card’s prompt”
 and **Generation instructions** remain visible when the profile is collapsed.
 
+[Prompt fields](../frontend/src/shared/PromptField.tsx) show Undo and Redo
+beside the label. When assistance is configured, Generate prompt or Improve
+prompt appears below the text area. Accepting a reviewed suggestion creates
+one undo step in that field. Profile fields use the same reusable guidance
+mode as generation instructions.
+
 | Where to write | Suggested guidance | Example |
 | --- | --- | --- |
 | Description | Describe the character’s appearance, role and background. | A sky courier with cropped black hair and a brass monocle. |

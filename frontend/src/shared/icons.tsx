@@ -31,6 +31,7 @@ export {
   Plus,
   RefreshCw,
   RotateCcw,
+  RotateCw,
   Search,
   Settings,
   SlidersHorizontal,

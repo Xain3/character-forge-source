@@ -39,9 +39,10 @@ const click = (name: string) => fireEvent.click(screen.getByRole('button', {name
 const actions = (field: string) =>
   within(screen.getByRole('group', {name: `Prompt actions for ${field}`}));
 
-it('omits actions without backend support', () => {
+it('keeps local history without backend assistance', () => {
   render(<PromptField label="Card" value="" onChange={vi.fn()} />);
-  expect(screen.queryByRole('button')).toBeNull();
+  expect(screen.queryByRole('button', {name: 'Generate prompt'})).toBeNull();
+  expect(actions('Card').getByRole('button', {name: 'Undo'})).toBeDisabled();
 });
 
 it('reviews blank generation and updates only the selected field', async () => {
@@ -63,6 +64,10 @@ it('reviews blank generation and updates only the selected field', async () => {
   click('Accept prompt');
   expect(card).toHaveValue('A lighthouse');
   expect(actions('Card').getByRole('button', {name: 'Improve prompt'})).toBeVisible();
+  fireEvent.click(actions('Card').getByRole('button', {name: 'Undo'}));
+  expect(card).toHaveValue('  ');
+  fireEvent.click(actions('Card').getByRole('button', {name: 'Redo'}));
+  expect(card).toHaveValue('A lighthouse');
   expect(screen.getByDisplayValue('Solo el cielo')).toBeVisible();
 });
 

@@ -206,7 +206,7 @@ Set `PROMPT_MODEL` to a text model available to your account and restart the API
 
 Choose **Improve prompt** or, for an empty field, **Generate prompt**. **Get suggestion** sends only the field text (up to 20,000 characters), optional steering (2,000 characters) and task instructions, not reference images or the rest of the project. Blank generation without steering is intentionally open-ended. Requests can incur charges even if you cancel. The backend limits completions to 8,192 tokens, rejects incomplete or oversized results and times out after 30 seconds.
 
-**Accept prompt** applies the suggestion through the field's normal editing flow. Saving an editor still works as before.
+**Accept prompt** applies the suggestion as one edit. Use **Undo** or **Redo** beside the field label to reverse or restore it. Saving an editor still works as before.
 
 **Model selection (issue #34):** No text model is selected by default. At the issue's quoted rates, 1,000 input and 500 billed output tokens would cost $0.00004 for DeepInfra Llama 3.1 8B Turbo, $0.000225 for Groq GPT-OSS 20B and $0.00035 for OpenAI GPT-6 Luna. These are estimates, not measured costs or evidence of rewrite quality. No live comparison or blinded review has been completed.
 
