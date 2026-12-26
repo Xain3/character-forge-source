@@ -10,6 +10,7 @@ import {
   DragGlyph,
   AddGlyph,
 } from '../../shared/icons';
+import {PromptField} from '../../shared/PromptField';
 import {useTranslation} from 'react-i18next';
 import i18n, {formatNumber, InterfaceError} from '../../i18n/i18n';
 import '../../styles/layout-templates.css';
@@ -480,14 +481,13 @@ export function LayoutTemplates({
                   onChange={(e) => changeCard(card.id, {title: e.target.value})}
                 />
               </label>
-              <label>
-                {t('components.layouts.prompt')}
-                <textarea
-                  rows={3}
-                  value={card.prompt}
-                  onChange={(e) => changeCard(card.id, {prompt: e.target.value})}
-                />
-              </label>
+              <PromptField
+                key={`${draft.sourceId}:${draft.viewedRevision}`}
+                label={t('components.layouts.prompt')}
+                rows={3}
+                value={card.prompt}
+                onChange={(prompt) => changeCard(card.id, {prompt})}
+              />
               <details className="layout-advanced">
                 <summary>{t('components.layouts.advancedPreferences')}</summary>
                 <p className="muted">{t('components.layouts.advancedExplanation')}</p>

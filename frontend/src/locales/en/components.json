@@ -1,5 +1,10 @@
 {
   "components": {
+    "prompt": {
+      "actions": "Prompt actions for {{field}}",
+      "undo": "Undo",
+      "redo": "Redo"
+    },
     "layouts": {
       "basic": "Basic",
       "heading": "Card sets",

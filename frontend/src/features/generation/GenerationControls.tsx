@@ -1,6 +1,7 @@
 import React, {useId, useLayoutEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {History, Pencil, Play, Upload, X} from '../../shared/icons';
+import {PromptField} from '../../shared/PromptField';
 import {useTranslation} from 'react-i18next';
 import i18n, {formatDate, formatNumber, interfaceError} from '../../i18n/i18n';
 import {generationSeries, generationVersions} from './versions';
@@ -619,17 +620,17 @@ export function GenerationControls({
                 }}
               >
                 {dialog === 'edit' && (
-                  <label>
-                    {t('components.generation.instructions')}
-                    <textarea
-                      autoFocus
-                      required
-                      rows={4}
-                      value={feedback}
-                      onChange={(e) => setFeedback(e.target.value)}
-                      placeholder={t('components.generation.instructionsPlaceholder')}
-                    />
-                  </label>
+                  <PromptField
+                    key={imageId}
+                    kind="edit"
+                    label={t('components.generation.instructions')}
+                    autoFocus
+                    required
+                    rows={4}
+                    value={feedback}
+                    onChange={setFeedback}
+                    placeholder={t('components.generation.instructionsPlaceholder')}
+                  />
                 )}
                 <div className="form-actions">
                   <button

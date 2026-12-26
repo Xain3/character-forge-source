@@ -1,5 +1,6 @@
 import {useTranslation} from 'react-i18next';
 import {formatList} from '../../i18n/i18n';
+import {PromptField} from '../../shared/PromptField';
 import type {Project, ProjectField} from '../../workspace/workspaceTypes';
 
 type Props = {
@@ -30,16 +31,29 @@ export function ProfileSummary({
 export function CharacterProfile({project, onChange, onSave}: Props) {
   const {t} = useTranslation();
   function editor(field: ProjectField) {
-    return (
-      <label>
-        {t(`workspace.profile.${field}`)}
-        <textarea
-          value={project[field] ?? ''}
-          onChange={(event) => onChange(project.id, field, event.target.value)}
+    if (field === 'instructions')
+      return (
+        <PromptField
+          key={project.id}
+          label={t('workspace.profile.instructions')}
+          kind="shared"
+          value={project.instructions ?? ''}
+          onChange={(value) => onChange(project.id, field, value)}
           onBlur={() => onSave(project, field)}
-          placeholder={t(`workspace.profile.${field}Placeholder`)}
+          onCommit={(value) => onSave({...project, instructions: value}, field)}
+          placeholder={t('workspace.profile.instructionsPlaceholder')}
         />
-      </label>
+      );
+    return (
+      <PromptField
+        key={`${project.id}:${field}`}
+        label={t(`workspace.profile.${field}`)}
+        value={project[field] ?? ''}
+        onChange={(value) => onChange(project.id, field, value)}
+        onBlur={() => onSave(project, field)}
+        onCommit={(value) => onSave({...project, [field]: value}, field)}
+        placeholder={t(`workspace.profile.${field}Placeholder`)}
+      />
     );
   }
   return (

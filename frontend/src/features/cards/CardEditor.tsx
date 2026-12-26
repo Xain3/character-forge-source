@@ -1,6 +1,7 @@
 import {useTranslation} from 'react-i18next';
 import {formatList, formatNumber} from '../../i18n/i18n';
 import {Info, Trash2} from '../../shared/icons';
+import {PromptField} from '../../shared/PromptField';
 import {SizeControl, supportsSize} from '../../shared/SizeControl';
 import {CardModelInfo} from './CardModelInfo';
 import {CardAvailabilityNotice} from './CardAvailabilityNotice';
@@ -330,14 +331,13 @@ export function CardEditor({
             !!card.workflow_id && !workflows.some((workflow) => workflow.id === card.workflow_id)
           }
         />
-        <label>
-          {t('workspace.messagePrompt')}
-          <textarea
-            rows={5}
-            value={card.prompt}
-            onChange={(e) => setCard({...card, prompt: e.target.value})}
-          />
-        </label>
+        <PromptField
+          key={card.id || preset}
+          label={t('workspace.messagePrompt')}
+          rows={5}
+          value={card.prompt}
+          onChange={(prompt) => setCard({...card, prompt})}
+        />
         <label>
           {t('workspace.baseThisOn')}
           <select
