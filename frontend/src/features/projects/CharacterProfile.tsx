@@ -45,15 +45,15 @@ export function CharacterProfile({project, onChange, onSave}: Props) {
         />
       );
     return (
-      <label>
-        {t(`workspace.profile.${field}`)}
-        <textarea
-          value={project[field] ?? ''}
-          onChange={(event) => onChange(project.id, field, event.target.value)}
-          onBlur={() => onSave(project, field)}
-          placeholder={t(`workspace.profile.${field}Placeholder`)}
-        />
-      </label>
+      <PromptField
+        key={`${project.id}:${field}`}
+        label={t(`workspace.profile.${field}`)}
+        value={project[field] ?? ''}
+        onChange={(value) => onChange(project.id, field, value)}
+        onBlur={() => onSave(project, field)}
+        onCommit={(value) => onSave({...project, [field]: value}, field)}
+        placeholder={t(`workspace.profile.${field}Placeholder`)}
+      />
     );
   }
   return (

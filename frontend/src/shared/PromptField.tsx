@@ -1,6 +1,6 @@
 import {createContext, useContext, useId, useState} from 'react';
 import {useTranslation} from 'react-i18next';
-import {RotateCcw, RotateCw} from 'lucide-react';
+import {RotateCcw, RotateCw} from './icons';
 import i18n from '../i18n/i18n';
 import '../styles/prompt-field.css';
 
