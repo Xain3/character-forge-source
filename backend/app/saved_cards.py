@@ -38,10 +38,13 @@ def detail(saved):
             'archived': bool(saved.body.get('archived_at'))}
 
 
-def append(saved, card, connection):
+def append(saved, card, connection, name=None):
     history = revisions(saved)
-    history.append({'revision': history[-1]['revision'] + 1, 'card': content(card),
-                    'connection_metadata': deepcopy(connection), 'created': datetime.now(timezone.utc).isoformat()})
+    item = {'revision': history[-1]['revision'] + 1, 'card': content(card),
+            'connection_metadata': deepcopy(connection), 'created': datetime.now(timezone.utc).isoformat()}
+    if name and name.strip():
+        item['name'] = name.strip()
+    history.append(item)
     saved.body = {**saved.body, 'card': content(card), 'connection_metadata': deepcopy(connection), 'revisions': history}
     return history[-1]['revision']
 

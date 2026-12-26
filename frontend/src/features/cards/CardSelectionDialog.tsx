@@ -80,9 +80,9 @@ export function CardSelectionDialog({
         value={revisions[id] ?? item.revision}
         onChange={(event) => setRevisions({...revisions, [id]: Number(event.target.value)})}
       >
-        {[...item.revisions].reverse().map(({revision}) => (
+        {[...item.revisions].reverse().map(({revision, name}) => (
           <option key={revision} value={revision}>
-            {t('components.layouts.savedRevision', {number: formatNumber(revision)})}
+            {name || t('components.layouts.savedRevision', {number: formatNumber(revision)})}
           </option>
         ))}
       </select>

@@ -27,6 +27,7 @@ export type SavedCopy = SavedLink & {
 };
 export type SavedRevision = {
   revision: number;
+  name?: string | null;
   card: SavedCopy;
   created?: string;
   connection_metadata?: {parent_card: {title: string}} | null;
