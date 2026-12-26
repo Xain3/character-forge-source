@@ -108,9 +108,12 @@ export type Run = {
   origin?: 'upload';
   active_run_ids_at_upload?: string[];
 };
+export type ProjectField = 'description' | 'personality' | 'instructions';
 export type Project = CharacterNames & {
   id: string;
   linked_children?: number;
+  description?: string;
+  personality?: string;
   marker?: Marker;
   instructions: string;
   cards: Card[];

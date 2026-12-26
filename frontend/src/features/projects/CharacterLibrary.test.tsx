@@ -174,6 +174,26 @@ function setup(extraCharacters: {id: string; name: string; last_opened_at: strin
 }
 
 describe('character library actions', () => {
+  it('saves each profile field separately before switching characters', async () => {
+    const state = setup();
+    render(<App />);
+    await screen.findByRole('heading', {name: 'Alpha'});
+    const hint = screen.getByText('Used in every card’s prompt');
+    expect(hint.closest('details')?.open).toBe(false);
+    fireEvent.click(hint);
+    const description = screen.getByLabelText('Description');
+    state.hold();
+    fireEvent.change(description, {target: {value: 'Courier'}});
+    fireEvent.blur(description);
+    fireEvent.change(screen.getByLabelText('Personality'), {target: {value: 'Bold'}});
+    fireEvent.click(screen.getByRole('button', {name: 'B Beta'}));
+    await act(async () => state.resume());
+    await screen.findByRole('heading', {name: 'Beta'});
+    expect(
+      state.requests.filter((r) => r.url.endsWith('/a/instructions')).map((r) => r.body),
+    ).toEqual([{description: 'Courier'}, {personality: 'Bold'}]);
+  });
+
   it('shows the active character and the two most recent others in the sidebar', async () => {
     setup([
       {id: 'c', name: 'Cedar', last_opened_at: '2026-01-03'},
@@ -220,7 +240,7 @@ describe('character library actions', () => {
     expect(screen.queryByLabelText('Add style reference')).toBeNull();
     expect(screen.queryByLabelText('Add composition reference')).toBeNull();
     expect(screen.getByLabelText('Add source image')).toBeTruthy();
-    expect(screen.getByLabelText('Character instructions')).toBeTruthy();
+    expect(screen.getByLabelText('Generation instructions')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', {name: 'Settings'}));
     const select = (await screen.findByLabelText('Character sidebar order')) as HTMLSelectElement;
     expect(select.value).toBe('hybrid');
@@ -245,7 +265,7 @@ describe('character library actions', () => {
 
     const references = screen.getByRole('button', {name: 'Additional references'});
     const source = screen.getByRole('button', {name: 'Source image'});
-    const instructions = screen.getByRole('button', {name: 'Character instructions'});
+    const instructions = screen.getByRole('button', {name: 'Profile and instructions'});
     fireEvent.click(source);
     expect(screen.queryByLabelText('Add source image')).toBeNull();
     expect(screen.getByLabelText('Add character references')).toBeTruthy();
@@ -255,7 +275,7 @@ describe('character library actions', () => {
     fireEvent.click(references);
     fireEvent.click(instructions);
     expect(references.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByLabelText('Character instructions')).toBeNull();
+    expect(screen.queryByLabelText('Generation instructions')).toBeNull();
     expect(JSON.parse(localStorage.getItem('character-forge:sidebar-sections')!)).toEqual({
       source: false,
       references: false,
@@ -269,7 +289,7 @@ describe('character library actions', () => {
       screen.getByRole('button', {name: 'Additional references'}).getAttribute('aria-expanded'),
     ).toBe('false');
     expect(
-      screen.getByRole('button', {name: 'Character instructions'}).getAttribute('aria-expanded'),
+      screen.getByRole('button', {name: 'Profile and instructions'}).getAttribute('aria-expanded'),
     ).toBe('false');
   });
 
@@ -347,8 +367,8 @@ describe('character library actions', () => {
     const state = setup();
     render(<App />);
     await screen.findByRole('heading', {name: 'Alpha'});
-    const input = screen.getByLabelText('Character instructions');
-    expect(screen.getByText('Character instructions').closest('.side-head')).not.toBeNull();
+    const input = screen.getByLabelText('Generation instructions');
+    expect(screen.getByText('Profile and instructions').closest('.side-head')).not.toBeNull();
     fireEvent.change(input, {target: {value: 'my draft'}});
     state.hold();
     fireEvent.blur(input);
@@ -368,7 +388,7 @@ describe('character library actions', () => {
     );
     fireEvent.click(screen.getByRole('button', {name: 'Rename'}));
     await screen.findByRole('heading', {name: 'Renamed'});
-    expect((screen.getByLabelText('Character instructions') as HTMLTextAreaElement).value).toBe(
+    expect((screen.getByLabelText('Generation instructions') as HTMLTextAreaElement).value).toBe(
       'my draft',
     );
     expect(state.requests.find((r) => r.url.endsWith('/name'))?.body).toEqual({name: 'Renamed'});
@@ -380,11 +400,11 @@ describe('character library actions', () => {
     const state = setup();
     render(<App />);
     await screen.findByRole('heading', {name: 'Alpha'});
-    fireEvent.change(screen.getByLabelText('Character instructions'), {
+    fireEvent.change(screen.getByLabelText('Generation instructions'), {
       target: {value: 'draft before switch'},
     });
     state.hold();
-    fireEvent.blur(screen.getByLabelText('Character instructions'));
+    fireEvent.blur(screen.getByLabelText('Generation instructions'));
     fireEvent.click(screen.getByRole('button', {name: 'B Beta'}));
     expect(screen.getByRole('heading', {name: 'Alpha'})).toBeTruthy();
     state.release();
@@ -397,11 +417,11 @@ describe('character library actions', () => {
     const state = setup();
     render(<App />);
     await screen.findByRole('heading', {name: 'Alpha'});
-    fireEvent.change(screen.getByLabelText('Character instructions'), {
+    fireEvent.change(screen.getByLabelText('Generation instructions'), {
       target: {value: 'save before leaving'},
     });
     state.hold();
-    fireEvent.blur(screen.getByLabelText('Character instructions'));
+    fireEvent.blur(screen.getByLabelText('Generation instructions'));
     fireEvent.click(screen.getByRole('button', {name: 'B Beta'}));
     fireEvent.click(screen.getByRole('link', {name: 'Character Forge home'}));
     await act(async () => {
@@ -420,13 +440,13 @@ describe('character library actions', () => {
     await waitFor(() =>
       expect(state.requests.filter((r) => r.url === '/api/projects/a').length).toBeGreaterThan(1),
     );
-    fireEvent.change(screen.getByLabelText('Character instructions'), {
+    fireEvent.change(screen.getByLabelText('Generation instructions'), {
       target: {value: 'unsaved draft'},
     });
     await act(async () => {
       state.releaseRefresh();
     });
-    expect((screen.getByLabelText('Character instructions') as HTMLTextAreaElement).value).toBe(
+    expect((screen.getByLabelText('Generation instructions') as HTMLTextAreaElement).value).toBe(
       'unsaved draft',
     );
   });
@@ -434,7 +454,7 @@ describe('character library actions', () => {
     const state = setup();
     render(<App />);
     await screen.findByRole('heading', {name: 'Alpha'});
-    const input = screen.getByLabelText('Character instructions') as HTMLTextAreaElement;
+    const input = screen.getByLabelText('Generation instructions') as HTMLTextAreaElement;
     state.hold();
     fireEvent.change(input, {target: {value: 'A'}});
     fireEvent.blur(input);
@@ -466,7 +486,7 @@ describe('character library actions', () => {
     const state = setup();
     render(<App />);
     await screen.findByRole('heading', {name: 'Alpha'});
-    const input = screen.getByLabelText('Character instructions') as HTMLTextAreaElement;
+    const input = screen.getByLabelText('Generation instructions') as HTMLTextAreaElement;
     state.hold();
     fireEvent.change(input, {target: {value: 'A'}});
     fireEvent.blur(input);

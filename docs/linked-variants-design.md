@@ -226,7 +226,7 @@ remove any newly created files. Existing generation snapshots remain unchanged.
 ## Linked HTTP API
 
 `POST /api/projects/{id}/linked-variants` creates a linked child. The normal
-project detail response resolves linked instructions, projected cards and active
+project detail response resolves description, personality, instructions, projected cards and active
 references and includes `linked_version`, field provenance and card origins.
 `GET /api/projects/{id}/linked-state` also reports the effective graph,
 reference origins and hidden items. Linked edits use the returned version:

@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 from fastapi import HTTPException
 from .db import Session, Record, records, serialize, pending_runs, run_states
-from .domain import assemble, DEFAULT_INSTRUCTIONS, validate_graph
+from .domain import project_prompt, DEFAULT_INSTRUCTIONS, validate_graph
 from .model_catalog import get_catalog, model_metadata
 from .providers import validate
 from .reference_limits import ROLES, effective_limit, get_reference_limits, provider_limits, replaces_shared, total_reference_limit, validate_model_references
@@ -161,11 +161,11 @@ def snapshot(s, card, source=None, feedback='', linked_view=None, *, inputs=None
         refs.insert(0, {'id': a.id, 'role': 'source', 'path': a.body['path']})
     project_body = deepcopy(project.body)
     if linked_view is not None:
-        project_body['instructions'] = linked_view.resolved.fields['instructions']
+        project_body.update(linked_view.resolved.fields)
     wf = deepcopy(serialize(inputs.workflows[workflow_id])) if workflow_id else None
     model = inputs.model(s, card_body)
     snap = {'model': model, 'card': deepcopy(card_body), 'project': project_body, 'instructions': config['instructions'],
-            'prompt': assemble(config['instructions'], project_body.get('instructions', ''), card_body['prompt'], feedback),
+            'prompt': project_prompt(config['instructions'], project_body, card_body['prompt'], feedback),
             'references': refs, 'workflow': wf, 'comfyui_url': config['comfyui_url'], 'feedback': feedback}
     if linked_view is not None:
         snap['cards'] = deepcopy(linked_view.resolved.cards)

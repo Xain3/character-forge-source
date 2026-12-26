@@ -1,27 +1,39 @@
-import {useState, type ReactNode} from 'react';
+import {useState, useSyncExternalStore, type ReactNode} from 'react';
 import {ChevronDown, ChevronRight} from '../shared/icons';
 
 const sidebarSectionsStorageKey = 'character-forge:sidebar-sections';
+const mobileSectionsStorageKey = sidebarSectionsStorageKey + ':mobile';
+const mobileQuery = '(max-width: 720px)';
+
+function isMobile() {
+  return window.matchMedia?.(mobileQuery).matches ?? false;
+}
+
+function subscribeToWidth(notify: () => void) {
+  const media = window.matchMedia?.(mobileQuery);
+  media?.addEventListener('change', notify);
+  return () => media?.removeEventListener('change', notify);
+}
 
 export type SidebarSectionKey = 'source' | 'references' | 'instructions';
 
-function readSidebarSections() {
+function readSidebarSections(storage: string) {
   try {
-    return JSON.parse(window.localStorage.getItem(sidebarSectionsStorageKey) || '{}');
+    return JSON.parse(window.localStorage.getItem(storage) || '{}');
   } catch {
     return {};
   }
 }
 
-export function readSidebarSection(key: SidebarSectionKey) {
-  const value = readSidebarSections()?.[key];
-  return typeof value === 'boolean' ? value : true;
+function readSidebarSection(storage: string, key: SidebarSectionKey) {
+  const value = readSidebarSections(storage)?.[key];
+  return typeof value === 'boolean' ? value : undefined;
 }
 
-function saveSidebarSection(key: SidebarSectionKey, open: boolean) {
+function saveSidebarSection(storage: string, key: SidebarSectionKey, open: boolean) {
   try {
-    const sections = {...readSidebarSections(), [key]: open};
-    window.localStorage.setItem(sidebarSectionsStorageKey, JSON.stringify(sections));
+    const sections = {...readSidebarSections(storage), [key]: open};
+    window.localStorage.setItem(storage, JSON.stringify(sections));
   } catch {
     // Keep using the in-memory state when storage is unavailable or full.
   }
@@ -29,6 +41,7 @@ function saveSidebarSection(key: SidebarSectionKey, open: boolean) {
 
 export function SidebarSection({
   storageKey,
+  mobileDefaultOpen = false,
   title,
   aside,
   children,
@@ -36,13 +49,20 @@ export function SidebarSection({
   contentId,
 }: {
   storageKey: SidebarSectionKey;
+  mobileDefaultOpen?: boolean;
   title: ReactNode;
   aside?: ReactNode;
   children: ReactNode;
   className?: string;
   contentId: string;
 }) {
-  const [open, setOpen] = useState(() => readSidebarSection(storageKey));
+  const mobile = useSyncExternalStore(subscribeToWidth, isMobile);
+  const storage = mobile ? mobileSectionsStorageKey : sidebarSectionsStorageKey;
+  const [preferences, setPreferences] = useState(() => ({
+    [sidebarSectionsStorageKey]: readSidebarSection(sidebarSectionsStorageKey, storageKey),
+    [mobileSectionsStorageKey]: readSidebarSection(mobileSectionsStorageKey, storageKey),
+  }));
+  const open = preferences[storage] ?? (mobile ? mobileDefaultOpen : true);
 
   return (
     <div className={className ? `sidebar-section ${className}` : 'sidebar-section'}>
@@ -54,8 +74,8 @@ export function SidebarSection({
           aria-controls={contentId}
           onClick={() => {
             const next = !open;
-            setOpen(next);
-            saveSidebarSection(storageKey, next);
+            setPreferences((previous) => ({...previous, [storage]: next}));
+            saveSidebarSection(storage, storageKey, next);
           }}
         >
           <span className="sidebar-section-title">
