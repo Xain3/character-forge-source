@@ -500,7 +500,7 @@ describe('selected card actions', () => {
     fireEvent.click(screen.getByRole('button', {name: 'Selected card actions'}));
     fireEvent.click(screen.getByRole('menuitem', {name: 'Set export options'}));
     const exportDialog = screen.getByRole('dialog', {name: 'Export options for 1 selected card'});
-    fireEvent.change(within(exportDialog).getByLabelText('Format'), {target: {value: 'webp'}});
+    fireEvent.click(within(exportDialog).getByRole('radio', {name: 'WebP'}));
     fireEvent.change(within(exportDialog).getByLabelText('Maximum width (px)'), {
       target: {value: '512'},
     });
