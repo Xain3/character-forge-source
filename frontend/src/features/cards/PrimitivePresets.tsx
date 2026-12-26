@@ -27,7 +27,7 @@ export type PrimitivePreset = {
   catalog_writable?: boolean;
   revision: number;
   preset: PrimitivePresetContent;
-  revisions: {revision: number; preset: PrimitivePresetContent}[];
+  revisions: {revision: number; name?: string | null; preset: PrimitivePresetContent}[];
 };
 type ResetDraft = {
   id: number;
@@ -685,9 +685,10 @@ export function PrimitivePresets({
                         >
                           {[...item.revisions].reverse().map((v) => (
                             <option key={v.revision} value={v.revision}>
-                              {t('components.primitivePresets.revisionNumber', {
-                                number: formatNumber(v.revision),
-                              })}
+                              {v.name ||
+                                t('components.primitivePresets.revisionNumber', {
+                                  number: formatNumber(v.revision),
+                                })}
                             </option>
                           ))}
                         </select>

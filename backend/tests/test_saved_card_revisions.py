@@ -338,6 +338,25 @@ def test_save_new_card_can_name_the_library_copy_without_renaming_the_working_ca
     assert len(client.get('/api/saved-cards').json()) == 1
 
 
+def test_saved_card_revision_accepts_and_returns_name(studio):
+    client, _, _ = studio
+    project = new_project(client)
+    card_id = new_card(client, project, title='Portrait')
+    saved = save(client, card_id)
+    card = copy(client, project, card_id)
+    card['prompt'] = 'Named revision'
+    response = client.put('/api/saved-cards/' + saved['id'], json={
+        'card': content(card),
+        'include_connection': False,
+        'base_revision': 1,
+        'source_revision': 1,
+        'revision_name': '  Final pose  ',
+    })
+    assert response.status_code == 200, response.text
+    detail = response.json()
+    assert detail['revisions'][-1]['name'] == 'Final pose'
+
+
 def test_layout_draft_connection_uses_parent_title(studio):
     client, _, _ = studio
     data = {'title': 'Child', 'parent_id': 'local-parent'}
