@@ -149,6 +149,7 @@ export function CharacterSidebarSections({
     <SidebarSection
       key="source"
       storageKey="source"
+      mobileDefaultOpen={settings.sidebar_order === 'images_first'}
       title={t(referenceKeys.source.title)}
       aside={referenceHelp('source')}
       contentId="character-source-image"
@@ -184,6 +185,7 @@ export function CharacterSidebarSections({
   const instructions = (
     <SidebarSection
       storageKey="instructions"
+      mobileDefaultOpen
       title={t('workspace.characterInstructions')}
       key="instructions"
       contentId="character-instructions"

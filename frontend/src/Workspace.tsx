@@ -109,6 +109,7 @@ import {useReferenceActions} from './features/assets/useReferenceActions';
 import {workspaceSearchResults} from './workspace/workspaceSearchResults';
 import {useWorkspaceCatalogs} from './workspace/useWorkspaceCatalogs';
 import {useProjectLifecycle} from './features/projects/useProjectLifecycle';
+import {CharacterProfile} from './features/projects/CharacterProfile';
 import {useCardDraft} from './features/cards/useCardDraft';
 import {useCardExport} from './features/cards/useCardExport';
 import {statusKeys, catalogKey} from './workspace/workspaceCatalog';
@@ -494,6 +495,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   });
   async function run(ids: string[], pipeline = false, missingOnly = false) {
     if (!project) return;
+    await saveBeforeNavigation();
     const runs: Run[] = await api('/projects/' + project.id + '/runs', 'POST', {
       card_ids: ids,
       pipeline,
@@ -529,6 +531,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     if (!project) return;
     setBusy(true);
     try {
+      await saveBeforeNavigation();
       await api(path, 'POST', body);
       await refresh(project.id);
       if (getActiveProject() === project.id) setNotice(new InterfaceError(message));
@@ -809,15 +812,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
         </div>
       </header>
       <div className="shell">
-        <aside
-          className={
-            project &&
-            (project.variant?.mode === 'linked' ||
-              projects.some((item) => item.id === project.id && item.linked_children))
-              ? 'linked-character'
-              : undefined
-          }
-        >
+        <aside>
           <div className="side-head">
             <span className="side-head-title">{t('workspace.characterLibrary')}</span>
             <div className="side-head-actions">
@@ -902,17 +897,12 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 removeReference={removeReference}
                 act={act}
               >
-                <textarea
-                  aria-label={t('workspace.characterInstructions')}
-                  value={project.instructions}
-                  onChange={(event) => {
-                    updateInstructionDraft(project.id, event.target.value);
-                    setProject({...project, instructions: event.target.value});
-                  }}
-                  onBlur={() => saveInstructions(project)}
-                  placeholder={t('workspace.appearancePlaceholder')}
+                <CharacterProfile
+                  key={project.id}
+                  project={project}
+                  onChange={updateInstructionDraft}
+                  onSave={saveInstructions}
                 />
-                <p>{t('workspace.sharedInstructionsHelp')}</p>
               </CharacterSidebarSections>
               <LinkedDependents
                 project={project}

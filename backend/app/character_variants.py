@@ -33,7 +33,7 @@ def create_independent_variant(id: str, body: IndependentVariantIn, *, session_f
             data = deepcopy(source.body)
             data['marker'] = new_marker(s)
             if resolved is not None:
-                data['instructions'] = resolved.fields['instructions']
+                data.update(resolved.fields)
             for key in ('trashed_at', 'last_edited_at', 'last_opened_at', 'cover_asset_id'):
                 data.pop(key, None)
             data.update(name=body.name, display_name=body.display_name, variant={'parent_id': id, 'mode': 'independent'})

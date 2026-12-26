@@ -1,18 +1,23 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import {cleanup, fireEvent, render, screen, within} from '@testing-library/react';
+import {act, cleanup, fireEvent, render, screen, within} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
 import {CharacterSidebarSections} from './CharacterSidebarSections';
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   localStorage.clear();
 });
 
-function sidebar(roles: string[]) {
+function sidebar(
+  roles: string[],
+  order: 'hybrid' | 'images_first' | 'instructions_first' = 'hybrid',
+) {
   return (
     <CharacterSidebarSections
       settings={{
+        sidebar_order: order,
         instructions: '',
         comfyui_url: '',
         openai_model: null,
@@ -83,4 +88,57 @@ it('keeps the shared limit visible with the section closed and updates it after 
   expect(header.getByText('5/5')).toBeVisible();
   view.rerender(sidebar(full.slice(1)));
   expect(header.getByText('4/5')).toBeVisible();
+});
+
+function mobileViewport() {
+  const media = Object.assign(new EventTarget(), {matches: true});
+  vi.stubGlobal('matchMedia', (query: string) => {
+    expect(query).toBe('(max-width: 720px)');
+    return media;
+  });
+  return (matches: boolean) => {
+    act(() => {
+      media.matches = matches;
+      media.dispatchEvent(new Event('change'));
+    });
+  };
+}
+
+function section(name: string) {
+  return screen.getByRole('button', {name});
+}
+
+it.each(['hybrid', 'instructions_first', 'images_first'] as const)(
+  'uses mobile defaults for %s and keeps all reference controls reachable',
+  (order) => {
+    mobileViewport();
+    render(sidebar(full, order));
+    const source = section('Source image');
+    expect(source).toHaveAttribute('aria-expanded', String(order === 'images_first'));
+    expect(section('Profile and instructions')).toHaveAttribute('aria-expanded', 'true');
+    expect(section('Additional references')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('5/5')).toBeVisible();
+    if (order !== 'images_first') fireEvent.click(source);
+    fireEvent.click(section('Additional references'));
+    expect(screen.getAllByRole('img')).toHaveLength(5);
+  },
+);
+
+it('keeps desktop choices across resizing and restores mobile choices after remount', () => {
+  localStorage.setItem('character-forge:sidebar-sections', JSON.stringify({instructions: false}));
+  const resize = mobileViewport();
+  const view = render(sidebar([]));
+  fireEvent.click(section('Additional references'));
+  resize(false);
+  expect(section('Profile and instructions')).toHaveAttribute('aria-expanded', 'false');
+  expect(section('Source image')).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(section('Additional references'));
+  resize(true);
+  expect(section('Additional references')).toHaveAttribute('aria-expanded', 'true');
+  expect(section('Profile and instructions')).toHaveAttribute('aria-expanded', 'true');
+  view.unmount();
+  render(sidebar([]));
+  expect(section('Additional references')).toHaveAttribute('aria-expanded', 'true');
+  resize(false);
+  expect(section('Additional references')).toHaveAttribute('aria-expanded', 'false');
 });

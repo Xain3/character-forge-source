@@ -284,7 +284,7 @@ def _materialize_snapshot(s, manifest, project_id, data_dir, created_files, tag_
         project_body['marker'] = current_marker
     parent = project_body.get('variant', {}).get('parent_id')
     project_body['variant'] = {'mode': 'independent', 'parent_id': parent}
-    project_body['instructions'] = manifest['resolved']['fields']['instructions']
+    project_body.update(manifest['resolved']['fields'])
     project.body = project_body
     saved_assets = {item['id']: item for item in manifest['records']['asset']}
     local_after_detach = {row.id: row for row in records(s, 'asset', project_id)}
