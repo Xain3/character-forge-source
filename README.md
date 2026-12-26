@@ -202,6 +202,9 @@ The application and worker read the same environment file at startup; restart bo
 
 ### Optional AI prompt assistance
 
+The wand’s system instructions live in [assistance.json](backend/app/prompts/assistance.json).
+See the [prompt catalog guide](backend/app/prompts/README.md) for how the backend combines them.
+
 Set `PROMPT_MODEL` to a text model available to your account and restart the API, then reload the page. Leave it blank to disable assistance. By default the backend uses OpenAI Chat Completions and `OPENAI_API_KEY`. For a compatible provider, set `PROMPT_BASE_URL` (including the API prefix, e.g. `http://127.0.0.1:8080/v1`) and a separate `PROMPT_API_KEY`. Use HTTPS except on loopback. The endpoint must support `max_completion_tokens`; set `PROMPT_REASONING_EFFORT` to `none` or `low` only if supported, otherwise leave it blank. Availability indicates configuration, not a live access check.
 
 Select the wand beside Undo to open a working draft. For an empty field, describe your idea or choose **Inspiration**, then select **Generate**. With both empty, **Surprise me** creates a fresh idea. Opening the dialog and editing by hand are free of provider requests.
