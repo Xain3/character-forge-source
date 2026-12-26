@@ -3,10 +3,10 @@ from datetime import datetime, timezone
 from uuid import uuid4
 from fastapi import HTTPException
 from .db import Session, Record, records, serialize, pending_runs, run_states
-from .domain import assemble, DEFAULT_INSTRUCTIONS, validate_graph
+from .domain import project_prompt, DEFAULT_INSTRUCTIONS, validate_graph
 from .model_catalog import get_catalog, model_metadata
 from .providers import validate
-from .reference_limits import ROLES, effective_limit, get_reference_limits, provider_limits, replaces_shared, validate_model_references
+from .reference_limits import ROLES, effective_limit, get_reference_limits, provider_limits, replaces_shared, total_reference_limit, validate_model_references
 
 ACTIVE = {'queued', 'waiting', 'running', 'blocked'}
 def get(s, id, kind):
@@ -66,7 +66,7 @@ def effective_openai_default(s):
 def settings(s):
     import os
     row = s.get(Record, 'settings')
-    defaults = {'instructions': DEFAULT_INSTRUCTIONS, 'comfyui_url': os.getenv('COMFYUI_URL', 'http://127.0.0.1:8188'), 'openai_model': None, 'open_character_on_startup': True, 'startup_page': None, 'default_export_format': 'original', 'template_count_placement': 'right'}
+    defaults = {'instructions': DEFAULT_INSTRUCTIONS, 'comfyui_url': os.getenv('COMFYUI_URL', 'http://127.0.0.1:8188'), 'openai_model': None, 'open_character_on_startup': True, 'startup_page': None, 'default_export_format': 'original', 'template_count_placement': 'right', 'sidebar_order': 'hybrid'}
     config = {**defaults, **deepcopy(row.body)} if row else defaults
     limits = get_reference_limits()
     config['reference_limits'] = {role: limits[role] for role in ROLES}
@@ -161,11 +161,11 @@ def snapshot(s, card, source=None, feedback='', linked_view=None, *, inputs=None
         refs.insert(0, {'id': a.id, 'role': 'source', 'path': a.body['path']})
     project_body = deepcopy(project.body)
     if linked_view is not None:
-        project_body['instructions'] = linked_view.resolved.fields['instructions']
+        project_body.update(linked_view.resolved.fields)
     wf = deepcopy(serialize(inputs.workflows[workflow_id])) if workflow_id else None
     model = inputs.model(s, card_body)
     snap = {'model': model, 'card': deepcopy(card_body), 'project': project_body, 'instructions': config['instructions'],
-            'prompt': assemble(config['instructions'], project_body.get('instructions', ''), card_body['prompt'], feedback),
+            'prompt': project_prompt(config['instructions'], project_body, card_body['prompt'], feedback),
             'references': refs, 'workflow': wf, 'comfyui_url': config['comfyui_url'], 'feedback': feedback}
     if linked_view is not None:
         snap['cards'] = deepcopy(linked_view.resolved.cards)
@@ -175,6 +175,14 @@ def snapshot(s, card, source=None, feedback='', linked_view=None, *, inputs=None
             inputs.metadata[model] = model_metadata('openai', model)
         snap['model_metadata'] = deepcopy(inputs.metadata[model])
     return snap
+
+def validate_submission(snapshot):
+    # A parent result or revision can introduce a source after reference selection.
+    maximum = total_reference_limit()
+    if maximum is not None and len(snapshot['references']) > maximum:
+        raise ValueError(f'Use at most {maximum} reference images, including the source image.')
+    validate(snapshot)
+
 
 def submit(s, project_id, ids, pipeline=False, missing_only=False, new_series=False):
     s.connection().exec_driver_sql('BEGIN IMMEDIATE')
@@ -227,7 +235,7 @@ def submit(s, project_id, ids, pipeline=False, missing_only=False, new_series=Fa
         check = snap.copy()
         if parent in chosen:
             check['references'] = [r for r in check['references'] if r['role'] != 'source'] + [{'role': 'source', 'path': 'pending.png'}]
-        validate(check)
+        validate_submission(check)
         row = Record(id=run_ids[card.id], kind='run', project_id=project_id, body={
             'card_id': card.id, 'title': card.body['title'], 'snapshot': snap,
             'parent_run_id': run_ids.get(parent), 'status': 'waiting' if parent in chosen else 'queued',

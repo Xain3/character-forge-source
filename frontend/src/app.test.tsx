@@ -706,7 +706,8 @@ describe('character workspace', () => {
     fireEvent.click(screen.getByRole('menuitem', {name: 'Download as…'}));
     const dialog = screen.getByRole('dialog', {name: 'Download as…'});
     expect(requests.some((request) => request.url.endsWith('/export'))).toBe(false);
-    fireEvent.change(within(dialog).getByLabelText('Format'), {target: {value: 'jpeg'}});
+    const jpeg = within(dialog).getByRole('radio', {name: 'JPEG'});
+    fireEvent.click(jpeg);
     fireEvent.change(within(dialog).getByLabelText('Maximum width (px)'), {target: {value: '300'}});
     fireEvent.click(within(dialog).getByRole('button', {name: 'Export image'}));
     expect((await screen.findByRole('alert')).textContent).toBe(
@@ -721,7 +722,7 @@ describe('character workspace', () => {
       lossless: false,
       background: '#ffffff',
     });
-    fireEvent.keyDown(within(dialog).getByLabelText('Format'), {key: 'Escape'});
+    fireEvent.keyDown(jpeg, {key: 'Escape'});
     expect(document.activeElement).toBe(trigger);
     expect(link.getAttribute('href')).toBe('/api/assets/source/file?download=true');
   });
@@ -798,7 +799,7 @@ describe('character workspace', () => {
     ).toBe('webp');
     fireEvent.click(screen.getByRole('button', {name: 'Export options'}));
     fireEvent.click(screen.getByRole('menuitem', {name: 'Download as…'}));
-    expect((screen.getByLabelText('Format') as HTMLSelectElement).value).toBe('webp');
+    expect(screen.getByRole('radio', {name: 'WebP'})).toBeChecked();
   });
   it('saves and restores the template card count position', async () => {
     let settings = {
@@ -966,13 +967,13 @@ describe('character workspace', () => {
     fireEvent.click(await screen.findByRole('button', {name: 'Export options'}));
     fireEvent.click(screen.getByRole('menuitem', {name: 'Download as…'}));
     const oneTimeDialog = screen.getByRole('dialog', {name: 'Download as…'});
-    fireEvent.change(within(oneTimeDialog).getByLabelText('Format'), {target: {value: 'jpeg'}});
+    fireEvent.click(within(oneTimeDialog).getByRole('radio', {name: 'JPEG'}));
     fireEvent.click(within(oneTimeDialog).getByRole('button', {name: 'Cancel'}));
     fireEvent.click(screen.getByRole('button', {name: 'Export options'}));
     fireEvent.click(screen.getByRole('menuitem', {name: 'Export options'}));
     const dialog = screen.getByRole('dialog', {name: 'Export options for Pose'});
-    expect((within(dialog).getByLabelText('Format') as HTMLSelectElement).value).toBe('png');
-    fireEvent.change(within(dialog).getByLabelText('Format'), {target: {value: 'jpeg'}});
+    expect(within(dialog).getByRole('radio', {name: 'PNG'})).toBeChecked();
+    fireEvent.click(within(dialog).getByRole('radio', {name: 'JPEG'}));
     fireEvent.click(within(dialog).getByRole('button', {name: 'Cancel'}));
     expect(
       requests.some(
@@ -984,8 +985,8 @@ describe('character workspace', () => {
     fireEvent.click(screen.getByRole('button', {name: 'Export options'}));
     fireEvent.click(screen.getByRole('menuitem', {name: 'Export options'}));
     const reopened = screen.getByRole('dialog', {name: 'Export options for Pose'});
-    expect((within(reopened).getByLabelText('Format') as HTMLSelectElement).value).toBe('png');
-    fireEvent.change(within(reopened).getByLabelText('Format'), {target: {value: 'webp'}});
+    expect(within(reopened).getByRole('radio', {name: 'PNG'})).toBeChecked();
+    fireEvent.click(within(reopened).getByRole('radio', {name: 'WebP'}));
     fireEvent.change(within(reopened).getByLabelText('Maximum width (px)'), {
       target: {value: '512'},
     });
@@ -1021,9 +1022,7 @@ describe('character workspace', () => {
     fireEvent.click(screen.getByRole('button', {name: 'Export options'}));
     fireEvent.click(screen.getByRole('menuitem', {name: 'Download as…'}));
     const updatedDialog = screen.getByRole('dialog', {name: 'Download as…'});
-    expect((within(updatedDialog).getByLabelText('Format') as HTMLSelectElement).value).toBe(
-      'webp',
-    );
+    expect(within(updatedDialog).getByRole('radio', {name: 'WebP'})).toBeChecked();
     expect(
       (within(updatedDialog).getByLabelText('Maximum width (px)') as HTMLInputElement).value,
     ).toBe('512');
@@ -1146,10 +1145,10 @@ describe('character workspace', () => {
       advanced.compareDocumentPosition(editExportOptions) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(within(cardDialog).getByText('PNG · Original dimensions')).toBeTruthy();
-    expect(within(cardDialog).queryByLabelText('Format')).toBeNull();
+    expect(within(cardDialog).queryByRole('group', {name: 'Format'})).toBeNull();
     fireEvent.click(editExportOptions);
     const exportDialog = screen.getByRole('dialog', {name: 'Export options for Unsaved title'});
-    fireEvent.change(within(exportDialog).getByLabelText('Format'), {target: {value: 'webp'}});
+    fireEvent.click(within(exportDialog).getByRole('radio', {name: 'WebP'}));
     fireEvent.change(within(exportDialog).getByLabelText('Maximum width (px)'), {
       target: {value: '512'},
     });
@@ -1815,8 +1814,12 @@ describe('character workspace', () => {
     fireEvent.click(screen.getByRole('button', {name: 'Saved cards'}));
     await screen.findByText('No saved cards yet.');
     fireEvent.click(screen.getByRole('button', {name: 'Add from character'}));
-    expect(screen.getByText('0 cards selected')).toBeInTheDocument();
-    fireEvent.click(screen.getByLabelText('Select Child'));
+    const picker = within(screen.getByRole('dialog', {name: 'Add from character'}));
+    expect(picker.getByText('0 cards selected')).toBeInTheDocument();
+    fireEvent.change(picker.getByRole('searchbox'), {target: {value: 'child'}});
+    expect(picker.queryByRole('checkbox', {name: 'Parent'})).toBeNull();
+    fireEvent.click(picker.getByRole('checkbox', {name: 'Child'}));
+    expect(picker.queryByRole('alert')).toBeNull();
     fireEvent.click(
       screen.getByLabelText('Include connection metadata (connections are not restored)'),
     );
@@ -1826,8 +1829,10 @@ describe('character workspace', () => {
       card_ids: ['b'],
       include_connection: true,
     });
-    fireEvent.click(screen.getByRole('button', {name: 'Add from character'}));
-    fireEvent.click(screen.getByLabelText('Select Child'));
+    const reopen = screen.getByRole('button', {name: 'Add from character'});
+    await waitFor(() => expect(reopen).toHaveFocus());
+    fireEvent.click(reopen);
+    fireEvent.click(screen.getByRole('checkbox', {name: 'Child'}));
     fireEvent.click(screen.getByRole('button', {name: 'Add'}));
     await waitFor(() =>
       expect(screen.getAllByRole('button', {name: 'Delete saved card'})).toHaveLength(2),
@@ -1840,7 +1845,7 @@ describe('character workspace', () => {
     await waitFor(() =>
       expect(screen.getAllByRole('button', {name: 'Delete saved card'})).toHaveLength(1),
     );
-    fireEvent.click(screen.getByRole('button', {name: 'Add card'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Add to Thalia'}));
     await screen.findByRole('heading', {name: 'Copied child'});
     expect(
       requests.some((r) => r.url === '/api/projects/p/saved-cards/1' && r.method === 'POST'),
@@ -1866,6 +1871,15 @@ describe('character workspace', () => {
       cards: [first, second],
       revisions: [{revision: 1, cards: [first, second]}],
     };
+    const custom = {
+      ...detail,
+      id: 'custom',
+      name: 'Custom',
+      builtin: false,
+      revision: 2,
+      cards: [second],
+      revisions: [...detail.revisions, {revision: 2, cards: [second]}],
+    };
     const requests: {url: string; method: string; body: any}[] = [];
     let saved: any[] = [];
     vi.stubGlobal(
@@ -1887,9 +1901,10 @@ describe('character workspace', () => {
         else if (url === '/api/projects') data = [{id: 'p', name: 'Thalia'}];
         else if (url === '/api/projects/p')
           data = {id: 'p', name: 'Thalia', instructions: '', cards: [], assets: [], runs: []};
-        else if (url === '/api/card-templates') data = [detail];
+        else if (url === '/api/card-templates') data = [detail, custom];
         else if (url === '/api/card-templates/basic') data = detail;
-        else if (url === '/api/card-templates/basic/saved-cards') {
+        else if (url === '/api/card-templates/custom') data = custom;
+        else if (url === '/api/card-templates/custom/saved-cards') {
           saved = body.card_ids.map((id: string) => ({id, card: id === 'a' ? first : second}));
           data = saved;
         } else if (url === '/api/saved-cards/drafts') {
@@ -1902,16 +1917,31 @@ describe('character workspace', () => {
     render(<App />);
     await screen.findByRole('heading', {name: 'Thalia'});
     fireEvent.click(screen.getByRole('button', {name: 'Saved cards'}));
+    await screen.findByText('No saved cards yet.');
     fireEvent.click(screen.getByRole('button', {name: 'Add from card set'}));
-    fireEvent.click(await screen.findByLabelText('Select First'));
-    fireEvent.click(screen.getByLabelText('Select Second'));
+    const picker = await screen.findByRole('dialog', {name: 'Add from card set'});
+    fireEvent.click(within(picker).getByRole('checkbox', {name: 'First'}));
+    fireEvent.change(within(picker).getByLabelText('Card set'), {target: {value: 'custom'}});
+    await waitFor(() => expect(screen.getByLabelText('Inspect revision')).toHaveValue('2'));
+    expect(screen.getByText('0 cards selected')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', {name: 'Second'}));
+    fireEvent.change(screen.getByLabelText('Inspect revision'), {target: {value: '1'}});
+    expect(screen.getByRole('checkbox', {name: 'Second'})).not.toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', {name: 'First'}));
+    fireEvent.change(screen.getByRole('searchbox', {name: 'Filter cards'}), {
+      target: {value: 'second'},
+    });
+    fireEvent.click(screen.getByRole('checkbox', {name: 'Second'}));
     expect(screen.getByText('2 cards selected')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', {name: 'Add'}));
     await screen.findByRole('heading', {name: 'First'});
-    expect(requests.find((r) => r.url === '/api/card-templates/basic/saved-cards')?.body).toEqual({
+    expect(requests.find((r) => r.url === '/api/card-templates/custom/saved-cards')?.body).toEqual({
       card_ids: ['a', 'b'],
       revision: 1,
     });
+    await waitFor(() =>
+      expect(screen.getByRole('button', {name: 'Add from card set'})).toHaveFocus(),
+    );
     fireEvent.click(screen.getByRole('button', {name: 'Create new'}));
     const editor = screen.getByRole('dialog');
     fireEvent.change(within(editor).getByLabelText('Card title'), {target: {value: 'Original'}});
@@ -1926,7 +1956,48 @@ describe('character workspace', () => {
       parent_id: null,
     });
   });
-  it('creates a character and a generation card, then submits a pipeline', async () => {
+  it('keeps template failures in the creation dialog without falling back to blank', async () => {
+    let attempts = 0;
+    const posts: unknown[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, opts: RequestInit) => {
+        if (url === '/api/card-templates') {
+          if (!attempts++) return {ok: false, json: async () => ({detail: 'Offline'})};
+          return {
+            ok: true,
+            json: async () => [{id: 'custom', name: 'Portraits', builtin: false, card_count: 1}],
+          };
+        }
+        if (url === '/api/projects' && opts.method === 'POST') {
+          posts.push(JSON.parse(String(opts.body)));
+          return {ok: false, json: async () => ({detail: 'Template not found'})};
+        }
+        return {ok: true, json: async () => (url === '/api/settings' ? {} : [])};
+      }),
+    );
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', {name: 'Create your first character'}));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Character name'), {target: {value: 'Nova'}});
+    fireEvent.change(dialog.getByLabelText(/Display name/), {target: {value: ' Star  Light '}});
+    const choice = dialog.getByLabelText('Start with');
+    const submit = dialog.getByRole('button', {name: 'Create character'});
+    fireEvent.change(choice, {target: {value: 'template'}});
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Offline');
+    expect(submit).toBeDisabled();
+    fireEvent.click(dialog.getByRole('button', {name: 'Retry'}));
+    fireEvent.change(await dialog.findByLabelText('Layout template'), {target: {value: 'custom'}});
+    fireEvent.click(submit);
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Template not found');
+    expect(posts).toEqual([
+      {name: 'Nova', display_name: 'Star Light', instructions: '', template_id: 'custom'},
+    ]);
+    fireEvent.change(choice, {target: {value: 'blank'}});
+    expect(submit).toBeEnabled();
+    expect(dialog.queryByLabelText('Layout template')).not.toBeInTheDocument();
+  });
+  it.each(['blank', 'template'])('runs a pipeline after a %s start', async (start) => {
     let exists = false;
     const cards: unknown[] = [];
     const requests: {url: string; method: string; body: any}[] = [];
@@ -1944,6 +2015,14 @@ describe('character workspace', () => {
         const body = opts.body ? JSON.parse(opts.body) : null;
         requests.push({url, method, body});
         let data: any = {};
+        if (url === '/api/card-templates')
+          return {
+            ok: true,
+            json: async () => [
+              {id: 'basic', name: 'Basic', builtin: true, card_count: 8},
+              {id: 'custom', name: 'Basic', builtin: false, card_count: 1},
+            ],
+          };
         if (url === '/api/presets') data = {Pose: 'A dynamic pose'};
         else if (url === '/api/workflows') data = [];
         else if (url === '/api/providers') data = [{id: 'openai', configured: false}];
@@ -1951,6 +2030,9 @@ describe('character workspace', () => {
           data = {instructions: 'Preserve identity', comfyui_url: 'http://localhost:8188'};
         else if (url === '/api/projects' && method === 'POST') {
           exists = true;
+          if (body.template_id === 'custom') {
+            cards.push({id: 'template-card', title: 'Portrait', provider: 'openai'});
+          }
           data = {id: 'p', name: body.name};
         } else if (url === '/api/projects') data = exists ? [{id: 'p', name: 'Thalia'}] : [];
         else if (url === '/api/projects/p/cards') {
@@ -1965,16 +2047,38 @@ describe('character workspace', () => {
     render(<App />);
     fireEvent.click(await screen.findByRole('button', {name: 'Create your first character'}));
     fireEvent.change(screen.getByLabelText('Character name'), {target: {value: 'Thalia'}});
+    const choice = screen.getByLabelText('Start with') as HTMLSelectElement;
+    expect(choice.value).toBe('blank');
+    if (start === 'template') {
+      fireEvent.change(choice, {target: {value: 'template'}});
+      expect(screen.getByRole('button', {name: 'Create character'})).toBeDisabled();
+      expect(await screen.findByRole('option', {name: 'Basic — 1 card'})).toHaveValue('custom');
+      expect(screen.getByRole('option', {name: 'Basic (built-in) — 8 cards'})).toHaveValue('basic');
+      fireEvent.change(screen.getByLabelText('Layout template'), {target: {value: 'custom'}});
+    }
     fireEvent.click(screen.getByRole('button', {name: 'Create character'}));
     await screen.findByRole('heading', {name: 'Thalia'});
-    fireEvent.click(screen.getByRole('button', {name: /Add a generation card/}));
-    fireEvent.click(screen.getByRole('button', {name: 'Save card'}));
-    await screen.findByRole('heading', {name: 'Pose'});
+    expect(
+      requests.filter((r) => r.url === '/api/projects' && r.method === 'POST').map((r) => r.body),
+    ).toEqual([
+      {name: 'Thalia', instructions: '', ...(start === 'template' ? {template_id: 'custom'} : {})},
+    ]);
+    if (start === 'blank') {
+      expect(screen.queryByRole('heading', {name: 'Portrait'})).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', {name: /Add a generation card/}));
+      fireEvent.click(screen.getByRole('button', {name: 'Save card'}));
+    }
+    await screen.findByRole('heading', {name: start === 'template' ? 'Portrait' : 'Pose'});
+    const expectedCardId = start === 'template' ? 'template-card' : 'c';
     fireEvent.click(screen.getByRole('button', {name: 'Run all'}));
     await waitFor(() =>
       expect(
         requests.some(
-          (r) => r.url.endsWith('/runs') && r.body.pipeline && r.body.card_ids[0] === 'c',
+          (r) =>
+            r.url.endsWith('/runs') &&
+            r.body.pipeline &&
+            r.body.card_ids.length === 1 &&
+            r.body.card_ids[0] === expectedCardId,
         ),
       ).toBe(true),
     );
@@ -2461,7 +2565,7 @@ describe('character workspace', () => {
             instructions: '',
             comfyui_url: '',
             openai_model: null,
-            reference_limits: {source: 1, character: 3, style: 1},
+            reference_limits: {source: 1, character: 3, style: 1, composition: 1},
             total_reference_limit: 5,
           };
         else if (url === '/api/projects') data = [{id: 'p', name: 'Thalia'}];
@@ -2501,14 +2605,14 @@ describe('character workspace', () => {
     ).toBeTruthy();
     expect(screen.queryByLabelText('Add source image')).toBeNull();
     expect(screen.queryByText('Keep their identity. Explore the possibilities.')).toBeNull();
-    expect(screen.getByLabelText('Add style image')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Add style image'), {
+    expect(screen.getByLabelText('Add style reference')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Add style reference'), {
       target: {files: [new File(['image'], 'style.png', {type: 'image/png'})]},
     });
-    await waitFor(() => expect(screen.queryByLabelText('Add style image')).toBeNull());
-    expect(screen.queryByLabelText('Replace style image')).toBeNull();
+    await waitFor(() => expect(screen.queryByLabelText('Add style reference')).toBeNull());
+    expect(screen.getByLabelText('Replace style image: style-new.png')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', {name: 'Remove style-new.png'}));
-    await screen.findByLabelText('Add style image');
+    await screen.findByLabelText('Add style reference');
     fireEvent.click(screen.getByRole('button', {name: 'Remove source.png'}));
     await screen.findByLabelText('Add source image');
     fireEvent.change(screen.getByLabelText('Add source image'), {
@@ -2521,7 +2625,7 @@ describe('character workspace', () => {
         .at(-1)
         ?.body.get('role'),
     ).toBe('source');
-    fireEvent.change(screen.getByLabelText('Add reference'), {
+    fireEvent.change(screen.getByLabelText('Add character references'), {
       target: {files: [new File(['image'], 'new.png', {type: 'image/png'})]},
     });
     await screen.findByAltText('character-new.png');
@@ -2532,7 +2636,18 @@ describe('character workspace', () => {
         ?.body.get('role'),
     ).toBe('character');
     expect(screen.getByAltText('character-new.png')).toBeTruthy();
-    expect(screen.queryByLabelText('Add reference')).toBeNull();
+    expect(screen.queryByLabelText('Add character references')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Add composition reference'), {
+      target: {files: [new File(['image'], 'layout.png', {type: 'image/png'})]},
+    });
+    await screen.findByAltText('composition-new.png');
+    expect(screen.getByText('5/5')).toBeTruthy();
+    expect(screen.queryByLabelText('Add composition reference')).toBeNull();
+    expect(screen.queryByLabelText('Add style reference')).toBeNull();
+    expect(screen.getByLabelText('Replace composition image: composition-new.png')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', {name: 'Remove composition-new.png'}));
+    await screen.findByLabelText('Add composition reference');
+    expect(screen.getByLabelText('Add style reference')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
   });
   it('keeps the previous model selected when saving fails', async () => {

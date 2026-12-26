@@ -84,8 +84,27 @@ def test_rejected_new_generation_does_not_clear_the_main_image(client, monkeypat
     after = client.get(f'/api/projects/{p}').json()
     assert before['cards'] == after['cards'] and before['runs'] == after['runs']
 
+def test_profile_prompt_order_and_revision_use_saved_character(client, monkeypatch):
+    p = project(client)
+    cid = card(client, p)
+    mock_provider(monkeypatch)
+    url = f'/api/projects/{p}'
+    assert client.patch(url + '/instructions', json={'description': 'Courier'}).is_success
+    assert client.patch(url + '/instructions', json={'personality': 'Fearless'}).is_success
+    run = client.post(url + '/runs', json={'card_ids': [cid]}).json()[0]
+    snap = run['snapshot']
+    assert snap['prompt'] == assemble(snap['instructions'], 'Courier', 'Fearless', 'Six legs; same markings.', 'Rearing up')
+    assert tick()
+    output = client.get(url).json()['runs'][0]['outputs'][0]
+    assert client.patch(url + '/instructions', json={'description': '', 'personality': '  '}).is_success
+    revision = client.post(f"/api/runs/{run['id']}/revise", json={'asset_id': output, 'feedback': 'Smile'})
+    assert revision.json()['snapshot']['prompt'] == snap['prompt'] + '\n\nSmile'
+    fresh = client.post(url + '/runs', json={'card_ids': [cid]}).json()[0]
+    assert fresh['snapshot']['prompt'] == assemble(snap['instructions'], 'Six legs; same markings.', 'Rearing up')
+
 def test_new_series_preserves_old_images_and_request_only_edit_uses_only_feedback(client, monkeypatch):
     p = project(client); cid = card(client, p, title='Pose')
+    assert client.patch(f'/api/projects/{p}/instructions', json={'description': 'Courier'}).is_success
     source = asset(client, p)
     mock_provider(monkeypatch)
     client.post(f'/api/projects/{p}/runs', json={'card_ids':[cid]})
@@ -799,7 +818,7 @@ def test_reference_limits_are_read_only_settings(client):
     settings = client.get('/api/settings').json()
     expected_limits = settings['reference_limits']
     expected_total = settings['total_reference_limit']
-    assert set(expected_limits) == {'source', 'character', 'style'}
+    assert set(expected_limits) == {'source', 'character', 'style', 'composition'}
     settings['reference_limits'] = {
         role: limit + 1 if limit is not None else 0
         for role, limit in expected_limits.items()
@@ -825,6 +844,16 @@ def test_default_export_format_persists_and_validates(client):
     assert client.put('/api/settings', json=settings).status_code == 200
     assert client.get('/api/settings').json()['default_export_format'] == 'webp'
     settings['default_export_format'] = 'gif'
+    assert client.put('/api/settings', json=settings).status_code == 422
+
+def test_sidebar_order_persists_and_validates(client):
+    settings = client.get('/api/settings').json()
+    assert settings['sidebar_order'] == 'hybrid'
+    for order in ('instructions_first', 'hybrid', 'images_first'):
+        settings['sidebar_order'] = order
+        assert client.put('/api/settings', json=settings).status_code == 200
+        assert client.get('/api/settings').json()['sidebar_order'] == order
+    settings['sidebar_order'] = 'invalid'
     assert client.put('/api/settings', json=settings).status_code == 422
 
 def test_template_count_placement_persists_and_validates(client):
@@ -985,10 +1014,27 @@ def test_restart_recovery_and_cancel_during_execution(client,monkeypatch):
     done=client.get(f'/api/projects/{p}').json()['runs'][0]
     assert done['status']=='cancelled' and done['outputs']==[]
 
-def test_openai_adapter_edits_with_labeled_references(client,monkeypatch):
+def test_composition_and_pipeline_source_share_the_total_limit(client):
+    p = project(client)
+    parent = card(client, p)
+    child = card(client, p, parent_id=parent, model_override='custom-model')
+    for role in ('character', 'character', 'character', 'style', 'composition'):
+        asset(client, p, role)
+    response = client.post(f'/api/projects/{p}/runs', json={'card_ids': [child], 'pipeline': True})
+    assert response.status_code == 400
+    assert 'including the source image' in response.text
+    assert client.get(f'/api/projects/{p}').json()['runs'] == []
+    assert client.post(f'/api/projects/{p}/runs', json={'card_ids': [child]}).status_code == 201
+
+
+@pytest.mark.parametrize('composition', [False, True])
+def test_openai_adapter_edits_with_labeled_references(client,monkeypatch,composition):
     import base64
     import httpx
-    p=project(client);asset(client,p);a=card(client,p,model_override='card-model')
+    p=project(client);asset(client,p)
+    if composition:
+        asset(client,p,'composition')
+    a=card(client,p,model_override='card-model')
     snap=client.post(f'/api/projects/{p}/runs',json={'card_ids':[a]}).json()[0]['snapshot']
     monkeypatch.setenv('OPENAI_API_KEY','test-key-not-a-secret')
     real_client=httpx.Client
@@ -996,6 +1042,8 @@ def test_openai_adapter_edits_with_labeled_references(client,monkeypatch):
         assert request.url.path=='/v1/images/edits'
         content=request.read()
         assert b'Reference image order: 1: source' in content
+        assert (b'2: composition' in content) == composition
+        assert (b'framing, layout, and spatial arrangement' in content) == composition
         assert b'name="image[]"' in content
         assert b'card-model' in content
         return httpx.Response(200,json={'data':[{'b64_json':base64.b64encode(image_bytes()).decode()}]})

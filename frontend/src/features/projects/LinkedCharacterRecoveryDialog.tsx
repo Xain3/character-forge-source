@@ -4,11 +4,12 @@ import {useTranslation} from 'react-i18next';
 import {formatDate, interfaceError} from '../../i18n/i18n';
 import {api} from '../../shared/api';
 import {focusableControls, trapDialogTab} from '../../shared/dialogFocus';
+import {CharacterMarker, type Marker} from './CharacterMarker';
 
 type Review = {
   version: string;
-  character: {id: string; name: string};
-  source_chain: {id: string; name: string; trashed: boolean}[];
+  character: {id: string; name: string; marker?: Marker};
+  source_chain: {id: string; name: string; marker?: Marker; trashed: boolean}[];
   source_chain_available: boolean;
   source_chain_error: string | null;
   snapshot_available: boolean;
@@ -105,13 +106,17 @@ export function LinkedCharacterRecoveryDialog({
         {error != null && <p role="alert">{interfaceError(error)}</p>}
         {review && (
           <>
-            <p>{t('workspace.recovery.explain', {name: review.character.name})}</p>
+            <p className="marker-caption">
+              <CharacterMarker marker={review.character.marker} />
+              {t('workspace.recovery.explain', {name: review.character.name})}
+            </p>
             {review.source_chain_available ? (
               <>
                 <p>{t('workspace.recovery.sourceChain')}</p>
                 <ul>
                   {review.source_chain.map((item) => (
-                    <li key={item.id}>
+                    <li key={item.id} className="marker-caption">
+                      <CharacterMarker marker={item.marker} />
                       {item.name}
                       {item.trashed ? ` — ${t('workspace.recovery.inTrash')}` : ''}
                     </li>

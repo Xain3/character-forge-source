@@ -1,0 +1,300 @@
+.sidebar-section {
+  border-top: 1px solid var(--color-border-subtle);
+  padding-top: 20px;
+}
+.sidebar-section + .sidebar-section {
+  margin-top: 20px;
+}
+.side-head.sidebar-section-trigger {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  min-height: 24px;
+  text-align: left;
+  background: transparent;
+  text-transform: uppercase;
+}
+.side-head.sidebar-section-trigger:hover,
+.side-head.sidebar-section-trigger:focus-visible {
+  color: var(--color-text-primary);
+}
+.sidebar-section-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sidebar-section-title svg {
+  flex-shrink: 0;
+}
+.sidebar-section-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sidebar-section-content {
+  padding-top: 16px;
+}
+.sidebar-section-content > :last-child {
+  margin-bottom: 0;
+}
+.sidebar-section-content > textarea {
+  margin-top: 0;
+}
+.reference-group .ref-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.sidebar-section .ref-info {
+  position: relative;
+  padding: 0;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-quiet);
+}
+.sidebar-section .ref-info:hover,
+.sidebar-section .ref-info:focus-visible {
+  color: var(--color-text-primary);
+}
+.sidebar-section .ref-info:hover::after,
+.sidebar-section .ref-info:focus-visible::after {
+  content: attr(title);
+  position: absolute;
+  z-index: 5;
+  top: 100%;
+  right: 0;
+  width: 164px;
+  padding: 8px;
+  background: var(--color-surface-control);
+  border: 1px solid var(--color-border-control);
+  border-radius: 6px;
+  color: var(--color-text-primary);
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: left;
+  white-space: normal;
+}
+.reference-group .upload {
+  position: relative;
+  width: 68px;
+  height: 76px;
+  margin: 0;
+  padding: 0;
+}
+.reference-group .upload input {
+  display: block;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: 0;
+  opacity: 0;
+}
+.reference-group .upload:focus-within {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.sidebar-section .reference-group + .reference-group {
+  margin-top: 10px;
+}
+.sidebar-section .ref-title {
+  flex: 1;
+  justify-content: space-between;
+}
+.sidebar-section .ref-count,
+.reference-total {
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.additional-references .sidebar-section-header {
+  display: grid;
+  gap: 4px;
+}
+.reference-total {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+}
+.compact-reference {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.reference-group .upload.compact-upload {
+  width: 100%;
+  height: auto;
+  min-height: 42px;
+  padding: 8px 10px;
+  justify-content: flex-start;
+  gap: 7px;
+  line-height: 1.35;
+}
+.reference-group .upload:hover,
+.reference-group .upload:focus-within {
+  color: var(--color-text-primary);
+  border-color: var(--color-text-muted);
+  background: var(--color-surface-control);
+}
+.compact-upload svg {
+  flex-shrink: 0;
+}
+.compact-upload .ref-count {
+  margin-left: auto;
+}
+@media (min-width: 721px) and (max-width: 1050px) {
+  .sidebar-section .side-head {
+    letter-spacing: 0.35px;
+  }
+  .sidebar-section-title {
+    gap: 4px;
+  }
+  .sidebar-section-header {
+    gap: 2px;
+  }
+  .reference-group .upload.compact-upload {
+    padding-inline: 5px;
+    font-size: 0.75rem;
+    gap: 4px;
+  }
+}
+
+@media (max-width: 720px), (any-pointer: coarse) {
+  .sidebar-section {
+    padding-top: 8px;
+  }
+  .sidebar-section + .sidebar-section {
+    margin-top: 8px;
+  }
+  .sidebar-section + .side-bottom {
+    padding-top: 16px;
+  }
+  .side-head.sidebar-section-trigger,
+  .sidebar-section .ref-info,
+  .reference-group .upload.compact-upload,
+  aside .recent-toggle,
+  .sidebar-section + .side-bottom button,
+  .character-profile summary {
+    min-height: 44px;
+  }
+  .sidebar-section .ref-info {
+    width: 44px;
+  }
+  .sidebar-section .sidebar-section-content {
+    padding-top: 8px;
+  }
+  /* Keep the actions off the artwork and the inherited label. */
+  .sidebar-section .reference-images {
+    grid-template-columns: repeat(auto-fill, 92px);
+  }
+  .sidebar-section .ref-image {
+    display: grid;
+    grid-template-columns: 44px 44px;
+    gap: 4px;
+  }
+  .sidebar-section .ref-image img {
+    grid-column: 1 / -1;
+    width: 100%;
+    height: 96px;
+  }
+  .sidebar-section .linked-reference-label {
+    bottom: calc(48px + 0.2rem);
+  }
+  .sidebar-section .ref-image button,
+  .sidebar-section .ref-replace {
+    position: relative;
+    width: 44px;
+    height: 44px;
+    background: var(--color-surface-control);
+    border: 1px solid var(--color-border-control);
+    border-radius: var(--radius-button);
+  }
+  .sidebar-section .ref-image svg {
+    width: 18px;
+    height: 18px;
+    color: var(--color-text-primary);
+  }
+}
+
+.reference-preview {
+  position: relative;
+  flex: none;
+}
+.reference-preview svg {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  padding: 2px;
+  border-radius: 50%;
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+}
+.reference-preview img {
+  display: block;
+  width: 32px;
+  height: 32px;
+  border-radius: 5px;
+  object-fit: cover;
+}
+.reference-previews {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+.source-quick-add {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  outline: 1px dashed var(--color-border-control);
+  outline-offset: -1px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.source-quick-add input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.source-quick-add:focus-within {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.source-quick-add:has(input:disabled) {
+  opacity: 0.5;
+  cursor: wait;
+}
+.source-quick-add input:disabled {
+  cursor: wait;
+}
+.profile-summary {
+  display: block;
+  margin-top: 6px;
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+  line-height: 1.5;
+}
+.character-profile details[open] .profile-summary {
+  display: none;
+}
+@media (max-width: 720px), (any-pointer: coarse) {
+  .source-quick-add {
+    width: 44px;
+    height: 44px;
+  }
+}

@@ -187,7 +187,7 @@ export function SavedCardEditor({
       if (!next.title.trim()) throw new InterfaceError('components.savedHistory.titleRequired');
       const invalid = dialog.current?.querySelector<
         HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
-      >(':invalid');
+      >('input:invalid, select:invalid, textarea:invalid');
       if (invalid) {
         invalid.reportValidity();
         return;

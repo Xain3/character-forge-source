@@ -3,6 +3,8 @@ import {createPortal} from 'react-dom';
 import {FileText, Image as ImageIcon, Info, MoreHorizontal, Trash2, X} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
 import i18n from '../../i18n/i18n';
+import {referenceRoleKeys} from '../../workspace/workspaceCatalog';
+import {isReferenceRole} from '../assets/referenceCapacity';
 import '../../styles/generation-details.css';
 
 type Run = {id: string; snapshot?: unknown; selected?: string | null};
@@ -52,6 +54,16 @@ export function GenerationDetails({
   const heading = useId();
   const snapshot = isRecord(run?.snapshot) ? run.snapshot : {},
     card = isRecord(snapshot.card) ? snapshot.card : {};
+  const references = Array.isArray(snapshot.references)
+    ? snapshot.references.flatMap((item: unknown) => {
+        if (!isRecord(item) || typeof item.role !== 'string') return [];
+        const role = /^character[1-3]$/.test(item.role) ? 'character' : item.role;
+        if (!isReferenceRole(role)) return [];
+        return [
+          {label: t(referenceRoleKeys[role]), id: typeof item.id === 'string' ? item.id : null},
+        ];
+      })
+    : [];
   const prompts = [
     [t('generationDetails.requestPrompt'), snapshot.prompt],
     [t('generationDetails.cardPrompt'), card.prompt],
@@ -258,6 +270,18 @@ export function GenerationDetails({
                       <p>{t('generationDetails.chosenOutput')}</p>
                     )}
                     {!run && <p className="muted">{t('generationDetails.noRun')}</p>}
+                    {references.length > 0 && (
+                      <section>
+                        <h3>{t('generationDetails.savedReferences')}</h3>
+                        <ul>
+                          {references.map(({label, id}, index) => (
+                            <li key={index}>
+                              <strong>{label}</strong> {id}
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    )}
                     <pre>
                       {JSON.stringify({...(asset ? {asset} : {}), ...(run ? {run} : {})}, null, 2)}
                     </pre>

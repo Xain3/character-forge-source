@@ -1,3 +1,4 @@
+import {RadioChoices} from '../../shared/RadioChoices';
 import React, {useEffect, useRef, useState} from 'react';
 import {
   Bookmark,
@@ -380,25 +381,23 @@ export function SelectedCardActions({
                     />
                   </label>
                   {externalParents.length > 0 && (
-                    <label>
-                      {t('selectedActions.unselectedParents')}
-                      <select
-                        required
-                        value={parentPolicy}
-                        onChange={(e) =>
-                          setParentPolicy(e.target.value as '' | 'include' | 'disconnect')
-                        }
-                      >
-                        <option value="">{t('selectedActions.chooseParents')}</option>
-                        <option value="include">{t('selectedActions.includeParents')}</option>
-                        <option value="disconnect">{t('selectedActions.disconnectParents')}</option>
-                      </select>
-                      <span className="muted">
-                        {t('selectedActions.parentsOf', {
-                          titles: formatList(externalParents.map((card) => card.title)),
-                        })}
-                      </span>
-                    </label>
+                    <RadioChoices
+                      legend={t('selectedActions.unselectedParents')}
+                      value={parentPolicy}
+                      onChange={setParentPolicy}
+                      required
+                      disabled={pending}
+                      description={
+                        <>
+                          {t('selectedActions.includeParentsHelp')}{' '}
+                          {formatList(externalParents.map((card) => card.title))}.
+                        </>
+                      }
+                      options={[
+                        {value: 'include', label: t('selectedActions.includeParents')},
+                        {value: 'disconnect', label: t('selectedActions.disconnectParents')},
+                      ]}
+                    />
                   )}
                 </>
               )}
@@ -513,19 +512,18 @@ export function SelectedCardActions({
                     <p role="alert">{t('selectedActions.duplicateRevisions')}</p>
                   )}
                   {connectionRequired && (
-                    <label>
-                      {t('selectedActions.saveConnections')}
-                      <select
-                        required
-                        value={connection}
-                        onChange={(e) => setConnection(e.target.value as '' | 'include' | 'omit')}
-                      >
-                        <option value="">{t('cardOptions.chooseSave')}</option>
-                        <option value="include">{t('selectedActions.connectionsMetadata')}</option>
-                        <option value="omit">{t('selectedActions.withoutConnections')}</option>
-                      </select>
-                      <span className="muted">{t('cardOptions.connectionExplanation')}</span>
-                    </label>
+                    <RadioChoices
+                      legend={t('selectedActions.saveConnections')}
+                      value={connection}
+                      onChange={setConnection}
+                      required
+                      disabled={pending}
+                      description={t('selectedActions.saveConnectionsHelp')}
+                      options={[
+                        {value: 'include', label: t('selectedActions.connectionsMetadata')},
+                        {value: 'omit', label: t('selectedActions.withoutConnections')},
+                      ]}
+                    />
                   )}
                 </>
               )}

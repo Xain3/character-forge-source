@@ -87,8 +87,22 @@ describe('layout template manager', () => {
       requests.push({path, method, body});
       if (path === '/card-templates')
         return [{id: 'custom', name: 'Custom', builtin: false, card_count: 2}];
-      if (path === '/saved-cards?include_archived=true')
-        return [{id: 's', card: card('source', 'Saved')}];
+      if (path === '/saved-cards?include_archived=true') {
+        const latest = {...card('source', 'Saved'), model_override: 'Flare', tags: ['hero']};
+        return [
+          {
+            id: 's',
+            card: latest,
+            revision: 2,
+            archived: false,
+            revisions: [
+              {revision: 1, card: {...latest, prompt: 'Original prompt'}},
+              {revision: 2, card: latest},
+            ],
+          },
+          {id: 'archived', archived: true, card: card('hidden', 'Archived card')},
+        ];
+      }
       if (path === '/card-templates/custom' && method === 'PUT') {
         detail = {...detail, name: body.name, cards: body.cards, revision: 3};
         return detail;
@@ -96,7 +110,13 @@ describe('layout template manager', () => {
       if (path === '/card-templates/custom') return detail;
       return {};
     });
-    render(<LayoutTemplates {...props} api={api} />);
+    render(
+      <LayoutTemplates
+        {...props}
+        api={api}
+        settingsContext={{defaultModel: 'model', models: [], workflows: props.workflows}}
+      />,
+    );
     fireEvent.click(await screen.findByRole('button', {name: 'Custom (2 cards)'}));
     expect(await screen.findByText('Uses output from First')).toBeInTheDocument();
     expect(screen.getByRole('option', {name: '2'})).toBeInTheDocument();
@@ -108,15 +128,30 @@ describe('layout template manager', () => {
     const editor = screen.getByRole('region', {name: 'Card set draft editor'});
     fireEvent.change(within(editor).getByLabelText('Draft name'), {target: {value: 'Revised'}});
     fireEvent.click(within(editor).getByRole('button', {name: 'Add from saved'}));
-    fireEvent.click(within(editor).getByLabelText('Saved'));
-    fireEvent.click(within(editor).getByRole('button', {name: 'Add to draft'}));
+    const picker = within(screen.getByRole('dialog', {name: 'Select saved cards for draft'}));
+    expect(picker.getAllByRole('checkbox')).toHaveLength(1);
+    const search = picker.getByRole('searchbox');
+    fireEvent.change(search, {target: {value: 'flare'}});
+    fireEvent.click(picker.getByRole('checkbox', {name: 'Saved'}));
+    const revision = picker.getByRole('combobox', {name: 'Saved revision for Saved'});
+    expect(revision).toHaveValue('2');
+    fireEvent.change(revision, {target: {value: '1'}});
+    fireEvent.change(search, {target: {value: 'other'}});
+    expect(picker.getByText('Selected: Saved')).toBeVisible();
+    fireEvent.change(search, {target: {value: '#hero'}});
+    expect(picker.getByRole('combobox')).toHaveValue('1');
+    fireEvent.click(picker.getByRole('button', {name: 'Add to draft'}));
     const savedPosition = within(editor).getByLabelText('Position for Saved');
     fireEvent.change(savedPosition, {target: {value: '2'}});
     fireEvent.blur(savedPosition);
     const savedArticle = within(editor).getByLabelText('Position for Saved').closest('article')!;
     fireEvent.change(within(savedArticle).getByLabelText('Parent card'), {target: {value: 'a'}});
-    fireEvent.change(within(savedArticle).getByLabelText('Provider'), {target: {value: 'comfyui'}});
-    fireEvent.change(within(savedArticle).getByLabelText('ComfyUI workflow'), {
+    fireEvent.click(within(savedArticle).getByText('Generation and export settings'));
+    fireEvent.click(within(savedArticle).getByText('Advanced'));
+    fireEvent.change(within(savedArticle).getByLabelText('Provider'), {
+      target: {value: 'comfyui'},
+    });
+    fireEvent.change(within(savedArticle).getByLabelText('Workflow'), {
       target: {value: 'workflow'},
     });
     fireEvent.click(within(editor).getByRole('button', {name: 'Save new revision'}));
@@ -130,12 +165,103 @@ describe('layout template manager', () => {
     expect(body.base_revision).toBe(2);
     expect(body.cards.map((c: any) => c.title)).toEqual(['First', 'Saved', 'Second']);
     expect(body.cards[1]).toMatchObject({
+      prompt: 'Original prompt',
+      saved_source: {saved_card_id: 's', revision: 1},
       parent_id: 'a',
       provider: 'comfyui',
       workflow_id: 'workflow',
     });
     expect(body.cards[2].parent_id).toBe('a');
     expect(requests.some((r) => r.path.startsWith('/projects/'))).toBe(false);
+  });
+  it('shows readable configuration and saves structured parameter and export edits', async () => {
+    const configured = {
+      ...card('a', 'Configured'),
+      parameters: {quality: 'high', custom_value: {seed: 9}},
+      tags: ['portrait'],
+      export_options: {
+        format: 'webp' as const,
+        max_width: 512,
+        max_height: null,
+        quality: 90,
+        lossless: false,
+        background: '#ffffff',
+      },
+    };
+    let detail = {
+      id: 'configured',
+      name: 'Configured layout',
+      builtin: false,
+      card_count: 1,
+      revision: 1,
+      cards: [configured],
+      revisions: [{revision: 1, cards: [configured]}],
+    };
+    let savedBody: any;
+    const api = vi.fn(async (path: string, method?: string, body?: any) => {
+      if (path === '/card-templates') return [detail];
+      if (path === '/saved-cards?include_archived=true') return [];
+      if (path === '/card-templates/configured' && method === 'PUT') {
+        savedBody = body;
+        detail = {...detail, cards: body.cards, revision: 2};
+        return detail;
+      }
+      if (path === '/card-templates/configured') return detail;
+      return {};
+    });
+    const settingsContext = {
+      defaultModel: 'model',
+      models: [
+        {
+          id: 'model',
+          label: 'Model',
+          parameters: {
+            quality: {type: 'enum', values: ['low', 'high'], default: 'low'},
+            n: {type: 'integer', default: 1},
+          },
+        },
+      ],
+      workflows: [],
+    };
+    render(<LayoutTemplates {...props} api={api} settingsContext={settingsContext} />);
+    fireEvent.click(await screen.findByRole('button', {name: 'Configured layout (1 card)'}));
+    await screen.findByText('Configured prompt');
+    fireEvent.click(screen.getByText('Card configuration'));
+    expect(screen.getAllByText('quality')[0]).toBeInTheDocument();
+    expect(screen.getByText('high')).toBeInTheDocument();
+    expect(screen.getByText('portrait')).toBeInTheDocument();
+    expect(screen.getByText('webp')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Advanced JSON'));
+    expect(screen.getByText(/"custom_value"/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', {name: 'Edit card set'}));
+    const article = screen.getByLabelText('Position for Configured').closest('article')!;
+    fireEvent.click(within(article).getByText('Generation and export settings'));
+    fireEvent.click(within(article).getByText('Other parameters'));
+    fireEvent.click(within(article).getByText('Advanced'));
+    const additionalParameters = within(article).getByLabelText('Additional parameters (JSON)');
+    fireEvent.change(additionalParameters, {target: {value: '{"unfinished":'}});
+    expect(within(article).getByLabelText('quality (enum)')).toBeDisabled();
+    expect(additionalParameters).toHaveValue('{"unfinished":');
+    fireEvent.change(additionalParameters, {
+      target: {value: JSON.stringify(configured.parameters, null, 2)},
+    });
+    expect(within(article).getByLabelText('quality (enum)')).toBeEnabled();
+    fireEvent.change(within(article).getByLabelText('quality (enum)'), {
+      target: {value: 'low'},
+    });
+    fireEvent.click(within(article).getByRole('button', {name: 'Edit export options'}));
+    const exportDialog = screen.getByRole('dialog', {name: 'Export options for Configured'});
+    fireEvent.click(within(exportDialog).getByRole('radio', {name: 'PNG'}));
+    fireEvent.click(within(exportDialog).getByRole('button', {name: 'Save export options'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Save new revision'}));
+
+    await waitFor(() => expect(savedBody).toBeDefined());
+    expect(savedBody.cards[0].parameters).toEqual({
+      quality: 'low',
+      custom_value: {seed: 9},
+    });
+    expect(savedBody.cards[0].export_options).toMatchObject({format: 'png', max_width: 512});
   });
   it('stages selected character copies and preserves selected connections until save', async () => {
     const parent = card('p1', 'Parent'),
@@ -202,6 +328,9 @@ describe('layout template manager', () => {
     fireEvent.change(screen.getByLabelText('Inspect revision'), {target: {value: '1'}});
     fireEvent.click(screen.getByRole('button', {name: 'Select cards from set for character'}));
     const picker = screen.getByRole('dialog', {name: 'Select cards to add to character'});
+    fireEvent.change(within(picker).getByRole('searchbox'), {target: {value: 'parent'}});
+    expect(within(picker).queryByRole('checkbox', {name: 'Earlier child'})).toBeNull();
+    expect(within(picker).getByText('Selected: Earlier child')).toBeVisible();
     fireEvent.click(within(picker).getByLabelText('Earlier parent'));
     expect(within(picker).getByRole('alert')).toHaveTextContent('parent is not selected');
     fireEvent.click(within(picker).getByRole('button', {name: 'Add to character'}));
@@ -242,25 +371,55 @@ describe('layout template manager', () => {
     render(
       <LayoutTemplates
         {...props}
-        project={{id: 'p', cards: [card('a', 'Alpha'), card('b', 'Beta')]}}
+        project={{
+          id: 'p',
+          cards: [
+            {...card('a', 'Alpha'), main_image_id: 'preview'},
+            {...card('b', 'Beta'), provider: 'comfyui', workflow_id: 'workflow', tags: ['sky']},
+          ],
+          runs: [
+            {
+              id: 'r',
+              card_id: 'a',
+              title: 'Alpha',
+              status: 'completed',
+              message: '',
+              outputs: ['preview'],
+              selected: 'preview',
+              snapshot: {},
+            },
+          ],
+        }}
         api={api}
       />,
     );
     fireEvent.click(await screen.findByRole('button', {name: 'New blank draft'}));
-    fireEvent.click(screen.getByRole('button', {name: 'Add from character'}));
+    const opener = screen.getByRole('button', {name: 'Add from character'});
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = screen.getByRole('dialog', {name: 'Select character cards for draft'});
+    const search = within(dialog).getByRole('searchbox', {name: 'Filter cards'});
+    expect(search).toHaveFocus();
+    expect(within(dialog).getAllByRole('checkbox')).toHaveLength(2);
+    expect(within(dialog).getByRole('button', {name: 'Add to draft'})).toBeDisabled();
+    expect(within(dialog).getByRole('presentation')).toHaveAttribute(
+      'src',
+      '/api/assets/preview/file',
+    );
     fireEvent.click(screen.getByLabelText('Alpha'));
-    fireEvent.change(screen.getByRole('searchbox', {name: 'Filter cards'}), {
-      target: {value: 'Beta'},
-    });
+    fireEvent.change(search, {target: {value: '#sky'}});
     expect(screen.queryByLabelText('Alpha')).toBeNull();
-    expect(screen.getByLabelText('Beta')).toBeInTheDocument();
-    fireEvent.change(screen.getByRole('searchbox', {name: 'Filter cards'}), {
-      target: {value: 'zzz'},
-    });
-    expect(screen.getByText('No cards match the filter.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Beta')).toHaveAccessibleDescription('comfyui · Workflow #sky');
+    fireEvent.change(search, {target: {value: 'zzz'}});
+    expect(within(dialog).getByRole('status')).toHaveTextContent('No matching cards');
+    fireEvent.keyDown(search, {key: 'Escape'});
+    expect(within(dialog).getByLabelText('Alpha')).toBeChecked();
+    fireEvent.keyDown(search, {key: 'Escape'});
+    expect(opener).toHaveFocus();
+    expect(dialog).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', {name: 'Close draft'}));
     fireEvent.click(screen.getByRole('button', {name: 'New blank draft'}));
-    expect(screen.queryByRole('region', {name: 'Select character cards for draft'})).toBeNull();
+    expect(screen.queryByRole('dialog', {name: 'Select character cards for draft'})).toBeNull();
     fireEvent.click(screen.getByRole('button', {name: 'Add from character'}));
     expect(screen.getByLabelText('Alpha')).not.toBeChecked();
     expect(screen.getByRole('searchbox', {name: 'Filter cards'})).toHaveValue('');
@@ -276,12 +435,13 @@ describe('layout template manager', () => {
     fireEvent.click(within(editor).getByRole('button', {name: 'Add from character'}));
     fireEvent.click(within(editor).getByLabelText('Source'));
     expect(within(editor).getByText('1 card selected')).toBeInTheDocument();
+    fireEvent.click(within(editor).getByRole('button', {name: 'Cancel'}));
     fireEvent.click(within(editor).getByRole('button', {name: 'Close draft'}));
 
     fireEvent.click(screen.getByRole('button', {name: 'New blank draft'}));
     editor = screen.getByRole('region', {name: 'Card set draft editor'});
     expect(
-      within(editor).queryByRole('region', {name: 'Select character cards for draft'}),
+      within(editor).queryByRole('dialog', {name: 'Select character cards for draft'}),
     ).not.toBeInTheDocument();
     fireEvent.click(within(editor).getByRole('button', {name: 'Add from character'}));
     expect(within(editor).getByText('0 cards selected')).toBeInTheDocument();
@@ -361,10 +521,14 @@ describe('layout template manager', () => {
     fireEvent.click(screen.getByRole('button', {name: 'Select cards from set for character'}));
     expect(confirm).toHaveBeenCalledWith('Discard unsaved draft changes?');
     expect(showBoard).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText('Parameters (JSON object)'), {target: {value: '[]'}});
+    fireEvent.click(screen.getByText('Generation and export settings'));
+    fireEvent.click(screen.getByText('Advanced'));
+    fireEvent.change(screen.getByLabelText('Additional parameters (JSON)'), {
+      target: {value: '[]'},
+    });
     fireEvent.click(screen.getByRole('button', {name: 'Save as new card set'}));
     expect(screen.getByRole('alert')).toHaveTextContent('Parameters must be a JSON object');
-    fireEvent.change(screen.getByLabelText('Parameters (JSON object)'), {
+    fireEvent.change(screen.getByLabelText('Additional parameters (JSON)'), {
       target: {value: '{"n":2}'},
     });
     fireEvent.click(screen.getByRole('button', {name: 'Save as new card set'}));
@@ -591,7 +755,7 @@ describe('layout template tag serialization', () => {
     render(<LayoutTemplates {...props} api={api} />);
     fireEvent.click(await screen.findByRole('button', {name: 'Portrait layout (1 card)'}));
     fireEvent.click(await screen.findByRole('button', {name: 'Edit card set'}));
-    fireEvent.click(screen.getByText('Advanced preferences (JSON)'));
+    fireEvent.click(screen.getByText('Generation and export settings'));
     const tagsInput = screen.getByLabelText('Tags (comma separated)') as HTMLInputElement;
     expect(tagsInput.value).toBe(
       'Face\\, smiling,slashes \\\\ stay literal,trailing\\\\,padded\\, value,comma\\, and \\\\ together',
@@ -634,7 +798,7 @@ describe('layout template tag serialization', () => {
     render(<LayoutTemplates {...props} api={api} />);
     fireEvent.click(await screen.findByRole('button', {name: 'Portrait layout (1 card)'}));
     fireEvent.click(await screen.findByRole('button', {name: 'Edit card set'}));
-    fireEvent.click(screen.getByText('Advanced preferences (JSON)'));
+    fireEvent.click(screen.getByText('Generation and export settings'));
     fireEvent.change(screen.getByLabelText('Tags (comma separated)'), {
       target: {value: 'single\\, tag, literal \\\\ slash, plain tag'},
     });

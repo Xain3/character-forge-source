@@ -14,13 +14,14 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 from sqlalchemy.orm import Session as DBSession
 
 from .db import Record, records
-from .domain import CardIn, SavedSource, validate_graph
+from .character_markers import new_marker
+from .domain import CardIn, ProjectText, SavedSource, validate_graph
 from .linked_resolution import Resolved, ResolutionError, freeze, resolve
 from .reference_limits import ROLES, effective_limit, get_reference_limits, provider_limits, replaces_shared
 
 SCHEMA_VERSION = 1
-REFERENCE_ROLES = frozenset({'source', 'character', 'style', 'frame'})
-FIELD_NAMES = frozenset({'instructions'})
+REFERENCE_ROLES = frozenset((*ROLES, 'frame'))
+FIELD_NAMES = frozenset(ProjectText.model_fields)
 CARD_FIELDS = frozenset({'title', 'prompt', 'provider', 'parameters', 'workflow_id', 'parent_id',
                          'model_override', 'tags', 'export_options', 'preset_source'})
 CARD_LAYER_FIELDS = CARD_FIELDS | {'saved_source'}
@@ -89,8 +90,9 @@ def _validate_state(state):
     if not isinstance(state, dict) or set(state) != {'mode', 'parent_id', 'schema', 'fields', 'cards', 'references'}:
         raise LinkedConflict('Invalid linked character metadata.')
     _entries(state['fields'], FIELD_NAMES)
-    if 'instructions' in state['fields'] and not isinstance(state['fields']['instructions']['value'], str):
-        raise LinkedConflict('Instructions must be text.')
+    for name, entry in state['fields'].items():
+        if not isinstance(entry['value'], str):
+            raise LinkedConflict(f'{name.capitalize()} must be text.')
     _layer(state['cards'], CARD_LAYER_FIELDS)
     for entries in state['cards']['overrides'].values():
         if 'saved_source' in entries and entries['saved_source']['value'] is not None:
@@ -115,7 +117,7 @@ def _read_chain(s: DBSession, project_id: str):
         refs = {row.id: deepcopy(row.body) for row in records(s, 'asset', project_id)
                 if row.body.get('role') in REFERENCE_ROLES}
         if state is None:
-            chain[project_id] = {'fields': {'instructions': project.body.get('instructions', '')},
+            chain[project_id] = {'fields': {key: project.body.get(key, '') for key in FIELD_NAMES},
                                  'cards': cards, 'references': refs}
             project_id = None
         else:
@@ -254,6 +256,7 @@ def create(s: DBSession, parent_id: str, name: str) -> Record:
         raise LinkedConflict('Invalid character name.')
     read(s, parent_id)
     row = Record(id=uuid4().hex, kind='project', body={
+        'marker': new_marker(s),
         'name': name.strip(), 'instructions': '', 'variant': empty_state(parent_id)})
     s.add(row)
     s.flush()

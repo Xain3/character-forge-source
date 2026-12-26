@@ -33,7 +33,7 @@ visible edge pointing to it unless the user also resolves that dependency.
 Local cards and overrides must never be discarded when their origin disappears.
 
 Reference inheritance uses stable origin identity, including role and ordering.
-Active source, character and style references are resolved, subject to existing
+Active source, character, style and composition references are resolved, subject to existing
 role limits; frame references must also be accounted for where used. A local
 reference or mask is distinct from an inherited reference. Preserving one must
 retain accessible image bytes, not just an ID or a path whose owner may later be
@@ -226,7 +226,7 @@ remove any newly created files. Existing generation snapshots remain unchanged.
 ## Linked HTTP API
 
 `POST /api/projects/{id}/linked-variants` creates a linked child. The normal
-project detail response resolves linked instructions, projected cards and active
+project detail response resolves description, personality, instructions, projected cards and active
 references and includes `linked_version`, field provenance and card origins.
 `GET /api/projects/{id}/linked-state` also reports the effective graph,
 reference origins and hidden items. Linked edits use the returned version:

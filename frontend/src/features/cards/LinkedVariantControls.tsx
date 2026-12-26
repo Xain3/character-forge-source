@@ -1,13 +1,15 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useId, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {api} from '../../shared/api';
+import {compactCharacterName} from '../projects/characterNames';
+import {CharacterMarker, type Marker} from '../projects/CharacterMarker';
 import {InterfaceError, interfaceError} from '../../i18n/i18n';
 import type {Card, Project, ProjectSummary} from '../../workspace/workspaceTypes';
 import '../../styles/linked-variants.css';
 
 type State = {
   version: string;
-  dependents: {id: string; name: string; trashed?: boolean}[];
+  dependents: {id: string; name: string; marker?: Marker; trashed?: boolean}[];
   hidden: {cards: string[]; references: string[]};
 };
 type Props = {
@@ -66,12 +68,10 @@ export function LinkedVariantControls({
       await refresh(project.id);
     });
   }
-  const sourceName =
-    projects.find((item) => item.id === parentId)?.name ||
-    parent?.name ||
-    t('workspace.variant.sourceUnavailable');
-  const mode = project.linked_fields?.instructions;
-  const status = mode?.owner === project.id ? mode.mode : 'inherited';
+  const source = projects.find((item) => item.id === parentId) ?? parent;
+  const sourceName = source
+    ? compactCharacterName(source, projects)
+    : t('workspace.variant.sourceUnavailable');
   function hiddenName(kind: 'cards' | 'references', id: string) {
     if (kind === 'cards')
       return (
@@ -84,27 +84,42 @@ export function LinkedVariantControls({
   }
   return (
     <section className="linked-variant-controls" aria-label={t('workspace.variant.controls')}>
-      <strong>{t('workspace.variant.linkedTo', {name: sourceName})}</strong>
-      <p>
-        {t('workspace.variant.instructionStatus', {
-          status: t('workspace.variant.status.' + status),
-        })}
-      </p>
+      <CharacterMarker marker={source?.marker} />{' '}
+      <strong title={source?.name}>{t('workspace.variant.linkedTo', {name: sourceName})}</strong>
+      {['description', 'personality', 'instructions'].map((field) => {
+        const mode = project.linked_fields?.[field];
+        const status = mode?.owner === project.id ? mode.mode : 'inherited';
+        const label = t('workspace.profile.' + field);
+        return (
+          <div key={field}>
+            <p>
+              {t('workspace.variant.projectFieldStatus', {
+                field: label,
+                status: t('workspace.variant.status.' + status),
+              })}
+            </p>
+            <div className="linked-actions">
+              <button
+                type="button"
+                aria-label={t('workspace.variant.freezeProjectField', {field: label})}
+                disabled={busy || status === 'frozen'}
+                onClick={() => void mutate('/linked-fields/' + field, {action: 'freeze'})}
+              >
+                {t('workspace.variant.freeze')}
+              </button>
+              <button
+                type="button"
+                aria-label={t('workspace.variant.resetProjectField', {field: label})}
+                disabled={busy || status === 'inherited'}
+                onClick={() => void mutate('/linked-fields/' + field, {action: 'reset'})}
+              >
+                {t('workspace.variant.reset')}
+              </button>
+            </div>
+          </div>
+        );
+      })}
       <div className="linked-actions">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void mutate('/linked-fields/instructions', {action: 'freeze'})}
-        >
-          {t('workspace.variant.freezeInstructions')}
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void mutate('/linked-fields/instructions', {action: 'reset'})}
-        >
-          {t('workspace.variant.resetInstructions')}
-        </button>
         <button
           type="button"
           disabled={busy}
@@ -297,6 +312,7 @@ export function LinkedDependents({
 }) {
   const {t} = useTranslation();
   const [dependents, setDependents] = useState<State['dependents']>([]);
+  const markerIdPrefix = useId();
   const hasLinkedChildren = projects.some(
     (item) =>
       (item.id === project.id && !!item.linked_children) ||
@@ -322,6 +338,7 @@ export function LinkedDependents({
     };
   }, [project.id, project.linked_version, hasLinkedChildren]);
   if (!dependents.length) return null;
+  const activeById = new Map(projects.map((item) => [item.id, item]));
   return (
     <section
       className="linked-variant-controls"
@@ -330,18 +347,29 @@ export function LinkedDependents({
       <strong>{t('workspace.variant.dependencyHeading')}</strong>
       <p>{t('workspace.variant.sourceProtected')}</p>
       <ul>
-        {dependents.map((item) => (
-          <li key={item.id}>
-            {item.name}
-            {item.trashed ? (
-              ' ' + t('workspace.variant.inTrash')
-            ) : (
-              <button type="button" disabled={busy} onClick={() => onOpen(item.id)}>
-                {t('workspace.variant.openDependent', {name: item.name})}
-              </button>
-            )}
-          </li>
-        ))}
+        {dependents.map((dependent) => {
+          const item = dependent.trashed ? dependent : (activeById.get(dependent.id) ?? dependent);
+          return (
+            <li key={item.id}>
+              <CharacterMarker id={markerIdPrefix + item.id} marker={item.marker} /> {item.name}
+              {dependent.trashed ? (
+                ' ' + t('workspace.variant.inTrash')
+              ) : (
+                <button
+                  type="button"
+                  title={item.name}
+                  aria-describedby={item.marker ? markerIdPrefix + item.id : undefined}
+                  disabled={busy}
+                  onClick={() => onOpen(item.id)}
+                >
+                  {t('workspace.variant.openDependent', {
+                    name: compactCharacterName(item, projects),
+                  })}
+                </button>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
