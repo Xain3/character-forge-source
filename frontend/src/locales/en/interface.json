@@ -188,12 +188,14 @@
     "templateName": "Card set name",
     "unselectedParents": "Unselected source cards",
     "chooseParents": "Choose how to handle parents",
-    "includeParents": "Include the full chain of source cards",
-    "disconnectParents": "Disconnect from these cards in this set",
+    "includeParents": "Include source cards",
+    "includeParentsHelp": "Also includes any cards they use.",
+    "disconnectParents": "Disconnect source cards",
     "parentsOf": "Cards that use these sources: {{titles}}.",
     "saveConnections": "Save connections",
-    "connectionsMetadata": "Save as metadata only",
-    "withoutConnections": "Omit connections",
+    "connectionsMetadata": "Keep connection details",
+    "withoutConnections": "Discard connection details",
+    "saveConnectionsHelp": "Details are for reference only.",
     "updateFailed": "Could not update selected cards."
   },
   "generationDetails": {

@@ -387,9 +387,12 @@ export function SelectedCardActions({
                       onChange={setParentPolicy}
                       required
                       disabled={pending}
-                      description={t('selectedActions.parentsOf', {
-                        titles: formatList(externalParents.map((card) => card.title)),
-                      })}
+                      description={
+                        <>
+                          {t('selectedActions.includeParentsHelp')}{' '}
+                          {formatList(externalParents.map((card) => card.title))}.
+                        </>
+                      }
                       options={[
                         {value: 'include', label: t('selectedActions.includeParents')},
                         {value: 'disconnect', label: t('selectedActions.disconnectParents')},
@@ -515,7 +518,7 @@ export function SelectedCardActions({
                       onChange={setConnection}
                       required
                       disabled={pending}
-                      description={t('cardOptions.connectionExplanation')}
+                      description={t('selectedActions.saveConnectionsHelp')}
                       options={[
                         {value: 'include', label: t('selectedActions.connectionsMetadata')},
                         {value: 'omit', label: t('selectedActions.withoutConnections')},
