@@ -1,4 +1,4 @@
-import {useId} from 'react';
+import {useId, type ReactNode} from 'react';
 import '../styles/radio-choices.css';
 
 export function RadioChoices<T extends string>({
@@ -8,6 +8,7 @@ export function RadioChoices<T extends string>({
   onChange,
   required = false,
   disabled = false,
+  description,
 }: {
   legend: string;
   value: T | '';
@@ -15,10 +16,16 @@ export function RadioChoices<T extends string>({
   onChange: (value: T) => void;
   required?: boolean;
   disabled?: boolean;
+  description?: ReactNode;
 }) {
   const name = useId();
+  const descriptionId = `${name}-description`;
   return (
-    <fieldset className="radio-choices" disabled={disabled}>
+    <fieldset
+      className="radio-choices"
+      disabled={disabled}
+      aria-describedby={description ? descriptionId : undefined}
+    >
       <legend>{legend}</legend>
       <div className="radio-choices-options">
         {options.map((option) => (
@@ -35,6 +42,11 @@ export function RadioChoices<T extends string>({
           </label>
         ))}
       </div>
+      {description && (
+        <span className="radio-choices-description muted" id={descriptionId}>
+          {description}
+        </span>
+      )}
     </fieldset>
   );
 }

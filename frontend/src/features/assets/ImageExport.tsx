@@ -4,6 +4,7 @@ import {ChevronDown, Download, X} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
 import i18n, {InterfaceError, interfaceError} from '../../i18n/i18n';
 import {defaultExportOptions, downloadImageExport, type ImageExportOptions} from './imageExport';
+import {RadioChoices} from '../../shared/RadioChoices';
 import '../../styles/image-export.css';
 
 export function ImageExport({
@@ -392,30 +393,17 @@ function ExportDialog({
         )}
         <form onSubmit={(e) => void submit(e)}>
           <fieldset disabled={pending}>
-            <fieldset className="image-export-format">
-              <legend>{t('imageExport.format')}</legend>
-              <div className="image-export-format-options">
-                {(
-                  [
-                    ['original', 'imageExport.original'],
-                    ['png', 'imageExport.png'],
-                    ['jpeg', 'imageExport.jpeg'],
-                    ['webp', 'imageExport.webp'],
-                  ] as const
-                ).map(([value, label]) => (
-                  <label key={value}>
-                    <input
-                      type="radio"
-                      name={`${labelId}-format`}
-                      value={value}
-                      checked={format === value}
-                      onChange={() => setFormat(value)}
-                    />
-                    {t(label)}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
+            <RadioChoices
+              legend={t('imageExport.format')}
+              value={format}
+              onChange={setFormat}
+              options={[
+                {value: 'original', label: t('imageExport.original')},
+                {value: 'png', label: t('imageExport.png')},
+                {value: 'jpeg', label: t('imageExport.jpeg')},
+                {value: 'webp', label: t('imageExport.webp')},
+              ]}
+            />
             <div className="two-col">
               <label>
                 {t('imageExport.width')}
