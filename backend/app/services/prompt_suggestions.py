@@ -52,6 +52,16 @@ def _assistance_prompts() -> dict:
     path = Path(__file__).resolve().parents[1] / 'prompts' / 'assistance.json'
     try:
         prompts = json.loads(path.read_text(encoding='utf-8'))
+        assembly = prompts['assembly']
+        order = assembly['order']
+        required = {'targets', 'operations', 'inspiration', 'output'}
+        if not isinstance(order, list) or len(order) != len(required) or set(order) != required:
+            raise ProviderError(
+                'Invalid assembly.order in prompts/assistance.json. Include targets, '
+                'operations, inspiration and output exactly once each.'
+            )
+        if not isinstance(assembly['separator'], str) or not assembly['separator']:
+            raise ProviderError('Set assembly.separator to a nonempty string in prompts/assistance.json.')
         sections = [
             *(prompts['targets'][key] for key in ('description', 'personality', 'image', 'edit', 'shared')),
             *(prompts['operations'][key] for key in ('generate', 'edit', 'add')),
@@ -71,11 +81,15 @@ def system_instruction(body: PromptSuggestionIn) -> str:
     operation = 'edit' if body.prompt.strip() else 'generate'
     if body.operation == 'add':
         operation = 'add'
-    parts = [prompts['targets'][body.kind], prompts['operations'][operation]]
+    parts = {
+        'targets': prompts['targets'][body.kind],
+        'operations': prompts['operations'][operation],
+        'output': prompts['output'],
+    }
     if body.references or body.image:
-        parts.append(prompts['inspiration'])
-    parts.append(prompts['output'])
-    return ' '.join(parts)
+        parts['inspiration'] = prompts['inspiration']
+    assembly = prompts['assembly']
+    return assembly['separator'].join(parts[key] for key in assembly['order'] if key in parts)
 
 
 async def suggest(config: PromptConfig, body: PromptSuggestionIn) -> PromptSuggestionOut:

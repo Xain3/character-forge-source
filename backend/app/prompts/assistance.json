@@ -1,4 +1,8 @@
 {
+  "assembly": {
+    "order": ["targets", "operations", "inspiration", "output"],
+    "separator": " "
+  },
   "targets": {
     "description": "Write a physical character description with distinctive appearance, clothing and equipment. Avoid camera directions.",
     "personality": "Write a character personality with specific motivations, habits, tensions and behavior. Draw connections to the references without restating appearance or assuming traits from demographics.",
