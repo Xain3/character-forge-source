@@ -1246,3 +1246,28 @@ def test_history_visibility_is_project_scoped_reversible_and_preserves_runs(clie
     assert client.get(f'/api/projects/{other}').json()['cleared_run_ids'] == []
     assert client.post(endpoint + '/restore', json={'run_ids': [finished['id']]}).json()['cleared_run_ids'] == []
     assert client.get(f'/api/projects/{p}').json()['cleared_run_ids'] == []
+
+
+def test_prompt_inspiration_and_append(client, prompt_provider, monkeypatch):
+    import base64
+
+    buf = io.BytesIO()
+    Image.new('RGB', (8, 8)).save(buf, 'JPEG')
+    body = {'kind': 'personality', 'operation': 'add', 'prompt': '  Guard. ',
+            'references': [{'field': 'description', 'text': 'Steel armour'}],
+            'image': base64.b64encode(buf.getvalue()).decode()}
+    monkeypatch.setenv('PROMPT_ALLOW_IMAGES', 'false')
+    assert client.post('/api/prompt-suggestion', json=body).is_error
+    monkeypatch.setenv('PROMPT_ALLOW_IMAGES', 'true')
+    assert client.get('/api/frontend-config').json()['prompt_images']
+    assert client.post('/api/prompt-suggestion', json=body | {'image': 'invalid'}).is_error
+    assert client.post('/api/prompt-suggestion', json=body | {'operation': 'replace'}).is_error
+    assert not prompt_provider
+    response = client.post('/api/prompt-suggestion', json=body)
+    assert response.json() == {'prompt': '  Guard. \nUn ciel bleu'}
+    system, user = json.loads(prompt_provider[0].content)['messages']
+    assert 'personality' in system['content'] and 'continuation' in system['content']
+    text, image = user['content']
+    assert json.loads(text['text']) == {'references': body['references'],
+                                        'prompt': body['prompt'], 'instructions': ''}
+    assert image['image_url']['url'] == 'data:image/jpeg;base64,' + body['image']

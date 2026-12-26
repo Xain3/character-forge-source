@@ -1,3 +1,4 @@
+import {PromptImages} from './shared/PromptInspiration';
 import {createRoot} from 'react-dom/client';
 import {useTranslation} from 'react-i18next';
 import {applyFrontendDefault, interfaceError, InterfaceError} from './i18n/i18n';
@@ -42,7 +43,9 @@ if (root) {
               : null
           }
         >
-          <App developerMode={developerMode} />
+          <PromptImages.Provider value={'prompt_images' in config && config.prompt_images === true}>
+            <App developerMode={developerMode} />
+          </PromptImages.Provider>
         </PromptAction.Provider>,
       );
     } catch (error) {

@@ -152,9 +152,11 @@ and **Generation instructions** remain visible when the profile is collapsed.
 
 [Prompt fields](../frontend/src/shared/PromptField.tsx) show Undo and Redo
 beside the label. When assistance is configured, a wand to the left of Undo
-generates or improves the prompt. Accepting a reviewed suggestion creates
-one undo step in that field. Profile fields use the same reusable guidance
-mode as generation instructions.
+opens a working draft with independent history. Inspiration expands to show
+optional profile fields, card prompts and one image when supported. Empty
+drafts offer Generate or Surprise me. Existing drafts offer Edit, Add and
+Replace. Try again repeats the previous input. Accept commits a single field
+edit. Descriptions and personalities each have their own writing instructions.
 
 | Where to write | Suggested guidance | Example |
 | --- | --- | --- |

@@ -34,7 +34,8 @@ export function CharacterProfile({project, onChange, onSave}: Props) {
     return (
       <PromptField
         key={`${project.id}:${field}`}
-        kind="shared"
+        kind={field === 'instructions' ? 'shared' : field}
+        sourceId={field}
         label={t(`workspace.profile.${field}`)}
         value={project[field] ?? ''}
         onChange={(value) => onChange(project.id, field, value)}

@@ -53,7 +53,8 @@ def frontend_config(request: Request):
         'frontend_language': request.app.state.language_config.frontend_language,
         'developer_mode': request.app.state.developer_mode,
     }
-    if prompt_suggestions.configuration():
+    if prompts := prompt_suggestions.configuration():
+        config['prompt_images'] = prompts.images
         config['prompt_assistance'] = True
     return config
 

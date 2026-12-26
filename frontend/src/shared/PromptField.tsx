@@ -1,11 +1,13 @@
-import {createContext, useContext, useId, useState} from 'react';
+import {createContext, useContext, useId, useImperativeHandle, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {RotateCcw, RotateCw} from './icons';
 import i18n from '../i18n/i18n';
 import '../styles/prompt-field.css';
 
 export type PromptActionProps = {
-  kind: 'image' | 'edit' | 'shared';
+  kind: 'image' | 'edit' | 'shared' | 'description' | 'personality';
+  label: string;
+  sourceId?: string;
   value: string;
   apply: (next: string) => void;
 };
@@ -16,6 +18,8 @@ type Props = Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | '
   label: string;
   value: string;
   kind?: PromptActionProps['kind'];
+  sourceId?: string;
+  draftRef?: React.Ref<{replace: (next: string) => void}>;
   onChange: (value: string) => void;
   onCommit?: (value: string) => void;
 };
@@ -24,6 +28,8 @@ export function PromptField({
   label,
   value = '',
   kind = 'image',
+  sourceId,
+  draftRef,
   onChange,
   onCommit,
   ...props
@@ -50,6 +56,11 @@ export function PromptField({
     onCommit?.(next);
   }
 
+  function replace(next: string) {
+    if (next !== value) commit(next, [...past, value], []);
+  }
+  useImperativeHandle(draftRef, () => ({replace}));
+
   const generatedId = useId();
   const fieldId = props.id ?? generatedId;
   const editable = !props.disabled && !props.readOnly;
@@ -68,9 +79,9 @@ export function PromptField({
                 <Action
                   kind={kind}
                   value={value}
-                  apply={(next) => {
-                    if (next !== value) commit(next, [...past, value], []);
-                  }}
+                  label={label}
+                  sourceId={sourceId}
+                  apply={replace}
                 />
                 <span className="prompt-divider" aria-hidden="true" />
               </>

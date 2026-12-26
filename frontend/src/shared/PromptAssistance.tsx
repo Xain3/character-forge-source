@@ -1,16 +1,27 @@
-import {useLayoutEffect, useRef, useState} from 'react';
+import {useContext, useLayoutEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {useTranslation} from 'react-i18next';
 import i18n, {formatNumber, interfaceError, InterfaceError} from '../i18n/i18n';
 import {WandSparkles} from './icons';
 import {api} from './api';
-import type {PromptActionProps} from './PromptField';
+import {PromptAction, PromptField, type PromptActionProps} from './PromptField';
+import {PromptInspiration, PromptProject, type Inspiration} from './PromptInspiration';
 
 const promptLimit = 20000;
-export function PromptAssistance({value, kind, apply}: PromptActionProps) {
+type Mode = 'edit' | 'add' | 'replace';
+type Turn = {
+  prompt: string;
+  instructions: string;
+  kind: PromptActionProps['kind'];
+  operation: Mode | 'generate';
+  references: {field: string; text: string}[];
+  image?: string;
+};
+
+export function PromptAssistance(props: PromptActionProps) {
   const {t} = useTranslation(undefined, {i18n});
   const [open, setOpen] = useState(false);
-  const action = value.trim()
+  const action = props.value.trim()
     ? t('components.assistance.improve')
     : t('components.assistance.generate');
   return (
@@ -18,41 +29,36 @@ export function PromptAssistance({value, kind, apply}: PromptActionProps) {
       <button type="button" aria-label={action} title={action} onClick={() => setOpen(true)}>
         <WandSparkles size={16} aria-hidden="true" />
       </button>
-      {open && (
-        <PromptDialog
-          key={value}
-          action={action}
-          prompt={value}
-          kind={kind}
-          cancel={() => setOpen(false)}
-          accept={(next) => {
-            setOpen(false);
-            apply(next);
-          }}
-        />
-      )}
+      {open && <PromptDialog key={props.value} {...props} close={() => setOpen(false)} />}
     </>
   );
 }
+
 function PromptDialog({
-  action,
-  prompt,
+  label,
   kind,
-  cancel,
-  accept,
-}: {
-  action: string;
-  prompt: string;
-  kind: PromptActionProps['kind'];
-  cancel: () => void;
-  accept: (next: string) => void;
-}) {
+  sourceId,
+  value,
+  apply,
+  close,
+}: PromptActionProps & {close: () => void}) {
   const {t} = useTranslation(undefined, {i18n});
   const dialog = useRef<HTMLDialogElement>(null);
+  const editor = useRef<{replace: (next: string) => void}>(null);
+  const currentProject = useContext(PromptProject);
+  const [project] = useState(currentProject);
+  const [inspiration, setInspiration] = useState<Inspiration>({fields: []});
   const [instructions, setInstructions] = useState('');
-  const [proposal, setProposal] = useState('');
+  const [draft, setDraft] = useState(value);
+  const [mode, setMode] = useState<Mode>('edit');
+  const [last, setLast] = useState<Turn | null>(null);
   const [pending, setPending] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const busy = pending || loading;
+  const operation = draft.trim() ? mode : 'generate';
+  const fresh = operation === 'generate' || operation === 'replace';
+  const random = fresh && !instructions.trim() && !inspiration.fields.length && !inspiration.image;
 
   useLayoutEffect(() => {
     const element = dialog.current!;
@@ -60,23 +66,30 @@ function PromptDialog({
     return () => element.close();
   }, []);
 
-  async function suggest() {
+  async function suggest(turn: Turn) {
     setPending(true);
     setError('');
-    setProposal('');
     try {
-      if (Array.from(prompt).length > promptLimit)
+      if (
+        [turn.prompt, ...turn.references.map((r) => r.text)].some(
+          (text) => Array.from(text).length > promptLimit,
+        )
+      )
         throw new InterfaceError('components.assistance.tooLong', {
           limit: formatNumber(promptLimit),
         });
-      const result = await api('/prompt-suggestion', 'POST', {prompt, instructions, kind});
+      const result = await api('/prompt-suggestion', 'POST', turn);
       if (
         typeof result?.prompt !== 'string' ||
         !result.prompt.trim() ||
         Array.from(result.prompt).length > promptLimit
       )
         throw new InterfaceError('errors.requestFailed');
-      setProposal(result.prompt);
+      if (!dialog.current) return;
+      editor.current?.replace(result.prompt);
+      setLast(turn);
+      setInstructions('');
+      setMode('edit');
     } catch (error) {
       setError(interfaceError(error));
     } finally {
@@ -88,48 +101,127 @@ function PromptDialog({
     <dialog
       ref={dialog}
       className="modal prompt-dialog"
-      aria-label={action}
-      onCancel={cancel}
+      aria-label={label}
+      onCancel={close}
       onKeyDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
     >
-      <h2>{action}</h2>
-      <p>{t('components.assistance.notice')}</p>
-      <label>
-        {t('components.assistance.instructions')}
-        <textarea
-          rows={3}
-          maxLength={2000}
-          disabled={pending}
-          value={instructions}
-          onChange={(event) => setInstructions(event.target.value)}
-        />
-      </label>
-      {pending && <p role="status">{t('components.assistance.pending')}</p>}
-      {error && <p role="alert">{error}</p>}
-      {proposal && (
+      <h2>
+        <WandSparkles size={19} aria-hidden="true" />
+        {label}
+      </h2>
+      <p className="muted">{t('components.assistance.notice')}</p>
+      <PromptInspiration
+        project={project}
+        sourceId={sourceId}
+        value={inspiration}
+        change={(next) => {
+          setInspiration(next);
+          setLast(null);
+        }}
+        busy={busy}
+        setBusy={setLoading}
+      />
+      <fieldset disabled={busy}>
+        <PromptAction.Provider value={null}>
+          <PromptField
+            draftRef={editor}
+            label={t('components.assistance.draft')}
+            value={draft}
+            rows={5}
+            placeholder={t('components.assistance.empty')}
+            onChange={(next) => {
+              setDraft(next);
+              setLast(null);
+            }}
+          />
+        </PromptAction.Provider>
+        {operation !== 'generate' && (
+          <div
+            className="prompt-modes"
+            role="group"
+            aria-label={t('components.assistance.operation')}
+          >
+            {(['edit', 'add', 'replace'] as const).map((item) => (
+              <button
+                type="button"
+                key={item}
+                aria-pressed={mode === item}
+                onClick={() => {
+                  setMode(item);
+                  setLast(null);
+                }}
+              >
+                {t('components.assistance.' + item)}
+              </button>
+            ))}
+          </div>
+        )}
         <label>
-          {t('components.assistance.proposal')}
-          <textarea readOnly rows={7} value={proposal} />
+          {t('components.assistance.instructions')}
+          <textarea
+            rows={2}
+            maxLength={2000}
+            placeholder={t('components.assistance.hints.' + operation)}
+            value={instructions}
+            onChange={(event) => {
+              setInstructions(event.target.value);
+              setLast(null);
+            }}
+          />
         </label>
-      )}
-      <div className="prompt-actions">
-        <button type="button" onClick={cancel}>
+        {pending && <p role="status">{t('components.assistance.pending')}</p>}
+        {error && <p role="alert">{error}</p>}
+        <div className="prompt-actions">
+          {last && (
+            <button
+              type="button"
+              title={last.instructions || t('components.assistance.retryHelp')}
+              onClick={() => suggest(last)}
+            >
+              {t('components.assistance.retry')}
+            </button>
+          )}
+          <button
+            type="button"
+            className="primary"
+            onClick={() =>
+              suggest({
+                prompt: fresh ? '' : draft,
+                instructions,
+                kind,
+                operation,
+                references: inspiration.fields.map(({field, text}) => ({field, text})),
+                image: inspiration.image,
+              })
+            }
+          >
+            <WandSparkles size={15} aria-hidden="true" />
+            {t(
+              random
+                ? 'components.assistance.surprise'
+                : operation === 'generate'
+                  ? 'components.assistance.create'
+                  : 'components.assistance.apply',
+            )}
+          </button>
+        </div>
+      </fieldset>
+      <div className="prompt-actions prompt-footer">
+        <button type="button" onClick={close}>
           {t('components.assistance.cancel')}
         </button>
         <button
           type="button"
-          className={proposal ? '' : 'primary'}
-          disabled={pending}
-          onClick={suggest}
+          className="primary"
+          disabled={busy || draft === value || !draft.trim()}
+          onClick={() => {
+            close();
+            apply(draft);
+          }}
         >
-          {proposal ? t('components.assistance.retry') : t('components.assistance.request')}
+          {t('components.assistance.accept')}
         </button>
-        {proposal && (
-          <button type="button" className="primary" onClick={() => accept(proposal)}>
-            {t('components.assistance.accept')}
-          </button>
-        )}
       </div>
     </dialog>,
     document.body,

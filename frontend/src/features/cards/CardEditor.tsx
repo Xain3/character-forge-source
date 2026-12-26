@@ -333,6 +333,7 @@ export function CardEditor({
         />
         <PromptField
           key={card.id || preset}
+          sourceId={card.id}
           label={t('workspace.messagePrompt')}
           rows={5}
           value={card.prompt}
