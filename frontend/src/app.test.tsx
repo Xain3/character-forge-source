@@ -706,7 +706,8 @@ describe('character workspace', () => {
     fireEvent.click(screen.getByRole('menuitem', {name: 'Download as…'}));
     const dialog = screen.getByRole('dialog', {name: 'Download as…'});
     expect(requests.some((request) => request.url.endsWith('/export'))).toBe(false);
-    fireEvent.change(within(dialog).getByLabelText('Format'), {target: {value: 'jpeg'}});
+    const jpeg = within(dialog).getByRole('radio', {name: 'JPEG'});
+    fireEvent.click(jpeg);
     fireEvent.change(within(dialog).getByLabelText('Maximum width (px)'), {target: {value: '300'}});
     fireEvent.click(within(dialog).getByRole('button', {name: 'Export image'}));
     expect((await screen.findByRole('alert')).textContent).toBe(
@@ -721,7 +722,7 @@ describe('character workspace', () => {
       lossless: false,
       background: '#ffffff',
     });
-    fireEvent.keyDown(within(dialog).getByLabelText('Format'), {key: 'Escape'});
+    fireEvent.keyDown(jpeg, {key: 'Escape'});
     expect(document.activeElement).toBe(trigger);
     expect(link.getAttribute('href')).toBe('/api/assets/source/file?download=true');
   });
@@ -798,7 +799,7 @@ describe('character workspace', () => {
     ).toBe('webp');
     fireEvent.click(screen.getByRole('button', {name: 'Export options'}));
     fireEvent.click(screen.getByRole('menuitem', {name: 'Download as…'}));
-    expect((screen.getByLabelText('Format') as HTMLSelectElement).value).toBe('webp');
+    expect(screen.getByRole('radio', {name: 'WebP'})).toBeChecked();
   });
   it('saves and restores the template card count position', async () => {
     let settings = {
@@ -966,13 +967,13 @@ describe('character workspace', () => {
     fireEvent.click(await screen.findByRole('button', {name: 'Export options'}));
     fireEvent.click(screen.getByRole('menuitem', {name: 'Download as…'}));
     const oneTimeDialog = screen.getByRole('dialog', {name: 'Download as…'});
-    fireEvent.change(within(oneTimeDialog).getByLabelText('Format'), {target: {value: 'jpeg'}});
+    fireEvent.click(within(oneTimeDialog).getByRole('radio', {name: 'JPEG'}));
     fireEvent.click(within(oneTimeDialog).getByRole('button', {name: 'Cancel'}));
     fireEvent.click(screen.getByRole('button', {name: 'Export options'}));
     fireEvent.click(screen.getByRole('menuitem', {name: 'Export options'}));
     const dialog = screen.getByRole('dialog', {name: 'Export options for Pose'});
-    expect((within(dialog).getByLabelText('Format') as HTMLSelectElement).value).toBe('png');
-    fireEvent.change(within(dialog).getByLabelText('Format'), {target: {value: 'jpeg'}});
+    expect(within(dialog).getByRole('radio', {name: 'PNG'})).toBeChecked();
+    fireEvent.click(within(dialog).getByRole('radio', {name: 'JPEG'}));
     fireEvent.click(within(dialog).getByRole('button', {name: 'Cancel'}));
     expect(
       requests.some(
@@ -984,8 +985,8 @@ describe('character workspace', () => {
     fireEvent.click(screen.getByRole('button', {name: 'Export options'}));
     fireEvent.click(screen.getByRole('menuitem', {name: 'Export options'}));
     const reopened = screen.getByRole('dialog', {name: 'Export options for Pose'});
-    expect((within(reopened).getByLabelText('Format') as HTMLSelectElement).value).toBe('png');
-    fireEvent.change(within(reopened).getByLabelText('Format'), {target: {value: 'webp'}});
+    expect(within(reopened).getByRole('radio', {name: 'PNG'})).toBeChecked();
+    fireEvent.click(within(reopened).getByRole('radio', {name: 'WebP'}));
     fireEvent.change(within(reopened).getByLabelText('Maximum width (px)'), {
       target: {value: '512'},
     });
@@ -1021,9 +1022,7 @@ describe('character workspace', () => {
     fireEvent.click(screen.getByRole('button', {name: 'Export options'}));
     fireEvent.click(screen.getByRole('menuitem', {name: 'Download as…'}));
     const updatedDialog = screen.getByRole('dialog', {name: 'Download as…'});
-    expect((within(updatedDialog).getByLabelText('Format') as HTMLSelectElement).value).toBe(
-      'webp',
-    );
+    expect(within(updatedDialog).getByRole('radio', {name: 'WebP'})).toBeChecked();
     expect(
       (within(updatedDialog).getByLabelText('Maximum width (px)') as HTMLInputElement).value,
     ).toBe('512');
@@ -1146,10 +1145,10 @@ describe('character workspace', () => {
       advanced.compareDocumentPosition(editExportOptions) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(within(cardDialog).getByText('PNG · Original dimensions')).toBeTruthy();
-    expect(within(cardDialog).queryByLabelText('Format')).toBeNull();
+    expect(within(cardDialog).queryByRole('group', {name: 'Format'})).toBeNull();
     fireEvent.click(editExportOptions);
     const exportDialog = screen.getByRole('dialog', {name: 'Export options for Unsaved title'});
-    fireEvent.change(within(exportDialog).getByLabelText('Format'), {target: {value: 'webp'}});
+    fireEvent.click(within(exportDialog).getByRole('radio', {name: 'WebP'}));
     fireEvent.change(within(exportDialog).getByLabelText('Maximum width (px)'), {
       target: {value: '512'},
     });

@@ -395,6 +395,8 @@
     "noOtherTags": "No other tags",
     "match": "Match selected tags",
     "all": "All tags",
+    "matchAll": "All",
+    "matchAny": "Any",
     "any": "Any tag",
     "advanced": "Advanced",
     "enableAdvanced": "Enable advanced search",

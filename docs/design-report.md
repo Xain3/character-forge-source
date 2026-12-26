@@ -178,6 +178,14 @@ controls. A modal reviews selected characters, surviving linked boundaries,
 already-trashed descendants, and blockers before a confirmed operation. Folder
 deletion uses the same review when linked characters are affected.
 
+## Selector audit
+
+Prefer visible radios for a small, stable set when seeing alternatives together helps users compare them and the group fits the available space. The image-export dialog now presents its four stable output formats as a labelled radio group; it wraps on desktop and stacks on narrow screens. Native radio behavior supplies keyboard selection, and the enclosing disabled fieldset keeps the choices unavailable during export.
+
+Token PNG/WebP format, selected-card shared export format, and the two card-saving policies also use labelled radio groups. The shared `RadioChoices` component gives each instance a unique group name, wraps desktop options, and stacks them below 720px. Image tag matching uses its segmented variant to show All and Any side by side with native radio keyboard behavior. Card-saving policies start unselected on each opening and require an explicit choice before saving. Per-card export rows retain compact dropdowns.
+
+Keep dropdowns for workflow node mappings, size presets, and aspect ratios, where the available choices can vary or take up too much space. When reusing a reference, keep the adaptive card picker so users can compare target cards by thumbnail and search larger boards. Keep the startup page and default export format dropdowns because users rarely change these settings and radio groups would take up more space. The theme dropdown also fits the limited space in the header.
+
 ## Main component map
 
 [App](../frontend/src/Workspace.tsx) coordinates workspace state and the overall shell. The gallery, generation history and card editor are separate components; [useProjectLifecycle](../frontend/src/features/projects/useProjectLifecycle.ts) coordinates project navigation and refreshes.

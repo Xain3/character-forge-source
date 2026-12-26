@@ -588,9 +588,12 @@ describe('workspace interface localization', () => {
       'type',
       'file',
     );
-    expect(within(dialog).getByRole('option', {name: 'WebP traduit'})).toHaveValue('webp');
+    expect(within(dialog).getByRole('radio', {name: 'WebP traduit'})).toHaveAttribute(
+      'value',
+      'webp',
+    );
     fireEvent.change(within(dialog).getByLabelText('Dimensions'), {target: {value: '2048'}});
-    fireEvent.change(within(dialog).getByLabelText('Format traduit'), {target: {value: 'webp'}});
+    fireEvent.click(within(dialog).getByRole('radio', {name: 'WebP traduit'}));
     fireEvent.click(within(dialog).getByRole('button', {name: 'Enregistrer le jeton'}));
     await waitFor(() =>
       expect(requests.find((request) => request.url === '/api/assets/source/finish')).toBeDefined(),

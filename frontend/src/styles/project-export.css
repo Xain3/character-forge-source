@@ -17,6 +17,7 @@
 .project-export-shared label{display:grid;gap:5px;margin:0;font-size:.75rem}
 .project-export-shared input[type=number]{width:120px}
 .project-export-shared .project-export-size-toggle{display:flex;align-items:center;gap:6px}
+.project-export-shared .radio-choices{flex-basis:100%}
 .project-export-versions{margin-top:7px;min-width:170px}
 .project-export-versions summary{cursor:pointer;color:var(--color-text-secondary);font-weight:400}
 .project-export-version-list{display:grid;gap:8px;margin-top:8px}
