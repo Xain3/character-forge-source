@@ -34,6 +34,14 @@ export function PromptField({
   const [future, setFuture] = useState<string[]>([]);
   const [typing, setTyping] = useState(false);
 
+  function undo() {
+    if (past.length) commit(past[past.length - 1], past.slice(0, -1), [...future, value]);
+  }
+
+  function redo() {
+    if (future.length) commit(future[future.length - 1], [...past, value], future.slice(0, -1));
+  }
+
   function commit(next: string, before: string[], after: string[]) {
     setPast(before.slice(-20));
     setFuture(after);
@@ -58,7 +66,7 @@ export function PromptField({
             <button
               type="button"
               disabled={!past.length}
-              onClick={() => commit(past[past.length - 1], past.slice(0, -1), [...future, value])}
+              onClick={undo}
               aria-label={t('components.prompt.undo')}
               title={t('components.prompt.undo')}
             >
@@ -67,9 +75,7 @@ export function PromptField({
             <button
               type="button"
               disabled={!future.length}
-              onClick={() =>
-                commit(future[future.length - 1], [...past, value], future.slice(0, -1))
-              }
+              onClick={redo}
               aria-label={t('components.prompt.redo')}
               title={t('components.prompt.redo')}
             >
@@ -81,6 +87,22 @@ export function PromptField({
       <textarea
         {...props}
         id={fieldId}
+        onKeyDown={(event) => {
+          props.onKeyDown?.(event);
+          if (
+            event.defaultPrevented ||
+            !editable ||
+            event.altKey ||
+            !(event.ctrlKey || event.metaKey)
+          )
+            return;
+          const key = event.key.toLowerCase();
+          if (key === 'z' || (key === 'y' && event.ctrlKey && !event.metaKey)) {
+            event.preventDefault();
+            if (key === 'y' || event.shiftKey) redo();
+            else undo();
+          }
+        }}
         onBlur={(event) => {
           setTyping(false);
           props.onBlur?.(event);
