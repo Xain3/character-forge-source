@@ -893,6 +893,7 @@ export function ImageTags({
               </label>
               <RadioChoices
                 legend={t('imageTags.match')}
+                variant="segmented"
                 value={mode}
                 onChange={setMode}
                 options={[

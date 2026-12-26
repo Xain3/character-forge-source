@@ -9,6 +9,7 @@ export function RadioChoices<T extends string>({
   required = false,
   disabled = false,
   description,
+  variant = 'radio',
 }: {
   legend: string;
   value: T | '';
@@ -17,12 +18,15 @@ export function RadioChoices<T extends string>({
   required?: boolean;
   disabled?: boolean;
   description?: ReactNode;
+  variant?: 'radio' | 'segmented';
 }) {
   const name = useId();
   const descriptionId = `${name}-description`;
   return (
     <fieldset
-      className="radio-choices"
+      className={
+        variant === 'segmented' ? 'radio-choices radio-choices-segmented' : 'radio-choices'
+      }
       disabled={disabled}
       aria-describedby={description ? descriptionId : undefined}
     >
