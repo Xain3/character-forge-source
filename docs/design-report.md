@@ -182,7 +182,7 @@ deletion uses the same review when linked characters are affected.
 
 Prefer visible radios for a small, stable set when seeing alternatives together helps users compare them and the group fits the available space. The image-export dialog now presents its four stable output formats as a labelled radio group; it wraps on desktop and stacks on narrow screens. Native radio behavior supplies keyboard selection, and the enclosing disabled fieldset keeps the choices unavailable during export.
 
-Keep selects for dynamic or longer lists, including workflow node mappings, saved-card or target-card choices, size presets, and aspect ratios. The three-option startup-page and default-export-format settings are possible future candidates, but they are infrequently changed and radios consume more settings-panel space; retain their selects unless usability feedback shows a comparison benefit. The theme-mode selector in the header is especially space-constrained and should remain a select.
+Keep dropdowns for workflow node mappings, size presets, and aspect ratios, where the available choices can vary or take up too much space. When reusing a reference, keep the adaptive card picker so users can compare target cards by thumbnail and search larger boards. Keep the startup page and default export format dropdowns because users rarely change these settings and radio groups would take up more space. The theme dropdown also fits the limited space in the header.
 
 ## Main component map
 
