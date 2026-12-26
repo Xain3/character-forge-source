@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React, {useState} from 'react';
 import {expect, it, vi, afterEach} from 'vitest';
-import {cleanup, fireEvent, render, screen} from '@testing-library/react';
+import {cleanup, fireEvent, render, screen, within} from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import {PromptField} from './PromptField';
 
@@ -19,12 +19,13 @@ it('groups typing until blur and keeps independent history without a provider', 
     </>,
   );
   const card = screen.getByLabelText('Card');
+  const history = within(screen.getByRole('group', {name: 'Prompt actions for Card'}));
   const change = (value: string) => fireEvent.change(card, {target: {value}});
   change('A');
   change('AB');
   fireEvent.blur(card);
   change('ABC');
-  const click = (name: string) => fireEvent.click(screen.getByText(name));
+  const click = (name: string) => fireEvent.click(history.getByRole('button', {name}));
   click('Undo');
   expect(card).toHaveValue('AB');
   click('Undo');
@@ -32,6 +33,6 @@ it('groups typing until blur and keeps independent history without a provider', 
   click('Redo');
   expect(card).toHaveValue('AB');
   change('New');
-  expect(screen.getByText('Redo')).toBeDisabled();
+  expect(history.getByRole('button', {name: 'Redo'})).toBeDisabled();
   expect(screen.getByLabelText('Edit')).toHaveValue('Original');
 });

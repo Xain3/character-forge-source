@@ -2,9 +2,6 @@
   min-width: 0;
   margin-bottom: 14px;
 }
-.prompt-field > label {
-  margin-bottom: 6px;
-}
 .prompt-actions {
   display: flex;
   flex-wrap: wrap;
@@ -13,4 +10,43 @@
 .prompt-field > .prompt-actions button {
   font-size: 0.8rem;
   padding: 5px 9px;
+}
+.prompt-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.prompt-field .prompt-heading > label {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.prompt-history {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+.prompt-history button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 32px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+.prompt-history button:enabled:hover {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.prompt-history button:disabled {
+  opacity: 0.35;
+}
+.prompt-field > textarea {
+  margin-top: 2px;
+  font-size: 0.85rem;
+}
+.character-profile .prompt-field {
+  margin-top: 10px;
 }
