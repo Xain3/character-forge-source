@@ -1,3 +1,4 @@
+import {RadioChoices} from '../../shared/RadioChoices';
 import {useEffect, useId, useRef, useState, type ReactNode} from 'react';
 import {useTranslation} from 'react-i18next';
 import {formatNumber, InterfaceError, interfaceError} from '../../i18n/i18n';
@@ -890,13 +891,15 @@ export function ImageTags({
                 />
                 {t('imageTags.untagged')}
               </label>
-              <label>
-                {t('imageTags.match')}
-                <select value={mode} onChange={(e) => setMode(e.target.value)}>
-                  <option value="all">{t('imageTags.all')}</option>
-                  <option value="any">{t('imageTags.any')}</option>
-                </select>
-              </label>
+              <RadioChoices
+                legend={t('imageTags.match')}
+                value={mode}
+                onChange={setMode}
+                options={[
+                  {value: 'all', label: t('imageTags.all')},
+                  {value: 'any', label: t('imageTags.any')},
+                ]}
+              />
               <div>
                 {tags.map((x) => (
                   <label key={x.id}>

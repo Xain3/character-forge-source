@@ -1,3 +1,4 @@
+import {RadioChoices} from '../../shared/RadioChoices';
 import {useEffect, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {Upload, X} from '../../shared/icons';
@@ -193,13 +194,15 @@ export function TokenEditor({
                   ))}
                 </select>
               </label>
-              <label>
-                {t('workspace.token.format')}
-                <select value={format} onChange={(e) => setFormat(e.target.value)}>
-                  <option value="png">{t('workspace.parameterEnums.tokenPng')}</option>
-                  <option value="webp">{t('workspace.parameterEnums.tokenWebp')}</option>
-                </select>
-              </label>
+              <RadioChoices
+                legend={t('workspace.token.format')}
+                value={format}
+                onChange={setFormat}
+                options={[
+                  {value: 'png', label: t('workspace.parameterEnums.tokenPng')},
+                  {value: 'webp', label: t('workspace.parameterEnums.tokenWebp')},
+                ]}
+              />
             </div>
             <p className="muted">{t('workspace.token.transparencyHelp')}</p>
             <button className="primary">{t('workspace.token.save')}</button>

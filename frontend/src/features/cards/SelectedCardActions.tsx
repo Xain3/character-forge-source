@@ -1,3 +1,4 @@
+import {RadioChoices} from '../../shared/RadioChoices';
 import React, {useEffect, useRef, useState} from 'react';
 import {
   Bookmark,
@@ -380,25 +381,24 @@ export function SelectedCardActions({
                     />
                   </label>
                   {externalParents.length > 0 && (
-                    <label>
-                      {t('selectedActions.unselectedParents')}
-                      <select
-                        required
+                    <div>
+                      <RadioChoices
+                        legend={t('selectedActions.unselectedParents')}
                         value={parentPolicy}
-                        onChange={(e) =>
-                          setParentPolicy(e.target.value as '' | 'include' | 'disconnect')
-                        }
-                      >
-                        <option value="">{t('selectedActions.chooseParents')}</option>
-                        <option value="include">{t('selectedActions.includeParents')}</option>
-                        <option value="disconnect">{t('selectedActions.disconnectParents')}</option>
-                      </select>
+                        onChange={setParentPolicy}
+                        required
+                        disabled={pending}
+                        options={[
+                          {value: 'include', label: t('selectedActions.includeParents')},
+                          {value: 'disconnect', label: t('selectedActions.disconnectParents')},
+                        ]}
+                      />
                       <span className="muted">
                         {t('selectedActions.parentsOf', {
                           titles: formatList(externalParents.map((card) => card.title)),
                         })}
                       </span>
-                    </label>
+                    </div>
                   )}
                 </>
               )}
@@ -513,19 +513,20 @@ export function SelectedCardActions({
                     <p role="alert">{t('selectedActions.duplicateRevisions')}</p>
                   )}
                   {connectionRequired && (
-                    <label>
-                      {t('selectedActions.saveConnections')}
-                      <select
-                        required
+                    <div>
+                      <RadioChoices
+                        legend={t('selectedActions.saveConnections')}
                         value={connection}
-                        onChange={(e) => setConnection(e.target.value as '' | 'include' | 'omit')}
-                      >
-                        <option value="">{t('cardOptions.chooseSave')}</option>
-                        <option value="include">{t('selectedActions.connectionsMetadata')}</option>
-                        <option value="omit">{t('selectedActions.withoutConnections')}</option>
-                      </select>
+                        onChange={setConnection}
+                        required
+                        disabled={pending}
+                        options={[
+                          {value: 'include', label: t('selectedActions.connectionsMetadata')},
+                          {value: 'omit', label: t('selectedActions.withoutConnections')},
+                        ]}
+                      />
                       <span className="muted">{t('cardOptions.connectionExplanation')}</span>
-                    </label>
+                    </div>
                   )}
                 </>
               )}

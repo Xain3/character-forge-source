@@ -376,18 +376,34 @@ describe('selected card actions', () => {
     fireEvent.change(screen.getByLabelText('Card set name'), {target: {value: '  Adventurers  '}});
     const saveTemplate = screen.getByRole('button', {name: 'Save card set'}) as HTMLButtonElement;
     expect(saveTemplate.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText(/Unselected parent cards/), {
-      target: {value: 'include'},
-    });
+    expect(
+      (
+        within(screen.getByRole('group', {name: 'Unselected parent cards'})).getAllByRole(
+          'radio',
+        )[0] as HTMLInputElement
+      ).checkValidity(),
+    ).toBe(false);
+    expect(
+      within(screen.getByRole('group', {name: 'Unselected parent cards'}))
+        .getAllByRole('radio')
+        .every((radio) => !(radio as HTMLInputElement).checked),
+    ).toBe(true);
+    fireEvent.click(screen.getByRole('radio', {name: /Include and save parents/}));
     fireEvent.click(saveTemplate);
     await waitFor(() => expect(onSaveTemplate).toHaveBeenCalledWith('Adventurers', 'include'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole('menuitem', {name: 'Save cards as new card set'}));
     fireEvent.change(screen.getByLabelText('Card set name'), {target: {value: 'Detached'}});
-    fireEvent.change(screen.getByLabelText(/Unselected parent cards/), {
-      target: {value: 'disconnect'},
-    });
+    expect(
+      within(screen.getByRole('group', {name: 'Unselected parent cards'}))
+        .getAllByRole('radio')
+        .every((radio) => !(radio as HTMLInputElement).checked),
+    ).toBe(true);
+    expect(
+      (screen.getByRole('button', {name: 'Save card set'}) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    fireEvent.click(screen.getByRole('radio', {name: /Disconnect unselected parents/}));
     fireEvent.click(screen.getByRole('button', {name: 'Save card set'}));
     await waitFor(() => expect(onSaveTemplate).toHaveBeenCalledWith('Detached', 'disconnect'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -396,7 +412,12 @@ describe('selected card actions', () => {
     expect((screen.getByRole('button', {name: 'Save cards'}) as HTMLButtonElement).disabled).toBe(
       true,
     );
-    fireEvent.change(screen.getByLabelText(/Save connections/), {target: {value: 'omit'}});
+    expect(
+      within(screen.getByRole('group', {name: 'Save connections'}))
+        .getAllByRole('radio')
+        .every((radio) => !(radio as HTMLInputElement).checked),
+    ).toBe(true);
+    fireEvent.click(screen.getByRole('radio', {name: /Save without connections/}));
     fireEvent.click(screen.getByRole('button', {name: 'Save cards'}));
     await waitFor(() =>
       expect(onSaveCards).toHaveBeenCalledWith(
@@ -408,7 +429,7 @@ describe('selected card actions', () => {
     view.rerender(<SelectedCardActions {...props} selected={['a', 'b']} />);
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole('menuitem', {name: 'Save cards as new card set'}));
-    expect(screen.queryByLabelText(/Unselected parent cards/)).toBeNull();
+    expect(screen.queryByRole('group', {name: 'Unselected parent cards'})).toBeNull();
     fireEvent.change(screen.getByLabelText('Card set name'), {target: {value: 'Both'}});
     fireEvent.click(screen.getByRole('button', {name: 'Save card set'}));
     await waitFor(() => expect(onSaveTemplate).toHaveBeenCalledWith('Both', 'require_selected'));
@@ -486,15 +507,13 @@ describe('selected card actions', () => {
     fireEvent.click(screen.getByLabelText('Select Child'));
     fireEvent.click(screen.getByRole('button', {name: 'Selected card actions'}));
     fireEvent.click(screen.getByRole('menuitem', {name: 'Save cards'}));
-    fireEvent.change(screen.getByLabelText(/Save connections/), {target: {value: 'include'}});
+    fireEvent.click(screen.getByRole('radio', {name: /Save connections as metadata/}));
     fireEvent.click(screen.getByRole('button', {name: 'Save cards'}));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(screen.getByRole('button', {name: 'Selected card actions'}));
     fireEvent.click(screen.getByRole('menuitem', {name: 'Save cards as new card set'}));
     fireEvent.change(screen.getByLabelText('Card set name'), {target: {value: 'Layout'}});
-    fireEvent.change(screen.getByLabelText(/Unselected parent cards/), {
-      target: {value: 'disconnect'},
-    });
+    fireEvent.click(screen.getByRole('radio', {name: /Disconnect unselected parents/}));
     fireEvent.click(screen.getByRole('button', {name: 'Save card set'}));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(screen.getByRole('button', {name: 'Selected card actions'}));
