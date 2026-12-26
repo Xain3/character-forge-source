@@ -200,6 +200,7 @@ class PrimitivePresetRevisionIn(PrimitivePresetIn):
         return values
 
 class PresetUpdateIn(Strict):
+    revision_name: str | None = Field(default=None, max_length=120)
     base_version: str = Field(min_length=1)
     preset_version: str = Field(min_length=1)
     target_revision: int = Field(ge=1, strict=True)
