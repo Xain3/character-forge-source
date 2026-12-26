@@ -1,0 +1,37 @@
+// @vitest-environment jsdom
+import React, {useState} from 'react';
+import {expect, it, vi, afterEach} from 'vitest';
+import {cleanup, fireEvent, render, screen} from '@testing-library/react';
+import '@testing-library/jest-dom/vitest';
+import {PromptField} from './PromptField';
+
+afterEach(cleanup);
+const commit = vi.fn();
+function Editor({label}: {label: string}) {
+  const [text, setText] = useState('Original');
+  return <PromptField label={label} value={text} onChange={setText} onCommit={commit} />;
+}
+it('groups typing until blur and keeps independent history without a provider', () => {
+  render(
+    <>
+      <Editor label="Card" />
+      <Editor label="Edit" />
+    </>,
+  );
+  const card = screen.getByLabelText('Card');
+  const change = (value: string) => fireEvent.change(card, {target: {value}});
+  change('A');
+  change('AB');
+  fireEvent.blur(card);
+  change('ABC');
+  const click = (name: string) => fireEvent.click(screen.getByText(name));
+  click('Undo');
+  expect(card).toHaveValue('AB');
+  click('Undo');
+  expect(commit).toHaveBeenLastCalledWith('Original');
+  click('Redo');
+  expect(card).toHaveValue('AB');
+  change('New');
+  expect(screen.getByText('Redo')).toBeDisabled();
+  expect(screen.getByLabelText('Edit')).toHaveValue('Original');
+});

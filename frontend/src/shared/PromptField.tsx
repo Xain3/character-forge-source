@@ -1,4 +1,4 @@
-import {createContext, useContext} from 'react';
+import {createContext, useContext, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import i18n from '../i18n/i18n';
 import '../styles/prompt-field.css';
@@ -29,30 +29,80 @@ export function PromptField({
 }: Props) {
   const {t} = useTranslation(undefined, {i18n});
   const Action = useContext(PromptAction);
-  function apply(next: string) {
-    if (next === value) return;
+  const [past, setPast] = useState<string[]>([]);
+  const [future, setFuture] = useState<string[]>([]);
+  const [typing, setTyping] = useState(false);
+
+  function commit(next: string, before: string[], after: string[]) {
+    setPast(before.slice(-20));
+    setFuture(after);
+    setTyping(false);
     onChange(next);
     onCommit?.(next);
   }
+
   const field = (
     <label>
       {label}
-      <textarea {...props} value={value} onChange={(event) => onChange(event.target.value)} />
+      <textarea
+        {...props}
+        onBlur={(event) => {
+          setTyping(false);
+          props.onBlur?.(event);
+        }}
+        value={value}
+        onChange={(event) => {
+          if (!typing) {
+            setPast([...past.slice(-19), value]);
+            setFuture([]);
+            setTyping(true);
+          }
+          onChange(event.target.value);
+        }}
+      />
     </label>
   );
   if (props.disabled || props.readOnly) return field;
   return (
     <div className="prompt-field">
       {field}
-      {Action && (
+      {Action || past.length || future.length ? (
         <div
           className="prompt-actions"
           role="group"
           aria-label={t('components.prompt.actions', {field: label})}
         >
-          <Action kind={kind} value={value} apply={apply} />
+          {Action && (
+            <Action
+              kind={kind}
+              value={value}
+              apply={(next) => {
+                if (next !== value) commit(next, [...past, value], []);
+              }}
+            />
+          )}
+          {(past.length > 0 || future.length > 0) && (
+            <>
+              <button
+                type="button"
+                disabled={!past.length}
+                onClick={() => commit(past[past.length - 1], past.slice(0, -1), [...future, value])}
+              >
+                {t('components.prompt.undo')}
+              </button>
+              <button
+                type="button"
+                disabled={!future.length}
+                onClick={() =>
+                  commit(future[future.length - 1], [...past, value], future.slice(0, -1))
+                }
+              >
+                {t('components.prompt.redo')}
+              </button>
+            </>
+          )}
         </div>
-      )}
+      ) : null}
     </div>
   );
 }
