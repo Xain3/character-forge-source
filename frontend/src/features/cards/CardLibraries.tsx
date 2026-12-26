@@ -275,7 +275,7 @@ export function SavedCards({
                       setRevisions((values) => ({...values, [item.id]: Number(e.target.value)}))
                     }
                   >
-                    {[...(item.revisions || [{revision: 1}])].reverse().map((rev) => (
+                    {[...(item.revisions || [{revision: 1, name: null}])].reverse().map((rev) => (
                       <option key={rev.revision} value={rev.revision}>
                         {rev.name ||
                           t(
