@@ -62,7 +62,19 @@ export function PromptField({
       <div className="prompt-heading">
         <label htmlFor={fieldId}>{label}</label>
         {editable && (
-          <div className="prompt-history">
+          <div className="prompt-tools">
+            {Action && (
+              <>
+                <Action
+                  kind={kind}
+                  value={value}
+                  apply={(next) => {
+                    if (next !== value) commit(next, [...past, value], []);
+                  }}
+                />
+                <span className="prompt-divider" aria-hidden="true" />
+              </>
+            )}
             <button
               type="button"
               disabled={!past.length}
@@ -117,17 +129,6 @@ export function PromptField({
           onChange(event.target.value);
         }}
       />
-      {editable && Action && (
-        <div className="prompt-actions">
-          <Action
-            kind={kind}
-            value={value}
-            apply={(next) => {
-              if (next !== value) commit(next, [...past, value], []);
-            }}
-          />
-        </div>
-      )}
     </div>
   );
 }

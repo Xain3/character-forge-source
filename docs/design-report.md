@@ -151,8 +151,8 @@ groups two optional free-form fields. The hint “Used in every card’s prompt�
 and **Generation instructions** remain visible when the profile is collapsed.
 
 [Prompt fields](../frontend/src/shared/PromptField.tsx) show Undo and Redo
-beside the label. When assistance is configured, Generate prompt or Improve
-prompt appears below the text area. Accepting a reviewed suggestion creates
+beside the label. When assistance is configured, a wand to the left of Undo
+generates or improves the prompt. Accepting a reviewed suggestion creates
 one undo step in that field. Profile fields use the same reusable guidance
 mode as generation instructions.
 

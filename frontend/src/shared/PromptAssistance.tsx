@@ -2,6 +2,7 @@ import {useLayoutEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {useTranslation} from 'react-i18next';
 import i18n, {formatNumber, interfaceError, InterfaceError} from '../i18n/i18n';
+import {WandSparkles} from './icons';
 import {api} from './api';
 import type {PromptActionProps} from './PromptField';
 
@@ -14,8 +15,8 @@ export function PromptAssistance({value, kind, apply}: PromptActionProps) {
     : t('components.assistance.generate');
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)}>
-        {action}
+      <button type="button" aria-label={action} title={action} onClick={() => setOpen(true)}>
+        <WandSparkles size={16} aria-hidden="true" />
       </button>
       {open && (
         <PromptDialog
