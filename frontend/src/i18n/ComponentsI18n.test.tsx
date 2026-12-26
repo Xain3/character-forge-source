@@ -573,7 +573,7 @@ describe('component interface localization', () => {
     );
     fireEvent.click(screen.getByRole('button', {name: 'Selected card actions'}));
     fireEvent.click(screen.getByRole('menuitem', {name: 'Save cards as new card set'}));
-    expect(screen.getByText('Unselected parents of: Alpha et Beta.')).toBeInTheDocument();
+    expect(screen.getByText('Cards that use these sources: Alpha et Beta.')).toBeInTheDocument();
     view.unmount();
     render(
       <ModelManager

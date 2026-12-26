@@ -193,7 +193,7 @@ it('switches between matching all selected tags and matching any selected tag', 
   expect(screen.getByText('One')).toBeTruthy();
   expect(screen.queryByText('Two')).toBeNull();
 
-  fireEvent.click(screen.getByRole('radio', {name: 'Any tag'}));
+  fireEvent.click(screen.getByRole('radio', {name: 'Any'}));
   expect(screen.getByText('One')).toBeTruthy();
   expect(screen.getByText('Two')).toBeTruthy();
 });

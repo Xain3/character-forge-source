@@ -13,7 +13,7 @@ export function RadioChoices<T extends string>({
 }: {
   legend: string;
   value: T | '';
-  options: readonly {value: T; label: string}[];
+  options: readonly {value: T; label: string; subtitle?: string}[];
   onChange: (value: T) => void;
   required?: boolean;
   disabled?: boolean;
@@ -42,7 +42,13 @@ export function RadioChoices<T extends string>({
               onChange={() => onChange(option.value)}
               required={required}
             />
-            {option.label}
+            {option.subtitle ? (
+              <span>
+                {option.label} <small className="radio-choice-subtitle">{option.subtitle}</small>
+              </span>
+            ) : (
+              option.label
+            )}
           </label>
         ))}
       </div>

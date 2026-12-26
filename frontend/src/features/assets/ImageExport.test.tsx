@@ -57,7 +57,7 @@ describe('image export options', () => {
     expect(
       (
         screen.getByRole('radio', {
-          name: 'Original format (PNG, JPEG or WebP only)',
+          name: 'Original (PNG, JPEG or WebP only)',
         }) as HTMLInputElement
       ).checked,
     ).toBe(true);
@@ -100,7 +100,7 @@ describe('image export options', () => {
     expect(
       (
         within(dialog).getByRole('radio', {
-          name: 'Original format (PNG, JPEG or WebP only)',
+          name: 'Original (PNG, JPEG or WebP only)',
         }) as HTMLInputElement
       ).checked,
     ).toBe(true);
@@ -134,7 +134,7 @@ describe('image export options', () => {
     expect(
       (
         within(formatGroup).getByRole('radio', {
-          name: 'Original format (PNG, JPEG or WebP only)',
+          name: 'Original (PNG, JPEG or WebP only)',
         }) as HTMLInputElement
       ).checked,
     ).toBe(true);
@@ -146,7 +146,7 @@ describe('image export options', () => {
     expect((screen.getByRole('slider') as HTMLInputElement).disabled).toBe(true);
     expect(screen.queryByRole('group', {name: 'JPEG background'})).toBeNull();
     fireEvent.click(
-      within(formatGroup).getByRole('radio', {name: 'Original format (PNG, JPEG or WebP only)'}),
+      within(formatGroup).getByRole('radio', {name: 'Original (PNG, JPEG or WebP only)'}),
     );
     expect((screen.getByRole('slider') as HTMLInputElement).disabled).toBe(false);
     expect(screen.getByRole('group', {name: 'JPEG background'})).toBeTruthy();
@@ -272,7 +272,7 @@ describe('image export options', () => {
     const dialog = open();
     expect(rendered.container.inert).toBe(true);
     const first = within(dialog).getByRole('radio', {
-        name: 'Original format (PNG, JPEG or WebP only)',
+        name: 'Original (PNG, JPEG or WebP only)',
       }),
       closeButton = within(dialog).getByRole('button', {name: 'Close dialog'}),
       last = within(dialog).getByRole('button', {name: 'Export image'});

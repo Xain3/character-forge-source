@@ -398,7 +398,11 @@ function ExportDialog({
               value={format}
               onChange={setFormat}
               options={[
-                {value: 'original', label: t('imageExport.original')},
+                {
+                  value: 'original',
+                  label: t('imageExport.originalLabel'),
+                  subtitle: t('imageExport.originalFormats'),
+                },
                 {value: 'png', label: t('imageExport.png')},
                 {value: 'jpeg', label: t('imageExport.jpeg')},
                 {value: 'webp', label: t('imageExport.webp')},

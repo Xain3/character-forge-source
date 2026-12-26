@@ -897,8 +897,8 @@ export function ImageTags({
                 value={mode}
                 onChange={setMode}
                 options={[
-                  {value: 'all', label: t('imageTags.all')},
-                  {value: 'any', label: t('imageTags.any')},
+                  {value: 'all', label: t('imageTags.matchAll')},
+                  {value: 'any', label: t('imageTags.matchAny')},
                 ]}
               />
               <div>

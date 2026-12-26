@@ -423,7 +423,11 @@ export function ProjectExportDialog({
                 onChange={setSharedFormat}
                 options={[
                   {value: '', label: t('workspace.selectedExportCardSettings')},
-                  {value: 'original', label: t('imageExport.original')},
+                  {
+                    value: 'original',
+                    label: t('imageExport.originalLabel'),
+                    subtitle: t('imageExport.originalFormats'),
+                  },
                   {value: 'png', label: t('imageExport.png')},
                   {value: 'jpeg', label: t('imageExport.jpeg')},
                   {value: 'webp', label: t('imageExport.webp')},
