@@ -7,7 +7,7 @@ from .service import mark_project_edited
 from . import recovery_snapshot
 from .character_markers import assign_missing
 from .config import developer_mode_enabled, load_config
-from .services import folder_support, projects as project_service
+from .services import folder_support, projects as project_service, prompt_suggestions
 from .services.dependencies import EditDependencies, GalleryDependencies
 from .services.folder_support import folder_by_id, scoped_folders
 from .services.linked_support import require_no_linked_dependents
@@ -49,10 +49,14 @@ async def local_origin(request: Request, call_next):
 def health(): return {'status': 'ok'}
 @app.get('/api/frontend-config')
 def frontend_config(request: Request):
-    return {
+    config = {
         'frontend_language': request.app.state.language_config.frontend_language,
         'developer_mode': request.app.state.developer_mode,
     }
+    if prompts := prompt_suggestions.configuration():
+        config['prompt_images'] = prompts.images
+        config['prompt_assistance'] = True
+    return config
 
 
 def folder_name_available(s, kind, project_id, name, except_id=None):

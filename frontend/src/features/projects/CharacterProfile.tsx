@@ -31,22 +31,11 @@ export function ProfileSummary({
 export function CharacterProfile({project, onChange, onSave}: Props) {
   const {t} = useTranslation();
   function editor(field: ProjectField) {
-    if (field === 'instructions')
-      return (
-        <PromptField
-          key={project.id}
-          label={t('workspace.profile.instructions')}
-          kind="shared"
-          value={project.instructions ?? ''}
-          onChange={(value) => onChange(project.id, field, value)}
-          onBlur={() => onSave(project, field)}
-          onCommit={(value) => onSave({...project, instructions: value}, field)}
-          placeholder={t('workspace.profile.instructionsPlaceholder')}
-        />
-      );
     return (
       <PromptField
         key={`${project.id}:${field}`}
+        kind={field === 'instructions' ? 'shared' : field}
+        sourceId={field}
         label={t(`workspace.profile.${field}`)}
         value={project[field] ?? ''}
         onChange={(value) => onChange(project.id, field, value)}

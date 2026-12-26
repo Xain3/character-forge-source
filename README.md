@@ -200,6 +200,27 @@ Reference uploads, gallery reuse, and generation allow OpenAI models with unknow
 
 The application and worker read the same environment file at startup; restart both after changes. OpenAI requests use the standard hosted API, not a ChatGPT subscription. Image generation incurs provider usage charges. No live calls are made by the test suite.
 
+### Optional AI prompt assistance
+
+The wand’s system instructions live in [assistance.json](backend/app/prompts/assistance.json).
+See the [prompt catalog guide](backend/app/prompts/README.md) for how the backend combines them.
+
+Set `PROMPT_MODEL` to a text model available to your account and restart the API, then reload the page. Leave it blank to disable assistance. By default the backend uses OpenAI Chat Completions and `OPENAI_API_KEY`. For a compatible provider, set `PROMPT_BASE_URL` (including the API prefix, e.g. `http://127.0.0.1:8080/v1`) and a separate `PROMPT_API_KEY`. Use HTTPS except on loopback. The endpoint must support `max_completion_tokens`; set `PROMPT_REASONING_EFFORT` to `none` or `low` only if supported, otherwise leave it blank. Availability indicates configuration, not a live access check.
+
+Select the wand beside Undo to open a working draft. For an empty field, describe your idea or choose **Inspiration**, then select **Generate**. With both empty, **Surprise me** creates a fresh idea. Opening the dialog and editing by hand are free of provider requests.
+
+- **Edit** revises the draft. **Add** appends a continuation, preserving your text. **Replace** starts fresh without sending the old draft.
+- **Try again** repeats the previous request from its original input. Changing the draft, mode, instructions or inspiration starts a new turn. Undo and redo inside the dialog let you compare versions.
+- **Accept** applies the draft as one undoable edit to the field. **Cancel** discards the session.
+
+Select up to eight populated profile fields and card prompts from the active character. For a model that supports Chat Completions image input, set `PROMPT_ALLOW_IMAGES=true` and restart the API. Choose one source or reference image, or upload a PNG, JPEG or WebP up to 25 MB. The browser sends a JPEG copy up to 1,280 pixels on its longest side. The upload is temporary and does not enter the character library.
+
+Each AI request sends the task instructions, optional steering (2,000 characters), selected inspiration and, for Edit and Add, the draft. Each text reference and the resulting draft are limited to 20,000 characters. The provider may charge for each request even if you cancel. The backend limits completions to 8,192 tokens, rejects incomplete results and times out after 30 seconds.
+
+**Model selection (issue #34):** No text model is selected by default. At the issue's quoted rates, 1,000 input and 500 billed output tokens would cost $0.00004 for DeepInfra Llama 3.1 8B Turbo, $0.000225 for Groq GPT-OSS 20B and $0.00035 for OpenAI GPT-6 Luna. These are estimates, not measured costs or evidence of rewrite quality. No live comparison or blinded review has been completed.
+
+Before choosing a default, verify access, settings and licenses for these candidates (Luna `none` and `low`), local Prompt Fungineer v2 and, if eligible and equipped, Qwen PE. Compare unmodified prompts against rewrites using the same image generators, references and multiple matched seeds. Score blank generation separately. Include steered and unsteered short and long prompts, multilingual copy, quoted text, character identity, negative constraints and localized edits. Blind reviewers to the source of each text and image pair; score intent, constraints, locality, steering, relevance and invention. Record failures, cold/warm median and p95 end-to-end latency, visible and reasoning tokens, billed cost and local hardware/power or hosting costs.
+
 ## Workflow
 
 Characters can share a name. Each gets a persistent marker, including copies
