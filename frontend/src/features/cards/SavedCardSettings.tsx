@@ -1,5 +1,6 @@
 import React, {useEffect, useState} from 'react';
 import {Info} from '../../shared/icons';
+import {PromptField} from '../../shared/PromptField';
 import {useTranslation} from 'react-i18next';
 import i18n from '../../i18n/i18n';
 import {SizeControl, supportsSize} from '../../shared/SizeControl';
@@ -191,14 +192,13 @@ export function SavedCardSettings({
           }
         />
         {!templateDraft && (
-          <label>
-            {t('workspace.messagePrompt')}
-            <textarea
-              rows={5}
-              value={draft.prompt}
-              onChange={(e) => change({prompt: e.target.value})}
-            />
-          </label>
+          <PromptField
+            key={draft.id}
+            label={t('workspace.messagePrompt')}
+            rows={5}
+            value={draft.prompt}
+            onChange={(prompt) => change({prompt})}
+          />
         )}
         <fieldset
           className={templateDraft ? 'layout-parameter-controls' : undefined}

@@ -1,5 +1,8 @@
 {
   "components": {
+    "prompt": {
+      "actions": "Prompt actions for {{field}}"
+    },
     "layouts": {
       "basic": "Basic",
       "heading": "Card sets",
