@@ -18,6 +18,13 @@ DEFAULT_INSTRUCTIONS = 'Preserve the identity of the referenced subject across v
 class Strict(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
+MarkerShape = Literal['diamond', 'circle', 'star', 'triangle', 'heart', 'square', 'cross', 'moon']
+MarkerColor = Literal['violet', 'teal', 'gold', 'blue', 'rose', 'green']
+
+class CharacterMarkerIn(Strict):
+    shape: MarkerShape
+    color: MarkerColor
+
 class FolderNameIn(Strict):
     name: str = Field(min_length=1, max_length=120)
 
@@ -210,13 +217,29 @@ class PresetArchiveIn(Strict):
     base_version: str | None = None
     catalog_hash: str | None = None
     confirmed: StrictBool = False
-class ProjectIn(Strict):
-    name: str = Field(min_length=1, max_length=120)
+ProjectField = Literal['description', 'personality', 'instructions']
+
+class ProjectText(Strict):
+    description: str = ''
+    personality: str = ''
     instructions: str = ''
+
+class ProjectIdentityIn(Strict):
+    name: str = Field(min_length=1, max_length=120)
+    display_name: str | None = Field(default=None, max_length=30)
+
+    @field_validator('display_name', mode='before')
+    @classmethod
+    def normalize_display_name(cls, value):
+        if isinstance(value, str):
+            return ' '.join(value.split()) or None
+        return value
+
+class ProjectIn(ProjectIdentityIn, ProjectText):
+    pass
 class ProjectCreateIn(ProjectIn):
     template_id: str | None = Field(default=None, min_length=1, pattern=r'\S', exclude=True)
-class ProjectNameIn(Strict):
-    name: str = Field(min_length=1, max_length=120)
+class ProjectNameIn(ProjectIdentityIn):
     @field_validator('name')
     @classmethod
     def normalize_name(cls, value):
@@ -228,8 +251,12 @@ class DuplicateProjectIn(ProjectNameIn):
 class IndependentVariantIn(ProjectNameIn):
     copy_generated: StrictBool = False
     copy_finished: StrictBool = False
-class ProjectInstructionsIn(Strict):
-    instructions: str
+class ProjectInstructionsIn(ProjectText):
+    @model_validator(mode='after')
+    def require_change(self):
+        if not self.model_fields_set:
+            raise ValueError('Provide at least one character field.')
+        return self
 class LinkedDetachIn(Strict):
     expected_version: str = Field(min_length=1)
 class ArchivedCardActionIn(Strict):
@@ -303,8 +330,10 @@ class GalleryBatchIn(Strict):
             raise ValueError('Select distinct, non-empty image IDs.')
         return values
 
+ReferenceRole = Literal['source', 'character', 'style', 'composition']
+
 class ReuseGalleryAssetIn(Strict):
-    role: Literal['source', 'character', 'style']
+    role: ReferenceRole
     target_card_id: str | None = None
     expected_version: str | None = None
     remove_reference_ids: list[str] = Field(default_factory=list, max_length=100)
@@ -466,8 +495,9 @@ class SettingsIn(Strict):
     open_character_on_startup: bool = True
     startup_page: Literal['home', 'last_opened', 'last_edited'] | None = None
     default_export_format: Literal['original', 'png', 'jpeg', 'webp'] = 'original'
+    sidebar_order: Literal['images_first', 'instructions_first', 'hybrid'] = 'hybrid'
     template_count_placement: Literal['right', 'below'] = 'right'
-    reference_limits: dict[Literal['source', 'character', 'style'], int | None] | None = Field(
+    reference_limits: dict[ReferenceRole, int | None] | None = Field(
         default=None, exclude=True
     )
     total_reference_limit: int | None = Field(default=None, ge=0, exclude=True)
@@ -519,8 +549,12 @@ def validate_graph(cards):
             seen.add(cur)
             cur = parents[cur]
 
-def assemble(instructions, project, card, feedback=''):
-    return '\n\n'.join(x for x in [instructions, project, card, feedback] if x.strip())
+def assemble(*parts: str):
+    return '\n\n'.join(part for part in parts if part.strip())
+
+def project_prompt(instructions, project, card, feedback=''):
+    return assemble(instructions, project.get('description', ''), project.get('personality', ''),
+                    project.get('instructions', ''), card, feedback)
 
 def map_workflow(workflow, prompt, images, parameters):
     graph = deepcopy(workflow['graph'])

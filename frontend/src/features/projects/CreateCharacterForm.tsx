@@ -3,6 +3,9 @@ import {useTranslation} from 'react-i18next';
 import {interfaceError} from '../../i18n/i18n';
 import {api} from '../../shared/api';
 
+import {CharacterNameFields} from './CharacterNameFields';
+import type {CharacterNames} from './characterNames';
+
 type Template = {id: string; name: string; builtin: boolean};
 
 export function CreateCharacterForm({
@@ -10,10 +13,10 @@ export function CreateCharacterForm({
   onCreate,
 }: {
   busy: boolean;
-  onCreate: (name: string, templateId?: string) => void;
+  onCreate: (names: CharacterNames, templateId?: string) => void;
 }) {
   const {t} = useTranslation();
-  const [name, setName] = useState('');
+  const [names, setNames] = useState<CharacterNames>({name: ''});
   const [fromTemplate, setFromTemplate] = useState(false);
   const [templateId, setTemplateId] = useState('');
   const [templates, setTemplates] = useState<Template[] | null>(null);
@@ -36,25 +39,16 @@ export function CreateCharacterForm({
     };
   }, [fromTemplate, retry]);
 
-  const disabled = busy || (fromTemplate && !templateId);
+  const disabled = busy || !names.name.trim() || (fromTemplate && !templateId);
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (!disabled) onCreate(name, fromTemplate ? templateId : undefined);
+        if (!disabled) onCreate(names, fromTemplate ? templateId : undefined);
       }}
     >
       <p className="muted">{t('workspace.projectIntro')}</p>
-      <label>
-        {t('workspace.characterName')}
-        <input
-          autoFocus
-          required
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          placeholder={t('workspace.characterNamePlaceholder')}
-        />
-      </label>
+      <CharacterNameFields value={names} onChange={setNames} />
       <label>
         {t('workspace.startWith')}
         <select

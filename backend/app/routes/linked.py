@@ -4,6 +4,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import ValidationError
 from ..domain import LinkedCardCreateIn, LinkedCardEditIn, ClearPreviewIn, IndependentVariantIn, LinkedDetachIn, LinkedItemVisibilityIn, LinkedFieldOperationIn, LinkedClearIn, GalleryDeleteApplyIn, GalleryDeletePreviewIn, MainImageIn, PresetUpdateIn, PreserveCardChoiceIn, PreserveReferenceChoiceIn, ProjectNameIn
 from ..services import linked_operations
+from ..domain import ProjectField
 
 
 def create_router(dependencies):
@@ -18,7 +19,7 @@ def create_router(dependencies):
         return linked_operations.create_linked_variant(dependencies(), id, body)
 
     @router.post('/api/projects/{id}/linked-fields/{field}')
-    def edit_linked_field(id: str, field: Literal['instructions'], body: LinkedFieldOperationIn):
+    def edit_linked_field(id: str, field: ProjectField, body: LinkedFieldOperationIn):
         return linked_operations.edit_linked_field(dependencies(), id, field, body)
 
     @router.post('/api/projects/{id}/linked-overrides/clear')

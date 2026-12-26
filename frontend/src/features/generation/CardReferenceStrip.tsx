@@ -3,6 +3,8 @@ import {useTranslation} from 'react-i18next';
 import {X} from '../../shared/icons';
 import {file} from '../../shared/api';
 import type {Asset} from '../../workspace/workspaceTypes';
+import {referenceRoleKeys} from '../../workspace/workspaceCatalog';
+import {isReferenceRole} from '../assets/referenceCapacity';
 import '../../styles/reference-reuse.css';
 
 const MAX_INLINE_OVERRIDES = 3;
@@ -13,12 +15,14 @@ export function CardReferenceStrip({
   busy,
   onRemoveReference,
   onViewReference,
+  onUseReference,
 }: {
   cardId: string;
   references: Asset[];
   busy: boolean;
   onRemoveReference: (asset: Asset) => void;
   onViewReference: (asset: Asset) => void;
+  onUseReference?: (asset: Asset) => void;
 }) {
   const {t} = useTranslation();
   const [showingAll, setShowingAll] = useState(false);
@@ -70,6 +74,7 @@ export function CardReferenceStrip({
             setShowingAll(false);
             onViewReference(asset);
           }}
+          onUseReference={onUseReference}
           onClose={() => setShowingAll(false)}
         />
       )}
@@ -92,15 +97,7 @@ function ReferenceChip({
   return (
     <div className="card-reference-chip">
       <img src={file(asset.id)} alt={asset.name} />
-      <span>
-        {t(
-          asset.role === 'source'
-            ? 'generationDetails.referenceSourceRole'
-            : asset.role === 'character'
-              ? 'generationDetails.referenceCharacterRole'
-              : 'generationDetails.referenceStyleRole',
-        )}
-      </span>
+      <span>{isReferenceRole(asset.role) ? t(referenceRoleKeys[asset.role]) : asset.role}</span>
       {asset.card_id === cardId && (
         <button
           type="button"
@@ -122,6 +119,7 @@ function CardReferencesDialog({
   busy,
   onRemoveReference,
   onViewReference,
+  onUseReference,
   onClose,
 }: {
   cardId: string;
@@ -129,6 +127,7 @@ function CardReferencesDialog({
   busy: boolean;
   onRemoveReference: (asset: Asset) => void;
   onViewReference: (asset: Asset) => void;
+  onUseReference?: (asset: Asset) => void;
   onClose: () => void;
 }) {
   const {t} = useTranslation();
@@ -170,6 +169,14 @@ function CardReferencesDialog({
               busy={busy}
               onRemoveReference={onRemoveReference}
               onViewReference={onViewReference}
+              onUseReference={
+                onUseReference
+                  ? (item) => {
+                      onClose();
+                      onUseReference(item);
+                    }
+                  : undefined
+              }
             />
           ))}
         </ul>
@@ -184,21 +191,17 @@ function ReferenceListItem({
   busy,
   onRemoveReference,
   onViewReference,
+  onUseReference,
 }: {
   asset: Asset;
   cardId: string;
   busy: boolean;
   onRemoveReference: (asset: Asset) => void;
   onViewReference: (asset: Asset) => void;
+  onUseReference?: (asset: Asset) => void;
 }) {
   const {t} = useTranslation();
-  const role = t(
-    asset.role === 'source'
-      ? 'generationDetails.referenceSourceRole'
-      : asset.role === 'character'
-        ? 'generationDetails.referenceCharacterRole'
-        : 'generationDetails.referenceStyleRole',
-  );
+  const role = isReferenceRole(asset.role) ? t(referenceRoleKeys[asset.role]) : asset.role;
   const scope =
     asset.card_id === cardId
       ? t('generationDetails.cardOverride')
@@ -220,17 +223,29 @@ function ReferenceListItem({
           · {scope}
         </span>
       </div>
-      {asset.card_id === cardId && (
-        <button
-          type="button"
-          className="icon"
-          aria-label={t('generationDetails.removeReference', {title: asset.name})}
-          disabled={busy}
-          onClick={() => onRemoveReference(asset)}
-        >
-          <X size={14} aria-hidden="true" />
-        </button>
-      )}
+      <div className="card-reference-item-actions">
+        {onUseReference && (
+          <button
+            type="button"
+            className="card-reference-use"
+            disabled={busy}
+            onClick={() => onUseReference(asset)}
+          >
+            {t('generationDetails.useAsReference')}
+          </button>
+        )}
+        {asset.card_id === cardId && (
+          <button
+            type="button"
+            className="icon"
+            aria-label={t('generationDetails.removeReference', {title: asset.name})}
+            disabled={busy}
+            onClick={() => onRemoveReference(asset)}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        )}
+      </div>
     </li>
   );
 }

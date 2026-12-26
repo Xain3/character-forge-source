@@ -227,7 +227,7 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
             frame_id = finish.get('frame_id') if isinstance(finish, dict) else None
             if frame_id in ref_map and ref_map[frame_id] != frame_id:
                 existing.body = {**existing.body, 'finish': {**finish, 'frame_id': ref_map[frame_id]}}
-    project.body = {**project.body, 'instructions': view.resolved.fields['instructions'],
+    project.body = {**project.body, **view.resolved.fields,
                     'variant': {'mode': 'independent', 'parent_id': state['parent_id']}}
     s.flush()
     read(s, project_id)

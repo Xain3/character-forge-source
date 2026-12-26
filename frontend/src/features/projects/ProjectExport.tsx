@@ -1,3 +1,4 @@
+import {RadioChoices} from '../../shared/RadioChoices';
 import React, {useCallback, useEffect, useId, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {ChevronDown, Download, X} from '../../shared/icons';
@@ -15,11 +16,16 @@ import {
   generationVersions,
 } from '../generation/versions';
 import {FitSelect} from '../../shared/FitSelect';
+import {CardPicker} from '../../shared/CardPicker';
+import {file} from '../../shared/api';
 import '../../styles/project-export.css';
 
 type ExportCard = {
   id: string;
   title: string;
+  tags?: string[];
+  provider?: string;
+  model_override?: string | null;
   export_options?: ImageExportOptions | null;
   main_image_id?: string;
   cleared_output_ids?: string[];
@@ -202,6 +208,16 @@ export function ProjectExportDialog({
   const versions = generationVersions(assets, runs),
     series = generationSeries(runs);
   const normalizedRuns = runs.map((run) => ({...run, outputs: run.outputs || []}));
+  const pickerCards = cards.map((card) => {
+    const image = cardMainImage(card, normalizedRuns, assets);
+    return {
+      id: card.id,
+      title: card.title,
+      tags: card.tags,
+      model: [card.provider, card.model_override].filter(Boolean).join(' · ') || undefined,
+      thumbnail: image ? file(image) : undefined,
+    };
+  });
   const shown = new Map(
     cards.map((card) => {
       const recent = normalizedRuns
@@ -234,6 +250,9 @@ export function ProjectExportDialog({
     Object.fromEntries(cards.map((card) => [card.id, {...defaultOptions, ...card.export_options}])),
   );
   const [excludedCardIds, setExcludedCardIds] = useState<string[]>([]);
+  const selectedCardIds = cards
+    .filter((card) => !excludedCardIds.includes(card.id))
+    .map((card) => card.id);
   const [includedAssetIds, setIncludedAssetIds] = useState<string[]>(() =>
     selectedMode
       ? cards.flatMap((card) => {
@@ -398,19 +417,22 @@ export function ProjectExportDialog({
         <form onSubmit={(event) => void submit(event)}>
           {selectedMode && (
             <fieldset disabled={pending} className="project-export-shared">
-              <label>
-                {t('workspace.selectedExportSharedFormat')}
-                <FitSelect
-                  value={sharedFormat}
-                  onChange={(event) => setSharedFormat(event.target.value as typeof sharedFormat)}
-                >
-                  <option value="">{t('workspace.selectedExportCardSettings')}</option>
-                  <option value="original">{t('imageExport.original')}</option>
-                  <option value="png">{t('imageExport.png')}</option>
-                  <option value="jpeg">{t('imageExport.jpeg')}</option>
-                  <option value="webp">{t('imageExport.webp')}</option>
-                </FitSelect>
-              </label>
+              <RadioChoices
+                legend={t('workspace.selectedExportSharedFormat')}
+                value={sharedFormat}
+                onChange={setSharedFormat}
+                options={[
+                  {value: '', label: t('workspace.selectedExportCardSettings')},
+                  {
+                    value: 'original',
+                    label: t('imageExport.originalLabel'),
+                    subtitle: t('imageExport.originalFormats'),
+                  },
+                  {value: 'png', label: t('imageExport.png')},
+                  {value: 'jpeg', label: t('imageExport.jpeg')},
+                  {value: 'webp', label: t('imageExport.webp')},
+                ]}
+              />
               <label className="project-export-size-toggle">
                 <input
                   type="checkbox"
@@ -451,6 +473,20 @@ export function ProjectExportDialog({
           )}
           {cards.length ? (
             <>
+              <CardPicker
+                label={t('workspace.projectExportFilterCards')}
+                selectionMode="multiple"
+                cards={pickerCards}
+                showFilters={false}
+                selectedIds={selectedCardIds}
+                onChange={(ids) => {
+                  const selected = new Set(ids);
+                  setExcludedCardIds(
+                    cards.filter((card) => !selected.has(card.id)).map((card) => card.id),
+                  );
+                }}
+                disabled={pending}
+              />
               <div
                 className="project-export-shortcuts"
                 aria-label={t('workspace.projectExportVersionShortcuts')}
@@ -512,7 +548,6 @@ export function ProjectExportDialog({
                 <table className="project-export-table">
                   <thead>
                     <tr>
-                      <th scope="col">{t('workspace.projectExportInclude')}</th>
                       <th scope="col">{t('workspace.cardTitle')}</th>
                       <th scope="col">{t('imageExport.format')}</th>
                       <th scope="col">{t('imageExport.width')}</th>
@@ -521,242 +556,225 @@ export function ProjectExportDialog({
                     </tr>
                   </thead>
                   <tbody>
-                    {cards.map((card) => {
-                      const current = options[card.id] || defaultOptions;
-                      const effectiveFormat =
-                        selectedMode && sharedFormat ? sharedFormat : current.format;
-                      const cardAssets = grouped.get(card.id) || [],
-                        count = cardAssets.length;
-                      const included = !excludedCardIds.includes(card.id);
-                      return (
-                        <tr
-                          key={card.id}
-                          className={included ? undefined : 'project-export-excluded'}
-                        >
-                          <td>
-                            <input
-                              type="checkbox"
-                              aria-label={t('workspace.projectExportIncludeCard', {
-                                title: card.title,
-                              })}
-                              checked={included}
-                              onChange={(event) =>
-                                setExcludedCardIds((current) =>
-                                  event.target.checked
-                                    ? current.filter((id) => id !== card.id)
-                                    : [...current, card.id],
-                                )
-                              }
-                            />
-                          </td>
-                          <th scope="row">
-                            <span>{card.title}</span>
-                            <small>
-                              {t('workspace.projectExportImageCount', {
-                                count,
-                                number: formatNumber(count),
-                              })}
-                            </small>
-                            {selectedMode &&
-                              !cardAssets.some((item) =>
-                                includedAssetIds.includes(item.asset.id),
-                              ) && <small>{t('workspace.selectedExportNoImage')}</small>}
-                            {count > 0 && (
-                              <details className="project-export-versions">
-                                <summary>
-                                  {t('workspace.projectExportVersionsSelected', {
-                                    selected: formatNumber(
-                                      cardAssets.filter((item) =>
-                                        includedAssetIds.includes(item.asset.id),
-                                      ).length,
-                                    ),
-                                    total: formatNumber(count),
-                                  })}
-                                </summary>
-                                <div className="project-export-version-list">
-                                  {cardAssets.map(({asset, run}) => {
-                                    const version = versions.get(run.id),
-                                      seriesNumber = series.get(run.id) || 1;
-                                    const versionLabel = version
-                                      ? t(
-                                          seriesNumber > 1
-                                            ? 'workspace.generationSeriesVersion'
-                                            : 'workspace.generationVersion',
-                                          {
-                                            series: formatNumber(seriesNumber),
-                                            version: formatNumber(version),
-                                          },
-                                        )
-                                      : t('workspace.projectExportUnknownVersion');
-                                    const markers = [
-                                      latest.get(card.id) === run.id
-                                        ? t('workspace.projectExportLatest')
-                                        : null,
-                                      shown.get(card.id) === asset.id
-                                        ? t('workspace.projectExportShown')
-                                        : null,
-                                    ]
-                                      .filter(Boolean)
-                                      .join(', ');
-                                    return (
-                                      <label key={asset.id}>
+                    {cards
+                      .filter((card) => !excludedCardIds.includes(card.id))
+                      .map((card) => {
+                        const current = options[card.id] || defaultOptions;
+                        const effectiveFormat =
+                          selectedMode && sharedFormat ? sharedFormat : current.format;
+                        const cardAssets = grouped.get(card.id) || [],
+                          count = cardAssets.length;
+                        const included = !excludedCardIds.includes(card.id);
+                        return (
+                          <tr key={card.id}>
+                            <th scope="row">
+                              <span>{card.title}</span>
+                              <small>
+                                {t('workspace.projectExportImageCount', {
+                                  count,
+                                  number: formatNumber(count),
+                                })}
+                              </small>
+                              {selectedMode &&
+                                !cardAssets.some((item) =>
+                                  includedAssetIds.includes(item.asset.id),
+                                ) && <small>{t('workspace.selectedExportNoImage')}</small>}
+                              {count > 0 && (
+                                <details className="project-export-versions">
+                                  <summary>
+                                    {t('workspace.projectExportVersionsSelected', {
+                                      selected: formatNumber(
+                                        cardAssets.filter((item) =>
+                                          includedAssetIds.includes(item.asset.id),
+                                        ).length,
+                                      ),
+                                      total: formatNumber(count),
+                                    })}
+                                  </summary>
+                                  <div className="project-export-version-list">
+                                    {cardAssets.map(({asset, run}) => {
+                                      const version = versions.get(run.id),
+                                        seriesNumber = series.get(run.id) || 1;
+                                      const versionLabel = version
+                                        ? t(
+                                            seriesNumber > 1
+                                              ? 'workspace.generationSeriesVersion'
+                                              : 'workspace.generationVersion',
+                                            {
+                                              series: formatNumber(seriesNumber),
+                                              version: formatNumber(version),
+                                            },
+                                          )
+                                        : t('workspace.projectExportUnknownVersion');
+                                      const markers = [
+                                        latest.get(card.id) === run.id
+                                          ? t('workspace.projectExportLatest')
+                                          : null,
+                                        shown.get(card.id) === asset.id
+                                          ? t('workspace.projectExportShown')
+                                          : null,
+                                      ]
+                                        .filter(Boolean)
+                                        .join(', ');
+                                      return (
+                                        <label key={asset.id}>
+                                          <input
+                                            type="checkbox"
+                                            disabled={!included}
+                                            checked={includedAssetIds.includes(asset.id)}
+                                            onChange={(event) =>
+                                              setIncludedAssetIds((current) =>
+                                                event.target.checked
+                                                  ? [...current, asset.id]
+                                                  : current.filter((id) => id !== asset.id),
+                                              )
+                                            }
+                                          />
+                                          <span>
+                                            {versionLabel} · {asset.name || asset.id} (
+                                            {asset.role === 'finished'
+                                              ? t('workspace.projectExportFinished')
+                                              : t('workspace.projectExportOutput')}
+                                            , {asset.id.slice(0, 8)})
+                                            {markers && (
+                                              <>
+                                                {' '}
+                                                — <strong>{markers}</strong>
+                                              </>
+                                            )}
+                                          </span>
+                                        </label>
+                                      );
+                                    })}
+                                  </div>
+                                </details>
+                              )}
+                            </th>
+                            <td>
+                              <FitSelect
+                                disabled={!included}
+                                aria-label={t('workspace.projectExportFormatForCard', {
+                                  title: card.title,
+                                })}
+                                value={current.format}
+                                onChange={(event) =>
+                                  update(card.id, {
+                                    format: event.target.value as ImageExportOptions['format'],
+                                  })
+                                }
+                              >
+                                <option value="original">{t('imageExport.original')}</option>
+                                <option value="png">{t('imageExport.png')}</option>
+                                <option value="jpeg">{t('imageExport.jpeg')}</option>
+                                <option value="webp">{t('imageExport.webp')}</option>
+                              </FitSelect>
+                            </td>
+                            <td>
+                              <input
+                                disabled={!included || (selectedMode && sharedSize)}
+                                aria-label={t('workspace.projectExportWidthForCard', {
+                                  title: card.title,
+                                })}
+                                type="number"
+                                min="1"
+                                max="8192"
+                                step="1"
+                                value={current.max_width ?? ''}
+                                onChange={(event) =>
+                                  update(card.id, {
+                                    max_width:
+                                      event.target.value === '' ? null : Number(event.target.value),
+                                  })
+                                }
+                              />
+                            </td>
+                            <td>
+                              <input
+                                disabled={!included || (selectedMode && sharedSize)}
+                                aria-label={t('workspace.projectExportHeightForCard', {
+                                  title: card.title,
+                                })}
+                                type="number"
+                                min="1"
+                                max="8192"
+                                step="1"
+                                value={current.max_height ?? ''}
+                                onChange={(event) =>
+                                  update(card.id, {
+                                    max_height:
+                                      event.target.value === '' ? null : Number(event.target.value),
+                                  })
+                                }
+                              />
+                            </td>
+                            <td>
+                              {!included || effectiveFormat === 'png' ? (
+                                <span className="project-export-no-options">—</span>
+                              ) : (
+                                <details
+                                  className="project-export-more"
+                                  onToggle={(event) => {
+                                    const details = event.currentTarget,
+                                      scroll = details.closest('.project-export-table-scroll');
+                                    if (details.open && scroll) {
+                                      const overflow =
+                                        details.getBoundingClientRect().right -
+                                        scroll.getBoundingClientRect().right;
+                                      if (overflow > 0) scroll.scrollLeft += overflow;
+                                    }
+                                  }}
+                                >
+                                  <summary>{t('imageExport.moreOptions')}</summary>
+                                  <div className="project-export-more-fields">
+                                    <label>
+                                      {t('imageExport.quality', {
+                                        quality: formatNumber(current.quality),
+                                      })}
+                                      <input
+                                        type="range"
+                                        min="1"
+                                        max="100"
+                                        step="1"
+                                        disabled={effectiveFormat === 'webp' && current.lossless}
+                                        value={current.quality}
+                                        onChange={(event) =>
+                                          update(card.id, {quality: Number(event.target.value)})
+                                        }
+                                      />
+                                    </label>
+                                    {(effectiveFormat === 'webp' ||
+                                      effectiveFormat === 'original') && (
+                                      <label className="inline">
                                         <input
                                           type="checkbox"
-                                          disabled={!included}
-                                          checked={includedAssetIds.includes(asset.id)}
+                                          checked={current.lossless}
                                           onChange={(event) =>
-                                            setIncludedAssetIds((current) =>
-                                              event.target.checked
-                                                ? [...current, asset.id]
-                                                : current.filter((id) => id !== asset.id),
-                                            )
+                                            update(card.id, {lossless: event.target.checked})
                                           }
                                         />
-                                        <span>
-                                          {versionLabel} · {asset.name || asset.id} (
-                                          {asset.role === 'finished'
-                                            ? t('workspace.projectExportFinished')
-                                            : t('workspace.projectExportOutput')}
-                                          , {asset.id.slice(0, 8)})
-                                          {markers && (
-                                            <>
-                                              {' '}
-                                              — <strong>{markers}</strong>
-                                            </>
-                                          )}
-                                        </span>
+                                        {t('imageExport.lossless')}
                                       </label>
-                                    );
-                                  })}
-                                </div>
-                              </details>
-                            )}
-                          </th>
-                          <td>
-                            <FitSelect
-                              disabled={!included}
-                              aria-label={t('workspace.projectExportFormatForCard', {
-                                title: card.title,
-                              })}
-                              value={current.format}
-                              onChange={(event) =>
-                                update(card.id, {
-                                  format: event.target.value as ImageExportOptions['format'],
-                                })
-                              }
-                            >
-                              <option value="original">{t('imageExport.original')}</option>
-                              <option value="png">{t('imageExport.png')}</option>
-                              <option value="jpeg">{t('imageExport.jpeg')}</option>
-                              <option value="webp">{t('imageExport.webp')}</option>
-                            </FitSelect>
-                          </td>
-                          <td>
-                            <input
-                              disabled={!included || (selectedMode && sharedSize)}
-                              aria-label={t('workspace.projectExportWidthForCard', {
-                                title: card.title,
-                              })}
-                              type="number"
-                              min="1"
-                              max="8192"
-                              step="1"
-                              value={current.max_width ?? ''}
-                              onChange={(event) =>
-                                update(card.id, {
-                                  max_width:
-                                    event.target.value === '' ? null : Number(event.target.value),
-                                })
-                              }
-                            />
-                          </td>
-                          <td>
-                            <input
-                              disabled={!included || (selectedMode && sharedSize)}
-                              aria-label={t('workspace.projectExportHeightForCard', {
-                                title: card.title,
-                              })}
-                              type="number"
-                              min="1"
-                              max="8192"
-                              step="1"
-                              value={current.max_height ?? ''}
-                              onChange={(event) =>
-                                update(card.id, {
-                                  max_height:
-                                    event.target.value === '' ? null : Number(event.target.value),
-                                })
-                              }
-                            />
-                          </td>
-                          <td>
-                            {!included || effectiveFormat === 'png' ? (
-                              <span className="project-export-no-options">—</span>
-                            ) : (
-                              <details
-                                className="project-export-more"
-                                onToggle={(event) => {
-                                  const details = event.currentTarget,
-                                    scroll = details.closest('.project-export-table-scroll');
-                                  if (details.open && scroll) {
-                                    const overflow =
-                                      details.getBoundingClientRect().right -
-                                      scroll.getBoundingClientRect().right;
-                                    if (overflow > 0) scroll.scrollLeft += overflow;
-                                  }
-                                }}
-                              >
-                                <summary>{t('imageExport.moreOptions')}</summary>
-                                <div className="project-export-more-fields">
-                                  <label>
-                                    {t('imageExport.quality', {
-                                      quality: formatNumber(current.quality),
-                                    })}
-                                    <input
-                                      type="range"
-                                      min="1"
-                                      max="100"
-                                      step="1"
-                                      disabled={effectiveFormat === 'webp' && current.lossless}
-                                      value={current.quality}
-                                      onChange={(event) =>
-                                        update(card.id, {quality: Number(event.target.value)})
-                                      }
-                                    />
-                                  </label>
-                                  {(effectiveFormat === 'webp' ||
-                                    effectiveFormat === 'original') && (
-                                    <label className="inline">
-                                      <input
-                                        type="checkbox"
-                                        checked={current.lossless}
-                                        onChange={(event) =>
-                                          update(card.id, {lossless: event.target.checked})
-                                        }
-                                      />
-                                      {t('imageExport.lossless')}
-                                    </label>
-                                  )}
-                                  {(effectiveFormat === 'jpeg' ||
-                                    effectiveFormat === 'original') && (
-                                    <label>
-                                      {t('imageExport.background')}
-                                      <input
-                                        type="color"
-                                        value={current.background}
-                                        onChange={(event) =>
-                                          update(card.id, {background: event.target.value})
-                                        }
-                                      />
-                                    </label>
-                                  )}
-                                </div>
-                              </details>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
+                                    )}
+                                    {(effectiveFormat === 'jpeg' ||
+                                      effectiveFormat === 'original') && (
+                                      <label>
+                                        {t('imageExport.background')}
+                                        <input
+                                          type="color"
+                                          value={current.background}
+                                          onChange={(event) =>
+                                            update(card.id, {background: event.target.value})
+                                          }
+                                        />
+                                      </label>
+                                    )}
+                                  </div>
+                                </details>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                   </tbody>
                 </table>
               </fieldset>

@@ -1,5 +1,5 @@
 .modal.reference-reuse-dialog {
-  width: min(480px, 100%);
+  width: min(620px, 100%);
   padding: 18px;
 }
 
@@ -36,16 +36,8 @@
   line-height: 1.35;
 }
 
-.reference-reuse-target {
-  display: grid;
-  gap: 4px;
-  margin: 0;
-}
-
-.reference-reuse-target select {
-  margin-top: 0;
-  padding-top: 7px;
-  padding-bottom: 7px;
+.reference-reuse-dialog .card-picker {
+  margin-bottom: 12px;
 }
 
 .reference-reuse-scope,
@@ -224,6 +216,23 @@
 .card-reference-item-details span {
   color: var(--color-muted);
   font-size: 0.75rem;
+}
+
+.card-reference-item-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.card-reference-use {
+  padding: 4px 6px;
+  border: 0;
+  background: none;
+  color: var(--color-accent-muted);
+  font-size: 0.75rem;
+  text-decoration: underline;
+  white-space: nowrap;
 }
 
 .card-reference-object {
@@ -410,6 +419,16 @@
 }
 
 @media (max-width: 480px) {
+  .reference-reuse-preview {
+    grid-template-columns: 72px minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .reference-reuse-scope label {
+    padding: 6px;
+    overflow-wrap: anywhere;
+  }
+
   .reference-removal-grid {
     grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
     gap: 7px;

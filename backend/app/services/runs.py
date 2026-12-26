@@ -3,10 +3,9 @@ from copy import deepcopy
 
 from fastapi import HTTPException
 
-from .. import providers
 from ..db import Record, records, run_states, serialize
-from ..domain import assemble
-from ..service import get, snapshot, submit
+from ..domain import project_prompt
+from ..service import get, snapshot, submit, validate_submission
 from .linked_support import resolve_project_card
 
 def ensure_event_project(session_factory, project_id):
@@ -121,8 +120,8 @@ def revise(session_factory, data_dir, mark_edited, id: str, body):
         source = {'id':a.id,'role':'source','path':a.body['path']}
         snap['references']=[source] if body.request_only else [source] + [r for r in snap['references'] if r['role']!='source']
         snap['feedback']=body.feedback
-        snap['prompt']=body.feedback if body.request_only else assemble(snap['instructions'],snap['project']['instructions'],snap['card']['prompt'],body.feedback)
-        providers.validate(snap)
+        snap['prompt']=body.feedback if body.request_only else project_prompt(snap['instructions'],snap['project'],snap['card']['prompt'],body.feedback)
+        validate_submission(snap)
         main = s.get(Record, 'card-preview-' + original.body['card_id'])
         if main: s.delete(main)
         cleared = s.get(Record, 'cleared-preview-' + original.body['card_id'])

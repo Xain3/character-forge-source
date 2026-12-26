@@ -163,11 +163,11 @@ def reuse_gallery_asset(deps: GalleryDependencies, project_id: str, asset_id: st
         cards = linked_view.resolved.cards if linked_view is not None else {
             card.id: card.body for card in records(s, 'card', project_id)
         }
-        source_is_gallery_image = (
-            source.project_id == project_id and source.body.get('role') in ('source', 'output', 'finished')
+        source_is_local_image = (
+            source.project_id == project_id and source.body.get('role') in ('source', 'composition', 'output', 'finished')
         )
         source_is_inherited_reference = linked_view is not None and asset_id in linked_view.resolved.references
-        if not source_is_gallery_image and not source_is_inherited_reference:
+        if not source_is_local_image and not source_is_inherited_reference:
             raise HTTPException(409, 'Choose an image that is still available in this gallery.')
         source_path = deps.data_dir / 'assets' / source.body.get('path', '')
         if source_path.resolve().parent != (deps.data_dir / 'assets').resolve() or not source_path.is_file():

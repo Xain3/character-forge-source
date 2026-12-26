@@ -16,6 +16,32 @@ afterEach(() => {
 });
 
 describe('project asset export', () => {
+  it('searches cards and preserves selection while filtering', () => {
+    const cards = [
+      {id: 'pose', title: 'Pose', tags: ['hero']},
+      {id: 'portrait', title: 'Portrait', model_override: 'Painter'},
+    ];
+    render(<ProjectExport projectId="p" cards={cards} assets={[]} runs={[]} />);
+    fireEvent.click(screen.getByRole('button', {name: 'More export actions'}));
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Export assets as…'}));
+
+    const search = screen.getByRole('searchbox', {name: 'Filter cards'});
+    fireEvent.change(search, {target: {value: 'Painter'}});
+    expect(screen.queryByRole('checkbox', {name: 'Pose'})).toBeNull();
+    expect((screen.getByRole('checkbox', {name: 'Portrait'}) as HTMLInputElement).checked).toBe(
+      true,
+    );
+    fireEvent.change(search, {target: {value: 'hero'}});
+    expect((screen.getByRole('checkbox', {name: 'Pose'}) as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByRole('checkbox', {name: 'Portrait'})).toBeNull();
+
+    fireEvent.change(search, {target: {value: ''}});
+    expect((screen.getByRole('checkbox', {name: 'Pose'}) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole('checkbox', {name: 'Portrait'}) as HTMLInputElement).checked).toBe(
+      true,
+    );
+  });
+
   it.each(['original', 'webp', 'jpeg'] as const)(
     'inherits %s Studio defaults while preserving card overrides and one-time edits',
     async (format) => {
@@ -129,7 +155,7 @@ describe('project asset export', () => {
       fireEvent.click(old);
       fireEvent.click(screen.getByRole('checkbox', {name: /Token/}));
       fireEvent.click(screen.getByRole('checkbox', {name: /Prior/}));
-      fireEvent.change(screen.getByLabelText('Shared format'), {target: {value: 'png'}});
+      fireEvent.click(screen.getByRole('radio', {name: 'PNG'}));
       fireEvent.click(screen.getByLabelText('Override size for all cards'));
       fireEvent.change(screen.getByLabelText('Shared maximum width (px)'), {
         target: {value: '256'},
@@ -148,6 +174,19 @@ describe('project asset export', () => {
         false,
       ]);
       expect(saved).toEqual({...defaultExportOptions, format: 'jpeg', max_width: 600, quality: 71});
+    });
+    it('allows deselecting cards within a selected-card export subset', async () => {
+      open();
+      fireEvent.click(screen.getByText('Versions (0 / 1)'));
+      fireEvent.click(screen.getByRole('checkbox', {name: /Prior/}));
+      fireEvent.click(screen.getByRole('checkbox', {name: 'Pose'}));
+      expect(screen.queryByRole('row', {name: /Pose/})).toBeNull();
+      fireEvent.click(screen.getByRole('button', {name: 'Download ZIP'}));
+      await waitFor(() => expect(downloadProjectExport).toHaveBeenCalledOnce());
+      expect(vi.mocked(downloadProjectExport).mock.calls[0][1]).toEqual({b: defaults});
+      expect(vi.mocked(downloadProjectExport).mock.calls[0][3]).toEqual(['a', 'c']);
+      expect(vi.mocked(downloadProjectExport).mock.calls[0][4]).toEqual(['prior']);
+      expect(vi.mocked(downloadProjectExport).mock.calls[0][5]).toBe(false);
     });
     it('disables per-card size validation when shared size override is active', async () => {
       open();
@@ -175,7 +214,7 @@ describe('project asset export', () => {
       expect(
         (within(previewRow).getByLabelText(/Lossy quality:/) as HTMLInputElement).disabled,
       ).toBe(true);
-      fireEvent.change(screen.getByLabelText('Shared format'), {target: {value: 'jpeg'}});
+      fireEvent.click(screen.getByRole('radio', {name: 'JPEG'}));
       if (!within(previewRow).queryByLabelText('JPEG background'))
         fireEvent.click(within(previewRow).getByText('More'));
       expect(
@@ -201,11 +240,11 @@ describe('project asset export', () => {
       ).toBe(true);
       expect(within(pose).getByText('No image selected')).toBeTruthy();
       fireEvent.click(screen.getByRole('checkbox', {name: /New/}));
-      fireEvent.change(screen.getByLabelText('Shared format'), {target: {value: 'webp'}});
+      fireEvent.click(screen.getByRole('radio', {name: 'WebP'}));
       fireEvent.click(screen.getByRole('button', {name: 'Download ZIP'}));
       expect((await screen.findByRole('alert')).textContent).toContain('Unavailable image');
       expect((screen.getByRole('checkbox', {name: /New/}) as HTMLInputElement).checked).toBe(true);
-      expect((screen.getByLabelText('Shared format') as HTMLSelectElement).value).toBe('webp');
+      expect((screen.getByRole('radio', {name: 'WebP'}) as HTMLInputElement).checked).toBe(true);
       fireEvent.click(screen.getByRole('button', {name: 'Download ZIP'}));
       await waitFor(() => expect(downloadProjectExport).toHaveBeenCalledTimes(2));
       expect(vi.mocked(downloadProjectExport).mock.calls[1][4]).toEqual(['new']);
@@ -214,7 +253,7 @@ describe('project asset export', () => {
       open();
       fireEvent.click(screen.getByText('Versions (0 / 1)'));
       fireEvent.click(screen.getByRole('checkbox', {name: /Prior/}));
-      fireEvent.click(screen.getByLabelText('Include Pose in export'));
+      fireEvent.click(screen.getByRole('checkbox', {name: 'Pose'}));
       fireEvent.click(screen.getByRole('button', {name: 'Download ZIP'}));
       await waitFor(() => expect(downloadProjectExport).toHaveBeenCalledOnce());
       const call = vi.mocked(downloadProjectExport).mock.calls[0];
@@ -305,15 +344,13 @@ describe('project asset export', () => {
     render(<ProjectExport projectId="p" cards={cards} assets={[]} runs={[]} />);
     fireEvent.click(screen.getByRole('button', {name: 'More export actions'}));
     fireEvent.click(screen.getByRole('menuitem', {name: 'Export assets as…'}));
-    const pose = screen.getByRole('checkbox', {name: 'Include Pose in export'}) as HTMLInputElement;
+    const pose = screen.getByRole('checkbox', {name: 'Pose'}) as HTMLInputElement;
     expect(pose.checked).toBe(true);
     fireEvent.change(screen.getByLabelText('Maximum width for Pose (px)'), {
       target: {value: '300'},
     });
     fireEvent.click(pose);
-    expect(
-      (screen.getByLabelText('Maximum width for Pose (px)') as HTMLInputElement).disabled,
-    ).toBe(true);
+    expect(screen.queryByLabelText('Maximum width for Pose (px)')).toBeNull();
     fireEvent.click(pose);
     expect((screen.getByLabelText('Maximum width for Pose (px)') as HTMLInputElement).value).toBe(
       '300',
@@ -330,9 +367,7 @@ describe('project asset export', () => {
     expect(vi.mocked(downloadProjectExport).mock.calls[0][3]).toEqual(['pose']);
     fireEvent.click(screen.getByRole('button', {name: 'More export actions'}));
     fireEvent.click(screen.getByRole('menuitem', {name: 'Export assets as…'}));
-    expect(
-      (screen.getByRole('checkbox', {name: 'Include Pose in export'}) as HTMLInputElement).checked,
-    ).toBe(true);
+    expect((screen.getByRole('checkbox', {name: 'Pose'}) as HTMLInputElement).checked).toBe(true);
   });
   it('keeps the original archive as the default and batches one-time settings per card', async () => {
     const cards = [

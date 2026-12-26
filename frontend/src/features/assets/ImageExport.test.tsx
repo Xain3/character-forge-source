@@ -54,7 +54,13 @@ describe('image export options', () => {
       />,
     );
     fireEvent.click(screen.getByRole('button', {name: 'Reset to Studio default'}));
-    expect((screen.getByLabelText('Format') as HTMLSelectElement).value).toBe('original');
+    expect(
+      (
+        screen.getByRole('radio', {
+          name: 'Original (PNG, JPEG or WebP only)',
+        }) as HTMLInputElement
+      ).checked,
+    ).toBe(true);
     expect((screen.getByLabelText('Maximum width (px)') as HTMLInputElement).value).toBe('');
     expect((screen.getByLabelText('Maximum height (px)') as HTMLInputElement).value).toBe('');
     expect((screen.getByRole('slider') as HTMLInputElement).value).toBe('90');
@@ -86,17 +92,23 @@ describe('image export options', () => {
   it('resets one-time settings to their defaults', () => {
     render(<ImageExport id="asset" />);
     const dialog = open();
-    fireEvent.change(within(dialog).getByLabelText('Format'), {target: {value: 'webp'}});
+    fireEvent.click(within(dialog).getByRole('radio', {name: 'WebP'}));
     fireEvent.change(within(dialog).getByLabelText('Maximum width (px)'), {target: {value: '512'}});
     fireEvent.change(within(dialog).getByRole('slider'), {target: {value: '37'}});
     fireEvent.click(within(dialog).getByRole('checkbox'));
     fireEvent.click(within(dialog).getByRole('button', {name: 'Reset'}));
-    expect((within(dialog).getByLabelText('Format') as HTMLSelectElement).value).toBe('original');
+    expect(
+      (
+        within(dialog).getByRole('radio', {
+          name: 'Original (PNG, JPEG or WebP only)',
+        }) as HTMLInputElement
+      ).checked,
+    ).toBe(true);
     expect((within(dialog).getByLabelText('Maximum width (px)') as HTMLInputElement).value).toBe(
       '',
     );
     expect((within(dialog).getByRole('slider') as HTMLInputElement).value).toBe('90');
-    fireEvent.change(within(dialog).getByLabelText('Format'), {target: {value: 'jpeg'}});
+    fireEvent.click(within(dialog).getByRole('radio', {name: 'JPEG'}));
     expect((within(dialog).getByRole('slider') as HTMLInputElement).value).toBe('90');
     expect((within(dialog).getByRole('radio', {name: 'White'}) as HTMLInputElement).checked).toBe(
       true,
@@ -112,21 +124,30 @@ describe('image export options', () => {
   it('defaults to original format, exposes format-specific controls and validates optional bounds', async () => {
     render(<ImageExport id="asset" />);
     const dialog = open();
-    const format = within(dialog).getByLabelText('Format');
+    const formatGroup = within(dialog).getByRole('group', {name: 'Format'});
     expect(
       within(dialog).getByText(
         'These choices apply to this download only. Your card settings stay the same.',
       ),
     ).toBeTruthy();
-    expect((format as HTMLSelectElement).value).toBe('original');
-    fireEvent.change(format, {target: {value: 'jpeg'}});
+    expect(within(formatGroup).getAllByRole('radio')).toHaveLength(4);
+    expect(
+      (
+        within(formatGroup).getByRole('radio', {
+          name: 'Original (PNG, JPEG or WebP only)',
+        }) as HTMLInputElement
+      ).checked,
+    ).toBe(true);
+    fireEvent.click(within(formatGroup).getByRole('radio', {name: 'JPEG'}));
     expect((screen.getByRole('radio', {name: 'White'}) as HTMLInputElement).checked).toBe(true);
     expect((screen.getByRole('slider') as HTMLInputElement).value).toBe('90');
-    fireEvent.change(format, {target: {value: 'webp'}});
+    fireEvent.click(within(formatGroup).getByRole('radio', {name: 'WebP'}));
     fireEvent.click(screen.getByRole('checkbox'));
     expect((screen.getByRole('slider') as HTMLInputElement).disabled).toBe(true);
     expect(screen.queryByRole('group', {name: 'JPEG background'})).toBeNull();
-    fireEvent.change(format, {target: {value: 'original'}});
+    fireEvent.click(
+      within(formatGroup).getByRole('radio', {name: 'Original (PNG, JPEG or WebP only)'}),
+    );
     expect((screen.getByRole('slider') as HTMLInputElement).disabled).toBe(false);
     expect(screen.getByRole('group', {name: 'JPEG background'})).toBeTruthy();
     for (const invalid of ['0', '8193', '1.5']) {
@@ -193,13 +214,17 @@ describe('image export options', () => {
       expect(downloadImageExport).toHaveBeenCalledWith('asset', options, expect.any(AbortSignal)),
     );
     const dialog = open();
-    expect((within(dialog).getByLabelText('Format') as HTMLSelectElement).value).toBe('webp');
+    expect((within(dialog).getByRole('radio', {name: 'WebP'}) as HTMLInputElement).checked).toBe(
+      true,
+    );
     expect((within(dialog).getByLabelText('Maximum width (px)') as HTMLInputElement).value).toBe(
       '512',
     );
-    fireEvent.change(within(dialog).getByLabelText('Format'), {target: {value: 'jpeg'}});
+    fireEvent.click(within(dialog).getByRole('radio', {name: 'JPEG'}));
     fireEvent.click(within(dialog).getByRole('button', {name: 'Reset'}));
-    expect((within(dialog).getByLabelText('Format') as HTMLSelectElement).value).toBe('webp');
+    expect((within(dialog).getByRole('radio', {name: 'WebP'}) as HTMLInputElement).checked).toBe(
+      true,
+    );
     fireEvent.click(within(dialog).getByRole('button', {name: 'Export image'}));
     await waitFor(() => expect(downloadImageExport).toHaveBeenCalledTimes(2));
     expect(downloadImageExport).toHaveBeenLastCalledWith('asset', options, expect.any(AbortSignal));
@@ -223,6 +248,11 @@ describe('image export options', () => {
     expect((screen.getByRole('button', {name: 'Export image'}) as HTMLButtonElement).disabled).toBe(
       true,
     );
+    expect(
+      within(dialog)
+        .getAllByRole('radio')
+        .every((radio) => radio.matches(':disabled')),
+    ).toBe(true);
     expect(screen.getByRole('status').textContent).toContain('Preparing');
     await act(async () => reject(new Error('Server busy; retry shortly')));
     expect(screen.getByRole('alert').textContent).toBe('Server busy; retry shortly');
@@ -241,7 +271,9 @@ describe('image export options', () => {
     );
     const dialog = open();
     expect(rendered.container.inert).toBe(true);
-    const first = within(dialog).getByLabelText('Format'),
+    const first = within(dialog).getByRole('radio', {
+        name: 'Original (PNG, JPEG or WebP only)',
+      }),
       closeButton = within(dialog).getByRole('button', {name: 'Close dialog'}),
       last = within(dialog).getByRole('button', {name: 'Export image'});
     expect(document.activeElement).toBe(first);

@@ -3,6 +3,7 @@ import {InterfaceError} from '../../i18n/i18n';
 import {api} from '../../shared/api';
 import type {
   Asset,
+  Card,
   Project,
   ProjectSummary,
   ProviderInfo,
@@ -10,7 +11,14 @@ import type {
   Workflow,
 } from '../../workspace/workspaceTypes';
 import type {ReferencePreview} from '../cards/ReferencePreservationDialog';
-import {referenceCapacityAfterAdd, referencePolicy, type ReferenceRole} from './referenceCapacity';
+import {cardPickerItem} from '../cards/cardPickerItem';
+import {
+  effectiveReferences,
+  isReferenceRole,
+  referenceCapacityAfterAdd,
+  referencePolicy,
+  type ReferenceRole,
+} from './referenceCapacity';
 
 type Review = {asset: Asset; preview: ReferencePreview; projectId: string; replacementFile?: File};
 type Selection = {asset: Asset; defaultTargetCardId?: string; projectId: string};
@@ -47,14 +55,21 @@ export function useReferenceActions({
     [project?.cards, settings, providers, workflows],
   );
   const references = useMemo(
-    () =>
-      project?.assets.filter((asset) => ['source', 'character', 'style'].includes(asset.role)) ||
-      [],
+    () => project?.assets.filter((asset) => isReferenceRole(asset.role)) || [],
     [project?.assets],
   );
   const totalLimit = settings.total_reference_limit ?? Infinity;
   const path = `/projects/${project?.id}`;
   const linked = project?.variant?.mode === 'linked';
+  function targetCard(card: Card) {
+    const provider = providers.find((item) => item.id === card.provider);
+    return cardPickerItem(
+      card,
+      workflows,
+      settings.openai_model || provider?.model || provider?.default_model,
+      project ?? undefined,
+    );
+  }
   function uploadNeedsRemoval(role: ReferenceRole) {
     if (!project) return false;
     const capacity = referenceCapacityAfterAdd({
@@ -156,7 +171,11 @@ export function useReferenceActions({
   return {
     upload,
     uploadNeedsRemoval,
-    referenceLimitForCard,
+    sharedReferences: references.filter((asset) => !asset.card_id),
+    referencesForCard: (id: string) => effectiveReferences(references, id, referenceLimitForCard),
+    supportsSharedComposition:
+      settings.reference_limits?.composition !== 0 &&
+      project?.cards.every((card) => referenceLimitForCard(card.id, 'composition') > 0),
     removeReference: (asset: Asset) => reviewChange(asset),
     replaceReference: (asset: Asset, file: File) => reviewChange(asset, file),
     selectReference: (asset: Asset, defaultTargetCardId?: string) => {
@@ -173,7 +192,8 @@ export function useReferenceActions({
     referenceSelection: selection &&
       selection.projectId === project?.id && {
         asset: selection.asset,
-        cards: project.cards,
+        cards: project.cards.map(targetCard),
+        archivedCards: project.archived_cards?.map(targetCard),
         references,
         defaultTargetCardId: selection.defaultTargetCardId,
         projectRoleLimits: settings.reference_limits,

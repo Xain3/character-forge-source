@@ -11,6 +11,7 @@ from .. import saved_cards as library
 from ..db import Record, records, serialize
 from ..domain import CardIn, LinkedCardCreateIn, LinkedCardEditIn, ClearPreviewIn, IndependentVariantIn, LinkedDetachIn, LinkedItemVisibilityIn, LinkedFieldOperationIn, LinkedClearIn, GalleryDeleteApplyIn, GalleryDeletePreviewIn, MainImageIn, PresetUpdateIn, PreserveCardChoiceIn, PreserveReferenceChoiceIn, ProjectNameIn
 from ..service import get, submit, validate_added_reference
+from ..domain import ProjectField
 from .dependencies import GalleryDependencies
 from . import card_support, gallery_support, linked_support, preset_sources
 
@@ -24,13 +25,15 @@ def create_linked_variant(deps: GalleryDependencies, id: str, body: ProjectNameI
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
             get(s, id, 'project')
             child = linked_persistence.create(s, id, body.name)
+            if body.display_name:
+                child.body = {**child.body, 'display_name': body.display_name}
             deps.mark_edited(s, child.id)
             return serialize(child)
     except linked_persistence.LinkedConflict as exc:
         raise HTTPException(409, str(exc)) from exc
 
 
-def edit_linked_field(deps: GalleryDependencies, id: str, field: Literal['instructions'], body: LinkedFieldOperationIn):
+def edit_linked_field(deps: GalleryDependencies, id: str, field: ProjectField, body: LinkedFieldOperationIn):
     try:
         with deps.session_factory.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')

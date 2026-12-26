@@ -1,5 +1,27 @@
 {
   "workspace": {
+    "marker": {
+      "choose": "Choose marker",
+      "save": "Save marker",
+      "description": "{{color}} marker: {{shapes}}",
+      "help": "If another character already uses this shape, a smaller symbol will distinguish yours. Changing the color keeps the same symbols.",
+      "shape": "Shape",
+      "color": "Color",
+      "diamond": "Diamond",
+      "circle": "Circle",
+      "star": "Star",
+      "triangle": "Triangle",
+      "heart": "Heart",
+      "square": "Square",
+      "cross": "Cross",
+      "moon": "Moon",
+      "violet": "Violet",
+      "teal": "Teal",
+      "gold": "Gold",
+      "blue": "Blue",
+      "rose": "Rose",
+      "green": "Green"
+    },
     "bulkTrash": {
       "select": "Select characters",
       "stopSelecting": "Cancel selection",
@@ -17,7 +39,7 @@
       "folderAlsoDeleted": "The folder will also be deleted. Retained characters stay in the library.",
       "detachHelp": "These surviving linked characters will be detached and keep their current settings, cards, and references. Their descendants stay linked to them.",
       "boundaryCounts": "Cards: {{cards}} · References: {{references}} · Descendants: {{descendants}}",
-      "descendantNames": "Linked descendants: {{names}}",
+      "descendantNames": "Linked descendants",
       "blocked": "Resolve these issues before moving the characters to trash:",
       "activeRun": "Cancel or finish active runs first.",
       "missingReference": "A reference file is missing or unavailable.",
@@ -156,6 +178,10 @@
     "brandTagline": "YOUR CHARACTER. EVERY POSSIBILITY.",
     "defaultOpenaiModel": "Default OpenAI model",
     "defaultExportFormat": "Default export format",
+    "sidebarOrder": "Character sidebar order",
+    "imagesFirst": "Reference images first",
+    "instructionsFirst": "Instructions first",
+    "hybridOrder": "Hybrid (source → text → references)",
     "templateCountPlacement": "Card count position in sets",
     "templateCountRight": "Right of name",
     "templateCountBelow": "Below name",
@@ -170,6 +196,7 @@
     "collapseSidebar": "Collapse sidebar",
     "expandSidebar": "Expand sidebar",
     "characterMenu": "Actions for {{name}}",
+    "characterIdentity": "{{label}} ({{name}})",
     "characterCopyName": "{{name}} copy",
     "characterVariantUnavailable": "Character variants are not available yet.",
     "characterActions": {
@@ -196,7 +223,7 @@
       "duplicateUnavailable": "Create an independent variant to copy this linked character.",
       "controls": "Linked variant controls",
       "linkedTo": "Linked to {{name}}",
-      "instructionStatus": "Instructions: {{status}}",
+      "projectFieldStatus": "{{field}}: {{status}}",
       "fieldStatus": "Selected field: {{status}}",
       "status": {
         "inherited": "inherited",
@@ -204,8 +231,10 @@
         "frozen": "frozen here",
         "local": "local"
       },
-      "freezeInstructions": "Freeze instructions",
-      "resetInstructions": "Reset instructions",
+      "freezeProjectField": "Freeze {{field}}",
+      "resetProjectField": "Reset {{field}}",
+      "freeze": "Freeze",
+      "reset": "Reset",
       "clearOverrides": "Clear overrides",
       "clearConfirm": "Clear all field overrides and frozen values? Local cards and hidden items remain.",
       "versionUnavailable": "The linked character version is unavailable. Reload the character and try again.",
@@ -291,15 +320,23 @@
     "trashHelp": "Characters in trash can be restored to your library.",
     "trashEmpty": "Trash is empty.",
     "restoreCharacter": "Restore {{name}}",
-    "referenceImages": "REFERENCE IMAGES",
+    "additionalReferences": "Additional references",
+    "totalReferences": "Total including source",
+    "referenceUnavailable": "No slots available",
     "referenceLimit": "{{number}}/{{limit}}",
     "referenceHelp": "{{title}}: {{help}}",
-    "upToReferences": "UP TO {{number}}",
-    "optional": "OPTIONAL",
     "removeAsset": "Remove {{name}}",
-    "replaceAsset": "Replace source image",
-    "characterInstructions": "Character instructions",
-    "appearancePlaceholder": "Appearance, anatomy, details to preserve…",
+    "profile": {
+      "title": "Character profile",
+      "help": "Used in every card’s prompt",
+      "description": "Description",
+      "descriptionPlaceholder": "Appearance, role, and background…",
+      "personality": "Personality",
+      "personalityPlaceholder": "Traits that guide expressions and body language…",
+      "instructions": "Generation instructions",
+      "instructionsPlaceholder": "Outfit, visual details, and features to preserve…"
+    },
+    "characterInstructions": "Profile and instructions",
     "sharedInstructionsHelp": "Applied to every generation card.",
     "adventureTagline": "Made for your next adventure.",
     "dismissError": "Dismiss error",
@@ -337,6 +374,7 @@
     "selectedExportHeight": "Shared maximum height (px)",
     "selectedExportDownload": "Download ZIP",
     "projectExportVersionShortcuts": "Version selection shortcuts",
+    "projectExportFilterCards": "Filter cards",
     "projectExportTableLabel": "Card export settings",
     "projectExportScrollHint": "Scroll the table to see all cards and settings.",
     "projectExportAllVersions": "All versions",
@@ -491,7 +529,7 @@
     "mappedParameters": "Mapped parameters: {{parameters}}.",
     "none": "none",
     "selectWorkflowMappings": "select a workflow to view mappings",
-    "projectIntro": "Start with a name. Add reference images or describe your character in shared instructions.",
+    "projectIntro": "Start with a name. Add reference images or describe your character in the character profile.",
     "startWith": "Start with",
     "blank": "Blank",
     "fromTemplate": "From a template",
@@ -501,6 +539,7 @@
     "noTemplates": "No layout templates available.",
     "templatesFailed": "Could not load layout templates: {{detail}}",
     "characterName": "Character name",
+    "characterDisplayName": "Display name (optional, up to 30 characters)",
     "characterNamePlaceholder": "E.g. Thalia, the dusk ranger",
     "createCharacter": "Create character",
     "startPreset": "Start from a preset",
@@ -616,7 +655,8 @@
         "character1": "character1",
         "character2": "character2",
         "character3": "character3",
-        "style": "style"
+        "style": "style",
+        "composition": "composition"
       }
     },
     "token": {
@@ -641,17 +681,26 @@
       "source": {
         "title": "Source image",
         "help": "The starting image for generating variations.",
-        "action": "Add source image"
+        "action": "Add source image",
+        "replace": "Replace source image: {{name}}"
       },
       "character": {
         "title": "Character references",
         "help": "Additional images to help preserve the character’s identity.",
-        "action": "Add reference"
+        "action": "Add character references",
+        "replace": "Replace character image: {{name}}"
       },
       "style": {
         "title": "Style reference",
         "help": "An image to guide the visual style without copying its subject.",
-        "action": "Add style image"
+        "action": "Add style reference",
+        "replace": "Replace style image: {{name}}"
+      },
+      "composition": {
+        "title": "Composition reference",
+        "help": "An image to guide framing, layout, and spatial arrangement.",
+        "action": "Add composition reference",
+        "replace": "Replace composition image: {{name}}"
       }
     },
     "presets": {
@@ -748,6 +797,7 @@
         "source": "Source image",
         "character": "Character reference",
         "style": "Style reference",
+        "composition": "Composition reference",
         "frame": "Frame",
         "output": "Generated image",
         "finished": "Finished artwork"

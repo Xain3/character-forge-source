@@ -109,7 +109,7 @@ describe('saved card editing', () => {
     });
     fireEvent.click(screen.getByRole('button', {name: 'Edit export options'}));
     const exportDialog = screen.getByRole('dialog', {name: 'Export options for Portrait'});
-    fireEvent.change(within(exportDialog).getByLabelText('Format'), {target: {value: 'png'}});
+    fireEvent.click(within(exportDialog).getByRole('radio', {name: 'PNG'}));
     fireEvent.click(within(exportDialog).getByRole('button', {name: 'Save export options'}));
     await waitFor(() =>
       expect(screen.queryByRole('dialog', {name: 'Export options for Portrait'})).toBeNull(),
