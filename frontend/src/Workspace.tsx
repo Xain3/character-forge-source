@@ -1,3 +1,4 @@
+import {PromptWorkspace} from './shared/PromptInspiration';
 import {ImageSearchDialog} from './features/assets/ImageSearchDialog';
 import {lazy, useEffect, useRef, useState} from 'react';
 import {formatNumber, formatList, interfaceError, InterfaceError} from './i18n/i18n';
@@ -732,7 +733,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     t,
   });
   return (
-    <div className="app">
+    <PromptWorkspace project={project}>
       <header className={developerMode ? 'developer-active' : undefined}>
         <a
           className="brand"
@@ -1982,6 +1983,6 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           uploadFrame={(f) => void act(() => upload('frame', f))}
         />
       )}
-    </div>
+    </PromptWorkspace>
   );
 }

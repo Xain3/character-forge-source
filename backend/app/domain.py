@@ -25,6 +25,30 @@ class CharacterMarkerIn(Strict):
     shape: MarkerShape
     color: MarkerColor
 
+class PromptReference(Strict):
+    field: Literal['description', 'personality', 'instructions', 'card']
+    text: str = Field(min_length=1, max_length=20000)
+
+
+class PromptSuggestionIn(Strict):
+    prompt: str = Field(max_length=20000)
+    instructions: str = Field(default='', max_length=2000)
+    kind: Literal['image', 'edit', 'shared', 'description', 'personality']
+    operation: Literal['edit', 'add', 'replace', 'generate'] | None = None
+    references: list[PromptReference] = Field(default_factory=list, max_length=8)
+    image: str | None = Field(default=None, max_length=3_000_000, repr=False)
+
+    @model_validator(mode='after')
+    def check_operation(self):
+        if self.operation in ('add', 'edit') and not self.prompt.strip():
+            raise ValueError('This operation requires a draft.')
+        if self.operation in ('generate', 'replace') and self.prompt.strip():
+            raise ValueError('New prompts must omit the previous draft.')
+        return self
+
+class PromptSuggestionOut(Strict):
+    prompt: str = Field(min_length=1, max_length=20000)
+
 class FolderNameIn(Strict):
     name: str = Field(min_length=1, max_length=120)
 
