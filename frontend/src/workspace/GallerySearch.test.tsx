@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import {afterEach, expect, it, vi} from 'vitest';
-import {cleanup, fireEvent, render, screen} from '@testing-library/react';
+import {cleanup, fireEvent, render, screen, within} from '@testing-library/react';
 import {App} from '../main';
 
 afterEach(() => {
@@ -49,10 +49,24 @@ it('filters gallery names and hides the gallery while searching all sections', a
   await screen.findByRole('heading', {name: 'Hero'});
   fireEvent.click(screen.getByRole('button', {name: /Asset gallery/}));
   expect(await screen.findByRole('heading', {name: 'Portrait'})).toBeTruthy();
+  fireEvent.click(screen.getByRole('checkbox', {name: 'Select Portrait'}));
+  fireEvent.click(screen.getByRole('button', {name: 'List'}));
+  expect(screen.getByRole('button', {name: 'List'}).getAttribute('aria-pressed')).toBe('true');
+  const portrait = screen.getByRole('heading', {name: 'Portrait'}).closest('article')!;
+  expect(portrait.closest('.item-list')).toBeTruthy();
+  expect(
+    (within(portrait).getByRole('checkbox', {name: 'Select Portrait'}) as HTMLInputElement).checked,
+  ).toBe(true);
+  fireEvent.click(within(portrait).getByText('Details for Portrait'));
+  expect(within(portrait).getByRole('button', {name: 'Token tools'})).toBeTruthy();
   const search = screen.getByRole('searchbox', {name: 'Search workspace by name'});
   fireEvent.change(search, {target: {value: 'portrait'}});
   expect(screen.getByRole('heading', {name: 'Portrait'})).toBeTruthy();
   expect(screen.queryByRole('heading', {name: 'Sketch'})).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name: 'Cards'}));
+  expect(
+    (screen.getByRole('checkbox', {name: 'Select Portrait'}) as HTMLInputElement).checked,
+  ).toBe(true);
   fireEvent.change(search, {target: {value: 'missing'}});
   expect(screen.queryByRole('heading', {name: 'Portrait'})).toBeNull();
   expect(screen.getByText('No images match these filters.')).toBeTruthy();

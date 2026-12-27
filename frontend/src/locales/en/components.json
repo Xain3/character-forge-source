@@ -1,4 +1,10 @@
 {
+  "itemView": {
+    "label": "Item view",
+    "cards": "Cards",
+    "list": "List",
+    "details": "Details for {{name}}"
+  },
   "components": {
     "prompt": {
       "actions": "Prompt actions for {{field}}",

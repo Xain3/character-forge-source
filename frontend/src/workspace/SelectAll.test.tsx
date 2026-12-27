@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {cleanup, fireEvent, render, screen} from '@testing-library/react';
+import {cleanup, fireEvent, render, screen, within} from '@testing-library/react';
 import {App} from '../main';
 
 afterEach(() => {
@@ -221,6 +221,19 @@ describe('select all cards', () => {
     render(<App />);
     await screen.findByRole('heading', {name: 'Thalia'});
     fireEvent.click(screen.getByRole('checkbox', {name: 'Select Pose'}));
+    fireEvent.click(screen.getByRole('button', {name: 'List'}));
+    expect(screen.getByRole('button', {name: 'List'}).getAttribute('aria-pressed')).toBe('true');
+    const pose = screen.getByRole('heading', {name: 'Pose'}).closest('article')!;
+    expect(pose.closest('.item-list')).toBeTruthy();
+    expect(
+      (within(pose).getByRole('checkbox', {name: 'Select Pose'}) as HTMLInputElement).checked,
+    ).toBe(true);
+    fireEvent.click(within(pose).getByText('Details for Pose'));
+    expect(within(pose).getByRole('button', {name: 'Generate'})).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', {name: 'Cards'}));
+    expect((screen.getByRole('checkbox', {name: 'Select Pose'}) as HTMLInputElement).checked).toBe(
+      true,
+    );
     fireEvent.click(screen.getByRole('button', {name: 'Select all'}));
     expect((screen.getByRole('checkbox', {name: 'Select Pose'}) as HTMLInputElement).checked).toBe(
       true,
