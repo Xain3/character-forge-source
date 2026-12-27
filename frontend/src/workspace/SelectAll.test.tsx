@@ -225,12 +225,15 @@ describe('select all cards', () => {
     expect(screen.getByRole('button', {name: 'List'}).getAttribute('aria-pressed')).toBe('true');
     const pose = screen.getByRole('heading', {name: 'Pose'}).closest('article')!;
     expect(pose.closest('.item-list')).toBeTruthy();
+    expect(pose.querySelector('.card-content .provider-badge')?.textContent).toBe('OpenAI Images');
+    expect(pose.querySelector('.card-art .provider-badge')).toBeNull();
     expect(
       (within(pose).getByRole('checkbox', {name: 'Select Pose'}) as HTMLInputElement).checked,
     ).toBe(true);
     fireEvent.click(within(pose).getByText('Details for Pose'));
     expect(within(pose).getByRole('button', {name: 'Generate'})).toBeTruthy();
     fireEvent.click(screen.getByRole('button', {name: 'Cards'}));
+    expect(pose.querySelector('.card-art .provider-badge')?.textContent).toBe('OpenAI Images');
     expect((screen.getByRole('checkbox', {name: 'Select Pose'}) as HTMLInputElement).checked).toBe(
       true,
     );

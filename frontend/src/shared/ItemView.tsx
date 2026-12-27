@@ -33,10 +33,11 @@ export function ItemViewDetails({
   children: ReactNode;
 }) {
   const {t} = useTranslation();
-  if (view === 'cards') return <>{children}</>;
+  // Keep the children mounted so switching views preserves unfinished input.
+  const cards = view === 'cards';
   return (
-    <details className="item-view-details">
-      <summary>{t('itemView.details', {name})}</summary>
+    <details className="item-view-details" open={cards}>
+      <summary hidden={cards}>{t('itemView.details', {name})}</summary>
       {children}
     </details>
   );

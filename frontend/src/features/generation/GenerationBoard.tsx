@@ -372,6 +372,11 @@ export function GenerationBoard({
             const cardReferences = referencesForCard(c.id);
             const preview = r && cardShowsLivePreview(c, r) ? r : undefined;
             const status = r ? statusLabel(r.status) : t('workspace.readyToCreate');
+            const providerBadge = (
+              <span className="provider-badge">
+                {t(c.provider === 'openai' ? 'workspace.openaiImages' : 'workspace.comfyui')}
+              </span>
+            );
             const statusOnlyMessage =
               r &&
               ((r.status === 'completed' && (r.message === 'Complete' || r.origin === 'upload')) ||
@@ -475,9 +480,7 @@ export function GenerationBoard({
                   >
                     <Upload size={19} aria-hidden="true" />
                   </button>
-                  <span className="provider-badge">
-                    {t(c.provider === 'openai' ? 'workspace.openaiImages' : 'workspace.comfyui')}
-                  </span>
+                  {view === 'cards' && providerBadge}
                 </div>
                 <div className="card-content">
                   <div className="card-title">
@@ -578,6 +581,7 @@ export function GenerationBoard({
                       />
                     </div>
                   </div>
+                  {view === 'list' && providerBadge}
                   <ItemViewDetails view={view} name={c.title}>
                     <CardReferenceStrip
                       cardId={c.id}
