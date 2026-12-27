@@ -14,7 +14,7 @@ import shutil
 from uuid import uuid4
 
 from .db import Record, records
-from .linked_persistence import REFERENCE_ROLES, LinkedConflict, _read_chain, _state, read
+from .linked_persistence import REFERENCE_ROLES, LinkedConflict, _read_chain, _state, resolve_chain
 from .reference_links import LINK
 from .service import ACTIVE
 
@@ -55,8 +55,8 @@ def capture(s, project_id, *, data_dir, created):
     try:
         if _state(project) is None:
             raise RecoverySnapshotError('The character is not linked.')
-        view = read(s, project_id)
         chain = _read_chain(s, project_id)
+        view = resolve_chain(s, project_id, chain)
     except LinkedConflict as exc:
         raise RecoverySnapshotError(str(exc)) from exc
 
@@ -74,13 +74,15 @@ def capture(s, project_id, *, data_dir, created):
     source_ids = {row.body['asset_id'] for group in links.values() for row in group}
     for owner in chain:
         parent = s.get(Record, owner)
-        cards = records(s, 'card', owner)
-        references = [row for row in records(s, 'asset', owner)
+        cards = owned['card'] if owner == project_id else records(s, 'card', owner)
+        assets = owned['asset'] if owner == project_id else records(s, 'asset', owner)
+        archived = owned['archived_card'] if owner == project_id else records(s, 'archived_card', owner)
+        references = [row for row in assets
                       if row.body.get('role') in REFERENCE_ROLES or row.id in source_ids]
         chain_records[owner] = {
             'project': _record_data(parent),
             'cards': [_record_data(row) for row in cards],
-            'archived_cards': [_record_data(row) for row in records(s, 'archived_card', owner)],
+            'archived_cards': [_record_data(row) for row in archived],
             'references': [_record_data(row) for row in references],
             'reference_links': [_record_data(row) for row in links[owner]],
         }

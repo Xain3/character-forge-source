@@ -132,6 +132,23 @@ the caller catches the error. The dedicated clear operation requires explicit
 confirmation and clears field entries while retaining item masks and local
 items. Existing databases need no migration for this additive JSON document.
 
+Family previews build the child map once and share loaded ancestor layers
+within a single read pass. Each character's version still covers only its own
+ordered chain. A write checks the complete reviewed family under the lock and
+uses fresh layers after mutation; no resolved state is cached across passes.
+Migration `004` indexes `(kind, project_id, created)` for ordered local reads.
+
+Bulk trash and recovery review tokens bind the selection, affected branches,
+source layers, relevant shared inputs, snapshots, tags and folders. Changes
+to unrelated histories no longer require a new review. Apply still rebuilds
+the review under the write lock and checks required files before committing.
+
+Both reference preview routes use the same branch review. Only the legacy
+single-reference operation defaults omitted choices to preservation. Gallery
+deletion accepts source assets, not link assignments, and checks saved inputs
+across all characters by image ID and file path. Physical cleanup repeats
+these checks after commit, including other assets retaining the same path.
+
 The HTTP API exposes linked creation, resolved project reads, versioned field
 overrides, local card and reference operations, visibility, detachment, and
 project-scoped generation. The workspace uses these routes for linked editing,
@@ -290,6 +307,11 @@ remove any newly created files. Existing generation snapshots remain unchanged.
 `POST /api/projects/{id}/linked-variants` creates a linked child. The normal
 project detail response resolves description, personality, instructions, projected cards and active
 references and includes `linked_version`, field provenance and card origins.
+Projects with children include `linked_dependents` summaries, including
+trashed descendants. Linked projects with masks include `linked_hidden` card
+and reference IDs and labels from the parent layer, including gallery links.
+The workspace uses these summaries and the current or just-saved version
+instead of fetching the parent project or a second full graph.
 `GET /api/projects/{id}/linked-state` also reports the effective graph,
 reference origins and hidden items. Linked edits use the returned version:
 

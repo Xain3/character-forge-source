@@ -120,13 +120,17 @@ def instruction_patches(s, ids):
     return patches
 
 
-def _read_chain(s: DBSession, project_id: str):
+def _read_chain(s: DBSession, project_id: str, *, nodes=None):
     chain = {}
     seen = set()
     while project_id is not None:
         if project_id in seen:
             raise LinkedConflict('Linked character cycle.')
         seen.add(project_id)
+        if nodes is not None and project_id in nodes:
+            chain[project_id] = nodes[project_id]
+            project_id = nodes[project_id].get('parent_id')
+            continue
         project = _project(s, project_id)
         state = _state(project)
         cards = {row.id: deepcopy(row.body) for row in records(s, 'card', project_id)}
@@ -146,6 +150,8 @@ def _read_chain(s: DBSession, project_id: str):
             if state.get('instruction_patches'):
                 chain[project_id]['instruction_patches'] = instruction_patches(s, state['instruction_patches'])
             project_id = state['parent_id']
+    if nodes is not None:
+        nodes.update(chain)
     return chain
 
 
@@ -220,6 +226,12 @@ def read(s: DBSession, project_id: str) -> LinkedView:
     return resolve_chain(s, project_id, chain)
 
 
+def read_many(s: DBSession, owners) -> dict[str, LinkedView]:
+    """Share raw ancestors only within this uninterrupted read pass."""
+    nodes = {}
+    return {owner: resolve_chain(s, owner, _read_chain(s, owner, nodes=nodes)) for owner in owners}
+
+
 def resolve_chain(s: DBSession, project_id: str, chain: dict) -> LinkedView:
     """Validate and version the exact chain read or proposed in this transaction."""
     try:
@@ -250,9 +262,9 @@ def project_cards(s: DBSession, project_id: str, view: LinkedView) -> tuple[Link
     ids = {key: key if key in local else projected_card_id(project_id, key) for key in view.resolved.cards}
     if len(set(ids.values())) != len(ids):
         raise LinkedConflict('Linked card identity collision.')
-    for origin, target in ids.items():
-        if origin != target and s.get(Record, target) is not None:
-            raise LinkedConflict('Linked card identity collision.')
+    inherited = [target for origin, target in ids.items() if origin != target]
+    if inherited and s.query(Record.id).filter(Record.id.in_(inherited)).first():
+        raise LinkedConflict('Linked card identity collision.')
     cards = {}
     for origin, body in view.resolved.cards.items():
         body = deepcopy(body)
@@ -287,12 +299,16 @@ def create(s: DBSession, parent_id: str, name: str) -> Record:
     return row
 
 
-def descendants(s: DBSession, project_id: str) -> list[str]:
+def _children(s: DBSession):
     children = {}
     for project in records(s, 'project'):
         state = _state(project)
         if state is not None:
             children.setdefault(state['parent_id'], []).append(project.id)
+    return children
+
+
+def _descendants(children, project_id):
     found = []
     pending = list(children.get(project_id, []))
     seen = {project_id}
@@ -304,6 +320,33 @@ def descendants(s: DBSession, project_id: str) -> list[str]:
         found.append(child)
         pending.extend(children.get(child, []))
     return found
+
+
+def descendants(s: DBSession, project_id: str) -> list[str]:
+    return _descendants(_children(s), project_id)
+
+
+@dataclass(frozen=True)
+class Family:
+    root: str
+    views: dict[str, LinkedView]
+    branches: dict[str, list[str]]
+
+    @property
+    def versions(self):
+        return {owner: view.version for owner, view in self.views.items()}
+
+    def check_versions(self, expected):
+        if self.versions != expected:
+            raise LinkedConflict('Linked dependencies changed. Review them again.')
+
+
+def read_family(s: DBSession, project_id: str) -> Family:
+    children = _children(s)
+    owners = [project_id, *_descendants(children, project_id)]
+    branches = {child: [child, *_descendants(children, child)]
+                for child in reversed(children.get(project_id, []))}
+    return Family(project_id, read_many(s, owners), branches)
 
 
 def replace_state(s: DBSession, project_id: str, expected_version: str, state: dict) -> LinkedView:
@@ -318,6 +361,13 @@ def replace_state(s: DBSession, project_id: str, expected_version: str, state: d
         raise LinkedConflict('Character is not linked.')
     if read(s, project_id).version != expected_version:
         raise LinkedConflict('Linked character changed. Reload and try again.')
+    return _write_state(s, row, state)
+
+
+def _write_state(s, row, state):
+    """Only called immediately after checking the version under the write lock."""
+    project_id = row.id
+    old = _state(row)
     proposed = deepcopy(state)
     _validate_state(proposed)
     if proposed['mode'] != 'linked' or proposed['schema'] != SCHEMA_VERSION or proposed['parent_id'] != old['parent_id']:
@@ -326,12 +376,10 @@ def replace_state(s: DBSession, project_id: str, expected_version: str, state: d
     with s.begin_nested():
         row.body = {**row.body, 'variant': proposed}
         s.flush()
-        result = read(s, project_id)
-        project_cards(s, project_id, result)
-        for child in descendants(s, project_id):
-            child_view = read(s, child)
-            project_cards(s, child, child_view)
-        return result
+        views = read_many(s, [project_id, *descendants(s, project_id)])
+        for owner, view in views.items():
+            project_cards(s, owner, view)
+        return views[project_id]
 
 
 def update_field(s: DBSession, project_id: str, expected_version: str, field: str,
@@ -352,7 +400,7 @@ def update_field(s: DBSession, project_id: str, expected_version: str, field: st
         state['fields'][field] = freeze(view.resolved.fields[field])
     else:
         state['fields'][field] = {'mode': 'override', 'value': deepcopy(value)}
-    return replace_state(s, project_id, expected_version, state)
+    return _write_state(s, row, state)
 
 
 def update_card_field(s: DBSession, project_id: str, expected_version: str, card_id: str,
@@ -368,7 +416,7 @@ def update_card_field(s: DBSession, project_id: str, expected_version: str, card
     if card_id not in origins:
         raise LinkedConflict('Inherited card is unavailable.')
     origin = origins[card_id]
-    if s.get(Record, origin) is not None and s.get(Record, origin).project_id == project_id:
+    if origin == card_id:
         raise LinkedConflict('Use the local card editor for locally owned cards.')
     row = _project(s, project_id)
     state = deepcopy(_state(row))
@@ -389,7 +437,7 @@ def update_card_field(s: DBSession, project_id: str, expected_version: str, card
                 raise LinkedConflict('Choose a card in this character as the parent.')
             value = origins[value]
         entries[field] = {'mode': 'override', 'value': deepcopy(value)}
-    return replace_state(s, project_id, expected_version, state)
+    return _write_state(s, row, state)
 
 
 def update_inherited_card(s: DBSession, project_id: str, expected_version: str, card_id: str,
@@ -412,14 +460,15 @@ def update_inherited_card(s: DBSession, project_id: str, expected_version: str, 
         incoming['parent_id'] = origins[incoming['parent_id']]
     if incoming.get('preset_source') != current.get('preset_source'):
         raise LinkedConflict('Changing the preset source of an inherited card is not supported.')
-    state = deepcopy(_state(_project(s, project_id)))
+    row = _project(s, project_id)
+    state = deepcopy(_state(row))
     entries = state['cards']['overrides'].setdefault(origin, {})
     for field in CARD_FIELDS - {'preset_source'}:
         if incoming[field] != current[field]:
             entries[field] = {'mode': 'override', 'value': deepcopy(incoming[field])}
     if not entries:
         state['cards']['overrides'].pop(origin)
-    return replace_state(s, project_id, expected_version, state)
+    return _write_state(s, row, state)
 
 
 def set_item_hidden(s: DBSession, project_id: str, expected_version: str, kind: str,

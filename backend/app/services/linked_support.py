@@ -15,20 +15,22 @@ def character_summary(project):
 
 def linked_dependents(s, project_id, item_id=None, kind=None):
     try:
-        affected = []
-        for child_id in linked_persistence.descendants(s, project_id):
-            child = s.get(Record, child_id)
-            if item_id is not None and not child.body.get('trashed_at'):
-                # Even a hidden item can be named by a mask in the chain. Its
-                # removal would make that persisted intent impossible to resolve.
-                linked_persistence.read(s, child_id)
-            item = character_summary(child)
-            if child.body.get('trashed_at'):
-                item['trashed'] = True
-            affected.append(item)
+        affected = dependent_summaries(s, linked_persistence.descendants(s, project_id))
+        if item_id is not None:
+            # Hidden items can still be named by a persisted mask.
+            linked_persistence.read_many(s, [item['id'] for item in affected if not item.get('trashed')])
         return affected
     except linked_persistence.LinkedConflict as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+def dependent_summaries(s, ids):
+    if not ids:
+        return []
+    children = {row.id: row for row in s.query(Record).filter(Record.id.in_(ids))}
+    return [{**character_summary(children[key]),
+             **({'trashed': True} if children[key].body.get('trashed_at') else {})}
+            for key in ids]
 
 
 def require_no_linked_dependents(s, project_id, item_id=None, kind=None):
@@ -48,10 +50,10 @@ def validate_linked_descendants(s, project_id):
     try:
         s.flush()
         project = get(s, project_id, 'project')
+        owners = linked_persistence.descendants(s, project_id)
         if linked_persistence._state(project) is not None:
-            linked_persistence.read(s, project_id)
-        for child_id in linked_persistence.descendants(s, project_id):
-            linked_persistence.read(s, child_id)
+            owners.insert(0, project_id)
+        return linked_persistence.read_many(s, owners).get(project_id)
     except linked_persistence.LinkedConflict as exc:
         raise HTTPException(409, f'This change would invalidate a linked character: {exc}') from exc
 
@@ -61,13 +63,12 @@ def hide_restored_card_identity_collisions(s, project_id, card_id):
     try:
         descendants = linked_persistence.descendants(s, project_id)
         hidden_owners = []
+        targets = {linked_persistence.projected_card_id(owner, card_id): owner for owner in descendants}
+        collisions = {row.project_id for row in s.query(Record.id, Record.project_id).filter(
+            Record.kind == 'card', Record.id.in_(targets)
+        ) if targets[row.id] == row.project_id}
         for owner in descendants:
-            view = linked_persistence.read(s, owner)
-            if card_id not in view.resolved.cards:
-                continue
-            projected_id = linked_persistence.projected_card_id(owner, card_id)
-            collision = s.get(Record, projected_id)
-            if collision is None or collision.kind != 'card' or collision.project_id != owner:
+            if owner not in collisions or card_id not in linked_persistence.read(s, owner).resolved.cards:
                 continue
             project = get(s, owner, 'project')
             state = deepcopy(linked_persistence._state(project))
@@ -79,8 +80,7 @@ def hide_restored_card_identity_collisions(s, project_id, card_id):
                 hidden_owners.append(owner)
 
         s.flush()
-        for owner in descendants:
-            view = linked_persistence.read(s, owner)
+        for owner, view in linked_persistence.read_many(s, [project_id, *descendants]).items():
             linked_persistence.project_cards(s, owner, view)
         return hidden_owners
     except linked_persistence.LinkedConflict as exc:
@@ -152,8 +152,9 @@ def linked_batch_set(s, project, state, origins, card, field, value):
 def linked_batch_finish(mark_edited, s, project, state):
     project.body = {**project.body, 'variant': state}
     s.flush()
-    validate_linked_descendants(s, project.id)
+    view = validate_linked_descendants(s, project.id)
     mark_edited(s, project.id)
+    return view
 
 
 def linked_apply_content(s, project, state, origins, card, data):

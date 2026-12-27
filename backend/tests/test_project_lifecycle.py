@@ -3,6 +3,7 @@ import asyncio
 import io
 import json
 import os
+import shutil
 import tempfile
 import time
 import zipfile
@@ -21,7 +22,6 @@ from sqlalchemy.orm import sessionmaker
 from app import main, providers, service, worker
 from app.db import Base, Record, records
 from app.routes import events as event_routes
-from app.services import projects as project_service
 
 
 @pytest.fixture
@@ -192,6 +192,35 @@ def test_independent_variant_copies_selected_assets_without_history(studio):
     assert 'variant' not in duplicate
 
 
+@pytest.mark.parametrize('route,options,keep_output', [
+    ('duplicate', {'include_references': True}, False),
+    ('independent-variants', {}, False),
+    ('independent-variants', {'copy_generated': True}, True),
+])
+def test_project_copy_owns_reused_images_even_when_output_is_omitted(studio, route, options, keep_output):
+    client, session, assets = studio
+    source = new_project(client)
+    card = new_card(client, source)
+    (assets / 'output.png').write_bytes(b'output')
+    with session.begin() as s:
+        s.add_all([
+            Record(kind='reference_link', project_id=source, body={'asset_id': 'output', 'role': 'style', 'card_id': card}),
+            Record(id='output', kind='asset', project_id=source, body={'role': 'output', 'path': 'output.png'}),
+        ])
+    response = client.post(f'/api/projects/{source}/{route}', json={'name': 'Copy', **options})
+    assert response.status_code == 201, response.text
+    child = client.get('/api/projects/' + response.json()['id']).json()
+    image, = child['assets']
+    assert image['path'] != 'output.png' and (assets / image['path']).read_bytes() == b'output'
+    if keep_output:
+        link, = child['reference_links']
+        assert image['role'] == 'output' and link['asset_id'] == image['id']
+    else:
+        assert not child['reference_links'] and 'asset_id' not in image
+        link = image
+    assert link['role'] == 'style' and link['card_id'] == child['cards'][0]['id']
+
+
 def test_independent_variant_failure_removes_copied_files(studio):
     client, session, assets = studio
     source = new_project(client)
@@ -203,6 +232,7 @@ def test_independent_variant_failure_removes_copied_files(studio):
         ])
     response = client.post(f'/api/projects/{source}/independent-variants', json={'name': 'Winter'})
     assert response.status_code == 400
+    assert response.json()['detail'] == 'An image file is missing. Restore or remove it before creating a variant.'
     assert [project['id'] for project in client.get('/api/projects').json()] == [source]
     assert sorted(path.name for path in assets.iterdir()) == ['reference.png']
 
@@ -1569,14 +1599,14 @@ def test_duplicate_rolls_back_partial_files_and_database(studio, monkeypatch):
     upload(client, project, 'source')
     upload(client, project, 'frame')
     before = set(assets.iterdir())
-    real_copy = project_service.shutil.copyfileobj
+    real_copy = shutil.copyfileobj
     count = 0
     def fail_second(src, dst):
         nonlocal count
         count += 1
         real_copy(src, dst)
         if count == 2: raise OSError('copy failed')
-    monkeypatch.setattr(project_service.shutil, 'copyfileobj', fail_second)
+    monkeypatch.setattr(shutil, 'copyfileobj', fail_second)
     assert client.post(f'/api/projects/{project}/duplicate', json={'name': 'Copy', 'include_references': True}).status_code == 500
     assert set(assets.iterdir()) == before
     assert len(client.get('/api/projects').json()) == 1

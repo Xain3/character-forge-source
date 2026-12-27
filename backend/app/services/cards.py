@@ -173,7 +173,6 @@ def restore_archived_card(deps: EditDependencies, id: str, card_id: str, request
             s.flush()
             for owner in linked_support.hide_restored_card_identity_collisions(s, id, card_id):
                 deps.mark_edited(s, owner)
-            linked_support.validate_linked_descendants(s, id)
             deps.mark_edited(s, id)
             return {'ok': True}
         active = records(s, 'card', id)
@@ -188,13 +187,8 @@ def restore_archived_card(deps: EditDependencies, id: str, card_id: str, request
         deps.mark_edited(s, id)
         # Restoring a card makes its scoped references effective again.
         s.flush()
-        try:
-            linked_persistence.read(s, id)
-        except linked_persistence.LinkedConflict as exc:
-            raise HTTPException(409, str(exc)) from exc
         for owner in linked_support.hide_restored_card_identity_collisions(s, id, card_id):
             deps.mark_edited(s, owner)
-        linked_support.validate_linked_descendants(s, id)
     return {'ok': True}
 
 
@@ -256,7 +250,6 @@ def batch_tag_cards(deps: EditDependencies, id: str, body: BatchTagIn):
                     # Check the token before flushing local changes, then validate the entire family.
                     project.body = {**project.body, 'variant': state}
                     s.flush()
-                    linked_persistence.read(s, id)
                     linked_support.validate_linked_descendants(s, id)
                     deps.mark_edited(s, id)
                 return {'ok': True}

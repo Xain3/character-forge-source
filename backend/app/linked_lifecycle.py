@@ -13,7 +13,7 @@ from .db import Record, records
 from .domain import CardIn
 from .linked_persistence import (
     REFERENCE_ROLES, LinkedConflict, _project, _state, descendants, include_trashed,
-    project_cards, projected_card_id, read, reference_card_origins,
+    project_cards, projected_card_id, read, read_family, read_many, reference_card_origins,
 )
 
 
@@ -150,7 +150,7 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
     if view.version != expected_version:
         raise LinkedConflict('Linked character changed. Reload and try again.')
     children = descendants(s, project_id)
-    child_views = {child: read(s, child) for child in children}
+    child_views = read_many(s, children)
     local_cards = {row.id: row for row in records(s, 'card', project_id)}
     local_refs = {row.id: row for kind in ('asset', LINK) for row in records(s, kind, project_id)}
     _, card_map = project_cards(s, project_id, view)
@@ -268,9 +268,7 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
     project.body = {**project.body, **view.resolved.fields,
                     'variant': {'mode': 'independent', 'parent_id': state['parent_id']}}
     s.flush()
-    read(s, project_id)
-    for child in children:
-        read(s, child)
+    read_many(s, [project_id, *children])
     return {'id': project_id, 'cards': card_map, 'references': ref_map}
 
 def detach(project_id, expected_version, *, session_factory, data_dir):
@@ -332,6 +330,53 @@ def _preserve_reference_branch(s, owners, projects, views, asset_id, content, so
     return new_id, active
 
 
+def _apply_reference_changes(s, family, selected, choices, asset_dir, copied, replacement_id=None):
+    """Apply choices against one reviewed family, then validate a fresh read pass."""
+    from .service import mark_project_edited, validate_added_reference
+
+    root, views, branches = family.root, family.views, family.branches
+    if not isinstance(choices, dict) or set(choices) != set(selected) or any(
+        not isinstance(plan, dict) or set(plan) != set(branches)
+        or any(value not in ('preserve', 'remove') for value in plan.values())
+        for plan in choices.values()
+    ):
+        raise LinkedConflict('Linked dependencies changed. Review them again.')
+    projects = {owner: _project(s, owner) for owner in views}
+    targets = reference_card_origins(views[root].resolved)
+    preserved = {key: [] for key in selected}
+    remapped = {child: {} for child in branches}
+    for key, asset in selected.items():
+        content = views[root].resolved.references[key]
+        source = _reference_file(asset_dir, content)
+        for child, owners in branches.items():
+            new_id, active = _preserve_reference_branch(
+                s, owners, projects, views, key, content, source, targets[key], copied,
+                remove=choices[key][child] == 'remove', replacement_id=replacement_id,
+            )
+            remapped[child][key] = new_id if active else None
+            if new_id:
+                preserved[key].append(child)
+        if asset.project_id == root:
+            remove_reference(s, asset)
+        else:
+            project = projects[root]
+            state = deepcopy(_state(project))
+            state['references']['hidden'].append(key)
+            project.body = {**project.body, 'variant': state}
+    if replacement_id is None:
+        for child, owners in branches.items():
+            _retain_reference_positions(s, owners, views, remapped[child])
+        _retain_reference_positions(s, [root], views, dict.fromkeys(selected))
+    s.flush()
+    updated = read_many(s, views)
+    if replacement_id is not None:
+        for view in updated.values():
+            validate_added_reference(s, view.resolved, replacement_id)
+    for owner in [root, *branches]:
+        mark_project_edited(s, owner)
+    return preserved
+
+
 def preserve_and_remove_reference(asset_id, expected_versions, *, choices=None, session_factory, data_dir,
                                   target_project_id=None, replacement_image=None, replacement_name=None):
     """Archive an active reference, preserving it in each direct linked child.
@@ -339,8 +384,6 @@ def preserve_and_remove_reference(asset_id, expected_versions, *, choices=None, 
     Callers supply versions for the source and every descendant seen in a
     preview. All mutations and remappings share one write transaction.
     """
-    from .service import mark_project_edited, validate_added_reference
-
     copied = []
     try:
         with session_factory.begin() as s:
@@ -350,30 +393,19 @@ def preserve_and_remove_reference(asset_id, expected_versions, *, choices=None, 
                 raise LinkedConflict('The active reference is no longer available.')
             replacing = replacement_image is not None
             source_id = target_project_id if target_project_id is not None else asset.project_id
-            _project(s, source_id)
-            child_ids = descendants(s, source_id)
-            owners = [source_id, *child_ids]
-            if not isinstance(expected_versions, dict) or set(expected_versions) != set(owners):
-                raise LinkedConflict('Linked dependencies changed. Review them again.')
-            views = {owner: read(s, owner) for owner in owners}
-            if asset_id not in views[source_id].resolved.references:
+            family = read_family(s, source_id)
+            family.check_versions(expected_versions)
+            resolved = family.views[source_id].resolved
+            if asset_id not in resolved.references:
                 raise LinkedConflict('The active reference is no longer available in this character.')
-            reference_target = reference_card_origins(views[source_id].resolved)[asset_id]
-            if any(views[owner].version != expected_versions[owner] for owner in owners):
-                raise LinkedConflict('Linked dependencies changed. Review them again.')
-            projects = {owner: _project(s, owner) for owner in child_ids}
-            direct = [owner for owner in child_ids if _state(projects[owner])['parent_id'] == source_id]
-            if choices is not None and (set(choices) != set(direct) or any(value not in ('preserve', 'remove') for value in choices.values())):
-                raise LinkedConflict('Linked dependencies changed. Review them again.')
             if replacing and choices is None:
                 raise LinkedConflict('Choose what happens in each linked branch.')
-            branches = {child: [child, *descendants(s, child)] for child in direct}
-            preserved = []
+            if choices is None:
+                choices = dict.fromkeys(family.branches, 'preserve')
             asset_dir = Path(data_dir) / 'assets'
-            content = views[source_id].resolved.references[asset_id]
-            source = _reference_file(asset_dir, content)
             replacement_id = None
             if replacing:
+                reference_target = reference_card_origins(resolved)[asset_id]
                 replacement_id = uuid4().hex
                 # Project-copy files are recovered by the existing orphan cleanup
                 # if the process exits between writing the image and commit.
@@ -385,32 +417,9 @@ def preserve_and_remove_reference(asset_id, expected_versions, *, choices=None, 
                 if reference_target is not None:
                     replacement['card_id'] = reference_target
                 s.add(Record(id=replacement_id, kind='asset', project_id=source_id, body=replacement))
-            for child in direct:
-                new_id, active = _preserve_reference_branch(
-                    s, branches[child], projects, views, asset_id, content, source, reference_target,
-                    copied, remove=choices is not None and choices[child] == 'remove', replacement_id=replacement_id,
-                )
-                if new_id:
-                    preserved.append(child)
-                if not replacing and not active:
-                    _retain_reference_positions(s, branches[child], views, {asset_id: None})
-            if asset.project_id == source_id:
-                remove_reference(s, asset)
-            else:
-                project = _project(s, source_id)
-                state = deepcopy(_state(project))
-                state['references']['hidden'].append(asset_id)
-                project.body = {**project.body, 'variant': state}
-            if not replacing:
-                _retain_reference_positions(s, [source_id], views, {asset_id: None})
-            s.flush()
-            for owner in owners:
-                resolved = read(s, owner).resolved
-                if replacing:
-                    validate_added_reference(s, resolved, replacement_id)
-            for owner in [source_id, *direct]:
-                mark_project_edited(s, owner)
-            result = {'id': asset_id, 'preserved_children': preserved}
+            preserved = _apply_reference_changes(s, family, {asset_id: asset}, {asset_id: choices},
+                                                 asset_dir, copied, replacement_id)
+            result = {'id': asset_id, 'preserved_children': preserved[asset_id]}
             if replacing: result['replacement_id'] = replacement_id
             return result
     except Exception:
@@ -427,75 +436,24 @@ def preserve_and_remove_references(asset_ids, expected_versions, choices, *, ses
     choices are then applied against that same resolved snapshot so removals in
     the set cannot make later choices appear stale.
     """
-    from .service import mark_project_edited
-
     copied = created_files if created_files is not None else []
     try:
         transaction = session_factory.begin() if session is None else nullcontext(session)
         with transaction as s:
             if session is None:
                 s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-            _project(s, target_project_id)
-            child_ids = descendants(s, target_project_id)
-            owners = [target_project_id, *child_ids]
-            if not isinstance(expected_versions, dict) or set(expected_versions) != set(owners):
-                raise LinkedConflict('Linked dependencies changed. Review them again.')
-            views = {owner: read(s, owner) for owner in owners}
-            if any(views[owner].version != expected_versions[owner] for owner in owners):
-                raise LinkedConflict('Linked dependencies changed. Review them again.')
+            family = read_family(s, target_project_id)
+            family.check_versions(expected_versions)
             if not isinstance(asset_ids, list) or not asset_ids or len(set(asset_ids)) != len(asset_ids):
                 raise LinkedConflict('Select distinct references and review them again.')
             selected = {}
             for asset_id in asset_ids:
                 asset = s.get(Record, asset_id, populate_existing=True)
                 if (asset is None or asset.kind != 'asset' or asset.body.get('role') not in REFERENCE_ROLES
-                        or asset_id not in views[target_project_id].resolved.references):
+                        or asset_id not in family.views[target_project_id].resolved.references):
                     raise LinkedConflict('A selected reference is no longer available. Review the selection again.')
                 selected[asset_id] = asset
-            projects = {owner: _project(s, owner) for owner in child_ids}
-            direct = [owner for owner in child_ids
-                      if _state(projects[owner])['parent_id'] == target_project_id]
-            if set(choices) != set(asset_ids):
-                raise LinkedConflict('Linked dependencies changed. Review them again.')
-            for asset_id in asset_ids:
-                if (not isinstance(choices[asset_id], dict) or set(choices[asset_id]) != set(direct)
-                        or any(value not in ('preserve', 'remove') for value in choices[asset_id].values())):
-                    raise LinkedConflict('Linked dependencies changed. Review them again.')
-
-            branches = {child: [child, *descendants(s, child)] for child in direct}
-            asset_dir = Path(data_dir) / 'assets'
-            preserved = {asset_id: [] for asset_id in asset_ids}
-            remapped = {child: {} for child in direct}
-            target_project = _project(s, target_project_id)
-            reference_targets = reference_card_origins(views[target_project_id].resolved)
-            for asset_id, asset in selected.items():
-                content = views[target_project_id].resolved.references[asset_id]
-                source = _reference_file(asset_dir, content)
-                for child in direct:
-                    new_id, active = _preserve_reference_branch(
-                        s, branches[child], projects, views, asset_id, content, source,
-                        reference_targets[asset_id], copied, remove=choices[asset_id][child] == 'remove',
-                    )
-                    remapped[child][asset_id] = new_id if active else None
-                    if new_id:
-                        preserved[asset_id].append(child)
-
-                if asset.project_id == target_project_id:
-                    asset.body = {**asset.body, 'role': 'archived'}
-                else:
-                    state = deepcopy(_state(target_project))
-                    if asset_id not in state['references']['hidden']:
-                        state['references']['hidden'].append(asset_id)
-                    target_project.body = {**target_project.body, 'variant': state}
-
-            for child in direct:
-                _retain_reference_positions(s, branches[child], views, remapped[child])
-            _retain_reference_positions(s, [target_project_id], views, dict.fromkeys(asset_ids))
-            s.flush()
-            for owner in owners:
-                read(s, owner)
-            for owner in [target_project_id, *direct]:
-                mark_project_edited(s, owner)
+            preserved = _apply_reference_changes(s, family, selected, choices, Path(data_dir) / 'assets', copied)
             return {'preserved_children': preserved}
     except Exception:
         for path in copied:
@@ -554,8 +512,7 @@ def release_archived_card_references(s, project_id, card_id):
                     layer['overrides'].pop(key, None)
                 child.body = {**child.body, 'variant': state}
         s.flush()
-        for owner in [project_id, *children]:
-            read(s, owner)
+        read_many(s, [project_id, *children])
 
 
 def detach_card(s, project_id, card_id, expected_version):
@@ -579,7 +536,7 @@ def detach_card(s, project_id, card_id, expected_version):
         raise LinkedConflict('Choose an inherited card to detach.')
     children = descendants(s, project_id)
     local_cards = {row.id for row in records(s, 'card', project_id)}
-    child_views = {child: read(s, child) for child in children}
+    child_views = read_many(s, children)
     for child, child_view in child_views.items():
         _, projected = project_cards(s, child, child_view)
         _migrate_card_history(s, child, {projected.get(origin, projected_card_id(child, origin)):
@@ -611,9 +568,7 @@ def detach_card(s, project_id, card_id, expected_version):
             if archived.body.get('parent_id') == origin:
                 archived.body = {**archived.body, 'parent_id': card_id}
     s.flush()
-    result = read(s, project_id)
-    for child in children:
-        read(s, child)
+    result = read_many(s, [project_id, *children])[project_id]
     mark_project_edited(s, project_id)
     return result
 
@@ -686,7 +641,7 @@ def _preserve_blocked_card(s, owner, origin, view, blocked_owners):
     project = _project(s, owner)
     state = deepcopy(_state(project))
     _capture_card_references(s, owner, view, state, origin, local_id,
-                             {child: read(s, child) for child in children})
+                             read_many(s, children))
     state['cards']['overrides'].pop(origin, None)
     # The card is already hidden here or by an ancestor.
     project.body = {**project.body, 'variant': state}
@@ -709,18 +664,14 @@ def preserve_and_remove_card(s, card_id, expected_versions, choices=None):
     if any(row.id != card_id and row.body.get('parent_id') == card_id
            for row in records(s, 'card', source_id)):
         raise LinkedConflict('Disconnect dependent cards first.')
-    children = descendants(s, source_id)
-    owners = [source_id, *children]
-    if not isinstance(expected_versions, dict) or set(expected_versions) != set(owners):
-        raise LinkedConflict('Linked dependencies changed. Review them again.')
-    views = {owner: read(s, owner) for owner in owners}
-    if any(views[owner].version != expected_versions[owner] for owner in owners):
-        raise LinkedConflict('Linked dependencies changed. Review them again.')
-    direct = [owner for owner in children if _state(_project(s, owner))['parent_id'] == source_id]
+    family = read_family(s, source_id)
+    family.check_versions(expected_versions)
+    views = family.views
+    branches = family.branches
+    direct = branches.keys()
     valid_choices = ('preserve', 'remove', 'remove_preserving')
     if choices is not None and (set(choices) != set(direct) or any(value not in valid_choices for value in choices.values())):
         raise LinkedConflict('Linked dependencies changed. Review them again.')
-    branches = {child: [child, *descendants(s, child)] for child in direct}
     for child in direct:
         if choices is not None and choices[child] == 'remove':
             blockers = card_branch_removal_blockers(s, card_id, branches[child], views)
@@ -793,8 +744,7 @@ def preserve_and_remove_card(s, card_id, expected_versions, choices=None):
                        'archived_at': datetime.now(timezone.utc).isoformat()}))
     s.delete(card)
     s.flush()
-    for owner in owners:
-        read(s, owner)
+    read_many(s, views)
     mark_project_edited(s, source_id)
     return {'id': card_id, 'preserved_children': preserved,
             'preserved_independently': preserved_independently}

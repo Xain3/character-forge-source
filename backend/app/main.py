@@ -63,8 +63,8 @@ def folder_name_available(s, kind, project_id, name, except_id=None):
     return folder_support.folder_name_available(scoped_folders, s, kind, project_id, name, except_id)
 
 
-def delete_gallery_assets(s, project_id, items, additional_deleting=()):
-    return folder_support.delete_gallery_assets(mark_project_edited, require_no_linked_dependents, s, project_id, items, additional_deleting)
+def delete_gallery_assets(s, project_id, items, reviewed_sources=()):
+    return folder_support.delete_gallery_assets(mark_project_edited, require_no_linked_dependents, s, project_id, items, reviewed_sources)
 
 
 def cleanup_deleted_folder_assets():

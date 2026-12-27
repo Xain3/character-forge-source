@@ -2,12 +2,10 @@
 import hashlib
 import json
 from fastapi import HTTPException
-from ..reference_links import protect_linked_images
 from .. import linked_persistence
-from ..db import Record, records
-from ..service import ACTIVE, get
-from .folder_support import retains_asset_file
-from .linked_support import character_summary, linked_dependents
+from ..db import Record
+from ..service import get
+from .linked_support import dependent_summaries
 from .dependencies import GalleryDependencies
 
 def gallery_folder_membership_version(folders):
@@ -20,17 +18,19 @@ def gallery_folder_membership_version(folders):
 
 def reviewed_gallery_delete_context(deps: GalleryDependencies, s, project_id, asset_ids, folder_review):
     project = get(s, project_id, 'project')
-    view = linked_persistence.read(s, project_id)
-    local = {asset.id: asset for asset in records(s, 'asset', project_id)}
+    family = linked_persistence.read_family(s, project_id)
+    view = family.views[project_id]
+    assets = {asset.id: asset for asset in s.query(Record).filter(
+        Record.kind == 'asset', Record.id.in_(asset_ids)
+    )}
     selected = []
     for asset_id in asset_ids:
         reference = view.resolved.references.get(asset_id)
-        asset = s.get(Record, asset_id, populate_existing=True)
-        if reference is not None and reference.get('role') == 'source' and asset is not None and asset.kind == 'asset':
+        asset = assets.get(asset_id)
+        if reference is not None and reference.get('role') == 'source' and asset is not None:
             selected.append(asset)
             continue
-        asset = local.get(asset_id)
-        if asset is None or asset.body.get('role') not in ('output', 'finished'):
+        if asset is None or asset.project_id != project_id or asset.body.get('role') not in ('output', 'finished'):
             raise HTTPException(409, 'An image is no longer available in this gallery. Review your choices again.')
         selected.append(asset)
 
@@ -47,16 +47,13 @@ def reviewed_gallery_delete_context(deps: GalleryDependencies, s, project_id, as
             raise HTTPException(409, 'The folder contents changed. Review your choices again.')
         if folder_review.expected_version is not None and folder_review.expected_version != folder_version:
             raise HTTPException(409, 'Folder memberships changed. Review your choices again.')
-    return project, view, selected, folder_version
+    return project, family, selected, folder_version
 
 
 def preview_gallery_delete(deps: GalleryDependencies, s, project_id, asset_ids, folder_review):
-    _, view, selected, folder_version = reviewed_gallery_delete_context(deps, s, project_id, asset_ids, folder_review)
-    child_ids = linked_persistence.descendants(s, project_id)
-    owners = [project_id, *child_ids]
-    views = {owner: view if owner == project_id else linked_persistence.read(s, owner) for owner in owners}
-    direct = [owner for owner in child_ids
-              if linked_persistence._state(get(s, owner, 'project'))['parent_id'] == project_id]
+    _, family, selected, folder_version = reviewed_gallery_delete_context(deps, s, project_id, asset_ids, folder_review)
+    dependents = dependent_summaries(s, list(family.views)[1:])
+    summaries = {item['id']: item for item in dependents}
     references = []
     for asset in selected:
         if asset.body.get('role') != 'source':
@@ -66,42 +63,15 @@ def preview_gallery_delete(deps: GalleryDependencies, s, project_id, asset_ids, 
             'name': asset.body.get('name') or 'Reference',
             'role': asset.body['role'],
             'branches': [
-                {**character_summary(get(s, child, 'project')),
-                 'visible': asset.id in views[child].resolved.references,
-                 'descendants': [character_summary(get(s, owner, 'project'))
-                                 for owner in [child, *linked_persistence.descendants(s, child)]]}
-                for child in direct
+                {**summaries[child],
+                 'visible': asset.id in family.views[child].resolved.references,
+                 'descendants': [summaries[owner] for owner in owners]}
+                for child, owners in family.branches.items()
             ],
         })
     return {
         'references': references,
-        'versions': {owner: views[owner].version for owner in owners},
-        'dependents': linked_dependents(s, project_id),
+        'versions': family.versions,
+        'dependents': dependents,
         'folder_version': folder_version,
     }
-
-
-def validate_reference_asset_deletion(data_dir, s, project_id, items, deleting_ids):
-    deleting = set(deleting_ids)
-    protect_linked_images(s, deleting)
-    all_assets = records(s, 'asset')
-    all_runs = records(s, 'run')
-    runs = records(s, 'run', project_id)
-    asset_dir = data_dir / 'assets'
-    for item in items:
-        if item.project_id != project_id:
-            continue
-        path = item.body.get('path')
-        if not isinstance(path, str) or not path or (asset_dir / path).resolve().parent != asset_dir.resolve():
-            raise ValueError('Invalid reference path.')
-        if any(any(ref.get('id') == item.id or ref.get('path') == path
-                   for ref in (run.body.get('snapshot') or {}).get('references', [])) for run in all_runs):
-            raise ValueError('This image is used by a saved generation and cannot be deleted.')
-        if any(run.body.get('selected') == item.id and any(
-            child.body.get('parent_run_id') == run.id
-            and (child.body.get('status') in ACTIVE or child.body.get('worker_in_flight'))
-            for child in runs
-        ) for run in runs):
-            raise ValueError('This image is needed by a pending dependent generation.')
-        if any(other.id not in deleting and retains_asset_file(other, path) for other in all_assets):
-            raise ValueError('This image file is used by another asset and cannot be deleted.')

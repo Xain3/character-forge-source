@@ -8,9 +8,114 @@ import shutil
 from uuid import uuid4
 
 from fastapi import HTTPException
+from sqlalchemy import and_, or_
 
 from .. import linked_lifecycle, linked_persistence, recovery_snapshot
 from ..db import Record, records, serialize
+from ..reference_links import LINK
+
+
+def _shared_ids(kind, body):
+    """Inputs outside project ownership used by resolution, copy and capture."""
+    if kind == 'project':
+        variant = body.get('variant')
+        if isinstance(variant, dict) and variant.get('mode') == 'linked':
+            try:
+                linked_persistence._validate_state(variant)
+            except linked_persistence.LinkedConflict:
+                # Broken sources can still be recovered from a verified snapshot.
+                return
+            yield from variant.get('instruction_patches', [])
+            for overrides in variant['cards']['overrides'].values():
+                yield from _shared_ids('card', {key: entry['value'] for key, entry in overrides.items()})
+    elif kind in ('card', 'archived_card'):
+        yield body.get('workflow_id')
+        if isinstance(body.get('saved_source'), dict):
+            yield body['saved_source'].get('saved_card_id')
+        if isinstance(body.get('preset_source'), dict):
+            yield body['preset_source'].get('preset_id')
+    elif kind == LINK:
+        yield body.get('asset_id')
+    elif kind == 'asset' and isinstance(body.get('finish'), dict):
+        yield body['finish'].get('frame_id')
+    elif kind == 'run' and isinstance(body.get('snapshot'), dict):
+        yield from (ref.get('id') for ref in body['snapshot'].get('references', []))
+
+
+def _digest(payload):
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(',', ':'),
+                                     ensure_ascii=False).encode()).hexdigest()
+
+
+def review_version(s, selected, affected, *, folder_review=None, recovery=False, snapshot=None,
+                   previous_folders=()):
+    """Fingerprint the live branch and its inputs, even with a broken source chain.
+
+    Descendants can be rewritten on detach. Ancestors supply linked content,
+    not their unrelated run histories, galleries or recovery manifests.
+    """
+    owners = set(affected)
+    pending = list(selected)
+    while pending:
+        project = s.get(Record, pending.pop())
+        variant = project.body.get('variant') if project and project.kind == 'project' else None
+        if isinstance(variant, dict) and variant.get('mode') == 'linked':
+            parent = variant.get('parent_id')
+            if isinstance(parent, str) and parent not in owners:
+                owners.add(parent)
+                pending.append(parent)
+
+    shared_ids = set()
+    tag_ids = set()
+    folder_ids = set(previous_folders)
+    folder_members = set(affected)
+    if folder_review:
+        folder_members.update(folder_review.expected_members)
+        folder_ids.add(folder_review.folder_id)
+    tag_names = set()
+    state = {}
+
+    def include(row):
+        state[row.id] = _digest([row.kind, row.project_id, row.created.isoformat(), row.body])
+        if row.kind == 'asset':
+            tag_ids.update(row.body.get('image_tag_ids', []))
+
+    rows = s.query(Record).filter(or_(
+        Record.id.in_(owners),
+        Record.id.in_(['recovery-' + key for key in selected]),
+        and_(Record.project_id.in_(affected), Record.kind != 'recovery_snapshot'),
+        and_(Record.project_id.in_(owners - set(affected)), or_(
+            Record.kind.in_(('card', 'archived_card', LINK)),
+            and_(Record.kind == 'asset',
+                 Record.body['role'].as_string().in_(linked_persistence.REFERENCE_ROLES)),
+        )),
+    ))
+    for row in rows.yield_per(100):
+        include(row)
+        shared_ids.update(key for key in _shared_ids(row.kind, row.body) if isinstance(key, str))
+    if snapshot:
+        for tag in snapshot.get('tags', []):
+            shared_ids.add(tag['id'])
+            tag_names.add(tag['body'].get('name', '').casefold())
+        shared_ids.update(snapshot.get('external_assets') or {})
+        for node in snapshot['chain'].values():
+            shared_ids.update(patch['id'] for patch in node.get('instruction_patches', []))
+        for card in snapshot['resolved']['cards'].values():
+            shared_ids.update(key for key in _shared_ids('card', card) if isinstance(key, str))
+
+    shared_ids.difference_update(state)
+    if shared_ids:
+        for row in s.query(Record).filter(Record.id.in_(shared_ids)):
+            include(row)
+    for row in records(s, 'character_folder'):
+        if row.id in folder_ids or folder_members.intersection(row.body.get('item_ids', [])):
+            include(row)
+    if tag_ids or tag_names:
+        for row in records(s, 'image_tag'):
+            if row.id in tag_ids or row.body.get('name', '').casefold() in tag_names:
+                include(row)
+    return _digest(['recovery' if recovery else 'trash', sorted(selected),
+                    folder_review.model_dump() if folder_review else None, bool(snapshot), state])
 
 
 def _source_chain_summary(s, chain):
@@ -20,42 +125,77 @@ def _source_chain_summary(s, chain):
 
 
 def _review(s, project_id, data_dir):
+    review = _recovery_review(s, data_dir, project_id, require_chain=True)
+    return {key: review[key] for key in ('version', 'source_chain', 'available_folders', 'missing_folder_ids')}
+
+
+def _recovery_review(s, data_dir, project_id, *, require_chain=False):
     project = s.get(Record, project_id, populate_existing=True)
     if project is None or project.kind != 'project' or not project.body.get('trashed_at'):
         raise HTTPException(404, 'Trashed character not found.')
+    chain = []
+    chain_error = None
+    affected = [project_id]
     try:
-        if linked_persistence._state(project) is None:
+        linked = linked_persistence._state(project) is not None
+        if require_chain and not linked:
             raise HTTPException(409, 'This character is not linked.')
-        with linked_persistence.include_trashed():
-            chain = linked_persistence._read_chain(s, project_id)
-            affected = [project_id, *linked_persistence.descendants(s, project_id)]
-            for owner in affected:
-                view = linked_persistence.read(s, owner)
-                for reference in view.resolved.references.values():
-                    recovery_snapshot._safe_asset(Path(data_dir) / 'assets', reference.get('path'))
-    except (linked_persistence.LinkedConflict, recovery_snapshot.RecoverySnapshotError, OSError, RuntimeError) as exc:
-        raise HTTPException(409, 'The source chain cannot be restored safely. Repair the linked characters or their reference files first.') from exc
+        affected.extend(linked_persistence.descendants(s, project_id))
+        if linked:
+            with linked_persistence.include_trashed():
+                chain = linked_persistence._read_chain(s, project_id)
+                root = linked_persistence.resolve_chain(s, project_id, chain)
+                descendants = linked_persistence.read_many(s, affected[1:])
+                for view in (root, *descendants.values()):
+                    for reference in view.resolved.references.values():
+                        recovery_snapshot._safe_asset(Path(data_dir) / 'assets', reference.get('path'))
+    except (linked_persistence.LinkedConflict, recovery_snapshot.RecoverySnapshotError,
+            OSError, RuntimeError, HTTPException) as exc:
+        if require_chain:
+            if isinstance(exc, HTTPException):
+                raise
+            raise HTTPException(409, 'The source chain cannot be restored safely. Repair the linked characters or their reference files first.') from exc
+        chain_error = str(exc)
+        chain = []
 
     snapshot = s.get(Record, 'recovery-' + project_id)
+    manifest = None
+    snapshot_error = None
+    missing_tags = []
     previous_folders = []
     if snapshot and snapshot.kind == 'recovery_snapshot' and snapshot.project_id == project_id:
         try:
             recovery_snapshot.verify(snapshot.body, data_dir=data_dir)
             recovery_snapshot.validate_contents(snapshot.body, project_id)
+            tag_rows = records(s, 'image_tag')
+            current_ids = {row.id for row in tag_rows}
+            by_name = {row.body.get('name', '').casefold(): row for row in tag_rows}
+            for tag in snapshot.body.get('tags', []):
+                if tag['id'] not in current_ids:
+                    match = by_name.get(tag['body'].get('name', '').casefold())
+                    missing_tags.append({'id': tag['id'], 'name': tag['body'].get('name', ''),
+                                         'matching_tag': None if match is None else
+                                         {'id': match.id, 'name': match.body.get('name', '')}})
             previous_folders = snapshot.body.get('character_folder_ids', [])
             if not isinstance(previous_folders, list) or not all(isinstance(item, str) for item in previous_folders):
                 previous_folders = []
-        except recovery_snapshot.RecoverySnapshotError:
-            pass
+            manifest = snapshot.body
+        except (recovery_snapshot.RecoverySnapshotError, TypeError, ValueError, KeyError) as exc:
+            snapshot_error = str(exc)
     folder_by_id = {row.id: row for row in records(s, 'character_folder')}
     available = [folder_by_id[key] for key in previous_folders if key in folder_by_id]
     missing = [key for key in previous_folders if key not in folder_by_id]
-    state = [[row.kind, row.id, row.project_id, row.created.isoformat(), row.body]
-             for row in s.query(Record).order_by(Record.kind, Record.id).all()]
-    version = hashlib.sha256(json.dumps([project_id, state], sort_keys=True, separators=(',', ':'),
-                                        ensure_ascii=False).encode()).hexdigest()
+    version = review_version(s, [project_id], affected, recovery=True, snapshot=manifest,
+                             previous_folders=previous_folders)
     return {'version': version,
+            'character': {'id': project_id, 'name': project.body.get('name', ''),
+                          'marker': project.body.get('marker')},
             'source_chain': _source_chain_summary(s, chain),
+            'source_chain_available': bool(chain) and chain_error is None,
+            'source_chain_error': chain_error,
+            'snapshot_available': manifest is not None, 'snapshot_error': snapshot_error,
+            'snapshot_captured_at': manifest.get('captured_at') if manifest else None,
+            'missing_tags': missing_tags,
             'available_folders': [{'id': folder.id, 'name': folder.body.get('name', '')}
                                   for folder in available],
             'missing_folder_ids': missing}
@@ -71,61 +211,9 @@ def preview_recovery(session_factory, data_dir, project_id):
     """Return the available recovery choices without requiring a healthy source chain."""
     with session_factory() as s:
         s.connection().exec_driver_sql('BEGIN')
-        project = s.get(Record, project_id, populate_existing=True)
-        if project is None or project.kind != 'project' or not project.body.get('trashed_at'):
-            raise HTTPException(404, 'Trashed character not found.')
-        chain = []
-        chain_error = None
-        if linked_persistence._state(project) is not None:
-            try:
-                with linked_persistence.include_trashed():
-                    chain = linked_persistence._read_chain(s, project_id)
-                    for owner in [project_id, *linked_persistence.descendants(s, project_id)]:
-                        view = linked_persistence.read(s, owner)
-                        for reference in view.resolved.references.values():
-                            recovery_snapshot._safe_asset(Path(data_dir) / 'assets', reference.get('path'))
-            except (linked_persistence.LinkedConflict, recovery_snapshot.RecoverySnapshotError,
-                    OSError, RuntimeError) as exc:
-                chain_error = str(exc)
-                chain = []
-        snapshot_row = s.get(Record, 'recovery-' + project_id)
-        snapshot_ready = False
-        snapshot_error = None
-        missing_tags = []
-        folders = []
-        captured_at = None
-        if snapshot_row and snapshot_row.kind == 'recovery_snapshot' and snapshot_row.project_id == project_id:
-            try:
-                recovery_snapshot.verify(snapshot_row.body, data_dir=data_dir)
-                recovery_snapshot.validate_contents(snapshot_row.body, project_id)
-                snapshot_ready = True
-                captured_at = snapshot_row.body.get('captured_at')
-                current = records(s, 'image_tag')
-                current_by_name = {row.body.get('name', '').casefold(): row for row in current}
-                for tag in snapshot_row.body.get('tags', []):
-                    if not any(row.id == tag['id'] for row in current):
-                        same_name = current_by_name.get(tag['body'].get('name', '').casefold())
-                        missing_tags.append({'id': tag['id'], 'name': tag['body'].get('name', ''),
-                                             'matching_tag': (None if same_name is None else
-                                                              {'id': same_name.id, 'name': same_name.body.get('name', '')})})
-                folder_ids = snapshot_row.body.get('character_folder_ids', [])
-                folder_by_id = {row.id: row for row in records(s, 'character_folder')}
-                folders = [{'id': key, 'name': folder_by_id[key].body.get('name', '')}
-                           for key in folder_ids if key in folder_by_id]
-            except (recovery_snapshot.RecoverySnapshotError, TypeError, ValueError, KeyError) as exc:
-                snapshot_error = str(exc)
-        state = [[row.kind, row.id, row.project_id, row.created.isoformat(), row.body]
-                 for row in s.query(Record).order_by(Record.kind, Record.id).all()]
-        version = hashlib.sha256(json.dumps([project_id, state], sort_keys=True, separators=(',', ':'),
-                                            ensure_ascii=False).encode()).hexdigest()
-        return {'version': version, 'character': {'id': project_id, 'name': project.body.get('name', ''),
-                                                    'marker': project.body.get('marker')},
-                'source_chain': _source_chain_summary(s, chain),
-                'source_chain_available': bool(chain) and chain_error is None,
-                'source_chain_error': chain_error,
-                'snapshot_available': snapshot_ready, 'snapshot_error': snapshot_error,
-                'snapshot_captured_at': captured_at, 'missing_tags': missing_tags,
-                'available_folders': folders}
+        review = _recovery_review(s, data_dir, project_id)
+        review.pop('missing_folder_ids')
+        return review
 
 
 def restore_from_snapshot(session_factory, data_dir, project_id, body):
@@ -136,7 +224,7 @@ def restore_from_snapshot(session_factory, data_dir, project_id, body):
     try:
         with session_factory.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-            review = _snapshot_review(s, data_dir, project_id)
+            review = _recovery_review(s, data_dir, project_id)
             if review['version'] != body.expected_version:
                 raise HTTPException(409, 'Characters or tags changed. Review restoration again.')
             if not review['snapshot_available']:
@@ -187,44 +275,6 @@ def restore_from_snapshot(session_factory, data_dir, project_id, body):
         if isinstance(exc, recovery_snapshot.RecoverySnapshotError):
             raise HTTPException(409, str(exc)) from exc
         raise
-
-
-def _snapshot_review(s, data_dir, project_id):
-    project = s.get(Record, project_id, populate_existing=True)
-    if project is None or project.kind != 'project' or not project.body.get('trashed_at'):
-        raise HTTPException(404, 'Trashed character not found.')
-    # Share the full version and choice calculation with the public preview.
-    snapshot = s.get(Record, 'recovery-' + project_id)
-    if snapshot is None or snapshot.kind != 'recovery_snapshot' or snapshot.project_id != project_id:
-        return {'version': _state_version(s, project_id), 'snapshot_available': False,
-                'available_folders': [], 'missing_tags': []}
-    try:
-        recovery_snapshot.verify(snapshot.body, data_dir=data_dir)
-        recovery_snapshot.validate_contents(snapshot.body, project_id)
-    except (recovery_snapshot.RecoverySnapshotError, TypeError, ValueError, KeyError):
-        return {'version': _state_version(s, project_id), 'snapshot_available': False,
-                'available_folders': [], 'missing_tags': []}
-    tag_rows = records(s, 'image_tag')
-    by_name = {row.body.get('name', '').casefold(): row for row in tag_rows}
-    missing_tags = []
-    for tag in snapshot.body.get('tags', []):
-        if not any(row.id == tag['id'] for row in tag_rows):
-            match = by_name.get(tag['body'].get('name', '').casefold())
-            missing_tags.append({'id': tag['id'], 'name': tag['body'].get('name', ''),
-                                 'matching_tag': None if match is None else
-                                 {'id': match.id, 'name': match.body.get('name', '')}})
-    folders = {row.id: row for row in records(s, 'character_folder')}
-    available = [{'id': key, 'name': folders[key].body.get('name', '')}
-                 for key in snapshot.body.get('character_folder_ids', []) if key in folders]
-    return {'version': _state_version(s, project_id), 'snapshot_available': True,
-            'available_folders': available, 'missing_tags': missing_tags}
-
-
-def _state_version(s, project_id):
-    state = [[row.kind, row.id, row.project_id, row.created.isoformat(), row.body]
-             for row in s.query(Record).order_by(Record.kind, Record.id).all()]
-    return hashlib.sha256(json.dumps([project_id, state], sort_keys=True, separators=(',', ':'),
-                                    ensure_ascii=False).encode()).hexdigest()
 
 
 def _materialize_snapshot(s, manifest, project_id, data_dir, created_files, tag_choices):
@@ -361,8 +411,7 @@ def _materialize_snapshot(s, manifest, project_id, data_dir, created_files, tag_
         asset.body = body
     s.flush()
     with linked_persistence.include_trashed():
-        for owner in [project_id, *linked_persistence.descendants(s, project_id)]:
-            linked_persistence.read(s, owner)
+        linked_persistence.read_many(s, [project_id, *linked_persistence.descendants(s, project_id)])
 
 
 def _map_tag_ids(body, choices):
@@ -400,8 +449,7 @@ def restore_source_chain(session_factory, data_dir, project_id, body):
         s.flush()
         try:
             with linked_persistence.include_trashed():
-                for owner in [project_id, *linked_persistence.descendants(s, project_id)]:
-                    linked_persistence.read(s, owner)
+                linked_persistence.read_many(s, [project_id, *linked_persistence.descendants(s, project_id)])
         except linked_persistence.LinkedConflict as exc:
             raise HTTPException(409, 'Linked descendants cannot be preserved. Repair them before restoring.') from exc
         return serialize(s.get(Record, project_id))
@@ -438,8 +486,7 @@ def restore_from_current_source(session_factory, data_dir, project_id, body):
                 project = s.get(Record, project_id)
                 project.body = {key: value for key, value in project.body.items() if key != 'trashed_at'}
                 s.flush()
-                for owner in [project_id, *linked_persistence.descendants(s, project_id)]:
-                    linked_persistence.read(s, owner)
+                linked_persistence.read_many(s, [project_id, *linked_persistence.descendants(s, project_id)])
             for folder_id in selected:
                 folder = s.get(Record, folder_id)
                 members = folder.body.get('item_ids', [])

@@ -2,9 +2,10 @@ import io
 import json
 import pytest
 from PIL import Image
+from sqlalchemy import event
 from app import linked_persistence, reference_limits
 from app.db import Record
-from test_project_lifecycle import new_project
+from test_project_lifecycle import add_image, new_project
 from test_project_lifecycle import studio as studio
 
 
@@ -46,6 +47,79 @@ def refs(client, project, role='source'):
     return [asset for asset in detail['assets'] + detail['reference_links'] if asset['role'] == role]
 
 
+def test_reference_previews_share_one_read_per_owner_and_recheck_new_children(studio):
+    client, session, _ = studio
+    root = new_project(client)
+    card = client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).json()['id']
+    source = upload(client, root, 'source')
+    first = child(client, root, 'First')
+    second = child(client, root, 'Second')
+    leaf = child(client, first, 'Leaf')
+    base = f'/api/projects/{root}/references/{source}'
+    legacy = client.get(f'/api/assets/{source}/reference/preservation').json()
+    loads = []
+
+    def loaded(session, row):
+        if row.id == card:
+            loads.append(row.id)
+
+    event.listen(session, 'loaded_as_persistent', loaded)
+    try:
+        preview = client.get(base + '/preservation').json()
+    finally:
+        event.remove(session, 'loaded_as_persistent', loaded)
+    assert preview == legacy
+    assert set(preview['versions']) == {root, first, second, leaf}
+    assert {item['id'] for item in preview['branches']} == {first, second}
+    assert len(loads) == 1
+    child(client, second, 'New leaf')
+    response = client.post(base + '/preserve-and-remove', json={
+        'confirmed': True, 'choices': {first: 'remove', second: 'preserve'},
+        'expected_versions': preview['versions'],
+    })
+    assert response.status_code == 409
+    assert refs(client, root)[0]['id'] == source
+
+
+@pytest.mark.parametrize('match', ['id', 'path'])
+def test_mixed_gallery_delete_checks_foreign_history_without_loading_runs(studio, match):
+    client, session, files = studio
+    root = new_project(client)
+    unrelated = new_project(client)
+    source = upload(client, root, 'source')
+    add_image(session, files, 'output', root)
+    branch = child(client, root, 'Child')
+    url = f'/api/projects/{root}/assets/batch-delete'
+    selection = {'asset_ids': [source, 'output']}
+    preview = client.post(url + '/preview', json=selection).json()
+    request = {**selection, 'expected_versions': preview['versions'], 'confirmed': True,
+               'choices': {source: {branch: 'preserve'}}}
+    with session.begin() as s:
+        ref = {'id': source} if match == 'id' else {'path': 'output.png'}
+        s.add(Record(id='foreign', project_id=unrelated, kind='run',
+                     body={'snapshot': {'references': [ref], 'prompt': 'large' * 5000}}))
+    loaded = []
+
+    def track(session, row):
+        if row.kind == 'run':
+            loaded.append(row.id)
+
+    event.listen(session, 'loaded_as_persistent', track)
+    try:
+        result = client.post(url + '/apply', json=request)
+    finally:
+        event.remove(session, 'loaded_as_persistent', track)
+    assert result.status_code == 400 and 'saved generation' in result.text
+    assert loaded == []
+    assert (files / 'output.png').exists()
+    assert refs(client, branch)[0]['id'] == source
+    with session.begin() as s:
+        s.delete(s.get(Record, 'foreign'))
+    client.post(url + '/apply', json=request).raise_for_status()
+    assert not (files / 'output.png').exists()
+    assert refs(client, branch)[0]['id'] != source
+
+
 @pytest.mark.parametrize('hidden', [False, True])
 def test_snapshot_recovery_keeps_local_assets_and_links_on_inherited_card(studio, hidden):
     client, _, files = studio
@@ -76,6 +150,8 @@ def test_snapshot_recovery_keeps_local_assets_and_links_on_inherited_card(studio
     client.delete(path).raise_for_status()
     before = client.get(source).json()
     assert before.pop('linked_children') == 1
+    dependent, = before.pop('linked_dependents')
+    assert dependent['id'] == branch and dependent['trashed']
     review = client.get(path + '/restore/preview').json()
     client.post(path + '/restore/snapshot', json={
         'confirmed': True, 'expected_version': review['version'], 'folder_ids': [], 'tag_choices': {},
