@@ -46,6 +46,57 @@ def refs(client, project, role='source'):
     return [asset for asset in detail['assets'] + detail['reference_links'] if asset['role'] == role]
 
 
+@pytest.mark.parametrize('hidden', [False, True])
+def test_snapshot_recovery_keeps_local_assets_and_links_on_inherited_card(studio, hidden):
+    client, _, files = studio
+    root = new_project(client)
+    source = f'/api/projects/{root}'
+    portrait, pose = [client.post(source + '/cards', json={'title': title}).json()['id']
+                      for title in ('Portrait', 'Pose')]
+    shared = upload(client, root, 'source')
+    branch = child(client, root, 'Branch')
+    path = f'/api/projects/{branch}'
+    ids = client.get(path + '/linked-state').json()['card_ids']
+    for role in ('style', 'composition', 'character'):
+        link = client.post(f'{path}/assets/{shared}/reference', json={
+            'role': role, 'target_card_id': ids[portrait],
+            'expected_version': client.get(path).json()['linked_version'],
+        }).json()
+        if role != 'character':
+            preview = client.get(f"{path}/references/{link['id']}/replacement").json()
+            replace(client, branch, link['id'], preview, {}).raise_for_status()
+    if hidden:
+        client.post(f'{path}/linked-cards/{ids[portrait]}/fields/title', json={
+            'action': 'freeze', 'expected_version': client.get(path).json()['linked_version'],
+        }).raise_for_status()
+        client.post(path + '/linked-items/cards/visibility', json={
+            'origin_id': portrait, 'hidden': True, 'expected_version': client.get(path).json()['linked_version'],
+        }).raise_for_status()
+
+    client.delete(path).raise_for_status()
+    before = client.get(source).json()
+    assert before.pop('linked_children') == 1
+    review = client.get(path + '/restore/preview').json()
+    client.post(path + '/restore/snapshot', json={
+        'confirmed': True, 'expected_version': review['version'], 'folder_ids': [], 'tag_choices': {},
+    }).raise_for_status()
+    assert client.get(source).json() == before
+    if hidden:
+        client.post(f'{path}/archived-cards/{ids[portrait]}/restore').raise_for_status()
+
+    def inputs(card):
+        run = client.post(f'{path}/cards/{ids[card]}/generate').json()[0]
+        result = []
+        for ref in run['snapshot']['references']:
+            with Image.open(files / ref['path']) as image:
+                result.append((ref['role'], image.getpixel((0, 0))[:3]))
+        return result
+
+    red, blue = (255, 0, 0), (0, 0, 255)
+    assert inputs(portrait) == [('source', red), ('style', blue), ('composition', blue), ('character1', red)]
+    assert inputs(pose) == [('source', red)]
+
+
 @pytest.mark.parametrize('capabilities, allowed', [
     ({}, True), ({'image_editing': False}, False), ({'max_reference_images': 1}, False),
 ])
@@ -115,6 +166,120 @@ def test_replacement_checks_newly_visible_reference_in_linked_child(studio, monk
     assert refs(client, linked) == []
     replace(client, root, source, preview, {linked: 'preserve'}).raise_for_status()
     assert refs(client, linked) == []
+
+
+@pytest.mark.parametrize('generated', [False, True])
+def test_permanent_card_deletion_releases_links_but_keeps_saved_inputs(studio, generated):
+    client, _, files = studio
+    root = new_project(client)
+    path = f'/api/projects/{root}'
+    source, target = [client.post(path + '/cards', json={'title': title}).json()['id']
+                      for title in ('Portrait', 'Pose')]
+    image = card_image(client, root, source)
+    for role in ('style', 'composition'):
+        client.post(f'{path}/assets/{image}/reference', json={
+            'role': role, 'target_card_id': target,
+        }).raise_for_status()
+    if generated:
+        run = client.post(f'{path}/cards/{target}/generate').json()[0]
+    archive = f'{path}/archived-cards/{target}'
+    client.delete(f'{path}/cards/{target}').raise_for_status()
+    assert len(client.get(path).json()['reference_links']) == 2
+    if generated:
+        assert client.delete(archive).status_code == 409
+        assert len(client.get(path).json()['reference_links']) == 2
+        client.post(f"/api/runs/{run['id']}/cancel").raise_for_status()
+    else:
+        client.post(archive + '/restore').raise_for_status()
+        assert {ref['card_id'] for ref in client.get(path).json()['reference_links']} == {target}
+        client.delete(f'{path}/cards/{target}').raise_for_status()
+
+    client.delete(archive).raise_for_status()
+    assert client.delete(archive).status_code == 404
+    detail = client.get(path).json()
+    assert detail['reference_links'] == []
+    assert client.get(f'/api/assets/{image}/file').is_success
+    if generated:
+        assert next(r for r in detail['runs'] if r['id'] == run['id'])['snapshot'] == run['snapshot']
+    assert client.delete(f'/api/assets/{image}').status_code == (400 if generated else 200)
+    assert (files / (image + '.png')).exists() is generated
+
+
+def test_permanent_card_deletion_prunes_only_removed_masks_and_owned_assignments(studio):
+    client, _, _ = studio
+    root = new_project(client)
+    path = f'/api/projects/{root}'
+    target, other = [client.post(path + '/cards', json={'title': title}).json()['id']
+                     for title in ('Portrait', 'Pose')]
+    image = card_image(client, root, other)
+    endpoint = f'{path}/assets/{image}/reference'
+    scoped = client.post(endpoint, json={'role': 'style', 'target_card_id': target}).json()['id']
+    shared = client.post(endpoint, json={'role': 'character'}).json()['id']
+    keep = client.post(endpoint, json={'role': 'style', 'target_card_id': other}).json()['id']
+    link = client.post(endpoint, json={'role': 'composition', 'target_card_id': target}).json()['id']
+    preview = client.get(f'{path}/references/{link}/replacement').json()
+    legacy = replace(client, root, link, preview, {}).json()['replacement_id']
+    branch = child(client, root, 'Branch')
+    leaf = child(client, branch, 'Leaf')
+    leaf_path = f'/api/projects/{leaf}'
+    for ref in (scoped, shared, legacy):
+        client.post(leaf_path + '/linked-items/references/visibility', json={
+            'origin_id': ref, 'hidden': True, 'expected_version': client.get(leaf_path).json()['linked_version'],
+        }).raise_for_status()
+    preview = client.get(f'{path}/cards/{target}/preservation').json()
+    client.post(f'{path}/cards/{target}/preserve-and-remove', json={
+        'confirmed': True, 'expected_versions': preview['versions'], 'choices': {branch: 'preserve'},
+    }).raise_for_status()
+    branch_path = f'/api/projects/{branch}'
+    before = client.get(branch_path).json()['reference_links']
+    leaf_masks = client.get(leaf_path + '/linked-state').json()['hidden']['references']
+    client.delete(f'{path}/archived-cards/{target}').raise_for_status()
+
+    detail = client.get(path).json()
+    assert {link['id'] for link in detail['reference_links']} == {shared, keep}
+    assert next(a for a in detail['assets'] if a['id'] == legacy)['role'] == 'archived'
+    assert client.get(f'/api/assets/{legacy}/file').is_success
+    assert client.get(branch_path).json()['reference_links'] == before
+    assert client.get(branch_path + '/linked-state').json()['hidden']['references'] == []
+    assert client.get(leaf_path + '/linked-state').json()['hidden']['references'] == leaf_masks
+    assert client.delete(f'/api/assets/{image}').status_code == 400
+
+
+def test_permanent_card_deletion_rolls_back_on_invalid_trashed_descendant(studio):
+    client, session, _ = studio
+    root = new_project(client)
+    path = f'/api/projects/{root}'
+    target = client.post(path + '/cards', json={'title': 'Portrait'}).json()['id']
+    image = upload(client, root, 'source')
+    link = client.post(f'{path}/assets/{image}/reference', json={
+        'role': 'style', 'target_card_id': target,
+    }).json()['id']
+    client.delete(f'{path}/cards/{target}').raise_for_status()
+    leaf = child(client, child(client, root, 'Branch'), 'Leaf')
+    leaf_path = f'/api/projects/{leaf}'
+    client.post(leaf_path + '/linked-items/references/visibility', json={
+        'origin_id': link, 'hidden': True, 'expected_version': client.get(leaf_path).json()['linked_version'],
+    }).raise_for_status()
+    client.delete(leaf_path).raise_for_status()
+
+    def set_masks(ids):
+        with session.begin() as s:
+            project = s.get(Record, leaf)
+            state = project.body['variant']
+            layer = {**state['references'], 'hidden': ids}
+            project.body = {**project.body, 'variant': {**state, 'references': layer}}
+
+    archive = f'{path}/archived-cards/{target}'
+    set_masks([link, 'missing'])
+    assert client.delete(archive).status_code == 409
+    with session() as s:
+        assert s.get(Record, link) is not None
+        assert s.get(Record, leaf).body['variant']['references']['hidden'] == [link, 'missing']
+    set_masks([link])
+    client.delete(archive).raise_for_status()
+    with session() as s:
+        assert s.get(Record, leaf).body['variant']['references']['hidden'] == []
+        assert s.get(Record, link) is None
 
 
 @pytest.mark.parametrize('generated', [False, True])

@@ -11,7 +11,10 @@ from uuid import uuid4
 from .reference_links import LINK, remove_reference
 from .db import Record, records
 from .domain import CardIn
-from .linked_persistence import LinkedConflict, _project, _state, descendants, project_cards, projected_card_id, read, reference_card_origins
+from .linked_persistence import (
+    REFERENCE_ROLES, LinkedConflict, _project, _state, descendants, include_trashed,
+    project_cards, projected_card_id, read, reference_card_origins,
+)
 
 
 def _migrate_card_history(s, owner, mapping):
@@ -288,7 +291,6 @@ def preserve_and_remove_reference(asset_id, expected_versions, *, choices=None, 
     Callers supply versions for the source and every descendant seen in a
     preview. All mutations and remappings share one write transaction.
     """
-    from .linked_persistence import REFERENCE_ROLES
     from .service import mark_project_edited, validate_added_reference
 
     copied = []
@@ -417,7 +419,6 @@ def preserve_and_remove_references(asset_ids, expected_versions, choices, *, ses
     choices are then applied against that same resolved snapshot so removals in
     the set cannot make later choices appear stale.
     """
-    from .linked_persistence import REFERENCE_ROLES
     from .service import mark_project_edited
 
     copied = created_files if created_files is not None else []
@@ -553,6 +554,34 @@ def _capture_card_references(s, owner, view, state, origin, local_id, children):
             child_state = deepcopy(_state(child))
             _remap_layer(child_state['references'], captured)
             child.body = {**child.body, 'variant': child_state}
+
+
+def release_archived_card_references(s, project_id, card_id):
+    """Release only this card's local assignments, never their backing images."""
+    assignments = s.query(Record).filter(
+        Record.project_id == project_id, Record.kind.in_((LINK, 'asset')),
+        Record.body['card_id'].as_string() == card_id,
+        Record.body['role'].as_string().in_(REFERENCE_ROLES),
+    ).all()
+    if not assignments:
+        return
+    removed = {row.id for row in assignments}
+    for row in assignments:
+        remove_reference(s, row)
+    with include_trashed():
+        children = descendants(s, project_id)
+        for owner in children:
+            child = _project(s, owner)
+            state = deepcopy(_state(child))
+            layer = state['references']
+            if removed.intersection(layer['hidden']) or removed.intersection(layer['overrides']):
+                layer['hidden'] = [key for key in layer['hidden'] if key not in removed]
+                for key in removed:
+                    layer['overrides'].pop(key, None)
+                child.body = {**child.body, 'variant': state}
+        s.flush()
+        for owner in [project_id, *children]:
+            read(s, owner)
 
 
 def detach_card(s, project_id, card_id, expected_version):

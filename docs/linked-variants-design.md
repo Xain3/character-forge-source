@@ -147,7 +147,10 @@ Trash recovery previews the source chain and the captured snapshot. The user can
 restore the chain or materialize the captured state as an independent character
 while keeping its own descendants linked. Snapshot restoration restores the
 captured files and history, and asks whether deleted image tags should be
-recreated, mapped to a same-name tag, or omitted. When no valid snapshot exists,
+recreated, mapped to a same-name tag, or omitted. Locally uploaded references
+and gallery links follow the independently owned card IDs, including cards
+preserved in the archive. Submitted run snapshots do not change.
+When no valid snapshot exists,
 the UI can offer explicit recovery from the current source values. All choices
 are checked against a write-locked version of the records and folder state.
 
@@ -275,6 +278,11 @@ The resulting graph and every descendant are validated before commit. Saving an
 archived card creates a library entry without restoring it, using the same two
 versions. Character and card detachment remap archived parent origins alongside
 active-card edges, so a later restore can retain its connection.
+
+Archiving keeps card-specific references for restoration. Permanent deletion
+removes the owner's links for that card, archives its uploaded references and
+clears descendant masks and overrides for those assignments in one transaction.
+Backing images, saved runs and independently preserved assignments remain intact.
 
 ## Source-card preservation
 

@@ -288,20 +288,18 @@ def _materialize_snapshot(s, manifest, project_id, data_dir, created_files, tag_
     project_body['variant'] = {'mode': 'independent', 'parent_id': parent}
     project_body.update(manifest['resolved']['fields'])
     project.body = project_body
-    saved_assets = {item['id']: item for item in manifest['records']['asset']}
     local_after_detach = {row.id: row for row in records(s, 'asset', project_id)}
-    # Snapshot-owned output/history assets come back byte-for-byte; newly localized references survive.
-    for record_id, row in list(local_after_detach.items()):
-        if record_id not in saved_assets:
-            continue
-        data = saved_assets[record_id]
-        row.body = _map_tag_ids(deepcopy(data['body']), tag_choices)
+    for data in manifest['records']['asset']:
+        body = _map_tag_ids(deepcopy(data['body']), tag_choices)
+        # Captured references can still target an ancestor's card origin.
+        if body.get('role') in linked_persistence.REFERENCE_ROLES and body.get('card_id'):
+            body['card_id'] = detached['cards'].get(body['card_id'], body['card_id'])
+        row = local_after_detach.get(data['id'])
+        if row is None:
+            row = Record(id=data['id'], kind='asset', project_id=project_id)
+            s.add(row)
+        row.body = body
         row.created = datetime.fromisoformat(data['created'])
-    for record_id, data in saved_assets.items():
-        if record_id not in local_after_detach:
-            s.add(Record(id=record_id, kind='asset', project_id=project_id,
-                         created=datetime.fromisoformat(data['created']),
-                         body=_map_tag_ids(deepcopy(data['body']), tag_choices)))
     for kind, values in manifest['records'].items():
         if kind in ('asset', 'card', 'archived_card'):
             continue

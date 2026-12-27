@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
-from .. import saved_cards as library, linked_persistence
+from .. import saved_cards as library, linked_lifecycle, linked_persistence
 from ..db import Record, records, serialize
 from ..domain import ArchivedCardActionIn, CardIn, CardEditIn, CardExportOptionsIn, BatchTagIn, BatchCardsIn, BatchExportOptionsIn, validate_graph
 from ..service import ACTIVE, get
@@ -213,6 +213,10 @@ def permanently_delete_archived_card(deps: EditDependencies, id: str, card_id: s
                (run.body.get('status') in ACTIVE or run.body.get('worker_in_flight'))
                for run in records(s, 'run', id)):
             raise HTTPException(409, 'Finish or cancel active runs before permanently deleting this card.')
+        try:
+            linked_lifecycle.release_archived_card_references(s, id, card_id)
+        except linked_persistence.LinkedConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
         s.delete(archived)
         deps.mark_edited(s, id)
     return {'ok': True}
