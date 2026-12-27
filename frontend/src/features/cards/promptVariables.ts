@@ -2,9 +2,10 @@
 const token = /\\?<(\p{L}[\p{L}\p{N}_ -]*)>/gu;
 export type PromptValues = Record<string, string>;
 
-export function variableLabels(cards: {prompt: string}[]) {
+export function variableLabels(cards: {prompt?: string | null}[]) {
   const names = new Set<string>();
   for (const card of cards) {
+    if (!card.prompt) continue;
     for (const [raw, label] of card.prompt.matchAll(token)) {
       if (!raw.startsWith('\\')) names.add(label.trimEnd());
     }
@@ -16,9 +17,10 @@ export function previewPrompt({
   prompt,
   prompt_values: values = {},
 }: {
-  prompt: string;
+  prompt?: string | null;
   prompt_values?: PromptValues;
 }) {
+  if (!prompt) return '';
   return prompt.replace(token, (raw, label: string) => {
     if (raw.startsWith('\\')) return raw.slice(1);
     const key = label.trimEnd();
