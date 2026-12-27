@@ -3077,3 +3077,47 @@ def test_source_chain_recovery_routes_require_review_and_restore_in_place(studio
         assert not s.get(Record, source).body.get('trashed_at')
         assert not s.get(Record, child).body.get('trashed_at')
         assert s.get(Record, child).body['variant']['parent_id'] == source
+
+
+def test_character_tags_lifecycle(studio):
+    client, _, _ = studio
+    key = new_project(client)
+    path = '/api/character-tags'
+
+    def read():
+        return client.get(path).json()
+
+    def assign(names):
+        return client.put(path + '/assignments', json=dict(
+            project_id=key, names=names, version=read()['version']))
+
+    original = client.get('/api/projects').json()
+    empty = read()
+    for bad in ['', 'a\nb', '😀' * 41]:
+        assert assign(['valid', bad]).status_code == 422
+        assert read() == empty
+    result = assign([' Healer ', 'healer', 'Mage']).json()
+    assert result == read()
+    healer, mage = result['tags']
+    assert healer['name'] == 'healer'
+    assert client.get('/api/projects').json() == original
+    assert client.put(path + '/assignments', json=dict(
+        project_id=key, names=[], version=empty['version'])).status_code == 409
+    assert assign([]).json()['tags'][0]['members'] == []
+    assign(['healer', 'mage'])
+    project = '/api/projects/' + key
+    assert client.post(project + '/duplicate', json=dict(name='Copy', include_references=False)).is_success
+    assert read()['tags'][0]['members'] == [key]
+    assert client.delete(project).is_success
+    assert read()['tags'][0]['trashed'] == 1
+    url = path + '/' + mage['id']
+    rename = dict(version=read()['version'], name='HEALER')
+    assert client.patch(url, json=rename).status_code == 409
+    assert client.patch(url, json=dict(**rename, merge_into=healer['id'])).is_success
+    assert read()['tags'] == [dict(healer, trashed=1)]
+    url = path + '/' + healer['id']
+    assert client.patch(url, json=dict(version=read()['version'], name='Medic')).is_success
+    assert client.post(project + '/restore').is_success
+    assert read()['tags'] == [dict(healer, name='medic')]
+    assert client.request('DELETE', url, json=dict(version=read()['version'])).is_success
+    assert read() == empty
