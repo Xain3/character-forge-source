@@ -1324,3 +1324,77 @@ it('expands a collapsed home sidebar when showing recent characters and resets w
   await waitFor(() => expect(recent.getAttribute('aria-expanded')).toBe('false'));
   expect(within(aside).queryByRole('button', {name: 'A Alpha'})).toBeNull();
 });
+
+it('intersects character tags with search and keeps filters across views', async () => {
+  const tags = [
+    {id: 'one', name: 'healer', members: ['a', 'b'], trashed: 0},
+    {id: 'two', name: 'mage', members: ['b'], trashed: 0},
+  ];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue({ok: true, json: async () => ({version: 'v', tags})}),
+  );
+  render(
+    <CharacterLibrary
+      full
+      characters={[
+        {id: 'a', name: 'Alpha'},
+        {id: 'b', name: 'Beta'},
+        {id: 'c', name: 'Gamma'},
+      ]}
+      busy={false}
+      onAction={vi.fn()}
+      onOpen={vi.fn()}
+      loadTrash={vi.fn()}
+      onRestore={vi.fn()}
+    />,
+  );
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', {name}));
+  const rows = () =>
+    Array.from(document.querySelectorAll('.project')).map((el) => el.getAttribute('title'));
+  await screen.findByRole('button', {name: 'healer'});
+  click('healer');
+  click('mage');
+  click('List');
+  expect(rows()).toEqual(['Beta']);
+  const mode = screen.getByLabelText('Filter by character tags');
+  fireEvent.change(mode, {target: {value: 'any'}});
+  expect(rows()).toEqual(['Alpha', 'Beta']);
+  fireEvent.change(mode, {target: {value: 'none'}});
+  expect(rows()).toEqual(['Gamma']);
+  fireEvent.change(screen.getByLabelText('Search characters'), {target: {value: 'alp'}});
+  expect(rows()).toEqual([]);
+  click('Clear tags');
+  expect(rows()).toEqual(['Alpha']);
+});
+
+it('retains staged tags for retry and discards them on cancel', async () => {
+  const fetch = vi.fn().mockResolvedValue({ok: true, json: async () => ({version: 'v', tags: []})});
+  vi.stubGlobal('fetch', fetch);
+  render(
+    <CharacterLibrary
+      full
+      characters={[{id: 'a', name: 'Alpha'}]}
+      busy={false}
+      onAction={vi.fn()}
+      onOpen={vi.fn()}
+      loadTrash={vi.fn()}
+      onRestore={vi.fn()}
+    />,
+  );
+  await screen.findByLabelText('Filter by character tags');
+  function edit() {
+    fireEvent.click(screen.getByRole('button', {name: 'Actions for Alpha'}));
+    fireEvent.click(screen.getByRole('menuitem', {name: 'Edit character tags'}));
+  }
+  edit();
+  fireEvent.change(screen.getByLabelText('Find or create a tag'), {target: {value: ' Healer '}});
+  fireEvent.click(screen.getByRole('button', {name: 'Add healer'}));
+  fetch.mockRejectedValueOnce(new TypeError());
+  fireEvent.click(screen.getByRole('button', {name: 'Save tags'}));
+  await screen.findByRole('alert');
+  expect((screen.getByRole('checkbox', {name: 'healer'}) as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(screen.getByRole('button', {name: 'Cancel'}));
+  edit();
+  expect(screen.queryByRole('checkbox', {name: 'healer'})).toBeNull();
+});

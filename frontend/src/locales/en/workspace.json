@@ -1,5 +1,30 @@
 {
   "workspace": {
+    "tags": {
+      "manage": "Manage character tags",
+      "edit": "Edit character tags",
+      "for": "Edit character tags for {{name}}",
+      "match": "Filter by character tags",
+      "all": "Match all tags",
+      "any": "Match any tag",
+      "none": "Untagged",
+      "clear": "Clear tags",
+      "results": "Characters shown: {{number}}",
+      "counts": "Active: {{active}} · Trashed: {{trash}}",
+      "search": "Find or create a tag",
+      "add": "Add {{name}}",
+      "invalid": "Use 1–40 characters without control characters.",
+      "empty": "Use Edit character tags in a character’s menu to add tags.",
+      "rename": "Rename",
+      "renameTag": "Rename {{name}}",
+      "delete": "Delete",
+      "deleteTag": "Delete {{name}}",
+      "merge": "Merge “{{from}}” into “{{to}}” everywhere, including in Trash?",
+      "confirm": "Delete “{{name}}” and remove all assignments? {{counts}}",
+      "save": "Save tags",
+      "failed": "Could not access character tags. Please try again.",
+      "conflict": "Could not save these tags. Close and reopen to check for changes."
+    },
     "marker": {
       "choose": "Choose marker",
       "save": "Save marker",

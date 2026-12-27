@@ -1,6 +1,8 @@
 import {useTranslation} from 'react-i18next';
+import {useState} from 'react';
 import {Image as ImageIcon, Upload, Check, RefreshCw, Tag} from '../shared/icons';
 import {api, file} from '../shared/api';
+import {ItemViewDetails, ItemViewToggle, type ItemViewMode} from '../shared/ItemView';
 import {formatNumber, InterfaceError} from '../i18n/i18n';
 import {FolderBrowser} from '../features/projects/FolderBrowser';
 import {GenerationDetails, assetGenerationRun} from '../features/generation/GenerationDetails';
@@ -60,6 +62,7 @@ export function WorkspaceGallery({
   afterBulkDelete,
 }: Props) {
   const {t} = useTranslation();
+  const [view, setView] = useState<ItemViewMode>('cards');
   return (
     <ImageTags
       key={project.id}
@@ -109,6 +112,7 @@ export function WorkspaceGallery({
                   <p className="muted">{t('workspace.galleryHelp')}</p>
                 </div>
                 <div className="gallery-toolbar-actions">
+                  <ItemViewToggle view={view} onChange={setView} />
                   <button
                     type="button"
                     className="select-all-cards"
@@ -177,7 +181,7 @@ export function WorkspaceGallery({
                   <p>{t('workspace.galleryEmptyHelp')}</p>
                 </div>
               ) : null}
-              <div className="gallery project-gallery">
+              <div className={'gallery project-gallery' + (view === 'list' ? ' item-list' : '')}>
                 {!galleryItems.some((a) => visibleIds.has(a.id)) && galleryItems.length > 0 && (
                   <p className="muted">{t('imageTags.noResults')}</p>
                 )}
@@ -232,103 +236,108 @@ export function WorkspaceGallery({
                               }}
                             />
                           </div>
-                          <div className="asset-usage-panel">
-                            <div className="asset-usage-line">
-                              <span>{t('workspace.assetUsage.usedIn')}</span>
-                              <AssetUsage
-                                name={a.name}
-                                kind="result"
-                                usage={resultUsages.get(a.id)}
-                                versions={versions}
-                                series={series}
-                              />
-                            </div>
-                            <div className="asset-usage-line asset-usage-reference">
-                              <span>{t('workspace.assetUsage.asReference')}</span>
-                              <AssetUsage
-                                name={a.name}
-                                kind="input"
-                                usage={inputUsages.get(a.id)}
-                                versions={versions}
-                                series={series}
-                              />
-                            </div>
-                          </div>
-                          {r && r.selected !== a.id && (
-                            <div className="asset-use-result">
-                              <button
-                                onClick={() =>
-                                  void act(async () => {
-                                    await api('/runs/' + r.id + '/select/' + a.id, 'POST');
-                                    await refresh();
-                                  })
-                                }
-                              >
-                                <Check size={14} />
-                                {t('workspace.useResult')}
-                              </button>
-                            </div>
-                          )}
-                          <div className="actions">
-                            <button onClick={() => setFinishing(a)}>
-                              {t('workspace.tokenTools')}
-                            </button>
-                            {(() => {
-                              const run = r || assetGenerationRun(a, project.assets, project.runs);
-                              const target = project.cards.find((card) => card.id === run?.card_id);
-                              return (
-                                <ImageExport
-                                  id={a.id}
-                                  downloadLabel={t('workspace.downloadAsset', {
-                                    name: a.name,
-                                  })}
-                                  options={{
-                                    ...studioExportOptions,
-                                    ...target?.export_options,
-                                  }}
-                                  onConfigureExport={
-                                    target ? () => editCardExportOptions(target.id) : undefined
-                                  }
+                          <ItemViewDetails view={view} name={a.name}>
+                            <div className="asset-usage-panel">
+                              <div className="asset-usage-line">
+                                <span>{t('workspace.assetUsage.usedIn')}</span>
+                                <AssetUsage
+                                  name={a.name}
+                                  kind="result"
+                                  usage={resultUsages.get(a.id)}
+                                  versions={versions}
+                                  series={series}
                                 />
-                              );
-                            })()}
-                          </div>
-                          {r && (
-                            <form
-                              className="revision"
-                              onSubmit={(e) => {
-                                e.preventDefault();
-                                const f = e.currentTarget;
-                                const feedback = new FormData(f).get('feedback') as string;
-                                void act(async () => {
-                                  await api('/runs/' + r.id + '/revise', 'POST', {
-                                    asset_id: a.id,
-                                    feedback,
-                                  });
-                                  f.reset();
-                                  setNotice(new InterfaceError('workspace.revisionQueued'));
-                                  await refresh();
-                                });
-                              }}
-                            >
-                              <input
-                                name="feedback"
-                                aria-label={t('workspace.revisionFeedback')}
-                                placeholder={t('workspace.revisionPlaceholder')}
-                                required
-                              />
-                              <button
-                                title={t('workspace.generateRevision')}
-                                aria-label={t('workspace.generateRevision')}
-                              >
-                                <RefreshCw size={15} />
+                              </div>
+                              <div className="asset-usage-line asset-usage-reference">
+                                <span>{t('workspace.assetUsage.asReference')}</span>
+                                <AssetUsage
+                                  name={a.name}
+                                  kind="input"
+                                  usage={inputUsages.get(a.id)}
+                                  versions={versions}
+                                  series={series}
+                                />
+                              </div>
+                            </div>
+                            {r && r.selected !== a.id && (
+                              <div className="asset-use-result">
+                                <button
+                                  onClick={() =>
+                                    void act(async () => {
+                                      await api('/runs/' + r.id + '/select/' + a.id, 'POST');
+                                      await refresh();
+                                    })
+                                  }
+                                >
+                                  <Check size={14} />
+                                  {t('workspace.useResult')}
+                                </button>
+                              </div>
+                            )}
+                            <div className="actions">
+                              <button onClick={() => setFinishing(a)}>
+                                {t('workspace.tokenTools')}
                               </button>
-                            </form>
-                          )}
-                          <div className="folder-item-action">
-                            {membership(a)}
-                            {tagAction(a)}
-                          </div>
+                              {(() => {
+                                const run =
+                                  r || assetGenerationRun(a, project.assets, project.runs);
+                                const target = project.cards.find(
+                                  (card) => card.id === run?.card_id,
+                                );
+                                return (
+                                  <ImageExport
+                                    id={a.id}
+                                    downloadLabel={t('workspace.downloadAsset', {
+                                      name: a.name,
+                                    })}
+                                    options={{
+                                      ...studioExportOptions,
+                                      ...target?.export_options,
+                                    }}
+                                    onConfigureExport={
+                                      target ? () => editCardExportOptions(target.id) : undefined
+                                    }
+                                  />
+                                );
+                              })()}
+                            </div>
+                            {r && (
+                              <form
+                                className="revision"
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  const f = e.currentTarget;
+                                  const feedback = new FormData(f).get('feedback') as string;
+                                  void act(async () => {
+                                    await api('/runs/' + r.id + '/revise', 'POST', {
+                                      asset_id: a.id,
+                                      feedback,
+                                    });
+                                    f.reset();
+                                    setNotice(new InterfaceError('workspace.revisionQueued'));
+                                    await refresh();
+                                  });
+                                }}
+                              >
+                                <input
+                                  name="feedback"
+                                  aria-label={t('workspace.revisionFeedback')}
+                                  placeholder={t('workspace.revisionPlaceholder')}
+                                  required
+                                />
+                                <button
+                                  title={t('workspace.generateRevision')}
+                                  aria-label={t('workspace.generateRevision')}
+                                >
+                                  <RefreshCw size={15} />
+                                </button>
+                              </form>
+                            )}
+                            <div className="folder-item-action">
+                              {membership(a)}
+                              {tagAction(a)}
+                            </div>
+                          </ItemViewDetails>
                         </div>
                       </article>
                     );
