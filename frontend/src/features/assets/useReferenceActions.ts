@@ -30,6 +30,7 @@ export function useReferenceActions({
   providers,
   workflows,
   saveBeforeNavigation,
+  getActiveProject,
   refresh,
   setBusy,
   setNotice,
@@ -40,6 +41,7 @@ export function useReferenceActions({
   providers: ProviderInfo[];
   workflows: Workflow[];
   saveBeforeNavigation: () => Promise<string | undefined>;
+  getActiveProject: () => string | null;
   refresh: (id?: string) => Promise<void>;
   setBusy: (value: boolean) => void;
   setNotice: (value: unknown) => void;
@@ -58,6 +60,11 @@ export function useReferenceActions({
   const totalLimit = settings.total_reference_limit ?? Infinity;
   const path = `/projects/${project?.id}`;
   const linked = project?.variant?.mode === 'linked';
+  function linkedVersion(saved: string | undefined) {
+    const version = saved ?? project?.linked_version;
+    if (!version) throw new InterfaceError('workspace.variant.versionUnavailable');
+    return version;
+  }
   function targetCard(card: Card) {
     const provider = providers.find((item) => item.id === card.provider);
     return cardPickerItem(
@@ -87,16 +94,17 @@ export function useReferenceActions({
     body.append('file', file);
     body.append('role', role);
     if (linked) {
-      await saveBeforeNavigation();
-      const state: {version: string} = await api(path + '/linked-state');
-      body.append('expected_version', state.version);
+      const saved = await saveBeforeNavigation();
+      if (getActiveProject() !== project.id) return;
+      body.append('expected_version', linkedVersion(saved));
     }
     await api(path + '/assets', 'POST', body);
     await refresh(project.id);
   }
   async function reviewChange(asset: Asset, replacementFile?: File) {
     if (!project) throw new InterfaceError('errors.requestFailed');
-    await saveBeforeNavigation();
+    const saved = await saveBeforeNavigation();
+    if (getActiveProject() !== project.id) return;
     const hasChildren =
       project.linked_children ||
       projects.some(
@@ -107,20 +115,21 @@ export function useReferenceActions({
     if (hasChildren || replacementFile) {
       const action = replacementFile ? 'replacement' : 'preservation';
       const preview: ReferencePreview = await api(`${path}/references/${asset.id}/${action}`);
+      if (getActiveProject() !== project.id) return;
       setReview({asset, preview, projectId: project.id, replacementFile});
       return;
     }
     if (linked) {
-      const current: {version: string} = await api(path + '/linked-state');
+      const expected_version = linkedVersion(saved);
       if (asset.linked?.inherited) {
         await api(path + '/linked-items/references/visibility', 'POST', {
-          expected_version: current.version,
+          expected_version,
           origin_id: asset.linked.origin_id,
           hidden: true,
         });
       } else {
         await api(`${path}/linked-references/${asset.id}/remove`, 'POST', {
-          expected_version: current.version,
+          expected_version,
         });
       }
     } else {
@@ -153,13 +162,16 @@ export function useReferenceActions({
       throw new InterfaceError('errors.requestFailed');
     setBusy(true);
     try {
+      const saved = linked ? await saveBeforeNavigation() : undefined;
+      if (getActiveProject() !== project.id) return;
       await api(`${path}/assets/${encodeURIComponent(selection.asset.id)}/reference`, 'POST', {
         role,
         target_card_id: targetCardId,
         remove_reference_ids: removeReferenceIds,
-        ...(linked ? {expected_version: project.linked_version} : {}),
+        ...(linked ? {expected_version: linkedVersion(saved)} : {}),
       });
       await refresh(project.id);
+      if (getActiveProject() !== project.id) return;
       setNotice(
         new InterfaceError(
           targetCardId

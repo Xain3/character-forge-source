@@ -23,16 +23,13 @@ const project: Project = {
 };
 
 it('distinguishes same-name dependents using their persisted markers, including in trash', async () => {
-  const dependents = [
+  const dependents: Project['linked_dependents'] = [
     {id: 'one', name: 'Child', marker: {shapes: ['star'], color: 'rose'}},
     {id: 'two', name: 'Child', marker: {shapes: ['moon'], color: 'blue'}},
     {id: 'three', name: 'Child', marker: {shapes: ['circle'], color: 'teal'}, trashed: true},
   ];
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => ({ok: true, json: async () => ({dependents})})),
-  );
-  const source = {...project, linked_children: 3};
+  vi.stubGlobal('fetch', vi.fn());
+  const source = {...project, linked_children: 3, linked_dependents: dependents};
   const onOpen = vi.fn();
   render(<LinkedDependents project={source} projects={[source]} busy={false} onOpen={onOpen} />);
 
@@ -47,27 +44,63 @@ it('distinguishes same-name dependents using their persisted markers, including 
   const trashed = screen.getByRole('img', {name: 'Teal marker: Circle'}).closest('li')!;
   expect(trashed.textContent).toContain('Child');
   expect(within(trashed).queryByRole('button')).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('restores hidden origins from project detail without fetching the parent or linked state', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => ({ok: true, status: 204})),
+  );
+  const refresh = vi.fn(async () => {});
+  const view = (current: Project) => (
+    <LinkedVariantControls
+      project={current}
+      projects={[{id: 'root', name: 'Root'}]}
+      busy={false}
+      act={async (fn) => {
+        await fn();
+      }}
+      refresh={refresh}
+      saveBeforeNavigation={async () => undefined}
+    />
+  );
+  const {rerender} = render(
+    view({
+      ...project,
+      linked_hidden: {
+        cards: [{id: 'card', name: 'Portrait'}],
+        references: [{id: 'link', name: 'Shared image'}],
+      },
+    }),
+  );
+  expect(screen.getByRole('button', {name: 'Restore Portrait'})).toBeTruthy();
+  expect(fetch).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', {name: 'Restore Shared image'}));
+  await waitFor(() => expect(refresh).toHaveBeenCalledWith('child'));
+  expect(fetch).toHaveBeenCalledExactlyOnceWith(
+    '/api/projects/child/linked-items/references/visibility',
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({expected_version: 'v1', origin_id: 'link', hidden: false}),
+    }),
+  );
+  rerender(view({...project, id: 'other'}));
+  expect(screen.queryByRole('button', {name: 'Restore Portrait'})).toBeNull();
 });
 
 it('saves before confirmation and submits the version reviewed after saving', async () => {
   const requests: {url: string; body: any}[] = [];
   const events: string[] = [];
-  let latestVersion = 'v1';
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, opts: any = {}) => {
       requests.push({url, body: opts.body ? JSON.parse(opts.body) : null});
-      const data = url.endsWith('/linked-state')
-        ? {version: latestVersion, dependents: [], hidden: {cards: [], references: []}}
-        : url.endsWith('/root')
-          ? {id: 'root', name: 'Root', cards: [], assets: [], runs: []}
-          : {};
-      return {ok: true, json: async () => data};
+      return {ok: true, json: async () => ({})};
     }),
   );
   const confirm = vi.spyOn(window, 'confirm').mockImplementation(() => {
     events.push('confirm');
-    if (confirm.mock.calls.length === 2) latestVersion = 'v2';
     return confirm.mock.calls.length === 2;
   });
   const saveBeforeNavigation = vi.fn(async () => {
@@ -171,12 +204,7 @@ it('explains that hidden local card changes are archived before detaching', asyn
     'fetch',
     vi.fn(async (url: string, opts: any = {}) => {
       requests.push({url, body: opts.body ? JSON.parse(opts.body) : null});
-      const data = url.endsWith('/linked-state')
-        ? {version: 'v2', dependents: [], hidden: {cards: [], references: []}}
-        : url.endsWith('/root')
-          ? {id: 'root', name: 'Root', cards: [], assets: [], runs: []}
-          : {};
-      return {ok: true, json: async () => data};
+      return {ok: true, json: async () => ({})};
     }),
   );
   const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
@@ -208,16 +236,12 @@ it('explains that hidden local card changes are archived before detaching', asyn
 });
 
 it('updates dependent marker after projects refresh', async () => {
-  const source = {...project, linked_children: 1};
   let child: ProjectSummary = {
     id: 'one',
     name: 'Child',
     marker: {shapes: ['star'], color: 'rose'},
   };
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => ({ok: true, json: async () => ({dependents: [child]})})),
-  );
+  const source = {...project, linked_children: 1, linked_dependents: [child]};
   const view = () => (
     <LinkedDependents
       project={{...source}}
