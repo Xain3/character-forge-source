@@ -68,6 +68,25 @@
   font-size: .8rem;
 }
 
+.project-gallery .item-view-details > .actions > .image-download {
+  flex: 1 1 auto;
+  max-width: 100%;
+}
+
+.project-gallery .item-view-details .image-download-primary {
+  flex: 1;
+  min-width: 0;
+}
+
+.project-gallery .item-view-details .image-download-primary svg {
+  flex-shrink: 0;
+}
+
+.project-gallery .item-view-details .image-download-primary span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .card-grid.item-list > .add-card {
   min-height: 0;
   padding: 12px;
