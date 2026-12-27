@@ -1,6 +1,8 @@
 """HTTP endpoints for project lifecycle and views."""
 from fastapi import APIRouter
 from ..domain import CharacterMarkerIn
+from ..domain import CharacterTagAssignment, CharacterTagRename, CharacterTagDelete
+from ..services import character_tags
 
 from ..domain import BulkCharacterTrashApplyIn, BulkCharacterTrashPreviewIn, CharacterCoverIn, DuplicateProjectIn, ProjectCreateIn, ProjectIn, ProjectInstructionsIn, ProjectNameIn, RestoreCurrentSourceIn, RestoreSnapshotIn, RestoreSourceChainIn
 from ..services import projects as project_service, linked_recovery
@@ -8,6 +10,22 @@ from ..services import projects as project_service, linked_recovery
 
 def create_router(session_factory, data_dir, mark_edited, require_no_linked_dependents):
     router = APIRouter()
+
+    @router.get('/api/character-tags')
+    def list_character_tags():
+        return character_tags.catalog(session_factory())
+
+    @router.put('/api/character-tags/assignments')
+    def assign_character_tags(body: CharacterTagAssignment):
+        return character_tags.catalog(session_factory(), body)
+
+    @router.patch('/api/character-tags/{tag_id}')
+    def rename_character_tag(tag_id: str, body: CharacterTagRename):
+        return character_tags.catalog(session_factory(), body, tag_id)
+
+    @router.delete('/api/character-tags/{tag_id}')
+    def delete_character_tag(tag_id: str, body: CharacterTagDelete):
+        return character_tags.catalog(session_factory(), body, tag_id)
 
     @router.get('/api/projects')
     def projects():
