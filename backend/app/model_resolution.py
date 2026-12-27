@@ -600,11 +600,25 @@ def _operation_status(
                 'available': False,
                 'reason': f'Prompt assistance is currently routed to {prompt_provider_id}.',
             }
-        try:
-            resolve_prompt_target(operation, provider_id=spec.id, require_credentials=True)
-            return {'available': True, 'reason': None}
-        except ResolutionError as exc:
-            return {'available': False, 'reason': str(exc)}
+        effort = os.getenv('PROMPT_REASONING_EFFORT', '').strip()
+        if effort not in VALID_REASONING_EFFORTS:
+            return {'available': False, 'reason': 'PROMPT_REASONING_EFFORT must be blank, none, or low.'}
+        if spec.text_adapter is None:
+            return {'available': False, 'reason': f'Provider {spec.id!r} has no text adapter.'}
+        endpoint, endpoint_reason = spec.endpoint_resolver(operation, {})
+        if endpoint is None and endpoint_reason:
+            return {'available': False, 'reason': endpoint_reason}
+        credential, credential_reason = spec.credential_resolver()
+        if not credential:
+            return {'available': False, 'reason': credential_reason or f'Provider {spec.id!r} is not configured.'}
+        metadata = model_metadata(spec.id, prompt_model)
+        allow_images = os.getenv('PROMPT_ALLOW_IMAGES', '').lower() in ('true', '1')
+        capabilities = _normalize_text_capabilities(metadata, allow_images)
+        if not capabilities.get('text_output', False):
+            return {'available': False, 'reason': f'Model {prompt_model!r} does not support text output.'}
+        if operation == TEXT_WITH_IMAGE_INPUT and not capabilities.get('image_input', False):
+            return {'available': False, 'reason': 'Image inspiration is disabled for this model.'}
+        return {'available': True, 'reason': None}
 
     if spec.uses_workflows:
         if not configured:
