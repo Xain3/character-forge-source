@@ -41,15 +41,9 @@
   min-width: 0;
 }
 
-.item-list .art-placeholder {
-  gap: 4px;
-  overflow: hidden;
-}
-
-.item-list .art-placeholder span {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.item-list .art-placeholder span,
+.item-list .art-placeholder small {
+  display: none;
 }
 
 .item-list .provider-badge {
@@ -59,6 +53,12 @@
 
 .item-view-details {
   min-width: 0;
+}
+
+.item-list .card-title-name h3,
+.item-list .gallery-heading h3,
+.item-view-details > summary {
+  overflow-wrap: anywhere;
 }
 
 .item-view-details > summary {
