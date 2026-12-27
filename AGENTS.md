@@ -117,7 +117,9 @@ make test ARGS="backend/tests/test_studio.py frontend/src/shared/SizeControl.tes
 make test ARGS='--backend --pytest-args "-k name_fragment -x"'
 ```
 
-CI selects frontend and backend checks by changed paths. Shared changes run both suites; Markdown and `docs/` changes alone skip CI. Frontend checks share one install for formatting, lint, type-checking, build, and the production smoke test. Frontend and backend tests run in separate shards.
+CI selects frontend and backend checks by changed paths. Shared changes select both; Markdown and `docs/` changes alone skip automatic CI. Draft PRs run only frontend formatting, lint and type-checking and backend Ruff where applicable. Marking a PR ready for review, updating a ready PR, or pushing to `main` runs the full affected suites, including test shards and startup checks.
+
+To run both full suites on a draft, select **Actions > Checks > Run workflow** and choose the PR branch. Manual runs ignore path filters and draft status.
 
 Docker:
 

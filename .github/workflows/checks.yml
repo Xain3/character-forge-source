@@ -6,9 +6,11 @@ on:
       - 'docs/**'
       - '**/*.md'
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
+  workflow_dispatch:
 concurrency:
   group: checks-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -17,11 +19,13 @@ permissions:
 jobs:
   changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       frontend: ${{ steps.paths.outputs.frontend }}
       backend: ${{ steps.paths.outputs.backend }}
     steps:
       - uses: actions/checkout@v4
+        if: github.event_name != 'workflow_dispatch'
         with:
           fetch-depth: 0
           sparse-checkout: .github
@@ -32,8 +36,8 @@ jobs:
         run: |
           frontend=false
           backend=false
-          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            # A new or force-pushed branch may have no reachable previous tip.
+          # Manual runs and pushes without a reachable previous tip check both suites.
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             frontend=true
             backend=true
           else
@@ -55,8 +59,9 @@ jobs:
 
   frontend-tests:
     needs: changes
-    if: needs.changes.outputs.frontend == 'true'
+    if: needs.changes.outputs.frontend == 'true' && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -77,6 +82,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -90,20 +96,29 @@ jobs:
         working-directory: frontend
       - run: npm run lint
         working-directory: frontend
-      - run: npm run build
+      - if: github.event.pull_request.draft == true
+        run: npm exec -- tsc --noEmit
+        working-directory: frontend
+      - if: github.event.pull_request.draft != true
+        run: npm run build
         working-directory: frontend
       - uses: actions/setup-python@v5
+        if: github.event.pull_request.draft != true
         with:
           python-version: '3.12'
       - uses: astral-sh/setup-uv@v6
+        if: github.event.pull_request.draft != true
       - run: uv sync --locked
+        if: github.event.pull_request.draft != true
       - name: Smoke-test production frontend
+        if: github.event.pull_request.draft != true
         run: bash common/scripts/test_frontend_startup.sh
 
   backend-tests:
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    if: needs.changes.outputs.backend == 'true' && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -122,6 +137,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/ruff-action@v3
@@ -130,8 +146,9 @@ jobs:
 
   backend-startup:
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    if: needs.changes.outputs.backend == 'true' && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
