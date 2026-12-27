@@ -1315,10 +1315,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   getActiveProject={getActiveProject}
                   {...boardExport}
                   setViewing={setViewing}
-                  onUseAsReference={(assetId, targetCardId) => {
-                    const asset = project.assets.find((item) => item.id === assetId);
-                    if (asset) selectReference(asset, targetCardId);
-                  }}
+                  onUseAsReference={selectReference}
                   onRemoveReference={(asset) => void act(() => removeReference(asset))}
                   cardAction={cardAction}
                   presetCatalogReady={presetCatalogReady}
@@ -1579,10 +1576,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 }
                 exportOptions={{...studioExportOptions, ...viewingCard?.export_options}}
                 onConfigureExport={() => editCardExportOptions(viewing.cardId)}
-                onUseAsReference={() => {
-                  const asset = project?.assets.find((item) => item.id === viewing.id);
-                  if (asset) selectReference(asset, viewing.cardId);
-                }}
+                onUseAsReference={() => selectReference(viewing.id, viewing.cardId)}
                 onClose={() => setViewing(null)}
                 onUpload={async (file) => {
                   const body = new FormData();

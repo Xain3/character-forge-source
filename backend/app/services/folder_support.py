@@ -1,6 +1,7 @@
 """Shared operations used by related feature services."""
 import logging
 from fastapi import HTTPException
+from ..reference_links import protect_linked_images
 from .. import linked_persistence
 from ..db import Record, records
 from ..service import ACTIVE, get
@@ -38,6 +39,7 @@ def retains_asset_file(asset, path):
 def delete_gallery_assets(mark_edited, require_no_linked_dependents, s, project_id, items, additional_deleting=()):
     deleting = {item.id for item in items} | set(additional_deleting)
     runs = records(s, 'run', project_id)
+    protect_linked_images(s, deleting)
     all_assets = records(s, 'asset')
     all_runs = records(s, 'run')
     for item in items:

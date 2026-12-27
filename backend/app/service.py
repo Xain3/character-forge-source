@@ -2,6 +2,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from uuid import uuid4
 from fastapi import HTTPException
+from .reference_links import with_links
 from .db import Session, Record, records, serialize, pending_runs, run_states
 from .prompt_variables import render
 from .domain import project_prompt, DEFAULT_INSTRUCTIONS, validate_graph
@@ -109,7 +110,7 @@ class SnapshotInputs:
         self.project = project
         self.config = settings(s)
         self.references = list(linked_view.resolved.references.items()) if linked_view else [
-            (a.id, a.body) for a in assets if a.body.get('role') in ROLES
+            (a.id, a.body) for a in with_links(s, project.id, assets) if a.body.get('role') in ROLES
         ]
         self.default_model = self.config['openai_model']
         self.workflows = {}
@@ -153,7 +154,9 @@ def snapshot(s, card, source=None, feedback='', linked_view=None, *, inputs=None
         if role == 'source' and source: continue
         if role == 'character': counters['character'] += 1; role = f"character{counters['character']}"
         reference = {'id': asset_id, 'role': role, 'path': asset['path']}
-        if asset.get('origin_asset_id'):
+        if 'asset_id' in asset:
+            reference.update(id=asset['asset_id'], reference_id=asset_id, card_id=target_card_id)
+        elif asset.get('origin_asset_id'):
             reference['source_asset_id'] = asset['origin_asset_id']
         refs.append(reference)
     if source:

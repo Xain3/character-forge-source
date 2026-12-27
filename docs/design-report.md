@@ -129,7 +129,9 @@ Use the shared `CardPicker` for compact card choices rather than embedding board
 
 **Project export** uses the shared multiple-selection picker for card inclusion. Search and filtering preserve selections. The export table remains focused on per-card format, size, versions and advanced options for the included cards.
 
-**Use as reference** shows capacity for the chosen role. Board order is preserved within groups: available targets first, then those requiring removal or unavailable. **Compatible only** keeps targets that need no manual removal, including automatic singleton replacements. A full card remains selectable so the user can review removals before confirming. Unsupported roles and archived cards are disabled; archived cards appear only on request. Changing to a role unsupported by the current target clears the selection rather than silently redirecting the image or changing the role. Selecting a card never changes the chosen role.
+**Use as reference** opens the same picker from gallery and card menus. The originating card is selected when compatible. The picker shows capacity for each target, and the role controls show only roles the selected model or workflow supports. Changing targets keeps the role when possible, otherwise the picker shows the first supported role. A live summary names the image, role and target before confirmation. Duplicate assignments are disabled. **Compatible only** filters out targets that require manual removal. Full cards allow a replacement review before confirmation. Archived cards appear only on request and cannot be selected.
+
+The card reference list follows the same order as the generation snapshot, including inherited images and uploads. **Use as reference** also works for an inherited image outside the local gallery. **Inspiration** shows a single thumbnail per image even when several cards or roles use it.
 
 ### Intentional overrides
 
@@ -153,7 +155,11 @@ and **Generation instructions** remain visible when the profile is collapsed.
 [Prompt fields](../frontend/src/shared/PromptField.tsx) show Undo and Redo
 beside the label. When assistance is configured, a wand to the left of Undo
 opens a working draft with independent history. Inspiration expands to show
-optional profile fields, card prompts and one image when supported. Empty
+optional profile fields, card prompts and one image when supported. Inspiration
+and character references share the dashed add tile and thumbnail controls from
+[ReferenceImage](../frontend/src/shared/ReferenceImage.tsx). Replace and remove
+appear on the selected image or below it on touch screens. These actions in
+Inspiration affect only the prompt draft. Empty
 drafts offer Generate or Surprise me. Existing drafts offer Edit, Add and
 Replace. Try again repeats the previous input. Accept commits a single field
 edit. Descriptions and personalities each have their own writing instructions.

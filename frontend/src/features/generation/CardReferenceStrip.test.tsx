@@ -112,3 +112,20 @@ describe('card reference strip', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
+
+it('loads the original image and removes only its scoped link', () => {
+  const link = {...asset('link', 'c1'), asset_id: 'original'};
+  const remove = vi.fn();
+  render(
+    <CardReferenceStrip
+      cardId="c1"
+      references={[link]}
+      busy={false}
+      onRemoveReference={remove}
+      onViewReference={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole('img').getAttribute('src')).toBe('/api/assets/original/file');
+  fireEvent.click(screen.getByRole('button', {name: /Remove/}));
+  expect(remove).toHaveBeenCalledWith(link);
+});

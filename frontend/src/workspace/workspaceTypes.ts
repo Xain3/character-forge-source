@@ -80,6 +80,7 @@ export type ProviderInfo = {
 };
 export type ProjectSummary = CharacterSummary;
 export type Asset = {
+  asset_id?: string;
   id: string;
   role: string;
   name: string;
@@ -119,6 +120,8 @@ export type Project = CharacterNames & {
   cards: Card[];
   archived_cards?: Card[];
   assets: Asset[];
+  reference_order?: string[];
+  reference_links?: (Asset & {asset_id: string})[];
   runs: Run[];
   cleared_run_ids?: string[];
   variant?: {parent_id: string; mode: 'independent' | 'linked'; fields?: Record<string, unknown>};

@@ -1,5 +1,6 @@
 """Linked-character and reference operations."""
 import logging
+from ..reference_links import LINK, reference_row, remove_reference
 from .assets import normalize_uploaded_image
 from contextlib import nullcontext
 from copy import deepcopy
@@ -158,14 +159,14 @@ def preserve_and_remove_card(deps: GalleryDependencies, project_id: str, id: str
 def reference_linked_dependents(deps: GalleryDependencies, id: str):
     with deps.session_factory() as s:
         s.connection().exec_driver_sql('BEGIN')
-        asset = get(s, id, 'asset')
+        asset = reference_row(s, id)
         return {'dependents': linked_support.linked_dependents(s, asset.project_id, id, 'reference')}
 
 
 def reference_preservation_preview(deps: GalleryDependencies, id: str):
     with deps.session_factory() as s:
         s.connection().exec_driver_sql('BEGIN')
-        asset = get(s, id, 'asset')
+        asset = reference_row(s, id)
         if asset.body.get('role') not in linked_persistence.REFERENCE_ROLES:
             raise HTTPException(409, 'The active reference is no longer available.')
         try:
@@ -185,7 +186,7 @@ def reference_replacement_preview(deps: GalleryDependencies, id: str, asset_id: 
     with deps.session_factory() as s:
         s.connection().exec_driver_sql('BEGIN')
         get(s, id, 'project')
-        asset = get(s, asset_id, 'asset')
+        asset = reference_row(s, asset_id)
         if asset.body.get('role') not in linked_persistence.REFERENCE_ROLES:
             raise HTTPException(409, 'The active reference is no longer available.')
         try:
@@ -453,10 +454,10 @@ def remove_linked_local_reference(deps: GalleryDependencies, id: str, asset_id: 
             if linked_persistence.read(s, id).version != body.expected_version:
                 raise linked_persistence.LinkedConflict('Linked character changed. Reload and try again.')
             asset = s.get(Record, asset_id)
-            if asset is None or asset.kind != 'asset' or asset.project_id != id or asset.body.get('role') not in linked_persistence.REFERENCE_ROLES:
+            if asset is None or asset.kind not in ('asset', LINK) or asset.project_id != id or asset.body.get('role') not in linked_persistence.REFERENCE_ROLES:
                 raise linked_persistence.LinkedConflict('Hide inherited references instead of removing them.')
             linked_support.require_no_linked_dependents(s, id, asset_id, 'reference')
-            asset.body = {**asset.body, 'role': 'archived'}
+            remove_reference(s, asset)
             s.flush()
             linked_persistence.read(s, id)
             deps.mark_edited(s, id)

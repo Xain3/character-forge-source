@@ -15,6 +15,7 @@ from uuid import uuid4
 
 from .db import Record, records
 from .linked_persistence import REFERENCE_ROLES, LinkedConflict, _read_chain, _state, read
+from .reference_links import LINK
 from .service import ACTIVE
 
 
@@ -69,16 +70,19 @@ def capture(s, project_id, *, data_dir, created):
     asset_dir = Path(data_dir) / 'assets'
     sources = {}
     chain_records = {}
+    links = {owner: records(s, LINK, owner) for owner in chain}
+    source_ids = {row.body['asset_id'] for group in links.values() for row in group}
     for owner in chain:
         parent = s.get(Record, owner)
         cards = records(s, 'card', owner)
         references = [row for row in records(s, 'asset', owner)
-                      if row.body.get('role') in REFERENCE_ROLES]
+                      if row.body.get('role') in REFERENCE_ROLES or row.id in source_ids]
         chain_records[owner] = {
             'project': _record_data(parent),
             'cards': [_record_data(row) for row in cards],
             'archived_cards': [_record_data(row) for row in records(s, 'archived_card', owner)],
             'references': [_record_data(row) for row in references],
+            'reference_links': [_record_data(row) for row in links[owner]],
         }
         for reference in references:
             sources[reference.body.get('path')] = None

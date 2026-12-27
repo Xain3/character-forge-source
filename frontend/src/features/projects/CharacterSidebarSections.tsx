@@ -2,7 +2,8 @@ import {useRef, type ReactNode} from 'react';
 import {useTranslation} from 'react-i18next';
 import {formatNumber} from '../../i18n/i18n';
 import {file} from '../../shared/api';
-import {GitBranch, Info, Plus, RefreshCw, X} from '../../shared/icons';
+import {GitBranch, Info} from '../../shared/icons';
+import {AddReferenceImage, ReferenceImage} from '../../shared/ReferenceImage';
 import {SidebarSection, useSidebarSections} from '../../workspace/SidebarSection';
 import {referenceKeys} from '../../workspace/workspaceCatalog';
 import {ProfileSummary} from './CharacterProfile';
@@ -55,25 +56,10 @@ export function CharacterSidebarSections({
     );
   }
 
-  function uploadInput(role: ReferenceRole) {
-    return (
-      <input
-        aria-label={t(referenceKeys[role].action)}
-        disabled={busy && role === 'source'}
-        type="file"
-        accept="image/*"
-        onChange={(event) => {
-          const next = event.target.files?.[0];
-          if (next) {
-            // The source upload input disappears when its thumbnail arrives.
-            if (role === 'source' && document.activeElement === event.currentTarget)
-              sourceTrigger.current?.focus();
-            void act(() => upload(role, next));
-          }
-          event.target.value = '';
-        }}
-      />
-    );
+  function addImage(role: ReferenceRole, next: File, input: HTMLInputElement) {
+    // The source upload input disappears when its thumbnail arrives.
+    if (role === 'source' && document.activeElement === input) sourceTrigger.current?.focus();
+    void act(() => upload(role, next));
   }
 
   function referenceGroup(role: ReferenceRole) {
@@ -97,16 +83,19 @@ export function CharacterSidebarSections({
     const compact = images.length === 0;
     const showRow = compact && canAdd;
     const add = canAdd && (
-      <label key="upload" className={compact ? 'upload compact-upload' : 'upload'} title={action}>
-        <Plus size={compact ? 16 : 20} aria-hidden="true" />
+      <AddReferenceImage
+        key="upload"
+        label={action}
+        disabled={busy && role === 'source'}
+        onFile={(next, input) => addImage(role, next, input)}
+      >
         {compact && (
           <>
             {role === 'source' ? action : title}
             {count}
           </>
         )}
-        {uploadInput(role)}
-      </label>
+      </AddReferenceImage>
     );
     return (
       <section className="reference-group" key={role}>
@@ -127,39 +116,24 @@ export function CharacterSidebarSections({
         )}
         {/* Keep the upload input mounted when the first thumbnail appears. */}
         <div className={showRow ? 'compact-reference' : 'reference-images'}>
-          {images.map((asset) => {
-            const replace = t(referenceKeys[role].replace, {name: asset.name});
-            return (
-              <div className="ref-image" key={asset.id}>
-                <img src={file(asset.id)} alt={asset.name} />
-                {asset.linked?.inherited && (
-                  <span className="linked-reference-label">
-                    {t('workspace.variant.referenceInherited')}
-                  </span>
-                )}
-                <label className="ref-replace" title={replace}>
-                  <RefreshCw size={13} aria-hidden="true" />
-                  <input
-                    type="file"
-                    accept="image/*"
-                    disabled={busy || unsupported}
-                    aria-label={replace}
-                    onChange={(event) => {
-                      const next = event.target.files?.[0];
-                      if (next) void act(() => replaceReference(asset, next));
-                      event.target.value = '';
-                    }}
-                  />
-                </label>
-                <button
-                  aria-label={t('workspace.removeAsset', {name: asset.name})}
-                  onClick={() => void act(() => removeReference(asset))}
-                >
-                  <X size={13} />
-                </button>
-              </div>
-            );
-          })}
+          {images.map((asset) => (
+            <ReferenceImage
+              key={asset.id}
+              src={file(asset.asset_id ?? asset.id)}
+              alt={asset.name}
+              replaceLabel={t(referenceKeys[role].replace, {name: asset.name})}
+              removeLabel={t('workspace.removeAsset', {name: asset.name})}
+              disabled={busy || unsupported}
+              onReplace={(next) => void act(() => replaceReference(asset, next))}
+              onRemove={() => void act(() => removeReference(asset))}
+            >
+              {asset.linked?.inherited && (
+                <span className="linked-reference-label">
+                  {t('workspace.variant.referenceInherited')}
+                </span>
+              )}
+            </ReferenceImage>
+          ))}
           {add}
           {showRow && role !== 'source' && referenceHelp(role)}
         </div>
@@ -173,7 +147,7 @@ export function CharacterSidebarSections({
     const label = inherited ? t('workspace.variant.referenceInherited') + ' · ' + name : name;
     return (
       <span className="reference-preview" key={asset.id} title={label}>
-        <img src={file(asset.id)} alt={label} />
+        <img src={file(asset.asset_id ?? asset.id)} alt={label} />
         {inherited && <GitBranch size={16} aria-hidden="true" />}
       </span>
     );
@@ -201,10 +175,12 @@ export function CharacterSidebarSections({
         sourceImage ? (
           preview(sourceImage, 'source')
         ) : !sourceBlocked ? (
-          <label className="source-quick-add" title={t(referenceKeys.source.action)}>
-            <Plus size={18} aria-hidden="true" />
-            {uploadInput('source')}
-          </label>
+          <AddReferenceImage
+            quick
+            label={t(referenceKeys.source.action)}
+            disabled={busy}
+            onFile={(next, input) => addImage('source', next, input)}
+          />
         ) : null
       }
       collapsedSummary={

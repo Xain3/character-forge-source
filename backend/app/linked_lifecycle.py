@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 from uuid import uuid4
 
+from .reference_links import LINK, remove_reference
 from .db import Record, records
 from .domain import CardIn
 from .linked_persistence import LinkedConflict, _project, _state, descendants, project_cards, projected_card_id, read, reference_card_origins
@@ -99,7 +100,7 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
     children = descendants(s, project_id)
     child_views = {child: read(s, child) for child in children}
     local_cards = {row.id: row for row in records(s, 'card', project_id)}
-    local_refs = {row.id: row for row in records(s, 'asset', project_id)}
+    local_refs = {row.id: row for kind in ('asset', LINK) for row in records(s, kind, project_id)}
     _, card_map = project_cards(s, project_id, view)
     inherited_reference_ids = [key for key in view.resolved.references if key not in local_refs]
     local_reference_dates = [
@@ -124,7 +125,19 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
         _archive_hidden_card(s, project_id, origin, parent_view, entries, card_map)
     ref_map = {key: (key if key in local_refs else uuid4().hex) for key in view.resolved.references}
     family = {project_id, *children}
-    hidden_frames = {}
+    # A surviving link can use an ancestor's output or a hidden source. Neither
+    # appears as a visible asset in ref_map. Copy each backing image only once.
+    hidden_assets = {}
+    source_ids = {ref['asset_id'] for ref in view.resolved.references.values() if 'asset_id' in ref}
+    for owner in family:
+        source_ids.update(link.body['asset_id'] for link in records(s, LINK, owner))
+    for source_id in source_ids - ref_map.keys():
+        image = s.get(Record, source_id)
+        if image is None or image.kind != 'asset' or image.body.get('role') == 'deleted':
+            raise LinkedConflict('A reference image is missing. Restore it before detaching.')
+        if image.project_id not in family:
+            ref_map[source_id] = uuid4().hex
+            hidden_assets[source_id] = image
     for owner in family:
         for existing in records(s, 'asset', owner):
             finish = existing.body.get('finish')
@@ -136,7 +149,7 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
                 if frame.body.get('role') not in ('frame', 'archived'):
                     raise LinkedConflict('An image references an invalid frame.')
                 ref_map[frame_id] = uuid4().hex
-                hidden_frames[frame_id] = frame
+                hidden_assets[frame_id] = frame
     inherited = {key for key, value in card_map.items() if key != value}
     _migrate_card_history(s, project_id, {key: card_map[key] for key in inherited})
     for owner in children:
@@ -169,6 +182,10 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
             if target != body.get('card_id'):
                 local_refs[key].body = {**local_refs[key].body, 'card_id': target}
             continue
+        if body.get('asset_id') in ref_map:
+            s.add(Record(id=ref_map[key], kind=LINK, project_id=project_id, created=reference_created[key],
+                         body={'role': body['role'], 'asset_id': ref_map[body['asset_id']], 'card_id': target}))
+            continue
         path = body.get('path')
         if not isinstance(path, str) or not path or (asset_dir / path).resolve().parent != asset_dir.resolve():
             raise LinkedConflict('Invalid reference path.')
@@ -185,12 +202,13 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
         if target is not None:
             data['card_id'] = target
         data.pop('origin_asset_id', None)
+        data.pop('asset_id', None)
         data.pop('run_id', None)
         data.pop('source_id', None)
         s.add(Record(id=ref_map[key], kind='asset', project_id=project_id, body=data,
                      created=reference_created[key]))
-    for key, frame in hidden_frames.items():
-        path = frame.body.get('path')
+    for key, image in hidden_assets.items():
+        path = image.body.get('path')
         if not isinstance(path, str) or not path or (asset_dir / path).resolve().parent != asset_dir.resolve():
             raise LinkedConflict('Invalid reference path.')
         destination = asset_dir / ('project-copy-' + ref_map[key] + Path(path).suffix)
@@ -200,9 +218,7 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
                 shutil.copyfileobj(src, dst)
         except OSError as exc:
             raise LinkedConflict('Could not preserve a reference file.') from exc
-        data = {**deepcopy(frame.body), 'path': destination.name, 'role': 'archived'}
-        data.pop('run_id', None)
-        data.pop('source_id', None)
+        data = {'name': image.body.get('name'), 'path': destination.name, 'role': 'archived'}
         s.add(Record(id=ref_map[key], kind='asset', project_id=project_id, body=data))
     for child_id in children:
         child = _project(s, child_id)
@@ -222,6 +238,10 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
             if parent in card_map and card_map[parent] != parent:
                 card.body = {**card.body, 'parent_id': card_map[parent]}
     for owner in family:
+        for link in records(s, LINK, owner):
+            source_id = link.body['asset_id']
+            if source_id in ref_map and ref_map[source_id] != source_id:
+                link.body = {**link.body, 'asset_id': ref_map[source_id]}
         for existing in records(s, 'asset', owner):
             finish = existing.body.get('finish')
             frame_id = finish.get('frame_id') if isinstance(finish, dict) else None
@@ -264,7 +284,7 @@ def preserve_and_remove_reference(asset_id, expected_versions, *, choices=None, 
         with session_factory.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
             asset = s.get(Record, asset_id, populate_existing=True)
-            if asset is None or asset.kind != 'asset' or asset.body.get('role') not in REFERENCE_ROLES:
+            if asset is None or asset.kind not in ('asset', LINK) or asset.body.get('role') not in REFERENCE_ROLES:
                 raise LinkedConflict('The active reference is no longer available.')
             replacing = replacement_image is not None
             source_id = target_project_id if target_project_id is not None else asset.project_id
@@ -288,7 +308,8 @@ def preserve_and_remove_reference(asset_id, expected_versions, *, choices=None, 
             branches = {child: [child, *descendants(s, child)] for child in direct}
             preserved = []
             asset_dir = Path(data_dir) / 'assets'
-            path = asset.body.get('path')
+            content = views[source_id].resolved.references[asset_id]
+            path = content.get('path')
             if not isinstance(path, str) or not path or (asset_dir / path).resolve().parent != asset_dir.resolve():
                 raise LinkedConflict('Invalid reference path.')
             replacement_id = None
@@ -331,7 +352,8 @@ def preserve_and_remove_reference(asset_id, expected_versions, *, choices=None, 
                         shutil.copyfileobj(src, dst)
                 except OSError as exc:
                     raise LinkedConflict('Could not preserve a reference file.') from exc
-                data = deepcopy(asset.body)
+                data = deepcopy(content)
+                data.pop('asset_id', None)
                 data.update(path=destination.name)
                 if reference_target is not None:
                     data['card_id'] = reference_target
@@ -353,7 +375,7 @@ def preserve_and_remove_reference(asset_id, expected_versions, *, choices=None, 
                         if isinstance(finish, dict) and finish.get('frame_id') == asset_id:
                             row.body = {**row.body, 'finish': {**finish, 'frame_id': new_id}}
             if asset.project_id == source_id:
-                asset.body = {**asset.body, 'role': 'archived'}
+                remove_reference(s, asset)
             else:
                 project = _project(s, source_id)
                 state = deepcopy(_state(project))
