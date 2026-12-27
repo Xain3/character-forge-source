@@ -1,3 +1,4 @@
+import {useCharacterTags} from './CharacterTags';
 import {BulkCharacterTrash} from './BulkCharacterTrash';
 import {CharacterNameFields} from './CharacterNameFields';
 import {
@@ -258,8 +259,9 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
         : coverCharacter
           ? t('workspace.library.coverTitle', {name: coverCharacter.name})
           : t('workspace.trash');
+    const tags = useCharacterTags(full, allCharacters);
     const shown = [...characters]
-      .filter((c) => matchesCharacterName(c, query))
+      .filter((c) => matchesCharacterName(c, query) && tags.matches(c.id))
       .sort((a, b) => {
         const value =
           sort === 'opened' ? 'last_opened_at' : sort === 'edited' ? 'last_edited_at' : null;
@@ -464,6 +466,7 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                 {showTrash && <div className="library-trash-control">{trashButton}</div>}
               </div>
             </div>
+            {tags.controls(shown.length)}
             {characters.some((character) => character.variant) && (
               <details className="variant-families">
                 <summary>{t('workspace.variant.families')}</summary>
@@ -580,6 +583,7 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                   <span className="project-name">
                     {label}
                     <SavedIndicators count={character.saved_card_changes} />
+                    {full && tags.labels(character.id)}
                     {full && label !== character.name && (
                       <small className="muted">{character.name}</small>
                     )}
@@ -657,6 +661,18 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                           {t(`workspace.characterActions.${action}`)}
                         </button>
                       ))}
+                      {full && (
+                        <button
+                          role="menuitem"
+                          disabled={!tags.ready}
+                          onClick={() => {
+                            setMenu(null);
+                            tags.edit(character, triggerRef.current);
+                          }}
+                        >
+                          {t('workspace.tags.edit')}
+                        </button>
+                      )}
                       {onMarker && character.marker && (
                         <button
                           type="button"

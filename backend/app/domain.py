@@ -613,3 +613,19 @@ def map_workflow(workflow, prompt, images, parameters):
             value = images[key]
         graph[node]['inputs'][field] = value
     return graph
+
+
+class CharacterTagAssignment(Strict):
+    version: str
+    project_id: str
+    names: list[str]
+
+
+class CharacterTagRename(Strict):
+    version: str
+    name: str
+    merge_into: str | None = None
+
+
+class CharacterTagDelete(Strict):
+    version: str
