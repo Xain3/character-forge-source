@@ -13,6 +13,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from sqlalchemy.orm import Session as DBSession
 
+from .reference_links import with_links
 from .db import Record, records
 from .character_markers import new_marker
 from .domain import CardIn, ProjectText, SavedSource, validate_graph
@@ -114,7 +115,7 @@ def _read_chain(s: DBSession, project_id: str):
         project = _project(s, project_id)
         state = _state(project)
         cards = {row.id: deepcopy(row.body) for row in records(s, 'card', project_id)}
-        refs = {row.id: deepcopy(row.body) for row in records(s, 'asset', project_id)
+        refs = {row.id: deepcopy(row.body) for row in with_links(s, project_id)
                 if row.body.get('role') in REFERENCE_ROLES}
         if state is None:
             chain[project_id] = {'fields': {key: project.body.get(key, '') for key in FIELD_NAMES},

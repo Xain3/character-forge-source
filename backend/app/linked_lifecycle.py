@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 from uuid import uuid4
 
+from .reference_links import LINK, remove_reference
 from .db import Record, records
 from .domain import CardIn
 from .linked_persistence import LinkedConflict, _project, _state, descendants, project_cards, projected_card_id, read, reference_card_origins
@@ -99,7 +100,7 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
     children = descendants(s, project_id)
     child_views = {child: read(s, child) for child in children}
     local_cards = {row.id: row for row in records(s, 'card', project_id)}
-    local_refs = {row.id: row for row in records(s, 'asset', project_id)}
+    local_refs = {row.id: row for kind in ('asset', LINK) for row in records(s, kind, project_id)}
     _, card_map = project_cards(s, project_id, view)
     inherited_reference_ids = [key for key in view.resolved.references if key not in local_refs]
     local_reference_dates = [
@@ -169,6 +170,10 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
             if target != body.get('card_id'):
                 local_refs[key].body = {**local_refs[key].body, 'card_id': target}
             continue
+        if body.get('asset_id') in ref_map:
+            s.add(Record(id=ref_map[key], kind=LINK, project_id=project_id, created=reference_created[key],
+                         body={'role': body['role'], 'asset_id': ref_map[body['asset_id']], 'card_id': target}))
+            continue
         path = body.get('path')
         if not isinstance(path, str) or not path or (asset_dir / path).resolve().parent != asset_dir.resolve():
             raise LinkedConflict('Invalid reference path.')
@@ -185,6 +190,7 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
         if target is not None:
             data['card_id'] = target
         data.pop('origin_asset_id', None)
+        data.pop('asset_id', None)
         data.pop('run_id', None)
         data.pop('source_id', None)
         s.add(Record(id=ref_map[key], kind='asset', project_id=project_id, body=data,
@@ -222,6 +228,10 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
             if parent in card_map and card_map[parent] != parent:
                 card.body = {**card.body, 'parent_id': card_map[parent]}
     for owner in family:
+        for link in records(s, LINK, owner):
+            source_id = link.body['asset_id']
+            if source_id in ref_map and ref_map[source_id] != source_id:
+                link.body = {**link.body, 'asset_id': ref_map[source_id]}
         for existing in records(s, 'asset', owner):
             finish = existing.body.get('finish')
             frame_id = finish.get('frame_id') if isinstance(finish, dict) else None
@@ -264,7 +274,7 @@ def preserve_and_remove_reference(asset_id, expected_versions, *, choices=None, 
         with session_factory.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
             asset = s.get(Record, asset_id, populate_existing=True)
-            if asset is None or asset.kind != 'asset' or asset.body.get('role') not in REFERENCE_ROLES:
+            if asset is None or asset.kind not in ('asset', LINK) or asset.body.get('role') not in REFERENCE_ROLES:
                 raise LinkedConflict('The active reference is no longer available.')
             replacing = replacement_image is not None
             source_id = target_project_id if target_project_id is not None else asset.project_id
@@ -288,7 +298,8 @@ def preserve_and_remove_reference(asset_id, expected_versions, *, choices=None, 
             branches = {child: [child, *descendants(s, child)] for child in direct}
             preserved = []
             asset_dir = Path(data_dir) / 'assets'
-            path = asset.body.get('path')
+            content = views[source_id].resolved.references[asset_id]
+            path = content.get('path')
             if not isinstance(path, str) or not path or (asset_dir / path).resolve().parent != asset_dir.resolve():
                 raise LinkedConflict('Invalid reference path.')
             replacement_id = None
@@ -331,7 +342,8 @@ def preserve_and_remove_reference(asset_id, expected_versions, *, choices=None, 
                         shutil.copyfileobj(src, dst)
                 except OSError as exc:
                     raise LinkedConflict('Could not preserve a reference file.') from exc
-                data = deepcopy(asset.body)
+                data = deepcopy(content)
+                data.pop('asset_id', None)
                 data.update(path=destination.name)
                 if reference_target is not None:
                     data['card_id'] = reference_target
@@ -353,7 +365,7 @@ def preserve_and_remove_reference(asset_id, expected_versions, *, choices=None, 
                         if isinstance(finish, dict) and finish.get('frame_id') == asset_id:
                             row.body = {**row.body, 'finish': {**finish, 'frame_id': new_id}}
             if asset.project_id == source_id:
-                asset.body = {**asset.body, 'role': 'archived'}
+                remove_reference(s, asset)
             else:
                 project = _project(s, source_id)
                 state = deepcopy(_state(project))

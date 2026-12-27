@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
+from ..reference_links import LINK, resolve_links, with_links
 from .. import saved_cards as library, linked_lifecycle, linked_persistence, recovery_snapshot
 from ..db import Record, records, serialize
 from ..domain import validate_graph
@@ -177,15 +178,23 @@ def duplicate_project(session_factory, data_dir, mark_edited, id: str, body):
                 if data.get('parent_id'): data['parent_id'] = ids[data['parent_id']]
                 s.add(Record(id=ids[card.id], kind='card', project_id=project.id, body=data))
             if body.include_references:
-                assets = (records(s, 'asset', id) if resolved is None else
-                          [s.get(Record, key) for key in resolved.references])
+                assets = (with_links(s, id) if resolved is None else
+                          [Record(id=key, body=value) for key, value in resolved.references.items()])
                 reference_scopes = linked_persistence.reference_card_origins(resolved) if resolved is not None else {}
+                copied_ids = {}
                 for asset in assets:
                     if asset.body.get('role') not in linked_persistence.REFERENCE_ROLES: continue
                     card_id = reference_scopes.get(asset.id, asset.body.get('card_id'))
                     if card_id is not None and (not isinstance(card_id, str) or card_id not in ids):
                         continue
                     aid = uuid4().hex
+                    copied_ids[asset.id] = aid
+                    source = asset.body.get('asset_id')
+                    if source in copied_ids:
+                        s.add(Record(id=aid, kind=LINK, project_id=project.id, body={
+                            'asset_id': copied_ids[source], 'role': asset.body['role'], 'card_id': ids.get(card_id),
+                        }))
+                        continue
                     path = 'project-copy-' + aid + Path(asset.body['path']).suffix
                     destination = data_dir / 'assets' / path
                     try:
@@ -199,6 +208,7 @@ def duplicate_project(session_factory, data_dir, mark_edited, id: str, body):
                     if card_id is not None:
                         data['card_id'] = ids[card_id]
                     data.pop('origin_asset_id', None)
+                    data.pop('asset_id', None)
                     s.add(Record(id=aid, kind='asset', project_id=project.id, body=data))
             s.flush()
             mark_edited(s, project.id)
@@ -467,7 +477,7 @@ def project(session_factory, data_dir, mark_edited, id: str):
         main_images = {r.body['card_id']: r.body['asset_id'] for r in records(s, 'card_preview', id)}
         for card in data['cards']:
             if card['id'] in main_images: card['main_image_id'] = main_images[card['id']]
-        result = {**serialize(p), **data}
+        result = {**serialize(p), **data, 'reference_links': []}
         variant = Record.body['variant']
         direct_children = s.query(Record.id).filter(
             Record.kind == 'project', variant['mode'].as_string() == 'linked',
@@ -500,7 +510,10 @@ def project(session_factory, data_dir, mark_edited, id: str):
             local_assets = [asset for asset in data['assets'] if asset.get('role') not in linked_persistence.REFERENCE_ROLES]
             for origin, content in projected.resolved.references.items():
                 row = s.get(Record, origin)
-                local_assets.append({'id': origin, 'created': row.created.isoformat(), **content,
+                target = result['reference_links'] if row.kind == LINK else local_assets
+                target.append({'id': origin, 'created': row.created.isoformat(), **content,
                                      'linked': {'inherited': row.project_id != id, 'origin_id': origin}})
             result['assets'] = local_assets
+        else:
+            result['reference_links'] = [serialize(row) for row in resolve_links(s, records(s, LINK, id))]
         return result

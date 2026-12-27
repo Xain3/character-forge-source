@@ -2,6 +2,7 @@
 import hashlib
 import json
 from fastapi import HTTPException
+from ..reference_links import protect_linked_images
 from .. import linked_persistence
 from ..db import Record, records
 from ..service import ACTIVE, get
@@ -82,6 +83,7 @@ def preview_gallery_delete(deps: GalleryDependencies, s, project_id, asset_ids, 
 
 def validate_reference_asset_deletion(data_dir, s, project_id, items, deleting_ids):
     deleting = set(deleting_ids)
+    protect_linked_images(s, deleting)
     all_assets = records(s, 'asset')
     all_runs = records(s, 'run')
     runs = records(s, 'run', project_id)

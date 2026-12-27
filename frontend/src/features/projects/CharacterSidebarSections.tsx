@@ -131,7 +131,7 @@ export function CharacterSidebarSections({
             const replace = t(referenceKeys[role].replace, {name: asset.name});
             return (
               <div className="ref-image" key={asset.id}>
-                <img src={file(asset.id)} alt={asset.name} />
+                <img src={file(asset.asset_id ?? asset.id)} alt={asset.name} />
                 {asset.linked?.inherited && (
                   <span className="linked-reference-label">
                     {t('workspace.variant.referenceInherited')}
@@ -173,7 +173,7 @@ export function CharacterSidebarSections({
     const label = inherited ? t('workspace.variant.referenceInherited') + ' · ' + name : name;
     return (
       <span className="reference-preview" key={asset.id} title={label}>
-        <img src={file(asset.id)} alt={label} />
+        <img src={file(asset.asset_id ?? asset.id)} alt={label} />
         {inherited && <GitBranch size={16} aria-hidden="true" />}
       </span>
     );

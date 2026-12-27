@@ -12,6 +12,7 @@ from uuid import uuid4
 from fastapi import Body, HTTPException
 from PIL import Image, ImageOps
 from pydantic import ValidationError
+from ..reference_links import LINK, reference_row, remove_reference, resolve_links, with_links
 from .. import linked_persistence
 from ..reference_limits import ROLES, effective_limit, limit_for_role, provider_limits
 from ..db import Record, records, serialize
@@ -71,7 +72,7 @@ def upload(deps: GalleryDependencies, id: str, data, filename, role, expected_ve
             reference_items = (
                 list(card_view.resolved.references.items())
                 if card_view is not None
-                else [(asset.id, asset.body) for asset in records(s, 'asset', id)
+                else [(asset.id, asset.body) for asset in with_links(s, id)
                       if asset.body.get('role') in linked_persistence.REFERENCE_ROLES]
             )
             cards = card_view.resolved.cards if card_view else {
@@ -127,7 +128,7 @@ def stage_reference_removals(deps: GalleryDependencies, s, project, reference_id
     inherited = []
     for reference_id in sorted(reference_ids):
         row = s.get(Record, reference_id)
-        if row is not None and row.kind == 'asset' and row.project_id == project.id:
+        if row is not None and row.kind in ('asset', LINK) and row.project_id == project.id:
             linked_support.require_no_linked_dependents(s, project.id, row.id, 'reference')
             local.append(row)
         elif linked_view is not None and reference_id in linked_view.resolved.references:
@@ -136,7 +137,7 @@ def stage_reference_removals(deps: GalleryDependencies, s, project, reference_id
             raise HTTPException(409, 'A selected reference is no longer available.')
 
     for row in local:
-        row.body = {**row.body, 'role': 'archived'}
+        remove_reference(s, row)
     if inherited:
         state = deepcopy(linked_persistence._state(project))
         state['references']['hidden'].extend(inherited)
@@ -147,7 +148,9 @@ def reuse_gallery_asset(deps: GalleryDependencies, project_id: str, asset_id: st
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
         project = get(s, project_id, 'project')
-        source = get(s, asset_id, 'asset')
+        source = s.get(Record, asset_id)
+        if source is None or source.kind != 'asset':
+            raise HTTPException(409, 'This image is no longer available. Reload the gallery and try again.')
         linked = linked_persistence._state(project) is not None
         linked_view = None
         if linked:
@@ -192,7 +195,7 @@ def reuse_gallery_asset(deps: GalleryDependencies, project_id: str, asset_id: st
         reference_items = (
             list(linked_view.resolved.references.items())
             if linked_view is not None
-            else [(asset.id, asset.body) for asset in records(s, 'asset', project_id)
+            else [(asset.id, asset.body) for asset in with_links(s, project_id)
                   if asset.body.get('role') in linked_persistence.REFERENCE_ROLES]
         )
         remove_ids = set(body.remove_reference_ids)
@@ -206,15 +209,13 @@ def reuse_gallery_asset(deps: GalleryDependencies, project_id: str, asset_id: st
             shared_role_limit(body.role, configured_limit, effective_role_limits, reference_items)
             if body.target_card_id is None else effective_role_limits[body.target_card_id]
         )
-        if effective_role_limit == 1 and any(
-            ref_id == asset_id and reference.get('role') == body.role
-            and reference.get('card_id') == body.target_card_id
-            for ref_id, reference in reference_items
-        ):
-            if remove_ids:
-                raise HTTPException(409, 'This image is already the selected reference. Review your choices again.')
-            validate_reference_change(s, project_id, asset_id)
-            return serialize(source)
+        for ref_id, reference in reference_items:
+            if (reference.get('asset_id', ref_id) == asset_id and reference['role'] == body.role
+                    and reference.get('card_id') == body.target_card_id):
+                if remove_ids:
+                    raise HTTPException(409, 'This image is already selected. Review your choices again.')
+                validate_reference_change(s, project_id, ref_id)
+                return {'id': ref_id, 'created': s.get(Record, ref_id).created.isoformat(), **reference}
         if effective_role_limit == 1:
             remove_ids.update(
                 ref_id for ref_id, reference in reference_items
@@ -222,33 +223,29 @@ def reuse_gallery_asset(deps: GalleryDependencies, project_id: str, asset_id: st
             )
         stage_reference_removals(deps, s, project, remove_ids, linked_view)
 
-        reused = Record(
-            id=uuid4().hex,
-            kind='asset',
-            project_id=project_id,
-            body={
-                'role': body.role,
-                'path': source.body['path'],
-                'name': source.body.get('name') or body.role,
-                'card_id': body.target_card_id,
-                'origin_asset_id': source.body.get('origin_asset_id') or asset_id,
-            },
+        link = Record(
+            id=uuid4().hex, kind=LINK, project_id=project_id,
+            body={'asset_id': asset_id, 'role': body.role, 'card_id': body.target_card_id},
         )
-        s.add(reused)
+        s.add(link)
         deps.mark_edited(s, project_id)
         s.flush()
-        validate_reference_change(s, project_id, reused.id)
-        return serialize(reused)
+        validate_reference_change(s, project_id, link.id)
+        s.refresh(link)
+        return serialize(resolve_links(s, [link])[0])
+
+
 def detach(deps: GalleryDependencies, id: str):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        a=get(s,id,'asset')
+        a = reference_row(s, id)
         if linked_persistence._state(get(s, a.project_id, 'project')) is not None:
             raise HTTPException(409, 'Use the linked reference endpoint for this character.')
-        if a.body.get('role') in linked_persistence.REFERENCE_ROLES:
-            linked_support.require_no_linked_dependents(s, a.project_id, a.id, 'reference')
+        if a.body.get('role') not in linked_persistence.REFERENCE_ROLES:
+            raise HTTPException(409, 'Choose an active reference to remove.')
+        linked_support.require_no_linked_dependents(s, a.project_id, a.id, 'reference')
         if a.body['role'] != 'archived': deps.mark_edited(s, a.project_id)
-        a.body={**a.body,'role':'archived'}
+        remove_reference(s, a)
     return {'ok': True}
 
 

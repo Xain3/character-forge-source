@@ -55,8 +55,11 @@ export function useReferenceActions({
     [project?.cards, settings, providers, workflows],
   );
   const references = useMemo(
-    () => project?.assets.filter((asset) => isReferenceRole(asset.role)) || [],
-    [project?.assets],
+    () => [
+      ...(project?.assets.filter((asset) => isReferenceRole(asset.role)) || []),
+      ...(project?.reference_links || []),
+    ],
+    [project?.assets, project?.reference_links],
   );
   const totalLimit = settings.total_reference_limit ?? Infinity;
   const path = `/projects/${project?.id}`;
@@ -163,7 +166,13 @@ export function useReferenceActions({
         ...(linked ? {expected_version: project.linked_version} : {}),
       });
       await refresh(project.id);
-      setNotice(new InterfaceError('generationDetails.referenceAdded'));
+      setNotice(
+        new InterfaceError(
+          targetCardId
+            ? 'generationDetails.referenceAdded'
+            : 'generationDetails.sharedReferenceAdded',
+        ),
+      );
     } finally {
       setBusy(false);
     }

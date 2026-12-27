@@ -442,3 +442,10 @@
     height: 72px;
   }
 }
+
+.reference-summary {
+  display: grid;
+  gap: 4px;
+  margin-block: 12px;
+  overflow-wrap: anywhere;
+}

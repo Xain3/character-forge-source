@@ -232,11 +232,13 @@ def _materialize_snapshot(s, manifest, project_id, data_dir, created_files, tag_
     current_marker = s.get(Record, project_id).body.get('marker')
     saved = {}
     chain_records = manifest['chain_records']
+    local_links = {item['id'] for item in chain_records[project_id].get('reference_links', [])}
     try:
         for owner, data in chain_records.items():
             for kind, field in (('project', 'project'), ('card', 'cards'),
-                                ('archived_card', 'archived_cards'), ('asset', 'references')):
-                incoming = {item['id']: item for item in ([data[field]] if field == 'project' else data[field])}
+                                ('archived_card', 'archived_cards'), ('asset', 'references'),
+                                ('reference_link', 'reference_links')):
+                incoming = {item['id']: item for item in ([data[field]] if field == 'project' else data.get(field, []))}
                 existing = ({owner: s.get(Record, owner)} if kind == 'project' and s.get(Record, owner)
                             else {} if kind == 'project' else
                             {row.id: row for row in records(s, kind, owner)})
@@ -260,7 +262,7 @@ def _materialize_snapshot(s, manifest, project_id, data_dir, created_files, tag_
                 s, project_id, version, data_dir=data_dir, copied=created_files)
         # Restore source records exactly as they were before replaying the snapshot.
         for (kind, record_id), old in saved.items():
-            if record_id == project_id:
+            if record_id == project_id or record_id in local_links:
                 continue
             row = s.get(Record, record_id)
             if old is None:

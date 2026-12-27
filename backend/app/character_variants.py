@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
+from .reference_links import LINK, with_links
 from .db import Record, records, serialize
 from .domain import IndependentVariantIn, validate_graph
 from .service import get, mark_project_edited
@@ -56,9 +57,9 @@ def create_independent_variant(id: str, body: IndependentVariantIn, *, session_f
             if body.copy_generated: roles.add('output')
             if body.copy_finished: roles.add('finished')
             if resolved is None:
-                assets = [asset for asset in records(s, 'asset', id) if asset.body.get('role') in roles]
+                assets = [asset for asset in with_links(s, id) if asset.body.get('role') in roles]
             else:
-                assets = [s.get(Record, key) for key in resolved.references]
+                assets = [Record(id=key, body=value) for key, value in resolved.references.items()]
                 assets += [asset for asset in records(s, 'asset', id)
                            if asset.body.get('role') in roles - linked_persistence.REFERENCE_ROLES]
             scopes = linked_persistence.reference_card_origins(resolved) if resolved is not None else {}
@@ -70,6 +71,12 @@ def create_independent_variant(id: str, body: IndependentVariantIn, *, session_f
             asset_ids = {asset.id: uuid4().hex for asset, _ in scoped_assets}
             for asset, target in scoped_assets:
                 new_id = asset_ids[asset.id]
+                source = asset.body.get('asset_id')
+                if source in asset_ids:
+                    s.add(Record(id=new_id, kind=LINK, project_id=child.id, body={
+                        'asset_id': asset_ids[source], 'role': asset.body['role'], 'card_id': card_ids.get(target),
+                    }))
+                    continue
                 path = 'project-copy-' + new_id + Path(asset.body['path']).suffix
                 destination = data_dir / 'assets' / path
                 try:
@@ -82,6 +89,7 @@ def create_independent_variant(id: str, body: IndependentVariantIn, *, session_f
                 asset_data = {**deepcopy(asset.body), 'path': path}
                 if target is not None:
                     asset_data['card_id'] = card_ids[target]
+                asset_data.pop('asset_id', None)
                 if asset_data.get('origin_asset_id'):
                     if asset_data['origin_asset_id'] in asset_ids:
                         asset_data['origin_asset_id'] = asset_ids[asset_data['origin_asset_id']]

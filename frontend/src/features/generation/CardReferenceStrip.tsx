@@ -96,7 +96,7 @@ function ReferenceChip({
   const {t} = useTranslation();
   return (
     <div className="card-reference-chip">
-      <img src={file(asset.id)} alt={asset.name} />
+      <img src={file(asset.asset_id ?? asset.id)} alt={asset.name} />
       <span>{isReferenceRole(asset.role) ? t(referenceRoleKeys[asset.role]) : asset.role}</span>
       {asset.card_id === cardId && (
         <button
@@ -209,7 +209,7 @@ function ReferenceListItem({
 
   return (
     <li className="card-reference-item">
-      <img src={file(asset.id)} alt="" />
+      <img src={file(asset.asset_id ?? asset.id)} alt="" />
       <div className="card-reference-item-details">
         <strong>{role}</strong>
         <span>
