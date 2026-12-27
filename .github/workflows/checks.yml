@@ -49,6 +49,8 @@ jobs:
               case "$path" in
                 docs/*|*.md) continue ;;
                 frontend/*|common/scripts/test_frontend_startup.sh) frontend=true ;;
+                # FastAPI mounts the production frontend here.
+                backend/app/main.py) frontend=true; backend=true ;;
                 backend/*|common/scripts/test_startup.sh) backend=true ;;
                 *) frontend=true; backend=true ;;
               esac
