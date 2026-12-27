@@ -155,7 +155,11 @@ and **Generation instructions** remain visible when the profile is collapsed.
 [Prompt fields](../frontend/src/shared/PromptField.tsx) show Undo and Redo
 beside the label. When assistance is configured, a wand to the left of Undo
 opens a working draft with independent history. Inspiration expands to show
-optional profile fields, card prompts and one image when supported. Empty
+optional profile fields, card prompts and one image when supported. Inspiration
+and character references share the dashed add tile and thumbnail controls from
+[ReferenceImage](../frontend/src/shared/ReferenceImage.tsx). Replace and remove
+appear on the selected image or below it on touch screens. These actions in
+Inspiration affect only the prompt draft. Empty
 drafts offer Generate or Surprise me. Existing drafts offer Edit, Add and
 Replace. Try again repeats the previous input. Accept commits a single field
 edit. Descriptions and personalities each have their own writing instructions.

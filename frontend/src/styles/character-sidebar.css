@@ -190,24 +190,24 @@
     padding-top: 8px;
   }
   /* Keep the actions off the artwork and the inherited label. */
-  .sidebar-section .reference-images {
+  .reference-group .reference-images {
     grid-template-columns: repeat(auto-fill, 92px);
   }
-  .sidebar-section .ref-image {
+  .reference-group .ref-image {
     display: grid;
     grid-template-columns: 44px 44px;
     gap: 4px;
   }
-  .sidebar-section .ref-image img {
+  .reference-group .ref-image img {
     grid-column: 1 / -1;
     width: 100%;
     height: 96px;
   }
-  .sidebar-section .linked-reference-label {
+  .reference-group .linked-reference-label {
     bottom: calc(48px + 0.2rem);
   }
-  .sidebar-section .ref-image button,
-  .sidebar-section .ref-replace {
+  .reference-group .ref-image button,
+  .reference-group .ref-replace {
     position: relative;
     width: 44px;
     height: 44px;
@@ -215,7 +215,7 @@
     border: 1px solid var(--color-border-control);
     border-radius: var(--radius-button);
   }
-  .sidebar-section .ref-image svg {
+  .reference-group .ref-image svg {
     width: 18px;
     height: 18px;
     color: var(--color-text-primary);

@@ -1,9 +1,12 @@
-import {createContext, useContext, useRef, useState} from 'react';
+import {createContext, useContext, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import i18n from '../i18n/i18n';
 import {projectReferences} from '../features/assets/projectReferences';
 import type {Project} from '../workspace/workspaceTypes';
 import {file} from './api';
+import {AddReferenceImage, ReferenceImage} from './ReferenceImage';
+
+const acceptedImages = 'image/png,image/jpeg,image/webp';
 
 export const PromptImages = createContext(false);
 export const PromptProject = createContext<Project | null>(null);
@@ -60,7 +63,6 @@ export function PromptInspiration({
 }) {
   const {t} = useTranslation(undefined, {i18n});
   const images = useContext(PromptImages);
-  const input = useRef<HTMLInputElement>(null);
   const [failed, setFailed] = useState(false);
   const fields: Reference[] = project
     ? [
@@ -87,7 +89,6 @@ export function PromptInspiration({
   }
   async function choose(source: File | string) {
     setFailed(false);
-    if (value.image) change({fields: value.fields});
     setBusy(true);
     try {
       const blob =
@@ -134,57 +135,52 @@ export function PromptInspiration({
             </label>
           );
         })}
-        <div
-          className="prompt-images"
-          title={images ? undefined : t('components.assistance.unavailable')}
-        >
-          {images &&
-            Array.from(assets, ([id, asset]) => {
-              const label = t('workspace.library.coverRoles.' + asset.role) + ' · ' + asset.name;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  aria-pressed={value.preview === id}
-                  title={label}
-                  onClick={() => choose(id)}
-                >
-                  <img src={file(id)} alt={label} />
-                </button>
-              );
-            })}
-          {value.preview === 'upload' && (
-            <img
-              src={'data:image/jpeg;base64,' + value.image}
-              alt={t('components.assistance.uploaded')}
-            />
-          )}
-          <input
-            ref={input}
-            hidden
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            onChange={(event) => {
-              const selected = event.target.files?.[0];
-              event.target.value = '';
-              if (selected) void choose(selected);
-            }}
-          />
-          <button type="button" disabled={!images} onClick={() => input.current?.click()}>
-            {t('components.assistance.upload')}
-          </button>
-          {value.image && (
-            <button
-              type="button"
-              onClick={() => {
-                setFailed(false);
-                change({fields: value.fields});
-              }}
-            >
-              {t('components.assistance.remove')}
-            </button>
-          )}
-        </div>
+        {images && (
+          <div className="reference-group prompt-images">
+            <div className="reference-images">
+              {value.image && (
+                <ReferenceImage
+                  src={
+                    value.preview && value.preview !== 'upload'
+                      ? file(value.preview)
+                      : 'data:image/jpeg;base64,' + value.image
+                  }
+                  alt={assets.get(value.preview ?? '')?.name ?? t('components.assistance.uploaded')}
+                  accept={acceptedImages}
+                  replaceLabel={t('components.assistance.replaceImage')}
+                  removeLabel={t('components.assistance.remove')}
+                  onReplace={(image) => void choose(image)}
+                  onRemove={() => {
+                    setFailed(false);
+                    change({fields: value.fields});
+                  }}
+                />
+              )}
+              {Array.from(assets, ([id, asset]) => {
+                if (value.preview === id) return null;
+                const label = t('workspace.library.coverRoles.' + asset.role) + ' · ' + asset.name;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    className="prompt-image-choice"
+                    title={label}
+                    onClick={() => void choose(id)}
+                  >
+                    <img src={file(id)} alt={label} />
+                  </button>
+                );
+              })}
+              {!value.image && (
+                <AddReferenceImage
+                  label={t('components.assistance.addImage')}
+                  accept={acceptedImages}
+                  onFile={(image) => void choose(image)}
+                />
+              )}
+            </div>
+          </div>
+        )}
         {!images && <small>{t('components.assistance.unavailable')}</small>}
         {failed && <p role="alert">{t('components.assistance.imageError')}</p>}
       </fieldset>
