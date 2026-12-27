@@ -281,17 +281,23 @@ active-card edges, so a later restore can retain its connection.
 A source-card preservation preview returns affected descendants and a version
 for each character in the chain. Choosing **Preserve** materializes the
 resolved card in each visible direct child, preserving its local overrides and
-projected identity. Descendant edges and history associations are remapped in the
+projected identity. As with single-card detachment, inherited card-specific
+assignments become local links to the same images in the same input order.
+Later source replacements do not change them. Shared character references
+continue to follow the source. Descendant assignments, reference masks,
+edges and history associations are remapped in the
 same transaction, while run snapshots remain unchanged. Hidden branches remain
 hidden. Removal fails atomically if the source has dependent cards, a preview is
 stale, a descendant is unavailable, or preserving hidden work fails. A direct
-child that hides the source while retaining overrides receives an archived local
+child that hides the source while retaining overrides or card-specific assignments
+in its branch receives an archived local
 copy with its effective values and stable projected identity; descendant history
 and archived parent connections are remapped. Hidden cards without local edits
 remain hidden and are not materialized.
 
 The preview identifies blockers in each direct branch: local overrides, frozen
-fields, and active or archived cards connected to the source card. **Preserve
+fields, locally owned card-specific references, and active or archived cards
+connected to the source card. **Preserve
 the card** is always available. The other choices depend on the blockers:
 
 - **No blockers:** The dialog defaults to **Preserve the card**. Choosing

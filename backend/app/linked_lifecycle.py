@@ -86,6 +86,19 @@ def _remap_hidden_card_history(s, project_id, children, origin, new_id):
                 archived.body = {**archived.body, 'parent_id': new_id}
 
 
+def _local_reference_scopes(owner, view, origins):
+    scopes = reference_card_origins(view.resolved, additional_card_origins=origins)
+    return {key: target for key, target in scopes.items()
+            if isinstance(target, str) and target in origins
+            and view.resolved.provenance['references'][key]['owner'] == owner}
+
+
+def _remap_local_references(s, owner, view, mapping):
+    for key, origin in _local_reference_scopes(owner, view, mapping).items():
+        reference = s.get(Record, key)
+        reference.body = {**reference.body, 'card_id': mapping[origin]}
+
+
 def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
     """Materialize one child in the caller's transaction; caller cleans copied files on failure."""
     from datetime import datetime, timedelta, timezone
@@ -102,7 +115,9 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
     local_cards = {row.id: row for row in records(s, 'card', project_id)}
     local_refs = {row.id: row for kind in ('asset', LINK) for row in records(s, kind, project_id)}
     _, card_map = project_cards(s, project_id, view)
-    inherited_reference_ids = [key for key in view.resolved.references if key not in local_refs]
+    # Captured assignments are local but can be interleaved with inherited inputs.
+    ordered_refs = [key for key in view.resolved.references
+                    if key not in local_refs or 'detached_position' in local_refs[key].body]
     local_reference_dates = [
         local_refs[key].created.replace(tzinfo=None)
         for key in view.resolved.references if key in local_refs
@@ -112,8 +127,8 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
     # Independent records sort by creation time, so place materialized references
     # before local references in their already-resolved order.
     reference_created = {
-        key: reference_anchor - timedelta(microseconds=len(inherited_reference_ids) - index)
-        for index, key in enumerate(inherited_reference_ids)
+        key: reference_anchor - timedelta(microseconds=len(ordered_refs) - index)
+        for index, key in enumerate(ordered_refs)
     }
     hidden_edits = {origin: state['cards']['overrides'][origin]
                     for origin in state['cards']['hidden']
@@ -157,13 +172,7 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
         _, projected = project_cards(s, owner, child_view)
         _migrate_card_history(s, owner, {projected.get(key, projected_card_id(owner, key)): projected_card_id(owner, card_map[key])
                                         for key in inherited})
-        scopes = reference_card_origins(child_view.resolved, additional_card_origins=inherited)
-        for ref_id, origin in scopes.items():
-            if not isinstance(origin, str) or origin not in inherited:
-                continue
-            if child_view.resolved.provenance['references'][ref_id]['owner'] == owner:
-                reference = s.get(Record, ref_id)
-                reference.body = {**reference.body, 'card_id': card_map[origin]}
+        _remap_local_references(s, owner, child_view, {key: card_map[key] for key in inherited})
     for key, body in view.resolved.cards.items():
         data = deepcopy(body)
         parent = data.get('parent_id')
@@ -179,6 +188,9 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
         target = scopes[key]
         target = card_map.get(target, target) if isinstance(target, str) else target
         if key in local_refs:
+            if key in reference_created:
+                local_refs[key].created = reference_created[key]
+                local_refs[key].body = {k: v for k, v in local_refs[key].body.items() if k != 'detached_position'}
             if target != body.get('card_id'):
                 local_refs[key].body = {**local_refs[key].body, 'card_id': target}
             continue
@@ -516,6 +528,33 @@ def preserve_and_remove_references(asset_ids, expected_versions, choices, *, ses
         raise
 
 
+def _capture_card_references(s, owner, view, state, origin, local_id, children):
+    """Capture assignments, not files: the character still belongs to the linked family."""
+    mapping = {origin: local_id}
+    scopes = reference_card_origins(view.resolved, additional_card_origins=mapping)
+    captured = {}
+    for index, (key, target) in enumerate(scopes.items()):
+        if target != origin or view.resolved.provenance['references'][key]['owner'] == owner:
+            continue
+        reference = view.resolved.references[key]
+        captured[key] = uuid4().hex
+        state['references']['hidden'].append(key)
+        s.add(Record(id=captured[key], kind=LINK, project_id=owner, body={
+            'asset_id': reference.get('asset_id', key), 'role': reference['role'],
+            'card_id': local_id, 'detached_position': index,
+        }))
+    _remap_local_references(s, owner, view, mapping)
+    for child_id, child_view in children.items():
+        _remap_local_references(s, child_id, child_view, mapping)
+    if captured:
+        # Even independently archived descendants may mask the old assignments.
+        for child_id in descendants(s, owner):
+            child = _project(s, child_id)
+            child_state = deepcopy(_state(child))
+            _remap_layer(child_state['references'], captured)
+            child.body = {**child.body, 'variant': child_state}
+
+
 def detach_card(s, project_id, card_id, expected_version):
     """Materialize one inherited card while retaining its projected identity.
 
@@ -537,11 +576,13 @@ def detach_card(s, project_id, card_id, expected_version):
         raise LinkedConflict('Choose an inherited card to detach.')
     children = descendants(s, project_id)
     local_cards = {row.id for row in records(s, 'card', project_id)}
-    for child in children:
-        _, projected = project_cards(s, child, read(s, child))
+    child_views = {child: read(s, child) for child in children}
+    for child, child_view in child_views.items():
+        _, projected = project_cards(s, child, child_view)
         _migrate_card_history(s, child, {projected.get(origin, projected_card_id(child, origin)):
                                         projected_card_id(child, card_id)})
     mapping = {origin: card_id}
+    _capture_card_references(s, project_id, view, state, origin, card_id, child_views)
     data = deepcopy(view.resolved.cards[origin])
     if data.get('parent_id') in mapping:
         data['parent_id'] = mapping[data['parent_id']]
@@ -581,7 +622,7 @@ def card_branch_removal_blockers(s, card_id, owners, views):
         project = _project(s, owner)
         state = _state(project)
         reasons = []
-        if state['cards']['overrides'].get(card_id):
+        if state['cards']['overrides'].get(card_id) or _local_reference_scopes(owner, views[owner], {card_id}):
             reasons.append('local_changes')
         if any(value.get('parent_id') == card_id for value in views[owner].resolved.cards.values()):
             reasons.append('active_connections')
@@ -630,7 +671,7 @@ def _preserve_blocked_card(s, owner, origin, view, blocked_owners):
     _archive_hidden_card(s, owner, origin, parent_view, entries, {origin: local_id})
     children = set(descendants(s, owner))
     # A deeper blocker gets its own archived copy. Leave that subtree's
-    # connections and history on the original identity until its copy is made.
+    # connections and history alone.
     for blocked_child in children & blocked_owners:
         children.discard(blocked_child)
         children.difference_update(descendants(s, blocked_child))
@@ -641,6 +682,8 @@ def _preserve_blocked_card(s, owner, origin, view, blocked_owners):
                 row.body = {**row.body, 'parent_id': local_id}
     project = _project(s, owner)
     state = deepcopy(_state(project))
+    _capture_card_references(s, owner, view, state, origin, local_id,
+                             {child: read(s, child) for child in children})
     state['cards']['overrides'].pop(origin, None)
     # The card is already hidden here or by an ancestor.
     project.body = {**project.body, 'variant': state}
@@ -690,7 +733,11 @@ def preserve_and_remove_card(s, card_id, expected_versions, choices=None):
                 blocked_owners = {blocker['id'] for blocker in blockers}
                 localized = []
                 ordered = sorted(blockers, key=lambda item: _linked_depth(s, item['id'], child))
-                for blocker in ordered:
+                # Visible copies change the origin below them. Hidden copies instead
+                # capture their own assignments before a higher archive masks them.
+                visible = [item for item in ordered if card_id in views[item['id']].resolved.cards]
+                hidden = [item for item in reversed(ordered) if card_id not in views[item['id']].resolved.cards]
+                for blocker in visible + hidden:
                     owner = blocker['id']
                     origin = card_id
                     for ancestor, new_origin in localized:
@@ -700,7 +747,7 @@ def preserve_and_remove_card(s, card_id, expected_versions, choices=None):
                     new_origin = _preserve_blocked_card(s, owner, origin, current_view, blocked_owners)
                     if new_origin is not None:
                         localized.append((owner, new_origin))
-                    preserved_independently.append(owner)
+                preserved_independently.extend(item['id'] for item in ordered)
             for owner in branches[child]:
                 project = _project(s, owner)
                 state = deepcopy(_state(project))
@@ -711,10 +758,16 @@ def preserve_and_remove_card(s, card_id, expected_versions, choices=None):
         state = _state(_project(s, child))
         if card_id not in views[child].resolved.cards:
             entries = state['cards']['overrides'].get(card_id)
-            if entries:
+            if entries or any(_local_reference_scopes(owner, views[owner], {card_id}) for owner in branches[child]):
                 new_id = projected_card_id(child, card_id)
-                _archive_hidden_card(s, child, card_id, views[source_id], entries, {card_id: new_id})
-                _remap_hidden_card_history(s, child, descendants(s, child), card_id, new_id)
+                _archive_hidden_card(s, child, card_id, views[source_id], entries or {}, {card_id: new_id})
+                children = branches[child][1:]
+                _remap_hidden_card_history(s, child, children, card_id, new_id)
+                project = _project(s, child)
+                state = deepcopy(state)
+                _capture_card_references(s, child, views[child], state, card_id, new_id,
+                                         {owner: views[owner] for owner in children})
+                project.body = {**project.body, 'variant': state}
                 preserved.append(child)
             continue
         _, ids = project_cards(s, child, views[child])
