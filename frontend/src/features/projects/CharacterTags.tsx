@@ -9,6 +9,7 @@ type Catalog = {tags: Tag[]; version: string};
 type Target = {id: string; name: string};
 const path = '/character-tags';
 const normalize = (name: string) => name.trim().toLowerCase();
+const caseFold = (value: string) => value.toLocaleLowerCase('und');
 const valid = (value: string) =>
   !!normalize(value) && Array.from(normalize(value)).length <= 40 && !/\p{Cc}/u.test(value);
 
@@ -155,6 +156,7 @@ function TagDialog({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<Tag>();
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (pending) dialog.current?.focus();
     else
@@ -169,6 +171,7 @@ function TagDialog({
     });
   async function save(method: string, suffix: string, body: object) {
     setPending(true);
+    setBusy(true);
     setError('');
     try {
       const result = await api(path + suffix, method, {version: data.version, ...body});
@@ -184,6 +187,7 @@ function TagDialog({
       );
     } finally {
       setPending(false);
+      setBusy(false);
     }
   }
   const title =
@@ -204,7 +208,7 @@ function TagDialog({
       >
         <h2>{title}</h2>
         {error && <p role="alert">{error}</p>}
-        <fieldset disabled={pending}>
+        <fieldset disabled={pending || busy}>
           {target === 'manage' ? (
             <>
               {!data.tags.length && <p>{t('workspace.tags.empty')}</p>}
@@ -217,7 +221,7 @@ function TagDialog({
                       onSubmit={(event) => {
                         event.preventDefault();
                         const other = data.tags.find(
-                          (item) => item.name === name && item.id !== tag.id,
+                          (item) => caseFold(item.name) === caseFold(name) && item.id !== tag.id,
                         );
                         if (
                           other &&
