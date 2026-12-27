@@ -811,9 +811,11 @@ it('identifies same-name characters in actions and saves the marker on the selec
   fireEvent.click(screen.getByRole('button', {name: 'Triangle'}));
   fireEvent.click(screen.getByRole('button', {name: 'Teal'}));
   fireEvent.click(screen.getByRole('button', {name: 'Save marker'}));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
   expect(onMarker).toHaveBeenCalledWith('two', {shape: 'triangle', color: 'teal'});
-  expect(document.activeElement).toBe(trigger);
 });
 
 it('orders never-opened characters after opened characters with deterministic ties', () => {
