@@ -98,7 +98,7 @@ def create_project(session_factory, data_dir, mark_edited, body):
         s.add(r)
         s.flush()
         if body.template_id is not None:
-            s.add_all(template_support.project_cards(s, r.id, body.template_id, existing=[]))
+            s.add_all(template_support.project_cards(s, r.id, body.template_id, existing=[], prompt_values=body.prompt_values))
         mark_edited(s, r.id)
         return serialize(r)
 

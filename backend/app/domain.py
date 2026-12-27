@@ -2,6 +2,7 @@ from copy import deepcopy
 from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator, StrictBool
 from typing import Literal, Any
 from .image_export import ExportSettings
+from .prompt_variables import values_for
 
 # Compatibility snapshot for code that imports PRESETS. Runtime catalog reads are
 # performed by builtin_presets so developer edits are visible without a restart.
@@ -265,6 +266,7 @@ class ProjectIdentityIn(Strict):
 class ProjectIn(ProjectIdentityIn, ProjectText):
     pass
 class ProjectCreateIn(ProjectIn):
+    prompt_values: dict[str, str] = Field(default_factory=dict, exclude=True)
     template_id: str | None = Field(default=None, min_length=1, pattern=r'\S', exclude=True)
 class ProjectNameIn(ProjectIdentityIn):
     @field_validator('name')
@@ -317,6 +319,13 @@ class PresetSource(Strict):
     revision: int = Field(ge=1, strict=True)
 
 class CardIn(Strict):
+    prompt_values: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode='after')
+    def keep_prompt_values(self):
+        self.prompt_values = values_for(self.prompt, self.prompt_values)
+        return self
+
     title: str = Field(min_length=1, max_length=120)
     prompt: str = ''
     provider: Literal['openai', 'comfyui'] = 'openai'
@@ -448,6 +457,7 @@ class SavedRevisionIn(SavedDraftIn):
 class SavedRestoreIn(Strict):
     base_revision: int = Field(ge=1, strict=True)
 class SavedAddIn(Strict):
+    prompt_values: dict[str, str] = Field(default_factory=dict)
     revision: int | None = Field(default=None, ge=1, strict=True)
     expected_version: str | None = None
 class BatchCardsIn(Strict):
@@ -471,6 +481,7 @@ class BatchExportOptionsIn(BatchCardsIn):
     export_options: ExportSettings | None = None
     base_versions: dict[str, str] | None = None
 class TemplateApplyIn(BatchCardsIn):
+    prompt_values: dict[str, str] = Field(default_factory=dict)
     revision: int = Field(ge=1, strict=True)
 class TemplateSavedCardsIn(BatchCardsIn):
     revision: int = Field(ge=1, strict=True)

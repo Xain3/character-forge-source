@@ -4,6 +4,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from .. import saved_cards as library, builtin_presets
 from ..db import Record, records
+from ..prompt_variables import values_for
 from ..domain import CardIn, TemplateApplyIn, validate_graph
 from ..service import get, settings, effective_openai_default
 from ..model_catalog import parameter_definitions
@@ -64,7 +65,7 @@ def template_detail(s, template):
             'cards': cards, 'revisions': revisions}
 
 
-def project_cards(s, project_id, template_id, existing, body: TemplateApplyIn | None = None):
+def project_cards(s, project_id, template_id, existing, body: TemplateApplyIn | None = None, *, prompt_values=None):
     detail = template_detail(s, None if template_id == 'basic' else get(s, template_id, 'card_template'))
     revision = detail['revision'] if body is None else body.revision
     selected_revision = next((item for item in detail['revisions'] if item['revision'] == revision), None)
@@ -84,6 +85,7 @@ def project_cards(s, project_id, template_id, existing, body: TemplateApplyIn | 
         data = {**library.content(card), 'parent_id': card.get('parent_id')}
         if card.get('saved_source'): data['saved_source'] = deepcopy(card['saved_source'])
         if data['parent_id']: data['parent_id'] = ids.get(data['parent_id'])
+        data['prompt_values'] = values_for(data['prompt'], body.prompt_values if body else prompt_values or {})
         data['provenance'] = {'template_id': template_id, 'revision': revision}
         new_cards.append(Record(id=ids[card['id']], kind='card', project_id=project_id, body=data))
     validate_graph(existing + [{'id': c.id, **c.body} for c in new_cards])

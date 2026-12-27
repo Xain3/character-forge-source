@@ -150,6 +150,19 @@ it('shows field provenance and sends an individual reset with the chain version'
       body: {expected_version: 'v1', action: 'reset'},
     }),
   );
+  fireEvent.change(screen.getByRole('combobox', {name: 'Card field'}), {
+    target: {value: 'prompt_values'},
+  });
+  expect(screen.getByRole('option', {name: 'Prompt variables', selected: true})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', {name: 'Freeze field'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Reset field'}));
+  const url = '/api/projects/child/linked-cards/projected/fields/prompt_values';
+  await waitFor(() =>
+    expect(requests.slice(1)).toEqual([
+      {url, body: {expected_version: 'v1', action: 'freeze'}},
+      {url, body: {expected_version: 'v1', action: 'reset'}},
+    ]),
+  );
 });
 
 it('explains that hidden local card changes are archived before detaching', async () => {

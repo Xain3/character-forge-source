@@ -5,6 +5,7 @@ from uuid import uuid4
 from fastapi import Body, HTTPException
 from .. import saved_cards as library, linked_persistence
 from ..db import Record, records, serialize
+from ..prompt_variables import values_for
 from ..domain import SavedCardIn, BatchSaveCardsIn, BatchSaveReviewIn, BatchTemplateIn, SavedDraftIn, SavedRevisionIn, SavedRestoreIn, SavedAddIn, CardIn, validate_graph
 from ..service import get
 from .dependencies import EditDependencies
@@ -131,7 +132,7 @@ def batch_save_template(deps: EditDependencies, id: str, body: BatchTemplateIn):
         template_cards = []
         for card in cards:
             if card.id not in selected: continue
-            data = card_support.card_data(card)
+            data = library.without_values(card_support.card_data(card))
             external_parent = data['parent_id'] and data['parent_id'] not in selected
             if external_parent and body.parent_policy == 'require_selected':
                 raise ValueError('A selected card has an unselected parent. Choose how to handle it.')
@@ -272,6 +273,7 @@ def add_saved_card(deps: EditDependencies, id: str, saved_id: str, body: SavedAd
         if saved.body.get('archived_at'): raise HTTPException(404, 'Restore the archived saved card before adding copies.')
         number = body.revision or library.revisions(saved)[-1]['revision']
         data = library.content(library.revision(saved, number)['card'])
+        data['prompt_values'] = values_for(data['prompt'], body.prompt_values)
         data['saved_source'] = {'saved_card_id': saved.id, 'revision': number}
         card = Record(id=uuid4().hex, kind='card', project_id=id, body=data)
         existing = ([{'id': key, **value} for key, value in linked_view.resolved.cards.items()] if linked_view is not None

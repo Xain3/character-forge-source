@@ -221,6 +221,14 @@ Each AI request sends the task instructions, optional steering (2,000 characters
 
 Before choosing a default, verify access, settings and licenses for these candidates (Luna `none` and `low`), local Prompt Fungineer v2 and, if eligible and equipped, Qwen PE. Compare unmodified prompts against rewrites using the same image generators, references and multiple matched seeds. Score blank generation separately. Include steered and unsteered short and long prompts, multilingual copy, quoted text, character identity, negative constraints and localized edits. Blind reviewers to the source of each text and image pair; score intent, constraints, locality, steering, relevance and invention. Record failures, cold/warm median and p95 end-to-end latency, visible and reasoning tokens, billed cost and local hardware/power or hosting costs.
 
+## Card prompt variables
+
+Type `<Hero> holding <Weapon>` in a card prompt. When adding the card or applying a card set, enter `An elven ranger` and `a silver bow`. Include articles in the values when they vary. The board and generation request will use `An elven ranger holding a silver bow`.
+
+- Labels are case sensitive. Start with a letter and use letters, numbers, spaces, underscores or hyphens. Trailing spaces are ignored.
+- Matching labels across selected cards ask for one value. After import, edit or reset values on each character card independently. Saving a reusable card or set keeps the placeholders and omits the character's answers.
+- Blank values leave the placeholder in the prompt. Write `\<Weapon>` to send literal `<Weapon>` without asking for a value. Escape tag names the same way when including markup. Values are inserted once as plain text.
+
 ## Workflow
 
 Characters can share a name. Each gets a persistent marker, including copies

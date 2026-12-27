@@ -1,3 +1,4 @@
+import {previewPrompt} from '../cards/promptVariables';
 import type {ComponentProps, Dispatch, SetStateAction} from 'react';
 import {Trans, useTranslation} from 'react-i18next';
 import {formatNumber, InterfaceError} from '../../i18n/i18n';
@@ -610,7 +611,7 @@ export function GenerationBoard({
                       refresh={refresh}
                     />
                   )}
-                  <PromptPreview prompt={c.prompt} />
+                  <PromptPreview prompt={previewPrompt(c)} />
 
                   {(c.tags || []).length > 0 && (
                     <div className="card-tags">

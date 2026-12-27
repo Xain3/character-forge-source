@@ -2,9 +2,10 @@ from card_routes import card_api_path
 from test_project_lifecycle import new_project
 from test_project_lifecycle import studio as studio
 from app.linked_persistence import create
+from app.db import Record
 
 
-def family(client, session):
+def family(client, session, **settings):
     root = new_project(client)
     parent = client.post(f'/api/projects/{root}/cards', json={'title': 'Inherited parent'}).json()['id']
     with session.begin() as s:
@@ -13,6 +14,7 @@ def family(client, session):
     state = client.get(f'/api/projects/{child}/linked-state').json()
     local = client.post(f'/api/projects/{child}/linked-cards', json={
         'title': 'Local work', 'prompt': 'Keep this', 'parent_id': state['card_ids'][parent], 'expected_version': state['version'],
+        **settings,
     }).json()['id']
     state = client.get(f'/api/projects/{child}/linked-state').json()
     response = client.post(f'/api/projects/{child}/linked-cards/{local}/remove', json={'expected_version': state['version']})
@@ -176,3 +178,17 @@ def test_restore_rolls_back_if_descendant_is_trashed(request):
     detail = client.get(f'/api/projects/{child}').json()
     assert detail['archived_cards'][0]['id'] == local
     assert all(card['id'] != local for card in detail['cards'])
+
+
+def test_archived_linked_values_stay_on_character(request):
+    client, session, _ = request.getfixturevalue('studio')
+    _, child, _, local = family(client, session, prompt='<Hero>', prompt_values={'Hero': 'Elara'})
+    _, payload = archived_payload(client, child)
+    url = f'/api/projects/{child}/archived-cards/{local}'
+    saved = client.post(url + '/save', json=payload).json()
+    with session() as s:
+        stored = s.get(Record, saved['id']).body['card']
+        assert stored['prompt'] == '<Hero>'
+        assert 'prompt_values' not in stored
+    detail, _ = archived_payload(client, child)
+    assert detail['archived_cards'][0]['prompt_values'] == {'Hero': 'Elara'}

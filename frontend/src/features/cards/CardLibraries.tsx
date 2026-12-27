@@ -1,3 +1,5 @@
+import {VariableDialog} from './PromptVariables';
+import {variableLabels, type PromptValues} from './promptVariables';
 import React, {useEffect, useRef, useState} from 'react';
 import {Plus} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
@@ -125,6 +127,30 @@ export function SavedCards({
     notify(new InterfaceError('components.savedCards.selectionSaved'));
   }
 
+  const [pending, setPending] = useState<{id: string; revision: number; prompt: string} | null>(
+    null,
+  );
+  function addCard(id: string, revision?: number, prompt_values?: PromptValues) {
+    void act(async () => {
+      await api(
+        '/projects/' + project.id + '/saved-cards/' + id,
+        'POST',
+        revision
+          ? {
+              revision,
+              prompt_values,
+              ...(project.variant?.mode === 'linked'
+                ? {expected_version: project.linked_version}
+                : {}),
+            }
+          : undefined,
+      );
+      setPending(null);
+      await refresh();
+      notify(new InterfaceError('components.savedCards.added'));
+      showBoard();
+    });
+  }
   const {rowRef, fullLabel, accessibleLabel, label} = useSavedCardAddLabel(
     project,
     projects,
@@ -133,6 +159,14 @@ export function SavedCards({
   );
   return (
     <section className="template-controls">
+      {pending && (
+        <VariableDialog
+          prompt={pending.prompt}
+          busy={busy}
+          cancel={() => setPending(null)}
+          confirm={(values) => addCard(pending.id, pending.revision, values)}
+        />
+      )}
       <div className="saved-library-actions">
         <button
           type="button"
@@ -296,23 +330,21 @@ export function SavedCards({
                     aria-description={describeMarker(destinationMarker)}
                     title={fullLabel}
                     disabled={busy || item.archived}
-                    onClick={() =>
-                      void act(async () => {
-                        const number = revisions[item.id] || item.revision || 1;
-                        await api(
-                          '/projects/' + project.id + '/saved-cards/' + item.id,
-                          'POST',
-                          project.variant?.mode === 'linked'
-                            ? {revision: number, expected_version: project.linked_version}
-                            : number === (item.revision || 1)
-                              ? undefined
-                              : {revision: number},
+                    onClick={() => {
+                      const revision = revisions[item.id] || item.revision || 1;
+                      const selected =
+                        item.revisions?.find((entry) => entry.revision === revision)?.card ??
+                        item.card;
+                      if (variableLabels([selected]).length)
+                        setPending({id: item.id, revision, prompt: selected.prompt});
+                      else
+                        addCard(
+                          item.id,
+                          revision === (item.revision || 1) && project.variant?.mode !== 'linked'
+                            ? undefined
+                            : revision,
                         );
-                        await refresh();
-                        notify(new InterfaceError('components.savedCards.added'));
-                        showBoard();
-                      })
-                    }
+                    }}
                   >
                     <CharacterMarker marker={destinationMarker} />
                     <span className="saved-card-add-label">{label}</span>

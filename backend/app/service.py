@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 from fastapi import HTTPException
 from .db import Session, Record, records, serialize, pending_runs, run_states
+from .prompt_variables import render
 from .domain import project_prompt, DEFAULT_INSTRUCTIONS, validate_graph
 from .model_catalog import get_catalog, model_metadata
 from .providers import validate
@@ -164,8 +165,9 @@ def snapshot(s, card, source=None, feedback='', linked_view=None, *, inputs=None
         project_body.update(linked_view.resolved.fields)
     wf = deepcopy(serialize(inputs.workflows[workflow_id])) if workflow_id else None
     model = inputs.model(s, card_body)
-    snap = {'model': model, 'card': deepcopy(card_body), 'project': project_body, 'instructions': config['instructions'],
-            'prompt': project_prompt(config['instructions'], project_body, card_body['prompt'], feedback),
+    resolved_card = {**deepcopy(card_body), 'prompt': render(card_body)}
+    snap = {'model': model, 'card': resolved_card, 'project': project_body, 'instructions': config['instructions'],
+            'prompt': project_prompt(config['instructions'], project_body, resolved_card['prompt'], feedback),
             'references': refs, 'workflow': wf, 'comfyui_url': config['comfyui_url'], 'feedback': feedback}
     if linked_view is not None:
         snap['cards'] = deepcopy(linked_view.resolved.cards)

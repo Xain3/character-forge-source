@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from .. import saved_cards as library, builtin_presets, preset_updates, linked_persistence
 from ..db import Record, records, serialize
 from ..domain import PresetUpdateIn, TemplateSavedCardsIn, TemplateDraftIn, TemplateUpdateIn, TemplateIn, TemplateApplyIn, validate_graph
+from ..prompt_variables import template_labels
 from ..service import get
 from .dependencies import EditDependencies
 from . import card_support, linked_support, preset_sources, template_support
@@ -12,8 +13,9 @@ from . import card_support, linked_support, preset_sources, template_support
 def card_templates(deps: EditDependencies):
     with deps.session_factory() as s:
         sources = {row.id: row for row in records(s, 'saved_card')}
-        return [{'id': 'basic', 'name': 'Basic', 'builtin': True, 'card_count': len(builtin_presets.items())},
-                *[{'id': t.id, 'name': t.body['name'], 'builtin': False, 'card_count': len(t.body['cards']),
+        presets = builtin_presets.items()
+        return [{**template_labels(item['revisions'][-1]['preset'] for item in presets), 'id': 'basic', 'name': 'Basic', 'builtin': True, 'card_count': len(presets)},
+                *[{**template_labels(t.body['cards']), 'id': t.id, 'name': t.body['name'], 'builtin': False, 'card_count': len(t.body['cards']),
                    'saved_card_changes': library.changed_count(t.body['cards'], sources)} for t in records(s, 'card_template')]]
 
 
@@ -82,7 +84,7 @@ def save_template_cards(deps: EditDependencies, id: str, body: TemplateSavedCard
 def create_card_template_draft(deps: EditDependencies, body: TemplateDraftIn):
     with deps.session_factory.begin() as s:
         s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-        cards = [card.model_dump(exclude_none=False) for card in body.cards]
+        cards = [card.model_dump(exclude={'prompt_values'}) for card in body.cards]
         validate_graph(cards)
         template_support.materialize_template_saved_cards(s, cards, body.create_saved_card_ids)
         template_support.prepare_draft_character_cards(s, cards, body.character_card_ids)
@@ -100,7 +102,7 @@ def update_card_template(deps: EditDependencies, id: str, body: TemplateUpdateIn
         revisions = template_support.template_revisions(template)
         if body.base_revision is not None and body.base_revision != revisions[-1]['revision']:
             raise HTTPException(409, 'Card set has changed. Reload it before saving.')
-        cards = [card.model_dump(exclude_none=False) for card in body.cards]
+        cards = [card.model_dump(exclude={'prompt_values'}) for card in body.cards]
         originals = {card['id']: card for card in template.body['cards']}
         for card in cards:
             if card['id'] in originals:
@@ -145,7 +147,7 @@ def create_card_template(deps: EditDependencies, body: TemplateIn):
         cards = [serialize(c) for c in records(s, 'card', body.project_id)]
         if not cards: raise ValueError('Add at least one card before saving a card set.')
         validate_graph(cards)
-        template_cards = [{'id': c.id, **card_support.card_data(c), **({'saved_source': deepcopy(c.body['saved_source'])} if c.body.get('saved_source') else {})} for c in records(s, 'card', body.project_id)]
+        template_cards = [{'id': c.id, **library.without_values(card_support.card_data(c)), **({'saved_source': deepcopy(c.body['saved_source'])} if c.body.get('saved_source') else {})} for c in records(s, 'card', body.project_id)]
         r = Record(kind='card_template', body={'name': body.name, 'cards': template_cards})
         s.add(r); s.flush()
         return {'id': r.id, 'name': body.name, 'builtin': False, 'card_count': len(template_cards), 'saved_card_changes': library.changed_count(template_cards, {r.id:r for r in records(s, 'saved_card')})}
