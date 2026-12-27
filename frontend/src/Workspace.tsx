@@ -48,6 +48,7 @@ import {cardMainImage, generationSeries, generationVersions} from './features/ge
 import {GenerationControls, VersionHistory} from './features/generation/GenerationControls';
 import {CharacterLibrary, type CharacterLibraryHandle} from './features/projects/CharacterLibrary';
 import {CharacterSidebarSections} from './features/projects/CharacterSidebarSections';
+import {SidebarControls} from './features/projects/SidebarControls';
 
 import {
   compactCharacterName,
@@ -817,6 +818,20 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           <div className="side-head">
             <span className="side-head-title">{t('workspace.characterLibrary')}</span>
             <div className="side-head-actions">
+              <SidebarControls
+                order={settings.sidebar_order}
+                busy={busy}
+                hasProject={!!project}
+                onChange={(sidebar_order) =>
+                  void act(async () => {
+                    const saved: StudioSettings = await api('/settings', 'PUT', {
+                      ...settingsPayload(settings),
+                      sidebar_order,
+                    });
+                    setSettings(saved);
+                  })
+                }
+              />
               <button
                 type="button"
                 className="icon"

@@ -1,9 +1,10 @@
-import {useState, useSyncExternalStore, type ReactNode, type Ref} from 'react';
+import {useEffect, useState, useSyncExternalStore, type ReactNode, type Ref} from 'react';
 import {ChevronDown, ChevronRight} from '../shared/icons';
 
 const sidebarSectionsStorageKey = 'character-forge:sidebar-sections';
 const mobileSectionsStorageKey = sidebarSectionsStorageKey + ':mobile';
 const mobileQuery = '(max-width: 720px)';
+const bulkEvent = 'character-forge:sidebar-sections-change';
 
 function isMobile() {
   return window.matchMedia?.(mobileQuery).matches ?? false;
@@ -39,6 +40,24 @@ function saveSidebarSection(storage: string, key: SidebarSectionKey, open: boole
   }
 }
 
+export function setAllSidebarSections(open: boolean) {
+  const storage = isMobile() ? mobileSectionsStorageKey : sidebarSectionsStorageKey;
+  try {
+    window.localStorage.setItem(
+      storage,
+      JSON.stringify({
+        ...readSidebarSections(storage),
+        source: open,
+        references: open,
+        instructions: open,
+      }),
+    );
+  } catch {
+    // Keep using the in-memory state when storage is unavailable or full.
+  }
+  window.dispatchEvent(new CustomEvent(bulkEvent, {detail: {storage, open}}));
+}
+
 export function SidebarSection({
   storageKey,
   mobileDefaultOpen = false,
@@ -68,6 +87,14 @@ export function SidebarSection({
     [sidebarSectionsStorageKey]: readSidebarSection(sidebarSectionsStorageKey, storageKey),
     [mobileSectionsStorageKey]: readSidebarSection(mobileSectionsStorageKey, storageKey),
   }));
+  useEffect(() => {
+    function onBulkChange(event: Event) {
+      const {storage, open} = (event as CustomEvent<{storage: string; open: boolean}>).detail;
+      setPreferences((previous) => ({...previous, [storage]: open}));
+    }
+    window.addEventListener(bulkEvent, onBulkChange);
+    return () => window.removeEventListener(bulkEvent, onBulkChange);
+  }, []);
   const open = preferences[storage] ?? (mobile ? mobileDefaultOpen : true);
 
   return (
