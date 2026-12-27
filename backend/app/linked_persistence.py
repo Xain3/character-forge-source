@@ -88,8 +88,13 @@ def _layer(layer, allowed_fields):
 
 
 def _validate_state(state):
-    if not isinstance(state, dict) or set(state) != {'mode', 'parent_id', 'schema', 'fields', 'cards', 'references'}:
+    required = {'mode', 'parent_id', 'schema', 'fields', 'cards', 'references'}
+    if not isinstance(state, dict) or set(state) - {'instruction_patches'} != required:
         raise LinkedConflict('Invalid linked character metadata.')
+    patches = state.get('instruction_patches', [])
+    if (not isinstance(patches, list) or not all(isinstance(key, str) and key for key in patches)
+            or len(set(patches)) != len(patches)):
+        raise LinkedConflict('Invalid instruction patch order.')
     _entries(state['fields'], FIELD_NAMES)
     for name, entry in state['fields'].items():
         if not isinstance(entry['value'], str):
@@ -103,6 +108,16 @@ def _validate_state(state):
                 raise LinkedConflict('Invalid saved-card link.') from exc
     # Reference bytes and roles cannot be changed through generic field edits.
     _layer(state['references'], frozenset())
+
+
+def instruction_patches(s, ids):
+    patches = []
+    for key in ids:
+        row = s.get(Record, key)
+        if row is None or row.kind != 'instruction_patch':
+            raise LinkedConflict('An instruction patch is unavailable.')
+        patches.append({'id': key, **row.body})
+    return patches
 
 
 def _read_chain(s: DBSession, project_id: str):
@@ -128,6 +143,8 @@ def _read_chain(s: DBSession, project_id: str):
                 'cards_layer': {**deepcopy(state['cards']), 'local': cards},
                 'references_layer': {**deepcopy(state['references']), 'local': refs},
             }
+            if state.get('instruction_patches'):
+                chain[project_id]['instruction_patches'] = instruction_patches(s, state['instruction_patches'])
             project_id = state['parent_id']
     return chain
 
@@ -200,6 +217,11 @@ def validate_reference_limits(s: DBSession, result: Resolved) -> None:
 def read(s: DBSession, project_id: str) -> LinkedView:
     """Read a chain and version; callers must begin a transaction before reading."""
     chain = _read_chain(s, project_id)
+    return resolve_chain(s, project_id, chain)
+
+
+def resolve_chain(s: DBSession, project_id: str, chain: dict) -> LinkedView:
+    """Validate and version the exact chain read or proposed in this transaction."""
     try:
         result = resolve(project_id, chain)
         validate_graph([{**value, 'id': key} for key, value in result.cards.items()])

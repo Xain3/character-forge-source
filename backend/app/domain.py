@@ -288,6 +288,30 @@ class ProjectInstructionsIn(ProjectText):
         return self
 class LinkedDetachIn(Strict):
     expected_version: str = Field(min_length=1)
+
+class InstructionPatchIn(Strict):
+    name: str = Field(min_length=1, max_length=120, pattern=r'\S')
+    instructions: str
+
+class InstructionPatchEditIn(InstructionPatchIn):
+    expected_revision: int = Field(strict=True, ge=1)
+
+class InstructionPatchPreviewIn(Strict):
+    mode: Literal['live', 'copy']
+    patch_ids: list[str]
+
+    @model_validator(mode='after')
+    def check_selection(self):
+        if self.mode == 'copy' and not self.patch_ids:
+            raise ValueError('Choose a patch to copy.')
+        if any(not key.strip() for key in self.patch_ids) or len(set(self.patch_ids)) != len(self.patch_ids):
+            raise ValueError('Choose distinct patches.')
+        return self
+
+class InstructionPatchApplyIn(InstructionPatchPreviewIn):
+    expected_version: str = Field(min_length=1)
+    confirmed: StrictBool
+
 class ArchivedCardActionIn(Strict):
     expected_version: str | None = None
     base_version: str | None = None

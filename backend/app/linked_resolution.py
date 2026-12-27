@@ -81,11 +81,14 @@ def resolve(character_id: str, characters: Mapping[str, dict]) -> Resolved:
         'references': {key: {'owner': root_id, 'mode': 'local'} for key in references},
     }
     for owner, node in reversed(chain):
+        for patch in node.get('instruction_patches', []):
+            fields['instructions'] = patch['instructions']
+            provenance['fields']['instructions'] = {'owner': owner, 'mode': 'patch', 'patch_id': patch['id']}
         _apply_fields(fields, node.get('field_entries', {}), provenance['fields'], owner)
         _apply_items(cards, node.get('cards_layer', {}), owner, provenance['cards'])
         layer = node.get('references_layer', {})
         _apply_items(references, layer, owner, provenance['references'])
-        # A detached card's newly local assignments keep their numbered workflow slots.
+        # Assignments localized by detachment or preservation keep their workflow order.
         positions = {key: references[key].pop('detached_position') for key in layer.get('local', {})
                      if 'detached_position' in references[key]}
         if positions:

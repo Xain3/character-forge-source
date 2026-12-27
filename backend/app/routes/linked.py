@@ -3,12 +3,33 @@ from typing import Literal
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import ValidationError
 from ..domain import LinkedCardCreateIn, LinkedCardEditIn, ClearPreviewIn, IndependentVariantIn, LinkedDetachIn, LinkedItemVisibilityIn, LinkedFieldOperationIn, LinkedClearIn, GalleryDeleteApplyIn, GalleryDeletePreviewIn, MainImageIn, PresetUpdateIn, PreserveCardChoiceIn, PreserveReferenceChoiceIn, ProjectNameIn
-from ..services import linked_operations
-from ..domain import ProjectField
+from ..services import instruction_patches, linked_operations
+from ..domain import (ProjectField, InstructionPatchIn, InstructionPatchEditIn,
+                      InstructionPatchPreviewIn, InstructionPatchApplyIn)
 
 
 def create_router(dependencies):
     router = APIRouter()
+
+    @router.get('/api/instruction-patches')
+    def instruction_patch_library():
+        return instruction_patches.library(dependencies())
+
+    @router.post('/api/instruction-patches', status_code=201)
+    def create_instruction_patch(body: InstructionPatchIn):
+        return instruction_patches.save(dependencies(), body)
+
+    @router.put('/api/instruction-patches/{patch_id}')
+    def update_instruction_patch(patch_id: str, body: InstructionPatchEditIn):
+        return instruction_patches.save(dependencies(), body, patch_id)
+
+    @router.post('/api/projects/{id}/instruction-patches/preview')
+    def preview_instruction_patches(id: str, body: InstructionPatchPreviewIn):
+        return instruction_patches.review(dependencies(), id, body)
+
+    @router.post('/api/projects/{id}/instruction-patches/apply')
+    def apply_instruction_patches(id: str, body: InstructionPatchApplyIn):
+        return instruction_patches.review(dependencies(), id, body, apply=True)
 
     @router.post('/api/projects/{id}/independent-variants', status_code=201)
     def create_independent_variant(id: str, body: IndependentVariantIn):

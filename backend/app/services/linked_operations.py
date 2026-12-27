@@ -104,6 +104,7 @@ def project_linked_state(deps: GalleryDependencies, id: str):
             return {'version': view.version, 'dependents': linked_support.linked_dependents(s, id),
                     'cards': [{'id': key, **body} for key, body in projected.resolved.cards.items()],
                     'card_ids': card_ids, 'fields': view.resolved.fields,
+                    'instruction_patches': project.body['variant'].get('instruction_patches', []),
                     'references': [{'id': key, **body} for key, body in view.resolved.references.items()],
                     'provenance': view.resolved.provenance,
                     'hidden': {'cards': project.body['variant']['cards']['hidden'],

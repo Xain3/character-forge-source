@@ -51,10 +51,8 @@ source of truth.
 ## Resolution and writes
 
 Resolve from oldest available ancestor to leaf within a consistent database
-transaction. At each level apply inherited values, then future ordered live patch
-layers, then that character's local entries. The initial implementation has no
-patch layer; keeping it as a distinct precedence slot allows #76 to add one
-without changing the meaning of local overrides. Resolve card membership and
+transaction. At each level apply inherited values, then ordered live instruction
+patches, then that character's local entries. Resolve card membership and
 edges and reference membership before validating the complete effective graph
 and provider/reference limits. Return provenance and mode with effective values
 so the interface can distinguish inherited, overridden and frozen fields.
@@ -188,7 +186,66 @@ workspace workflows. Existing run snapshots keep their reference paths, and
 gallery deletion checks all saved snapshots before removing an image file.
 Single-card detachment is available through the linked API.
 
+## Shared instruction patches (#76, backend increment)
+
+The library owns named instruction text. A linked character owns its ordered
+list of live patch IDs and its optional local instruction entry. Applying a
+patch never changes the library or the parent. This increment has no patch UI,
+card mappings, card settings, reference changes or patch deletion.
+
+- `GET /api/instruction-patches` lists the library. `POST` creates an entry
+  with `name` and `instructions`. `PUT /api/instruction-patches/{patch_id}`
+  replaces both fields and requires the current integer `expected_revision`.
+  Stale edits return 409. Empty instructions intentionally clear the text.
+- `POST /api/projects/{id}/instruction-patches/preview` takes `mode` (`live`
+  or `copy`) and ordered, distinct `patch_ids`. The result includes the
+  before/after text, winning provenance, selected revisions, overlap flag,
+  resulting local override status, live IDs and a review `version`. All selected
+  patches target the same field, so the last wins when more than one is selected.
+- `POST /api/projects/{id}/instruction-patches/apply` takes the same selection,
+  `confirmed: true` and the review token as `expected_version`. The transaction
+  rechecks the selection, revisions and character chain under the write lock.
+  Reorder, mode or content changes require another review (409).
+- Live mode replaces the entire live list, including reordering or clearing it
+  with `[]`. It never replaces a local override or freeze. Copy mode requires
+  at least one ID and writes the winning text as a local override, replacing
+  any previous local entry without changing the live list. Resetting the field
+  reveals the current live winner, or the inherited value if there is none.
+- `GET /api/projects/{id}/linked-state` exposes local `instruction_patches` IDs.
+  A winning live field has `mode: patch`, the applying character's `owner`
+  and `patch_id`. Descendants inherit that result until they supply another
+  layer. Editing the library changes live reads and chain versions, not prior
+  generation snapshots, copied overrides or independently materialized text.
+  Independent snapshot recovery uses the captured instructions.
+
+Migration `003` recognizes shared `instruction_patch` records in the existing
+JSON table. No backfill is needed: missing `variant.instruction_patches` means
+no live layers. Downgrade refuses to discard or strand patch data.
+
 ## Source and reference safeguards
+
+### Ownership policy
+
+- A character owns its local cards and assignments. Inheriting a card or a
+  reference does not transfer ownership: edits stay in the descendant's layer,
+  and removing an inherited assignment masks it without changing its owner.
+- A gallery reference link owns the assignment, not the image. Unlinking never
+  deletes backing bytes. Other live links and saved run snapshots can still
+  protect those bytes from gallery deletion.
+- Preserving a reference during source removal or replacement makes a copy in
+  each selected direct branch and remaps deeper descendants to that copy.
+  Retained inputs keep their relative order; removing an input closes the gap
+  in numbered slots. New assignments follow normal inheritance order. Archived
+  copies kept for image history do not occupy generation slots.
+- Adding, replacing, or submitting references checks current model or workflow
+  support. Removing an existing assignment, or keeping it in a preserved branch,
+  does not require the model to support it. Generation can still reject that
+  branch until its model or inputs change.
+- Archiving keeps a card's assignments for restoration. Permanent deletion
+  releases only that owner's scoped assignments. Detachment and independent
+  recovery remap live associations without rewriting submitted run snapshots.
+
+### Reviewed changes
 
 Trashed linked children still block removal or trashing of their source. Restore
 the child before detaching it; restoration fails if the chain is unavailable or
@@ -216,7 +273,9 @@ Replacing an active reference is a single reviewed operation, including when
 the reference is inherited. A concurrent replacement review is covered by a
 two-request test: only one submission may commit; the stale contender conflicts
 without leaving an extra replacement file. The preview captures chain
-versions and identifies each direct branch. A branch can retain its current reference or inherit the
+versions and identifies each direct branch. Preservation dialogs show persistent
+character markers with accessible descriptions so matching names do not obscure
+which branch receives a choice. A branch can retain its current reference or inherit the
 replacement; retaining it copies visible bytes locally and masks the new item,
 while a branch that already hides the reference stays hidden. A branch cannot
 inherit the replacement if doing so would exceed its effective reference limits;

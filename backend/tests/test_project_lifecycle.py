@@ -2518,6 +2518,116 @@ def test_hidden_inherited_frame_with_image_history_survives_removal(studio):
     assert client.post(f'/api/projects/{child}/detach-linked', json={'expected_version': state['version']}).status_code == 200
 
 
+def apply_instruction_patches(client, path, mode, ids):
+    selection = {'mode': mode, 'patch_ids': ids}
+    endpoint = path + '/instruction-patches'
+    preview = client.post(endpoint + '/preview', json=selection).raise_for_status().json()
+    result = client.post(endpoint + '/apply', json={
+        **selection, 'confirmed': True, 'expected_version': preview['version'],
+    }).raise_for_status().json()
+    assert result['instructions'] == preview['after']
+    assert result['provenance'] == preview['provenance']
+    return preview
+
+
+def test_instruction_patch_order_copy_and_live_updates(studio):
+    client, _, _ = studio
+    root = '/api/projects/' + new_project(client)
+    client.post(root + '/cards', json={'title': 'Pose'}).raise_for_status()
+    branch = '/api/projects/' + client.post(root + '/linked-variants', json={'name': 'Branch'}).json()['id']
+    leaf = '/api/projects/' + client.post(branch + '/linked-variants', json={'name': 'Leaf'}).json()['id']
+    copy = '/api/projects/' + client.post(root + '/linked-variants', json={'name': 'Copy'}).json()['id']
+    library = '/api/instruction-patches'
+    first, second = [client.post(library, json={'name': text, 'instructions': text}).json()['id']
+                     for text in ('Warm', 'Cool')]
+    preview = apply_instruction_patches(client, branch, 'live', [first, second])
+    assert preview['overlap'] and preview['before'] == 'Keep markings'
+    assert preview['after'] == 'Cool' and preview['provenance']['patch_id'] == second
+    apply_instruction_patches(client, branch, 'live', [second, first])
+    apply_instruction_patches(client, copy, 'copy', [first])
+    state = client.get(branch + '/linked-state').json()
+    assert state['instruction_patches'] == [second, first]
+    assert client.get(leaf).json()['instructions'] == 'Warm'
+    card = client.get(leaf).json()['cards'][0]['id']
+    run = client.post(f'{leaf}/cards/{card}/generate').raise_for_status().json()[0]
+    assert run['snapshot']['project']['instructions'] == 'Warm'
+    update = {'name': 'Warm', 'instructions': 'Sunset', 'expected_revision': 1}
+    client.put(f'{library}/{first}', json=update).raise_for_status()
+    assert client.put(f'{library}/{first}', json=update).status_code == 409
+    assert client.get(library).json()[0]['revision'] == 2
+    detail = client.get(leaf).json()
+    assert detail['instructions'] == 'Sunset'
+    assert detail['runs'][0]['snapshot'] == run['snapshot']
+    assert client.get(copy).json()['instructions'] == 'Warm'
+    assert client.get(root).json()['instructions'] == 'Keep markings'
+    field = branch + '/linked-fields/instructions'
+    assert client.post(field, json={'action': 'freeze', 'expected_version': state['version']}).status_code == 409
+    client.post(field, json={'action': 'freeze', 'expected_version': client.get(branch).json()['linked_version']}).raise_for_status()
+    frozen = apply_instruction_patches(client, branch, 'live', [second])
+    assert frozen['after'] == 'Sunset' and frozen['provenance']['mode'] == 'frozen'
+    client.post(field, json={'action': 'override', 'value': '',
+                             'expected_version': client.get(branch).json()['linked_version']}).raise_for_status()
+    preview = apply_instruction_patches(client, branch, 'live', [second])
+    assert preview['local_override'] and preview['after'] == ''
+    assert client.get(leaf).json()['instructions'] == ''
+    client.post(field, json={'action': 'reset', 'expected_version': client.get(branch).json()['linked_version']}).raise_for_status()
+    assert client.get(leaf).json()['instructions'] == 'Cool'
+    apply_instruction_patches(client, branch, 'live', [])
+    assert client.get(leaf).json()['instructions'] == 'Keep markings'
+
+
+def test_instruction_patch_review_binds_selection_revision_and_character(studio):
+    client, _, _ = studio
+    root = '/api/projects/' + new_project(client)
+    branch = '/api/projects/' + client.post(root + '/linked-variants', json={'name': 'Branch'}).json()['id']
+    endpoint = branch + '/instruction-patches'
+    library = '/api/instruction-patches'
+    assert client.post(library, json={'name': ' ', 'instructions': 'A'}).status_code == 422
+    assert client.post(library, json={'name': 'A', 'instructions': '', 'cards': []}).status_code == 422
+    key = client.post(library, json={'name': 'A', 'instructions': ''}).json()['id']
+    selection = {'mode': 'live', 'patch_ids': [key]}
+    assert client.post(root + '/instruction-patches/preview', json=selection).status_code == 409
+    for ids, status in [([key, key], 422), ([], 422), (['missing'], 409), ([root.split('/')[-1]], 409)]:
+        assert client.post(endpoint + '/preview', json={'mode': 'copy', 'patch_ids': ids}).status_code == status
+    review = client.post(endpoint + '/preview', json=selection).json()
+    assert review['after'] == '' and client.get(branch).json()['instructions'] == 'Keep markings'
+    apply = {**selection, 'confirmed': True, 'expected_version': review['version']}
+    assert client.post(endpoint + '/apply', json={**apply, 'confirmed': False}).status_code == 400
+    assert client.post(endpoint + '/apply', json={**apply, 'mode': 'copy'}).status_code == 409
+    client.put(f'{library}/{key}', json={'name': 'A', 'instructions': 'New', 'expected_revision': 1}).raise_for_status()
+    assert client.post(endpoint + '/apply', json=apply).status_code == 409
+    apply['expected_version'] = client.post(endpoint + '/preview', json=selection).json()['version']
+    client.patch(root + '/instructions', json={'instructions': 'Edited parent'}).raise_for_status()
+    assert client.post(endpoint + '/apply', json=apply).status_code == 409
+    assert client.get(branch + '/linked-state').json()['instruction_patches'] == []
+
+
+@pytest.mark.parametrize('snapshot', [False, True])
+def test_live_instruction_patch_materializes_at_ownership_boundary(studio, snapshot):
+    client, _, _ = studio
+    root = '/api/projects/' + new_project(client)
+    branch = '/api/projects/' + client.post(root + '/linked-variants', json={'name': 'Child'}).json()['id']
+    library = '/api/instruction-patches'
+    key = client.post(library, json={'name': 'Light', 'instructions': 'Dawn'}).json()['id']
+    apply_instruction_patches(client, branch, 'live', [key])
+    if snapshot:
+        client.delete(branch).raise_for_status()
+    else:
+        client.post(branch + '/detach-linked', json={
+            'expected_version': client.get(branch).json()['linked_version'],
+        }).raise_for_status()
+    client.put(f'{library}/{key}', json={'name': 'Light', 'instructions': 'Night', 'expected_revision': 1}).raise_for_status()
+    if snapshot:
+        review = client.get(branch + '/restore/preview').json()
+        client.post(branch + '/restore/snapshot', json={
+            'confirmed': True, 'expected_version': review['version'], 'folder_ids': [], 'tag_choices': {},
+        }).raise_for_status()
+    detail = client.get(branch).json()
+    assert detail['instructions'] == 'Dawn'
+    assert detail['variant']['mode'] == 'independent'
+    assert client.get(library).json()[0]['instructions'] == 'Night'
+
+
 def test_linked_profile_inherits_each_field_and_detaches_resolved_values(studio):
     client, _, _ = studio
     root = new_project(client)
