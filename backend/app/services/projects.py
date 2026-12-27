@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
-from ..reference_links import LINK, resolve_links, with_links
+from ..reference_links import LINK, with_links
 from .. import saved_cards as library, linked_lifecycle, linked_persistence, recovery_snapshot
 from ..db import Record, records, serialize
 from ..domain import validate_graph
@@ -452,7 +452,8 @@ def project(session_factory, data_dir, mark_edited, id: str):
         p = get(s,id,'project')
         cards = records(s, 'card', id)
         local_ids = {row.id for row in cards}
-        data = {kind+'s': [serialize(r) for r in records(s, kind, id)] for kind in ['asset','run']}
+        assets = records(s, 'asset', id)
+        data = {'assets': [serialize(row) for row in assets], 'runs': [serialize(row) for row in records(s, 'run', id)]}
         data['cards'] = [serialize(row) for row in cards]
         visibility = records(s, 'history_visibility', id)
         data['cleared_run_ids'] = visibility[0].body.get('run_ids', []) if visibility else []
@@ -514,6 +515,9 @@ def project(session_factory, data_dir, mark_edited, id: str):
                 target.append({'id': origin, 'created': row.created.isoformat(), **content,
                                      'linked': {'inherited': row.project_id != id, 'origin_id': origin}})
             result['assets'] = local_assets
+            result['reference_order'] = list(projected.resolved.references)
         else:
-            result['reference_links'] = [serialize(row) for row in resolve_links(s, records(s, LINK, id))]
+            ordered = with_links(s, id, assets)
+            result['reference_links'] = [serialize(row) for row in ordered if row.kind == LINK]
+            result['reference_order'] = [row.id for row in ordered if row.body.get('role') in linked_persistence.REFERENCE_ROLES]
         return result

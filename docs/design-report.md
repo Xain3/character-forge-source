@@ -131,6 +131,8 @@ Use the shared `CardPicker` for compact card choices rather than embedding board
 
 **Use as reference** opens the same picker from gallery and card menus. The originating card is selected when compatible. The picker shows capacity for each target, and the role controls show only roles the selected model or workflow supports. Changing targets keeps the role when possible, otherwise the picker shows the first supported role. A live summary names the image, role and target before confirmation. Duplicate assignments are disabled. **Compatible only** filters out targets that require manual removal. Full cards allow a replacement review before confirmation. Archived cards appear only on request and cannot be selected.
 
+The card reference list follows the same order as the generation snapshot, including inherited images and uploads. **Use as reference** also works for an inherited image outside the local gallery. **Inspiration** shows a single thumbnail per image even when several cards or roles use it.
+
 ### Intentional overrides
 
 | Override | Reason |

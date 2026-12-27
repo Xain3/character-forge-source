@@ -1355,3 +1355,83 @@ def test_removing_link_can_preserve_a_child_without_touching_parent_output(studi
     preserved, = refs(client, linked, 'style')
     assert 'asset_id' not in preserved
     assert preserved['path'] != before[0]['path']
+
+
+def test_hidden_source_survives_detachment_for_child_and_descendant(studio):
+    client, _, files = studio
+    root = new_project(client)
+    client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).raise_for_status()
+    image = upload(client, root, 'source')
+    original = client.get(f'/api/assets/{image}/file').content
+    linked = child(client, root, 'Child')
+    grandchild = child(client, linked, 'Descendant')
+    for owner, role in [(linked, 'style'), (grandchild, 'character')]:
+        path = f'/api/projects/{owner}'
+        version = client.get(path + '/linked-state').json()['version']
+        client.post(f'{path}/assets/{image}/reference', json={
+            'role': role, 'expected_version': version,
+        }).raise_for_status()
+    path = f'/api/projects/{linked}'
+    version = client.get(path + '/linked-state').json()['version']
+    client.post(path + '/linked-items/references/visibility', json={
+        'origin_id': image, 'hidden': True, 'expected_version': version,
+    }).raise_for_status()
+    version = client.get(path + '/linked-state').json()['version']
+    client.post(path + '/detach-linked', json={'expected_version': version}).raise_for_status()
+    client.delete(f'/api/projects/{root}').raise_for_status()
+    assert len(list(files.iterdir())) == 2
+    new_id = refs(client, linked, 'style')[0]['asset_id']
+    assert new_id != image
+    assert client.get(f'/api/assets/{new_id}/file').content == original
+    assert refs(client, linked, 'source') == []
+    assert refs(client, grandchild, 'character')[0]['asset_id'] == new_id
+    card = client.get(path).json()['cards'][0]['id']
+    run = client.post(f'{path}/cards/{card}/generate').json()[0]
+    assert [(ref['role'], ref['id']) for ref in run['snapshot']['references']] == [('style', new_id)]
+
+
+def test_reuse_inherited_output_requires_visible_link_and_survives_detach(studio):
+    client, _, files = studio
+    root = new_project(client)
+    path = f'/api/projects/{root}'
+    card = client.post(path + '/cards', json={'title': 'Portrait'}).json()['id']
+    image = card_image(client, root, card)
+    other = card_image(client, root, card, 'red')
+    client.post(f'{path}/assets/{image}/reference', json={'role': 'character'}).raise_for_status()
+    linked = child(client, root, 'Child')
+    path = f'/api/projects/{linked}'
+    state = client.get(path + '/linked-state').json()
+    payload = {'role': 'style', 'target_card_id': state['card_ids'][card], 'expected_version': state['version']}
+    assert client.post(f'{path}/assets/{other}/reference', json=payload).status_code == 409
+    result = client.post(f'{path}/assets/{image}/reference', json=payload)
+    assert result.status_code == 201, result.text
+    assert result.json()['asset_id'] == image
+    version = client.get(path + '/linked-state').json()['version']
+    client.post(path + '/detach-linked', json={'expected_version': version}).raise_for_status()
+    links = client.get(path).json()['reference_links']
+    assert {item['role'] for item in links} == {'character', 'style'}
+    assert len({item['asset_id'] for item in links}) == 1
+    assert links[0]['asset_id'] != image
+    assert len(list(files.iterdir())) == 3
+
+
+@pytest.mark.parametrize('linked', [False, True])
+def test_reference_order_matches_numbered_generation_slots(studio, linked):
+    client, _, _ = studio
+    root = new_project(client)
+    path = f'/api/projects/{root}'
+    card = client.post(path + '/cards', json={'title': 'Portrait'}).json()['id']
+    image = card_image(client, root, card)
+    link = client.post(f'{path}/assets/{image}/reference', json={
+        'role': 'character', 'target_card_id': card,
+    }).json()
+    second = upload(client, root, 'character')
+    if linked:
+        path = '/api/projects/' + child(client, root, 'Child')
+    detail = client.get(path).json()
+    assert detail['reference_order'] == [link['id'], second]
+    card = detail['cards'][0]['id']
+    run = client.post(f'{path}/cards/{card}/generate').json()[0]
+    assert [(ref['role'], ref['id']) for ref in run['snapshot']['references']] == [
+        ('character1', image), ('character2', second),
+    ]

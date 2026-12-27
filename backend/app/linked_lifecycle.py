@@ -125,7 +125,19 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
         _archive_hidden_card(s, project_id, origin, parent_view, entries, card_map)
     ref_map = {key: (key if key in local_refs else uuid4().hex) for key in view.resolved.references}
     family = {project_id, *children}
-    hidden_frames = {}
+    # A surviving link can use an ancestor's output or a hidden source. Neither
+    # appears as a visible asset in ref_map. Copy each backing image only once.
+    hidden_assets = {}
+    source_ids = {ref['asset_id'] for ref in view.resolved.references.values() if 'asset_id' in ref}
+    for owner in family:
+        source_ids.update(link.body['asset_id'] for link in records(s, LINK, owner))
+    for source_id in source_ids - ref_map.keys():
+        image = s.get(Record, source_id)
+        if image is None or image.kind != 'asset' or image.body.get('role') == 'deleted':
+            raise LinkedConflict('A reference image is missing. Restore it before detaching.')
+        if image.project_id not in family:
+            ref_map[source_id] = uuid4().hex
+            hidden_assets[source_id] = image
     for owner in family:
         for existing in records(s, 'asset', owner):
             finish = existing.body.get('finish')
@@ -137,7 +149,7 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
                 if frame.body.get('role') not in ('frame', 'archived'):
                     raise LinkedConflict('An image references an invalid frame.')
                 ref_map[frame_id] = uuid4().hex
-                hidden_frames[frame_id] = frame
+                hidden_assets[frame_id] = frame
     inherited = {key for key, value in card_map.items() if key != value}
     _migrate_card_history(s, project_id, {key: card_map[key] for key in inherited})
     for owner in children:
@@ -195,8 +207,8 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
         data.pop('source_id', None)
         s.add(Record(id=ref_map[key], kind='asset', project_id=project_id, body=data,
                      created=reference_created[key]))
-    for key, frame in hidden_frames.items():
-        path = frame.body.get('path')
+    for key, image in hidden_assets.items():
+        path = image.body.get('path')
         if not isinstance(path, str) or not path or (asset_dir / path).resolve().parent != asset_dir.resolve():
             raise LinkedConflict('Invalid reference path.')
         destination = asset_dir / ('project-copy-' + ref_map[key] + Path(path).suffix)
@@ -206,9 +218,7 @@ def detach_in_transaction(s, project_id, expected_version, *, data_dir, copied):
                 shutil.copyfileobj(src, dst)
         except OSError as exc:
             raise LinkedConflict('Could not preserve a reference file.') from exc
-        data = {**deepcopy(frame.body), 'path': destination.name, 'role': 'archived'}
-        data.pop('run_id', None)
-        data.pop('source_id', None)
+        data = {'name': image.body.get('name'), 'path': destination.name, 'role': 'archived'}
         s.add(Record(id=ref_map[key], kind='asset', project_id=project_id, body=data))
     for child_id in children:
         child = _project(s, child_id)

@@ -169,8 +169,17 @@ def reuse_gallery_asset(deps: GalleryDependencies, project_id: str, asset_id: st
         source_is_local_image = (
             source.project_id == project_id and source.body.get('role') in ('source', 'composition', 'output', 'finished')
         )
-        source_is_inherited_reference = linked_view is not None and asset_id in linked_view.resolved.references
-        if not source_is_local_image and not source_is_inherited_reference:
+        reference_items = (
+            list(linked_view.resolved.references.items())
+            if linked_view is not None
+            else [(asset.id, asset.body) for asset in with_links(s, project_id)
+                  if asset.body.get('role') in linked_persistence.REFERENCE_ROLES]
+        )
+        source_is_visible = any(
+            ref.get('asset_id', ref_id) == asset_id and ref['role'] in ROLES
+            for ref_id, ref in reference_items
+        )
+        if not source_is_local_image and not source_is_visible:
             raise HTTPException(409, 'Choose an image that is still available in this gallery.')
         source_path = deps.data_dir / 'assets' / source.body.get('path', '')
         if source_path.resolve().parent != (deps.data_dir / 'assets').resolve() or not source_path.is_file():
@@ -192,12 +201,6 @@ def reuse_gallery_asset(deps: GalleryDependencies, project_id: str, asset_id: st
                 raise HTTPException(400, 'This card model or workflow does not support that reference role.')
             effective_role_limits[card_id] = effective_limit(configured_limit, provider_limit)
 
-        reference_items = (
-            list(linked_view.resolved.references.items())
-            if linked_view is not None
-            else [(asset.id, asset.body) for asset in with_links(s, project_id)
-                  if asset.body.get('role') in linked_persistence.REFERENCE_ROLES]
-        )
         remove_ids = set(body.remove_reference_ids)
         if not valid_removal_selection(reference_items, dict(affected_cards), remove_ids):
             raise HTTPException(409, 'Choose references available to the selected cards.')

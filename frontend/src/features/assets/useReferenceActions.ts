@@ -1,5 +1,6 @@
 import {useEffect, useMemo, useState} from 'react';
 import {InterfaceError} from '../../i18n/i18n';
+import {projectReferences, referenceImage} from './projectReferences';
 import {api} from '../../shared/api';
 import type {
   Asset,
@@ -14,7 +15,6 @@ import type {ReferencePreview} from '../cards/ReferencePreservationDialog';
 import {cardPickerItem} from '../cards/cardPickerItem';
 import {
   effectiveReferences,
-  isReferenceRole,
   referenceCapacityAfterAdd,
   referencePolicy,
   type ReferenceRole,
@@ -54,13 +54,7 @@ export function useReferenceActions({
     () => referencePolicy(project?.cards || [], settings, providers, workflows),
     [project?.cards, settings, providers, workflows],
   );
-  const references = useMemo(
-    () => [
-      ...(project?.assets.filter((asset) => isReferenceRole(asset.role)) || []),
-      ...(project?.reference_links || []),
-    ],
-    [project?.assets, project?.reference_links],
-  );
+  const references = useMemo(() => (project ? projectReferences(project) : []), [project]);
   const totalLimit = settings.total_reference_limit ?? Infinity;
   const path = `/projects/${project?.id}`;
   const linked = project?.variant?.mode === 'linked';
@@ -187,8 +181,14 @@ export function useReferenceActions({
       project?.cards.every((card) => referenceLimitForCard(card.id, 'composition') > 0),
     removeReference: (asset: Asset) => reviewChange(asset),
     replaceReference: (asset: Asset, file: File) => reviewChange(asset, file),
-    selectReference: (asset: Asset, defaultTargetCardId?: string) => {
-      if (project) setSelection({asset, defaultTargetCardId, projectId: project.id});
+    selectReference: (source: Asset | string, defaultTargetCardId?: string) => {
+      if (!project) return;
+      const asset = typeof source === 'string' ? referenceImage(project, source) : source;
+      if (!asset) {
+        setNotice(new InterfaceError('generationDetails.referenceImageMissing'));
+        return;
+      }
+      setSelection({asset, defaultTargetCardId, projectId: project.id});
     },
     referenceReview: review &&
       review.projectId === project?.id && {

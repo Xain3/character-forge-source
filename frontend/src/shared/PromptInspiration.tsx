@@ -1,7 +1,7 @@
 import {createContext, useContext, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import i18n from '../i18n/i18n';
-import {isReferenceRole} from '../features/assets/referenceCapacity';
+import {projectReferences} from '../features/assets/projectReferences';
 import type {Project} from '../workspace/workspaceTypes';
 import {file} from './api';
 
@@ -78,7 +78,13 @@ export function PromptInspiration({
         })),
       ].filter((item) => item.id !== sourceId && item.text?.trim())
     : [];
-  const assets = project?.assets.filter((asset) => isReferenceRole(asset.role)) ?? [];
+  const assets = new Map<string, {role: string; name: string}>();
+  if (images && project) {
+    for (const ref of projectReferences(project)) {
+      const id = ref.asset_id ?? ref.id;
+      if (!assets.has(id)) assets.set(id, ref);
+    }
+  }
   async function choose(source: File | string) {
     setFailed(false);
     if (value.image) change({fields: value.fields});
@@ -133,17 +139,17 @@ export function PromptInspiration({
           title={images ? undefined : t('components.assistance.unavailable')}
         >
           {images &&
-            assets.map((asset) => {
+            Array.from(assets, ([id, asset]) => {
               const label = t('workspace.library.coverRoles.' + asset.role) + ' · ' + asset.name;
               return (
                 <button
-                  key={asset.id}
+                  key={id}
                   type="button"
-                  aria-pressed={value.preview === asset.id}
+                  aria-pressed={value.preview === id}
                   title={label}
-                  onClick={() => choose(asset.id)}
+                  onClick={() => choose(id)}
                 >
-                  <img src={file(asset.id)} alt={label} />
+                  <img src={file(id)} alt={label} />
                 </button>
               );
             })}

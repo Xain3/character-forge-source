@@ -120,6 +120,7 @@ export type Project = CharacterNames & {
   cards: Card[];
   archived_cards?: Card[];
   assets: Asset[];
+  reference_order?: string[];
   reference_links?: (Asset & {asset_id: string})[];
   runs: Run[];
   cleared_run_ids?: string[];

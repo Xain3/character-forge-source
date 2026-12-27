@@ -263,6 +263,7 @@
     "referenceFailed": "Could not use this image as a reference.",
     "referenceConfirm": "Use reference",
     "sharedReferenceAdded": "Reference added to the project.",
+    "referenceImageMissing": "This image is no longer available. Reload the project and choose another image.",
     "referenceTargetMissing": "This card is no longer available. Choose another target.",
     "referenceAlreadyLinked": "This image is already assigned to this role. Choose a different role or target.",
     "referenceSelectionSummary": "{{image}} as {{role}} for {{target}}",
