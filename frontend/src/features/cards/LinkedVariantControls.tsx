@@ -189,6 +189,7 @@ export function LinkedVariantControls({
 const fields = [
   'title',
   'prompt',
+  'prompt_values',
   'provider',
   'parameters',
   'workflow_id',

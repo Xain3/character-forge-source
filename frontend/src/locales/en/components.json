@@ -40,6 +40,13 @@
       "accept": "Accept",
       "cancel": "Cancel"
     },
+    "variables": {
+      "title": "Prompt variables",
+      "help": "Matching labels share a value during import. Leave a field blank to keep its placeholder.",
+      "hint": "Use <weapon> for a variable or \\<weapon> for literal text.",
+      "reset": "Reset values",
+      "add": "Add card"
+    },
     "layouts": {
       "basic": "Basic",
       "heading": "Card sets",

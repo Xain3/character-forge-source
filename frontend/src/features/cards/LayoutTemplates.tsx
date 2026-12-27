@@ -488,6 +488,7 @@ export function LayoutTemplates({
                 value={card.prompt}
                 onChange={(prompt) => changeCard(card.id, {prompt})}
               />
+              <small className="muted">{t('components.variables.hint')}</small>
               <details className="layout-advanced">
                 <summary>{t('components.layouts.advancedPreferences')}</summary>
                 <p className="muted">{t('components.layouts.advancedExplanation')}</p>
@@ -794,7 +795,7 @@ export function LayoutTemplates({
               defaultModel={settingsContext?.defaultModel}
               busy={busy}
               onCancel={() => setPicker(null)}
-              onConfirm={({ids: applyIds}) =>
+              onConfirm={({ids: applyIds, prompt_values}) =>
                 void act(async () => {
                   await api(
                     '/projects/' + project.id + '/card-templates/' + encodeURIComponent(chosen),
@@ -802,6 +803,7 @@ export function LayoutTemplates({
                     {
                       revision,
                       card_ids: applyIds,
+                      prompt_values,
                       ...(project.variant?.mode === 'linked'
                         ? {expected_version: project.linked_version}
                         : {}),

@@ -1,3 +1,5 @@
+import {PromptVariables} from './PromptVariables';
+import {variableLabels} from './promptVariables';
 import {useTranslation} from 'react-i18next';
 import {formatList, formatNumber} from '../../i18n/i18n';
 import {Info, Trash2} from '../../shared/icons';
@@ -338,6 +340,13 @@ export function CardEditor({
           rows={5}
           value={card.prompt}
           onChange={(prompt) => setCard({...card, prompt})}
+        />
+        <small className="muted">{t('components.variables.hint')}</small>
+        <PromptVariables
+          labels={variableLabels([card])}
+          prompt={card.prompt}
+          values={card.prompt_values}
+          change={(prompt_values) => setCard({...card, prompt_values})}
         />
         <label>
           {t('workspace.baseThisOn')}

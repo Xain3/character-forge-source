@@ -8,10 +8,14 @@ from .db import serialize
 from .domain import CardIn, SavedSource
 
 
+def without_values(card):
+    return {key: value for key, value in card.items() if key != 'prompt_values'}
+
+
 def content(card):
     data = CardIn.model_validate({key: card[key] for key in CardIn.model_fields if key in card}).model_dump()
     data['parent_id'] = None
-    return data
+    return without_values(data)
 
 
 def version(card):

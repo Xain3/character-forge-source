@@ -139,8 +139,7 @@ def save_archived_card(deps: EditDependencies, id: str, card_id: str, body: Arch
         if archived is None: raise HTTPException(404, 'archived card not found')
         if linked_persistence._state(project) is not None:
             linked_support.check_linked_archived_card(s, project, archived, body)
-            data = card_support.card_data(archived)
-            data['parent_id'] = None
+            data = library.content(archived.body)
             saved = Record(kind='saved_card', body={'card': data, 'connection_metadata': None})
             s.add(saved); s.flush()
             archived.body = {**archived.body, 'saved_source': {'saved_card_id': saved.id, 'revision': 1}}

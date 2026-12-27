@@ -298,6 +298,7 @@
       "fields": {
         "title": "Title",
         "prompt": "Prompt",
+        "prompt_values": "Prompt variables",
         "provider": "Provider",
         "parameters": "Parameters",
         "workflow_id": "Workflow",

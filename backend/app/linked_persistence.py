@@ -22,7 +22,7 @@ from .reference_limits import ROLES, effective_limit, get_reference_limits, prov
 SCHEMA_VERSION = 1
 REFERENCE_ROLES = frozenset((*ROLES, 'frame'))
 FIELD_NAMES = frozenset(ProjectText.model_fields)
-CARD_FIELDS = frozenset({'title', 'prompt', 'provider', 'parameters', 'workflow_id', 'parent_id',
+CARD_FIELDS = frozenset({'prompt_values', 'title', 'prompt', 'provider', 'parameters', 'workflow_id', 'parent_id',
                          'model_override', 'tags', 'export_options', 'preset_source'})
 CARD_LAYER_FIELDS = CARD_FIELDS | {'saved_source'}
 

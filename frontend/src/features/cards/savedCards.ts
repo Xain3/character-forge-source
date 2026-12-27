@@ -8,6 +8,7 @@ export type SavedStatus = {
   latest_revision?: number;
 };
 export type SavedLink = {
+  prompt_values?: Record<string, string>;
   saved_source?: SavedSource | null;
   saved_status?: SavedStatus | null;
   edit_version?: string;
@@ -43,6 +44,7 @@ export type SavedDetail = {
 export type LibraryApi = (path: string, method?: string, body?: unknown) => Promise<unknown>;
 export function cardContent(card: SavedCopy) {
   return {
+    ...(card.prompt_values ? {prompt_values: card.prompt_values} : {}),
     title: card.title,
     prompt: card.prompt || '',
     provider: card.provider,
@@ -66,8 +68,8 @@ const sorted = (value: unknown): unknown =>
         )
       : value;
 export const sameContent = (a: SavedCopy, b: SavedCopy) =>
-  JSON.stringify(sorted({...cardContent(a), parent_id: null})) ===
-  JSON.stringify(sorted({...cardContent(b), parent_id: null}));
+  JSON.stringify(sorted({...cardContent(a), parent_id: null, prompt_values: undefined})) ===
+  JSON.stringify(sorted({...cardContent(b), parent_id: null, prompt_values: undefined}));
 export function copyStatus(card: SavedCopy, source?: SavedDetail): SavedStatus | undefined {
   if (!card.saved_source) return;
   if (!source) return card.saved_status || undefined;

@@ -1734,7 +1734,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
             {modal === 'project' && (
               <CreateCharacterForm
                 busy={busy}
-                onCreate={(names, templateId) => {
+                onCreate={(names, templateId, prompt_values) => {
                   if (!leaveLayout()) return;
                   void act(async () => {
                     await saveBeforeNavigation();
@@ -1742,6 +1742,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                       ...namePayload(names),
                       instructions: '',
                       template_id: templateId,
+                      prompt_values,
                     });
                     setModal(null);
                     await openProject(p.id, true);
