@@ -258,6 +258,38 @@ describe('character library actions', () => {
     expect(order()).toEqual(expected);
   });
 
+  it('saves contextual order changes and reflects them in Studio settings', async () => {
+    const state = setup();
+    render(<App />);
+    await screen.findByRole('heading', {name: 'Alpha'});
+    const trigger = screen.getByLabelText('Customize character sidebar');
+    fireEvent.click(trigger);
+    fireEvent.change(screen.getByLabelText('Character sidebar order'), {
+      target: {value: 'images_first'},
+    });
+    await waitFor(() =>
+      expect(
+        state.requests.some(
+          (request) =>
+            request.url === '/api/settings' &&
+            request.method === 'PUT' &&
+            request.body.sidebar_order === 'images_first',
+        ),
+      ).toBe(true),
+    );
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('button', {name: 'Settings'}));
+    const select = (await screen.findByLabelText('Character sidebar order')) as HTMLSelectElement;
+    expect(select.value).toBe('images_first');
+    fireEvent.change(select, {target: {value: 'instructions_first'}});
+    fireEvent.submit(select.form!);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(trigger);
+    expect((screen.getByLabelText('Character sidebar order') as HTMLSelectElement).value).toBe(
+      'instructions_first',
+    );
+  });
+
   it('persists collapsed sidebar sections across character renders', async () => {
     setup();
     const view = render(<App />);
