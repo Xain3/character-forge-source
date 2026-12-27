@@ -2,11 +2,60 @@ name: Checks
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
   pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      frontend: ${{ steps.paths.outputs.frontend }}
+      backend: ${{ steps.paths.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          sparse-checkout: .github
+      - id: paths
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          frontend=false
+          backend=false
+          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            # A new or force-pushed branch may have no reachable previous tip.
+            frontend=true
+            backend=true
+          else
+            if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+              BASE=$(git merge-base "$BASE" "$HEAD_SHA")
+            fi
+            git diff --no-renames --name-only -z "$BASE" "$HEAD_SHA" > "$RUNNER_TEMP/paths"
+            while IFS= read -r -d '' path; do
+              case "$path" in
+                docs/*|*.md) continue ;;
+                frontend/*|common/scripts/test_frontend_startup.sh) frontend=true ;;
+                backend/*|common/scripts/test_startup.sh) backend=true ;;
+                *) frontend=true; backend=true ;;
+              esac
+            done < "$RUNNER_TEMP/paths"
+          fi
+          echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
+          echo "backend=$backend" >> "$GITHUB_OUTPUT"
+
   frontend-tests:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -24,7 +73,9 @@ jobs:
       - run: npm test -- --shard=${{ matrix.shard }}/4
         working-directory: frontend
 
-  frontend-lint:
+  frontend-checks:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -39,33 +90,7 @@ jobs:
         working-directory: frontend
       - run: npm run lint
         working-directory: frontend
-
-  frontend-typecheck:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - run: npm ci --no-audit --no-fund
-        working-directory: frontend
-      - run: npm exec -- tsc --noEmit
-        working-directory: frontend
-
-  frontend-build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - run: npm ci --no-audit --no-fund
-        working-directory: frontend
-      - run: npm exec -- vite build
+      - run: npm run build
         working-directory: frontend
       - uses: actions/setup-python@v5
         with:
@@ -76,6 +101,8 @@ jobs:
         run: bash common/scripts/test_frontend_startup.sh
 
   backend-tests:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -92,6 +119,8 @@ jobs:
         working-directory: backend
 
   backend-lint:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -100,6 +129,8 @@ jobs:
           args: check .
 
   backend-startup:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

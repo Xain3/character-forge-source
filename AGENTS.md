@@ -117,7 +117,7 @@ make test ARGS="backend/tests/test_studio.py frontend/src/shared/SizeControl.tes
 make test ARGS='--backend --pytest-args "-k name_fragment -x"'
 ```
 
-CI runs Ruff, backend pytest, then `npm ci`, the frontend formatting and lint checks, and `npm test && npm run build`.
+CI selects frontend and backend checks by changed paths. Shared changes run both suites; Markdown and `docs/` changes alone skip CI. Frontend checks share one install for formatting, lint, type-checking, build, and the production smoke test. Frontend and backend tests run in separate shards.
 
 Docker:
 
