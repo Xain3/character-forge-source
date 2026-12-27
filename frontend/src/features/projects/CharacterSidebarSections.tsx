@@ -3,7 +3,7 @@ import {useTranslation} from 'react-i18next';
 import {formatNumber} from '../../i18n/i18n';
 import {file} from '../../shared/api';
 import {GitBranch, Info, Plus, RefreshCw, X} from '../../shared/icons';
-import {SidebarSection} from '../../workspace/SidebarSection';
+import {SidebarSection, useSidebarSections} from '../../workspace/SidebarSection';
 import {referenceKeys} from '../../workspace/workspaceCatalog';
 import {ProfileSummary} from './CharacterProfile';
 import type {Asset, Project, ProjectField, StudioSettings} from '../../workspace/workspaceTypes';
@@ -184,12 +184,17 @@ export function CharacterSidebarSections({
     .flatMap((role) =>
       sharedReferences.filter((asset) => asset.role === role).map((asset) => preview(asset, role)),
     );
+  const sections = useSidebarSections(settings.sidebar_order === 'images_first');
+  const toggle = (
+    <button type="button" className="sidebar-toggle-all" key="toggle" onClick={sections.toggleAll}>
+      {t(sections.anyOpen ? 'workspace.collapseAllSections' : 'workspace.expandAllSections')}
+    </button>
+  );
   const source = (
     <SidebarSection
       key="source"
       triggerRef={sourceTrigger}
-      storageKey="source"
-      mobileDefaultOpen={settings.sidebar_order === 'images_first'}
+      {...sections.source}
       title={t(referenceKeys.source.title)}
       aside={referenceHelp('source')}
       collapsedAction={
@@ -213,7 +218,7 @@ export function CharacterSidebarSections({
   const references = (
     <SidebarSection
       key="references"
-      storageKey="references"
+      {...sections.references}
       title={t('workspace.additionalReferences')}
       className="additional-references"
       collapsedSummary={
@@ -240,8 +245,7 @@ export function CharacterSidebarSections({
   );
   const instructions = (
     <SidebarSection
-      storageKey="instructions"
-      mobileDefaultOpen
+      {...sections.instructions}
       title={t('workspace.characterInstructions')}
       key="instructions"
       contentId="character-instructions"
@@ -253,10 +257,10 @@ export function CharacterSidebarSections({
   );
   switch (settings.sidebar_order) {
     case 'images_first':
-      return [source, references, instructions];
+      return [toggle, source, references, instructions];
     case 'instructions_first':
-      return [instructions, source, references];
+      return [toggle, instructions, source, references];
     default:
-      return [source, instructions, references];
+      return [toggle, source, instructions, references];
   }
 }

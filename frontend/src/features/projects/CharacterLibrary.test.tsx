@@ -258,6 +258,33 @@ describe('character library actions', () => {
     expect(order()).toEqual(expected);
   });
 
+  it('saves contextual order changes and reflects them in Studio settings', async () => {
+    const state = setup();
+    render(<App />);
+    await screen.findByRole('heading', {name: 'Alpha'});
+    const trigger = screen.getByLabelText('Character sidebar layout');
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('button', {name: 'Reference images first'}));
+    await waitFor(() =>
+      expect(
+        state.requests.some(
+          (request) =>
+            request.url === '/api/settings' &&
+            request.method === 'PUT' &&
+            request.body.sidebar_order === 'images_first',
+        ),
+      ).toBe(true),
+    );
+    fireEvent.click(screen.getByRole('button', {name: 'Settings'}));
+    const select = (await screen.findByLabelText('Character sidebar order')) as HTMLSelectElement;
+    expect(select.value).toBe('images_first');
+    fireEvent.change(select, {target: {value: 'instructions_first'}});
+    fireEvent.submit(select.form!);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(trigger);
+    expect(screen.getByRole('button', {name: 'Instructions first', pressed: true})).toBeTruthy();
+  });
+
   it('persists collapsed sidebar sections across character renders', async () => {
     setup();
     const view = render(<App />);
@@ -784,9 +811,11 @@ it('identifies same-name characters in actions and saves the marker on the selec
   fireEvent.click(screen.getByRole('button', {name: 'Triangle'}));
   fireEvent.click(screen.getByRole('button', {name: 'Teal'}));
   fireEvent.click(screen.getByRole('button', {name: 'Save marker'}));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
   expect(onMarker).toHaveBeenCalledWith('two', {shape: 'triangle', color: 'teal'});
-  expect(document.activeElement).toBe(trigger);
 });
 
 it('orders never-opened characters after opened characters with deterministic ties', () => {
