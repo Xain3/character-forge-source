@@ -1212,3 +1212,22 @@ def test_reuse_shared_composition_from_card_viewer(studio):
     assert {ref['id'] for ref in refs(client, project, 'composition')} == {shared, override['id']}
     run = client.post(f'{path}/cards/{card}/generate').json()[0]
     assert [ref['id'] for ref in run['snapshot']['references']] == [override['id']]
+
+
+@pytest.mark.parametrize('role', ['source', 'composition'])
+def test_reusing_singleton_in_same_scope_keeps_original_reference(studio, role):
+    client, _, files = studio
+    project = new_project(client)
+    path = f'/api/projects/{project}'
+    client.post(path + '/cards', json={'title': 'Portrait'}).raise_for_status()
+    original = upload(client, project, role)
+    before = next(item for item in client.get(path).json()['assets'] if item['id'] == original)
+    files_before = set(files.iterdir())
+
+    response = client.post(f'{path}/assets/{original}/reference', json={'role': role})
+
+    assert response.status_code == 201, response.text
+    after = next(item for item in client.get(path).json()['assets'] if item['id'] == original)
+    assert after == before
+    assert [item['id'] for item in refs(client, project, role)] == [original]
+    assert set(files.iterdir()) == files_before

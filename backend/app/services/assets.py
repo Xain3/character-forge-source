@@ -206,6 +206,15 @@ def reuse_gallery_asset(deps: GalleryDependencies, project_id: str, asset_id: st
             shared_role_limit(body.role, configured_limit, effective_role_limits, reference_items)
             if body.target_card_id is None else effective_role_limits[body.target_card_id]
         )
+        if effective_role_limit == 1 and any(
+            ref_id == asset_id and reference.get('role') == body.role
+            and reference.get('card_id') == body.target_card_id
+            for ref_id, reference in reference_items
+        ):
+            if remove_ids:
+                raise HTTPException(409, 'This image is already the selected reference. Review your choices again.')
+            validate_reference_change(s, project_id, asset_id)
+            return serialize(source)
         if effective_role_limit == 1:
             remove_ids.update(
                 ref_id for ref_id, reference in reference_items
