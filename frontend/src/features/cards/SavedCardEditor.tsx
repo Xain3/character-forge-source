@@ -1,3 +1,5 @@
+import {PromptVariables} from './PromptVariables';
+import {variableLabels} from './promptVariables';
 import React, {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {X, GitBranch, History, Pencil} from '../../shared/icons';
@@ -422,6 +424,15 @@ export function SavedCardEditor({
               setDirty(true);
             }}
           />
+          <small className="muted">{t('components.variables.hint')}</small>
+          {boardCardId && (
+            <PromptVariables
+              labels={variableLabels([draft])}
+              prompt={draft.prompt}
+              values={draft.prompt_values}
+              change={(prompt_values) => change({prompt_values})}
+            />
+          )}
           {draft.parent_id && (
             <label>
               {t('cardOptions.saveConnection')}

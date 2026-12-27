@@ -1,3 +1,5 @@
+import {PromptVariables} from './PromptVariables';
+import {variableLabels} from './promptVariables';
 import {useState, type ReactNode} from 'react';
 import {useTranslation} from 'react-i18next';
 import i18n, {formatNumber} from '../../i18n/i18n';
@@ -24,6 +26,7 @@ type Props = {
   onCancel: () => void;
   onConfirm: (selection: {
     ids: string[];
+    prompt_values?: Record<string, string>;
     revisions: Record<string, number>;
     includeConnections: boolean;
   }) => void;
@@ -49,6 +52,8 @@ export function CardSelectionDialog({
   const saved = source.kind === 'saved' ? source.cards.filter((item) => !item.archived) : [];
   const project = source.kind === 'character' ? source.project : undefined;
   const cards = source.kind === 'template' ? source.cards : (project?.cards ?? []);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const labels = applying ? variableLabels(cards.filter((card) => picked.includes(card.id))) : [];
   const connected = cards.filter((card) => card.parent_id && picked.includes(card.id));
   const items =
     source.kind === 'saved'
@@ -153,6 +158,7 @@ export function CardSelectionDialog({
           connected.some((card) => card.parent_id && !picked.includes(card.parent_id)) && (
             <p role="alert">{t('components.layouts.omittedParent')}</p>
           )}
+        <PromptVariables labels={labels} values={values} change={setValues} busy={busy} />
         <div className="form-actions">
           <button type="button" disabled={busy} onClick={onCancel}>
             {t('common.cancel')}
@@ -164,6 +170,7 @@ export function CardSelectionDialog({
             onClick={() =>
               onConfirm({
                 ids: picked,
+                ...(labels.length ? {prompt_values: values} : {}),
                 revisions,
                 includeConnections: connected.length > 0 && includeConnections,
               })

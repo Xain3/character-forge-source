@@ -1,3 +1,4 @@
+import {PromptVariables} from '../cards/PromptVariables';
 import React, {useEffect, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {formatNumber, interfaceError} from '../../i18n/i18n';
@@ -6,14 +7,20 @@ import {api} from '../../shared/api';
 import {CharacterNameFields} from './CharacterNameFields';
 import type {CharacterNames} from './characterNames';
 
-type Template = {id: string; name: string; builtin: boolean; card_count: number};
+type Template = {
+  id: string;
+  name: string;
+  builtin: boolean;
+  variable_labels?: string[];
+  card_count: number;
+};
 
 export function CreateCharacterForm({
   busy,
   onCreate,
 }: {
   busy: boolean;
-  onCreate: (names: CharacterNames, templateId?: string) => void;
+  onCreate: (names: CharacterNames, templateId?: string, values?: Record<string, string>) => void;
 }) {
   const {t} = useTranslation();
   const [names, setNames] = useState<CharacterNames>({name: ''});
@@ -39,12 +46,17 @@ export function CreateCharacterForm({
     };
   }, [fromTemplate, retry]);
 
+  const [values, setValues] = useState<Record<string, string>>({});
+  const labels = templates?.find((item) => item.id === templateId)?.variable_labels ?? [];
   const disabled = busy || !names.name.trim() || (fromTemplate && !templateId);
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (!disabled) onCreate(names, fromTemplate ? templateId : undefined);
+        if (!disabled) {
+          if (labels.length) onCreate(names, templateId, values);
+          else onCreate(names, fromTemplate ? templateId : undefined);
+        }
       }}
     >
       <p className="muted">{t('workspace.projectIntro')}</p>
@@ -92,7 +104,10 @@ export function CreateCharacterForm({
               required
               disabled={busy}
               value={templateId}
-              onChange={(event) => setTemplateId(event.target.value)}
+              onChange={(event) => {
+                setValues({});
+                setTemplateId(event.target.value);
+              }}
             >
               <option value="">{t('workspace.chooseTemplate')}</option>
               {templates.map((item) => (
@@ -113,6 +128,7 @@ export function CreateCharacterForm({
             </select>
           </label>
         ))}
+      <PromptVariables labels={labels} values={values} change={setValues} busy={busy} />
       <button className="primary" disabled={disabled}>
         {t('workspace.createCharacter')}
       </button>

@@ -168,11 +168,11 @@ def batch_connection(project, card, by_id, include_connection):
     if parent is None:
         return None
     return {'source_project_id': project.id, 'source_project_name': project.body['name'],
-            'source_card_id': card.id, 'parent_card': {'id': parent.id, **deepcopy(parent.body)}}
+            'source_card_id': card.id, 'parent_card': {'id': parent.id, **library.without_values(deepcopy(parent.body))}}
 
 
 def batch_save_linked_card(card_data, s, project, state, origins, card, by_id, include_connection):
-    data = card_data(card)
+    data = library.without_values(card_data(card))
     data['parent_id'] = None
     saved = Record(kind='saved_card', body={'card': data,
                    'connection_metadata': batch_connection(project, card, by_id, include_connection)})

@@ -33,7 +33,7 @@ def card_data(card):
 
 def save_card_record(mark_edited, s, project, card, include_connection, title=None):
     require_unlinked_card_operation(s, project.id)
-    data = card_data(card)
+    data = library.without_values(card_data(card))
     if title is not None: data['title'] = title
     connection = None
     if include_connection and data['parent_id']:
@@ -41,7 +41,7 @@ def save_card_record(mark_edited, s, project, card, include_connection, title=No
         if parent.project_id != card.project_id:
             raise ValueError('Parent card must belong to this project.')
         connection = {'source_project_id': project.id, 'source_project_name': project.body['name'],
-                      'source_card_id': card.id, 'parent_card': serialize(parent)}
+                      'source_card_id': card.id, 'parent_card': library.without_values(serialize(parent))}
     data['parent_id'] = None
     saved = Record(kind='saved_card', body={'card': data, 'connection_metadata': connection})
     s.add(saved); s.flush()
@@ -67,7 +67,7 @@ def saved_connection(s, body, card):
         project = get(s, card.project_id, 'project')
         if parent.project_id != card.project_id: raise ValueError('Parent card must belong to this project.')
         return {'source_project_id': project.id, 'source_project_name': project.body['name'],
-                'source_card_id': card.id, 'parent_card': serialize(parent)}
+                'source_card_id': card.id, 'parent_card': library.without_values(serialize(parent))}
     # Template-local IDs are informational, never looked up as project cards.
     return {'parent_card': {'id': body.card.parent_id, 'title': body.parent_title or body.card.parent_id}}
 
