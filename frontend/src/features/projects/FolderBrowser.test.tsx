@@ -45,7 +45,14 @@ function setup() {
             id: 'image',
             name: 'Image',
             role: 'source',
-            branches: [{id: 'child', name: 'Child', visible: true, descendants: ['Child']}],
+            branches: [
+              {
+                id: 'child',
+                name: 'Child',
+                visible: true,
+                descendants: [{id: 'child', name: 'Child'}],
+              },
+            ],
           },
         ],
         versions: {hero: 'root-version', child: 'child-version'},

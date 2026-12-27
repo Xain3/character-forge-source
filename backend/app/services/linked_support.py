@@ -6,6 +6,13 @@ from ..db import Record
 from ..domain import CardIn
 from ..service import get
 
+def character_summary(project):
+    item = {'id': project.id, 'name': project.body['name']}
+    if marker := project.body.get('marker'):
+        item['marker'] = marker
+    return item
+
+
 def linked_dependents(s, project_id, item_id=None, kind=None):
     try:
         affected = []
@@ -15,9 +22,7 @@ def linked_dependents(s, project_id, item_id=None, kind=None):
                 # Even a hidden item can be named by a mask in the chain. Its
                 # removal would make that persisted intent impossible to resolve.
                 linked_persistence.read(s, child_id)
-            item = {'id': child.id, 'name': child.body['name']}
-            if marker := child.body.get('marker'):
-                item['marker'] = marker
+            item = character_summary(child)
             if child.body.get('trashed_at'):
                 item['trashed'] = True
             affected.append(item)

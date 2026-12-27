@@ -182,7 +182,7 @@ def reference_preservation_preview(deps: GalleryDependencies, id: str):
             raise HTTPException(409, str(exc)) from exc
 
 
-def reference_replacement_preview(deps: GalleryDependencies, id: str, asset_id: str):
+def project_reference_preview(deps: GalleryDependencies, id: str, asset_id: str, *, replacing=False):
     with deps.session_factory() as s:
         s.connection().exec_driver_sql('BEGIN')
         get(s, id, 'project')
@@ -196,11 +196,16 @@ def reference_replacement_preview(deps: GalleryDependencies, id: str, asset_id: 
                 raise linked_persistence.LinkedConflict('The active reference is no longer available in this character.')
             direct = [owner for owner in owners[1:]
                       if linked_persistence._state(get(s, owner, 'project'))['parent_id'] == id]
-            origin_scope = linked_persistence.reference_card_origins(views[id].resolved)[asset_id]
-            # The replacement retains its role and scope in the source project.
-            validate_added_reference(s, views[id].resolved, asset_id)
+            if replacing:
+                origin_scope = linked_persistence.reference_card_origins(views[id].resolved)[asset_id]
+                validate_added_reference(s, views[id].resolved, asset_id)
             branches = []
             for child in direct:
+                branch = {'id': child, 'name': get(s, child, 'project').body['name'],
+                          'visible': asset_id in views[child].resolved.references}
+                branches.append(branch)
+                if not replacing:
+                    continue
                 blockers = []
                 for owner in [child, *linked_persistence.descendants(s, child)]:
                     view = views[owner]
@@ -218,8 +223,7 @@ def reference_replacement_preview(deps: GalleryDependencies, id: str, asset_id: 
                         validate_added_reference(s, candidate, '__replacement_preview__')
                     except ValueError:
                         blockers.append({'id': owner, 'name': get(s, owner, 'project').body['name']})
-                branches.append({'id': child, 'name': get(s, child, 'project').body['name'],
-                                 'visible': asset_id in views[child].resolved.references, 'replacement_blockers': blockers})
+                branch['replacement_blockers'] = blockers
             return {'dependents': linked_support.linked_dependents(s, id, asset_id, 'reference'),
                     'versions': {owner: view.version for owner, view in views.items()}, 'branches': branches}
         except linked_persistence.LinkedConflict as exc:

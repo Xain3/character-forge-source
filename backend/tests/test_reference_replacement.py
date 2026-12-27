@@ -168,6 +168,89 @@ def test_replacement_checks_newly_visible_reference_in_linked_child(studio, monk
     assert refs(client, linked) == []
 
 
+def test_incompatible_reference_can_be_removed_but_not_replaced(studio, monkeypatch):
+    from app import service
+    client, _, _ = studio
+    root = new_project(client)
+    path = f'/api/projects/{root}'
+    client.post(path + '/cards', json={'title': 'Portrait'}).raise_for_status()
+    source = upload(client, root, 'source')
+    visible = child(client, root, 'Alex')
+    hidden = child(client, root, 'Alex')
+    hidden_path = f'/api/projects/{hidden}'
+    client.post(hidden_path + '/linked-items/references/visibility', json={
+        'origin_id': source, 'hidden': True,
+        'expected_version': client.get(hidden_path).json()['linked_version'],
+    }).raise_for_status()
+    monkeypatch.setattr(service, 'model_metadata', lambda *_: {'capabilities': {'image_editing': False}})
+    endpoint = f'{path}/references/{source}'
+    assert client.get(endpoint + '/replacement').status_code == 400
+    preview = client.get(endpoint + '/preservation').raise_for_status().json()
+    assert {branch['id']: branch['visible'] for branch in preview['branches']} == {visible: True, hidden: False}
+    assert len({tuple(item['marker']['shapes']) for item in preview['dependents']}) == 2
+    client.post(endpoint + '/preserve-and-remove', json={
+        'confirmed': True, 'expected_versions': preview['versions'],
+        'choices': {visible: 'preserve', hidden: 'remove'},
+    }).raise_for_status()
+    assert refs(client, root) == refs(client, hidden) == []
+    assert len(refs(client, visible)) == 1
+
+
+@pytest.mark.parametrize('operation', ['remove', 'replace', 'bulk'])
+def test_preserved_reference_keeps_numbered_order_through_independent_recovery(studio, operation):
+    from app import linked_lifecycle
+    client, session, files = studio
+    root = new_project(client)
+    path = f'/api/projects/{root}'
+    client.post(path + '/cards', json={'title': 'Portrait'}).raise_for_status()
+    first = upload(client, root, 'character', 'red')
+    middle = upload(client, root, 'character', 'green')
+    keep = child(client, root, 'Keep')
+    drop = child(client, root, 'Drop')
+    keep_path = f'/api/projects/{keep}'
+    upload(client, keep, 'character', 'blue', client.get(keep_path).json()['linked_version'])
+    endpoint = f'{path}/references/{middle}'
+    preview = client.get(endpoint + '/replacement').raise_for_status().json()
+    choices = {keep: 'preserve', drop: 'remove'}
+    if operation == 'remove':
+        client.post(endpoint + '/preserve-and-remove', json={
+            'confirmed': True, 'expected_versions': preview['versions'], 'choices': choices,
+        }).raise_for_status()
+    elif operation == 'replace':
+        replace(client, root, middle, preview, choices).raise_for_status()
+    else:
+        linked_lifecycle.preserve_and_remove_references(
+            [middle, first], preview['versions'], {middle: choices, first: {keep: 'remove', drop: 'preserve'}},
+            session_factory=session, data_dir=files.parent, target_project_id=root,
+        )
+
+    def inputs(project):
+        endpoint = f'/api/projects/{project}'
+        card = client.get(endpoint).raise_for_status().json()['cards'][0]['id']
+        run = client.post(f'{endpoint}/cards/{card}/generate').raise_for_status().json()[0]
+        client.post(f"/api/runs/{run['id']}/cancel").raise_for_status()
+        result = []
+        for ref in run['snapshot']['references']:
+            with Image.open(files / ref['path']) as image:
+                result.append((ref['role'], image.getpixel((0, 0))[:3]))
+        return result
+
+    colors = [(0, 128, 0), (0, 0, 255)]
+    if operation != 'bulk':
+        colors.insert(0, (255, 0, 0))
+    expected = [(f'character{i}', color) for i, color in enumerate(colors, 1)]
+    assert inputs(keep) == expected
+    assert inputs(drop) == ([('character1', (255, 0, 0)), ('character2', (0, 0, 255))]
+                            if operation == 'replace' else [('character1', (255, 0, 0))])
+    trashed = client.delete(keep_path)
+    assert trashed.is_success, trashed.text
+    review = client.get(keep_path + '/restore/preview').raise_for_status().json()
+    client.post(keep_path + '/restore/snapshot', json={
+        'confirmed': True, 'expected_version': review['version'], 'folder_ids': [], 'tag_choices': {},
+    }).raise_for_status()
+    assert inputs(keep) == expected
+
+
 @pytest.mark.parametrize('generated', [False, True])
 def test_permanent_card_deletion_releases_links_but_keeps_saved_inputs(studio, generated):
     client, _, files = studio

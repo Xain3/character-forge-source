@@ -233,6 +233,8 @@ def _materialize_snapshot(s, manifest, project_id, data_dir, created_files, tag_
     saved = {}
     chain_records = manifest['chain_records']
     local_links = {item['id'] for item in chain_records[project_id].get('reference_links', [])}
+    ordered_assets = {item['id'] for item in chain_records[project_id]['references']
+                      if 'detached_position' in item['body']}
     try:
         for owner, data in chain_records.items():
             for kind, field in (('project', 'project'), ('card', 'cards'),
@@ -262,7 +264,7 @@ def _materialize_snapshot(s, manifest, project_id, data_dir, created_files, tag_
                 s, project_id, version, data_dir=data_dir, copied=created_files)
         # Restore source records exactly as they were before replaying the snapshot.
         for (kind, record_id), old in saved.items():
-            if record_id == project_id or record_id in local_links:
+            if record_id == project_id or record_id in local_links or record_id in ordered_assets:
                 continue
             row = s.get(Record, record_id)
             if old is None:
@@ -292,14 +294,19 @@ def _materialize_snapshot(s, manifest, project_id, data_dir, created_files, tag_
     for data in manifest['records']['asset']:
         body = _map_tag_ids(deepcopy(data['body']), tag_choices)
         # Captured references can still target an ancestor's card origin.
-        if body.get('role') in linked_persistence.REFERENCE_ROLES and body.get('card_id'):
-            body['card_id'] = detached['cards'].get(body['card_id'], body['card_id'])
+        if body.get('role') in linked_persistence.REFERENCE_ROLES:
+            body = linked_lifecycle.remap_card_target(body, detached['cards'])
         row = local_after_detach.get(data['id'])
+        materialized_order = (row is not None and data['id'] in ordered_assets
+                              and 'detached_position' not in row.body)
         if row is None:
             row = Record(id=data['id'], kind='asset', project_id=project_id)
             s.add(row)
+        if materialized_order:
+            body.pop('detached_position')
+        else:
+            row.created = datetime.fromisoformat(data['created'])
         row.body = body
-        row.created = datetime.fromisoformat(data['created'])
     for kind, values in manifest['records'].items():
         if kind in ('asset', 'card', 'archived_card'):
             continue
@@ -309,26 +316,14 @@ def _materialize_snapshot(s, manifest, project_id, data_dir, created_files, tag_
             s.add(Record(id=data['id'], kind=kind, project_id=project_id,
                          created=datetime.fromisoformat(data['created']), body=deepcopy(data['body'])))
     # Local card bodies from the snapshot preserve hidden/archived edits; the detacher supplied inherited cards.
-    for data in manifest['records']['card']:
-        card_body = deepcopy(data['body'])
-        if card_body.get('parent_id'):
-            card_body['parent_id'] = detached['cards'].get(card_body['parent_id'], card_body['parent_id'])
-        row = s.get(Record, data['id'])
-        if row is None:
-            s.add(Record(id=data['id'], kind='card', project_id=project_id,
-                         created=datetime.fromisoformat(data['created']), body=card_body))
-        else:
-            row.body = card_body
-            row.project_id = project_id
-    for data in manifest['records']['archived_card']:
-        card_body = deepcopy(data['body'])
-        if card_body.get('parent_id'):
-            card_body['parent_id'] = detached['cards'].get(card_body['parent_id'], card_body['parent_id'])
-        row = s.get(Record, data['id'])
-        if row is None:
-            s.add(Record(id=data['id'], kind='archived_card', project_id=project_id,
-                         created=datetime.fromisoformat(data['created']), body=card_body))
-        else:
+    for kind in ('card', 'archived_card'):
+        for data in manifest['records'][kind]:
+            card_body = linked_lifecycle.remap_card_target(
+                deepcopy(data['body']), detached['cards'], field='parent_id')
+            row = s.get(Record, data['id'])
+            if row is None:
+                row = Record(id=data['id'], kind=kind, created=datetime.fromisoformat(data['created']))
+                s.add(row)
             row.body = card_body
             row.project_id = project_id
     # Finished images can depend on a frame owned by an ancestor. Restore a

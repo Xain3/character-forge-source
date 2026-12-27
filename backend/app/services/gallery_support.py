@@ -7,7 +7,7 @@ from .. import linked_persistence
 from ..db import Record, records
 from ..service import ACTIVE, get
 from .folder_support import retains_asset_file
-from .linked_support import linked_dependents
+from .linked_support import character_summary, linked_dependents
 from .dependencies import GalleryDependencies
 
 def gallery_folder_membership_version(folders):
@@ -66,9 +66,9 @@ def preview_gallery_delete(deps: GalleryDependencies, s, project_id, asset_ids, 
             'name': asset.body.get('name') or 'Reference',
             'role': asset.body['role'],
             'branches': [
-                {'id': child, 'name': get(s, child, 'project').body['name'],
+                {**character_summary(get(s, child, 'project')),
                  'visible': asset.id in views[child].resolved.references,
-                 'descendants': [get(s, owner, 'project').body['name']
+                 'descendants': [character_summary(get(s, owner, 'project'))
                                  for owner in [child, *linked_persistence.descendants(s, child)]]}
                 for child in direct
             ],

@@ -29,6 +29,7 @@
       "choose": "Choose marker",
       "save": "Save marker",
       "description": "{{color}} marker: {{shapes}}",
+      "markedName": "{{name}} ({{description}})",
       "help": "If another character already uses this shape, a smaller symbol will distinguish yours. Changing the color keeps the same symbols.",
       "shape": "Shape",
       "color": "Color",

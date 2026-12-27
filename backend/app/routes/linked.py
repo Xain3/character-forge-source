@@ -63,9 +63,12 @@ def create_router(dependencies):
         return linked_operations.reference_preservation_preview(dependencies(), id)
 
     @router.get('/api/projects/{id}/references/{asset_id}/preservation')
+    def project_reference_preservation_preview(id: str, asset_id: str):
+        return linked_operations.project_reference_preview(dependencies(), id, asset_id)
+
     @router.get('/api/projects/{id}/references/{asset_id}/replacement')
     def reference_replacement_preview(id: str, asset_id: str):
-        return linked_operations.reference_replacement_preview(dependencies(), id, asset_id)
+        return linked_operations.project_reference_preview(dependencies(), id, asset_id, replacing=True)
 
     @router.post('/api/projects/{id}/references/{asset_id}/preserve-and-remove')
     def remove_project_reference(id: str, asset_id: str, body: PreserveReferenceChoiceIn):

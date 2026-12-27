@@ -3,12 +3,17 @@ import {trapDialogTab, useDialogFocus} from '../../shared/dialogFocus';
 import {createPortal} from 'react-dom';
 import {useTranslation} from 'react-i18next';
 import {formatList, interfaceError} from '../../i18n/i18n';
+import {
+  CharacterMarker,
+  useMarkedCharacterName,
+  type MarkedCharacter,
+} from '../projects/CharacterMarker';
 
 export type BulkReferenceReview = {
   id: string;
   name: string;
   role: string;
-  branches: {id: string; name: string; visible: boolean; descendants: string[]}[];
+  branches: (MarkedCharacter & {visible: boolean; descendants: MarkedCharacter[]})[];
 }[];
 export type ReferenceChoices = Record<string, Record<string, 'preserve' | 'remove'>>;
 
@@ -22,6 +27,7 @@ export function BulkReferencePreservationDialog({
   onClose: () => void;
 }) {
   const {t} = useTranslation();
+  const markedName = useMarkedCharacterName();
   const [choices, setChoices] = useState<ReferenceChoices>(() =>
     Object.fromEntries(
       references.map((reference) => [
@@ -60,13 +66,15 @@ export function BulkReferencePreservationDialog({
           <fieldset key={reference.id}>
             <legend>{reference.name}</legend>
             {reference.branches.map((branch) => (
-              <fieldset key={branch.id}>
-                <legend>{branch.name}</legend>
+              <fieldset key={branch.id} aria-label={markedName(branch)}>
+                <legend>
+                  <CharacterMarker marker={branch.marker} /> {branch.name}
+                </legend>
                 {!branch.visible && <p>{t('workspace.variant.referenceAlreadyHidden')}</p>}
                 {branch.descendants.length > 1 && (
                   <p>
                     {t('workspace.variant.bulkReferenceAffected', {
-                      names: formatList(branch.descendants),
+                      names: formatList(branch.descendants.map(markedName)),
                     })}
                   </p>
                 )}
