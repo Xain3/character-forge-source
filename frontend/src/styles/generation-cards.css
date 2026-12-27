@@ -3,6 +3,117 @@
   gap: clamp(20px, 2vw, 36px);
 }
 
+.item-view-toggle button[aria-pressed="true"] {
+  color: var(--color-accent);
+  background: var(--color-selection-surface);
+  border-color: var(--color-border-selected);
+}
+
+.card-grid.item-list,
+.image-tag-workspace .gallery.item-list {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.item-list > article {
+  display: grid;
+  grid-template-columns: 144px minmax(0, 1fr);
+  align-items: start;
+}
+
+.item-list .card-art,
+.item-list .gallery-image {
+  width: 144px;
+  height: 144px;
+}
+
+.item-list .gallery-image img {
+  height: 100%;
+}
+
+.item-list .card-art,
+.item-list .gallery-image img {
+  border-radius: var(--radius-card) 0 0 var(--radius-card);
+}
+
+.item-list .card-content,
+.item-list .gallery-info {
+  min-width: 0;
+}
+
+.item-list .art-placeholder span,
+.item-list .art-placeholder small {
+  display: none;
+}
+
+.item-list .provider-badge {
+  position: static;
+  display: inline-block;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+
+.item-view-details {
+  min-width: 0;
+}
+
+.item-list .card-title-name h3,
+.item-list .gallery-heading h3,
+.item-view-details > summary {
+  overflow-wrap: anywhere;
+}
+
+.item-view-details > summary {
+  margin: 8px 0;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  font-size: .8rem;
+}
+
+.project-gallery .item-view-details > .actions > button,
+.project-gallery .item-view-details > .actions > .image-download {
+  flex: 1 1 auto;
+  max-width: 100%;
+}
+
+.project-gallery .item-view-details .image-download-primary {
+  flex: 1;
+  min-width: 0;
+}
+
+.project-gallery .item-view-details .image-download-primary svg {
+  flex-shrink: 0;
+}
+
+.project-gallery .item-view-details .image-download-primary span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-grid.item-list > .add-card {
+  min-height: 0;
+  padding: 12px;
+  flex-direction: row;
+}
+
+.card-grid.item-list > .add-card > span {
+  width: 36px;
+  height: 36px;
+  margin: 0;
+}
+
+@media (max-width: 560px) {
+  .item-list > article {
+    grid-template-columns: 112px minmax(0, 1fr);
+  }
+
+  .item-list .card-art,
+  .item-list .gallery-image {
+    width: 112px;
+    height: 112px;
+  }
+}
+
 @media (max-width: 720px) {
   .card-grid {
     grid-template-columns: minmax(0, 1fr);
