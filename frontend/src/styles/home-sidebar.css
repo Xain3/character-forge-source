@@ -9,12 +9,13 @@
 .side-head-actions{display:flex;align-items:center;gap:4px;flex-shrink:0}
 .side-head-title{min-width:0}
 .sidebar-controls{position:relative}
-.sidebar-controls summary{display:flex;align-items:center;justify-content:center;cursor:pointer;list-style:none}
+.sidebar-controls summary{display:flex;align-items:center;justify-content:center;cursor:pointer;list-style:none;background:transparent;border:0}
 .sidebar-controls summary::-webkit-details-marker{display:none}
-.sidebar-controls-panel{position:absolute;z-index:10;left:0;top:100%;width:220px;max-width:calc(100vw - 24px);padding:12px;display:grid;gap:8px;background:var(--menu-background);border:1px solid var(--menu-border);border-radius:var(--menu-radius);box-shadow:var(--menu-shadow);color:var(--color-text-primary);font-size:.875rem;letter-spacing:normal;font-weight:400}
-.sidebar-controls-panel label{display:grid;gap:6px}
-.sidebar-controls-panel select{width:100%;min-width:0}
-.sidebar-controls-panel button{text-align:left}
+.sidebar-controls-panel{position:absolute;z-index:10;right:-36px;top:100%;width:200px;max-width:calc(100vw - 24px);padding:12px;display:grid;gap:8px;background:var(--menu-background);border:1px solid var(--menu-border);border-radius:var(--menu-radius);box-shadow:var(--menu-shadow);color:var(--color-text-primary);font-size:.875rem;letter-spacing:normal;font-weight:400}
+.sidebar-controls-panel button{display:flex;align-items:center;justify-content:space-between;text-align:left;gap:6px;background:transparent;color:inherit;border:0}
+.sidebar-controls-panel svg{flex:none}
+.sidebar-toggle-all{display:block;margin-left:auto;padding:4px 0;background:transparent;border:0;color:var(--color-text-muted);font-size:.8125rem}
+.sidebar-toggle-all:hover,.sidebar-controls-panel button:hover{text-decoration:underline}
 .sidebar-toggle{flex:0 0 auto}
 .character-profile summary{cursor:pointer;font-size:.85rem;font-weight:600}
 .character-profile summary span{display:block;margin-top:4px;font-size:.75rem;font-weight:400;color:var(--color-text-muted)}
@@ -24,12 +25,12 @@
 .sidebar-collapsed .project-row,.sidebar-collapsed .library-view-all{display:none}
 @media(any-pointer:coarse){
  .sidebar-controls summary{min-width:44px;min-height:44px}
- .sidebar-controls-panel select,.sidebar-controls-panel button{min-height:44px}
+ .sidebar-toggle-all,.sidebar-controls-panel button{min-height:44px}
 }
 @media(max-width:720px){
  .sidebar-controls summary{min-width:44px;min-height:44px}
- .sidebar-controls-panel{left:auto;right:0}
- .sidebar-controls-panel select,.sidebar-controls-panel button{min-height:44px}
+ .sidebar-controls-panel{right:-40px}
+ .sidebar-toggle-all,.sidebar-controls-panel button{min-height:44px}
  .shell:has(.sidebar-collapsed) aside{width:100%;padding:6px 12px;align-items:flex-start}
  .shell:has(.sidebar-collapsed) .project-list{width:100%}
  aside>.side-bottom{display:flex;align-items:flex-start;margin-top:0;padding-top:0}

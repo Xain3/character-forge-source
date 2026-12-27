@@ -821,7 +821,6 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               <SidebarControls
                 order={settings.sidebar_order}
                 busy={busy}
-                hasProject={!!project}
                 onChange={(sidebar_order) =>
                   void act(async () => {
                     const saved: StudioSettings = await api('/settings', 'PUT', {

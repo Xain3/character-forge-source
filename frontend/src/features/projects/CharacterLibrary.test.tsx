@@ -262,11 +262,9 @@ describe('character library actions', () => {
     const state = setup();
     render(<App />);
     await screen.findByRole('heading', {name: 'Alpha'});
-    const trigger = screen.getByLabelText('Customize character sidebar');
+    const trigger = screen.getByLabelText('Character sidebar layout');
     fireEvent.click(trigger);
-    fireEvent.change(screen.getByLabelText('Character sidebar order'), {
-      target: {value: 'images_first'},
-    });
+    fireEvent.click(screen.getByRole('button', {name: 'Reference images first'}));
     await waitFor(() =>
       expect(
         state.requests.some(
@@ -277,7 +275,6 @@ describe('character library actions', () => {
         ),
       ).toBe(true),
     );
-    fireEvent.click(trigger);
     fireEvent.click(screen.getByRole('button', {name: 'Settings'}));
     const select = (await screen.findByLabelText('Character sidebar order')) as HTMLSelectElement;
     expect(select.value).toBe('images_first');
@@ -285,9 +282,7 @@ describe('character library actions', () => {
     fireEvent.submit(select.form!);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(trigger);
-    expect((screen.getByLabelText('Character sidebar order') as HTMLSelectElement).value).toBe(
-      'instructions_first',
-    );
+    expect(screen.getByRole('button', {name: 'Instructions first', pressed: true})).toBeTruthy();
   });
 
   it('persists collapsed sidebar sections across character renders', async () => {
