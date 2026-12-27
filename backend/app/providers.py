@@ -1,4 +1,5 @@
 """Provider adapters. Secrets are read only by the backend process."""
+import asyncio
 import base64
 import os
 import time
@@ -9,42 +10,92 @@ from contextlib import ExitStack
 import httpx
 from .db import DATA
 from .domain import map_workflow
-from .model_catalog import default_openai_model, model_metadata, validate_parameters
-from .reference_limits import validate_model_references
+from .model_catalog import default_openai_model
+from .model_resolution import (
+    ProviderUnavailableError,
+    ResolvedTarget,
+    get_provider,
+    resolve_snapshot_target,
+)
 
 class Cancelled(Exception): pass
 class ProviderError(Exception): pass
 
+
 def validate(snapshot):
-    p = snapshot['card']['parameters']
-    if snapshot['card']['provider'] == 'openai':
-        model_id = snapshot.get('model') or default_openai_model()
-        metadata = snapshot.get('model_metadata') or model_metadata('openai', model_id)
-        capabilities = metadata.get('capabilities', {})
-        references = snapshot['references']
-        validate_model_references(model_id, capabilities, len(references))
-        if not references and not capabilities.get('text_to_image', True):
-            raise ValueError(f'Model {model_id!r} does not support text-to-image generation.')
-        validate_parameters('openai', model_id, p, metadata.get('parameters', {}))
-    else:
-        wf = snapshot.get('workflow')
-        if not wf: raise ValueError('Choose an imported ComfyUI workflow.')
-        allowed = {k[6:] for k in wf['mappings'] if k.startswith('param:')}
-        if set(p) - allowed: raise ValueError('Parameters must be mapped in this workflow: ' + ', '.join(set(p) - allowed))
-        for ref in snapshot['references']:
-            if ref['role'] not in wf['mappings']: raise ValueError(f"Workflow has no mapping for {ref['role']}.")
-        map_workflow(wf, snapshot['prompt'], {r['role']: r['path'] for r in snapshot['references']}, p)
+    return resolve_snapshot_target(snapshot, require_credentials=False)
+
 
 def generate(snapshot, progress, cancelled):
-    validate(snapshot)
-    if cancelled(): raise Cancelled()
-    if snapshot['card']['provider'] == 'openai': return openai(snapshot, progress, cancelled)
-    return comfy(snapshot, progress, cancelled)
+    try:
+        resolved = resolve_snapshot_target(snapshot, require_credentials=True)
+    except ProviderUnavailableError as exc:
+        raise ProviderError(str(exc)) from None
+    if cancelled():
+        raise Cancelled()
+    spec = get_provider(resolved.provider_id)
+    return spec.image_adapter(resolved, snapshot, progress, cancelled)
 
-def openai(snapshot, progress, cancelled):
-    key = os.getenv('OPENAI_API_KEY')
+
+async def chat_completions(target: ResolvedTarget, request: dict) -> str:
+    """Send a Chat Completions text request using a server-resolved target."""
+    if not target.endpoint or not target.credential or not target.model_id:
+        raise ProviderError('Prompt assistance is not configured.')
+    user_content = request['user_text']
+    if request.get('image_b64') is not None:
+        user_content = [
+            {'type': 'text', 'text': user_content},
+            {'type': 'image_url', 'image_url': {'url': 'data:image/jpeg;base64,' + request['image_b64']}},
+        ]
+    payload = {
+        'model': target.model_id,
+        'messages': [
+            {'role': 'system', 'content': request['system_instruction']},
+            {'role': 'user', 'content': user_content},
+        ],
+        'max_completion_tokens': request.get('max_completion_tokens', 8192),
+    }
+    effort = target.options.get('reasoning_effort', '')
+    if effort:
+        payload['reasoning_effort'] = effort
+    headers = {'Authorization': 'Bearer ' + target.credential}
+    try:
+        # Never route unencrypted loopback requests through an environment proxy.
+        async with asyncio.timeout(30), httpx.AsyncClient(
+            timeout=30, trust_env=target.endpoint.scheme == 'https'
+        ) as client:
+            async with client.stream(
+                'POST', target.endpoint, headers=headers, json=payload
+            ) as response:
+                response.raise_for_status()
+                data = bytearray()
+                async for chunk in response.aiter_bytes():
+                    if len(data) + len(chunk) > 1_000_000:
+                        raise ProviderError('The prompt provider response was too large.')
+                    data.extend(chunk)
+    except (TimeoutError, httpx.TimeoutException):
+        raise ProviderError('The prompt provider timed out.') from None
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError):
+        raise ProviderError('The prompt provider request failed.') from None
+
+    try:
+        choice = json.loads(data)['choices'][0]
+        message = choice['message']
+        if choice['finish_reason'] != 'stop' or message.get('refusal'):
+            raise ProviderError('The prompt provider did not return a complete suggestion.')
+        suggestion = message['content'].strip()
+        if not suggestion:
+            raise ValueError
+        return suggestion
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError):
+        raise ProviderError('The prompt provider returned an invalid suggestion.') from None
+
+
+def openai(snapshot, progress, cancelled, *, target: ResolvedTarget | None = None):
+    key = target.credential if target and target.credential else os.getenv('OPENAI_API_KEY')
     if not key: raise ProviderError('OpenAI is not configured. Add OPENAI_API_KEY to the backend environment.')
-    payload = {'model': snapshot.get('model') or default_openai_model(), 'prompt': snapshot['prompt'], **snapshot['card']['parameters']}
+    model_id = target.model_id if target and target.model_id else (snapshot.get('model') or default_openai_model())
+    payload = {'model': model_id, 'prompt': snapshot['prompt'], **snapshot['card']['parameters']}
     refs = snapshot['references']
     if refs:
         payload['prompt'] += '\n\nReference image order: ' + ', '.join(f"{i+1}: {r['role']}" for i, r in enumerate(refs))
@@ -79,9 +130,9 @@ def inspect_workflow(url, wf):
                 issues.append(f'Node {node_id}: unavailable {field} ({val})')
     return issues
 
-def comfy(snapshot, progress, cancelled):
-    url = snapshot['comfyui_url'].rstrip('/')
-    wf = snapshot['workflow']
+def comfy(snapshot, progress, cancelled, *, target: ResolvedTarget | None = None):
+    url = (str(target.endpoint) if target and target.endpoint else snapshot['comfyui_url']).rstrip('/')
+    wf = target.workflow if target and target.workflow else snapshot['workflow']
     issues = inspect_workflow(url, wf)
     if issues: raise ProviderError('; '.join(issues))
     with httpx.Client(timeout=60) as c, ExitStack() as sockets:

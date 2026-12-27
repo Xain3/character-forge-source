@@ -1,0 +1,430 @@
+import base64
+import io
+import json
+import os
+import tempfile
+
+os.environ['DATA_DIR'] = tempfile.mkdtemp(prefix='forge-resolution-test-')
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from app import model_catalog, model_resolution, providers
+from app.db import Base, engine
+from app.main import app
+from app.worker import tick
+
+
+@pytest.fixture
+def client():
+    Base.metadata.drop_all(engine)
+    with engine.begin() as conn:
+        conn.exec_driver_sql('DROP TABLE IF EXISTS alembic_version')
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def _png_bytes() -> bytes:
+    buf = io.BytesIO()
+    Image.new('RGBA', (32, 32), (80, 140, 220, 255)).save(buf, format='PNG')
+    return buf.getvalue()
+
+
+def _jpeg_b64() -> str:
+    buf = io.BytesIO()
+    Image.new('RGB', (16, 16), (120, 90, 60)).save(buf, format='JPEG')
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def _project(client: TestClient) -> str:
+    return client.post('/api/projects', json={'name': 'Aria', 'instructions': 'Ink wash.'}).json()['id']
+
+
+def _card(client: TestClient, project_id: str, **kwargs) -> str:
+    return client.post(
+        f'/api/projects/{project_id}/cards',
+        json={'title': 'Portrait', 'prompt': 'Standing by a lantern', **kwargs},
+    ).json()['id']
+
+
+def _asset(client: TestClient, project_id: str, role: str = 'source') -> str:
+    return client.post(
+        f'/api/projects/{project_id}/assets',
+        files={'file': ('ref.png', _png_bytes(), 'image/png')},
+        data={'role': role},
+    ).json()['id']
+
+
+def test_common_resolver_traces_wand_generation_and_image_edit(client, monkeypatch):
+    monkeypatch.setenv('OPENAI_API_KEY', 'openai-secret-token')
+    monkeypatch.setenv('PROMPT_MODEL', 'gpt-test-writer')
+    monkeypatch.delenv('PROMPT_BASE_URL', raising=False)
+    monkeypatch.delenv('PROMPT_PROVIDER', raising=False)
+    monkeypatch.setenv('PROMPT_ALLOW_IMAGES', 'false')
+
+    async_calls = []
+
+    async def fake_async_send(self, request):
+        async_calls.append(request)
+        return httpx.Response(
+            200,
+            json={'choices': [{'finish_reason': 'stop', 'message': {'content': 'Lantern glow'}}]},
+        )
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, 'handle_async_request', fake_async_send)
+
+    # 1. Wand text_output succeeds via common resolver.
+    wand_target = model_resolution.resolve_target(model_resolution.TEXT_OUTPUT, require_credentials=True)
+    assert wand_target.provider_id == 'openai'
+    assert wand_target.model_id == 'gpt-test-writer'
+    assert wand_target.operation == model_resolution.TEXT_OUTPUT
+    assert wand_target.capabilities['text_output'] is True
+    assert wand_target.capabilities['image_input'] is False
+
+    res = client.post('/api/prompt-suggestion', json={'kind': 'image', 'prompt': ''})
+    assert res.status_code == 200
+    assert res.json() == {'prompt': 'Lantern glow'}
+    assert len(async_calls) == 1
+
+    # Unsupported wand image input fails BEFORE any provider call.
+    res = client.post(
+        '/api/prompt-suggestion',
+        json={'kind': 'image', 'prompt': '', 'image': _jpeg_b64()},
+    )
+    assert res.status_code == 400
+    assert 'Image inspiration is disabled' in res.json()['detail']
+    assert len(async_calls) == 1
+
+    # Catalogued image-only model cannot be used for wand text_output.
+    monkeypatch.setenv('PROMPT_MODEL', 'gpt-image-2.6-sunburst')
+    res = client.post('/api/prompt-suggestion', json={'kind': 'image', 'prompt': ''})
+    assert res.status_code == 400
+    assert 'does not support text output' in res.json()['detail']
+    assert len(async_calls) == 1
+
+    # 2. Card generation (image_generation) and image edit (image_editing) trace through common resolver.
+    project_id = _project(client)
+    card_id = _card(client, project_id, model_override='gpt-image-2.6-sunburst')
+    gen_run = client.post(f'/api/projects/{project_id}/runs', json={'card_ids': [card_id]}).json()[0]
+    gen_snap = gen_run['snapshot']
+    assert gen_snap['provider'] == 'openai'
+    assert gen_snap['model'] == 'gpt-image-2.6-sunburst'
+    gen_target = model_resolution.resolve_target(
+        model_resolution.IMAGE_GENERATION, snapshot=gen_snap, require_credentials=True
+    )
+    assert gen_target.provider_id == 'openai'
+    assert gen_target.model_id == 'gpt-image-2.6-sunburst'
+    assert gen_target.endpoint.path == '/v1/images/generations'
+
+    sync_calls = []
+    real_client = httpx.Client
+
+    def fake_sync(request):
+        sync_calls.append(request)
+        return httpx.Response(
+            200,
+            json={'data': [{'b64_json': base64.b64encode(_png_bytes()).decode()}]},
+        )
+
+    monkeypatch.setattr(
+        providers.httpx, 'Client', lambda **kw: real_client(transport=httpx.MockTransport(fake_sync), **kw)
+    )
+    assert tick()
+    assert len(sync_calls) == 1
+    assert sync_calls[0].url.path == '/v1/images/generations'
+
+    completed = client.get(f'/api/projects/{project_id}').json()['runs'][0]
+    edit_run = client.post(
+        f"/api/runs/{completed['id']}/revise",
+        json={'asset_id': completed['selected'], 'feedback': 'Make the cloak blue', 'request_only': True},
+    ).json()
+    edit_target = model_resolution.resolve_target(
+        model_resolution.IMAGE_EDITING, snapshot=edit_run['snapshot'], require_credentials=True
+    )
+    assert edit_target.provider_id == 'openai'
+    assert edit_target.operation == model_resolution.IMAGE_EDITING
+    assert edit_target.endpoint.path == '/v1/images/edits'
+    assert tick()
+    assert len(sync_calls) == 2
+    assert sync_calls[1].url.path == '/v1/images/edits'
+
+    # Unsupported image_editing fails BEFORE any provider call.
+    no_edit_snap = {
+        **edit_run['snapshot'],
+        'model_metadata': {
+            **edit_run['snapshot']['model_metadata'],
+            'capabilities': {'text_to_image': True, 'image_editing': False},
+        },
+    }
+    with pytest.raises(model_resolution.UnsupportedOperationError, match='does not support image editing'):
+        model_resolution.resolve_snapshot_target(no_edit_snap, require_credentials=False)
+    assert len(sync_calls) == 2
+
+
+def test_openai_custom_chat_comfyui_and_disabled_wand_inventory(client, monkeypatch):
+    # Wand disabled, OpenAI unconfigured.
+    monkeypatch.delenv('OPENAI_API_KEY', raising=False)
+    monkeypatch.delenv('PROMPT_MODEL', raising=False)
+    monkeypatch.delenv('PROMPT_BASE_URL', raising=False)
+    monkeypatch.delenv('PROMPT_API_KEY', raising=False)
+    monkeypatch.delenv('PROMPT_PROVIDER', raising=False)
+
+    assert 'prompt_assistance' not in client.get('/api/frontend-config').json()
+    inventory = {item['id']: item for item in client.get('/api/providers').json()}
+    assert inventory['openai']['configured'] is False
+    assert inventory['openai']['operations']['image_generation']['available'] is False
+    assert inventory['openai']['operations']['text_output']['available'] is False
+    assert 'PROMPT_MODEL' in inventory['openai']['operations']['text_output']['reason']
+    assert inventory['custom_chat']['configured'] is False
+    assert inventory['comfyui']['operations']['text_output']['available'] is False
+
+    # Configure OpenAI + custom Chat Completions with separate keys; verify no secrets leak.
+    monkeypatch.setenv('OPENAI_API_KEY', 'sk-openai-do-not-leak')
+    monkeypatch.setenv('PROMPT_MODEL', 'custom-writer-1')
+    monkeypatch.setenv('PROMPT_BASE_URL', 'https://llm.example.test/v1')
+    monkeypatch.delenv('PROMPT_API_KEY', raising=False)
+
+    # Custom endpoint MUST NOT inherit OPENAI_API_KEY.
+    assert 'prompt_assistance' not in client.get('/api/frontend-config').json()
+    assert client.post('/api/prompt-suggestion', json={'kind': 'image', 'prompt': ''}).status_code == 503
+
+    monkeypatch.setenv('PROMPT_API_KEY', 'sk-custom-do-not-leak')
+    monkeypatch.setenv('PROMPT_ALLOW_IMAGES', 'true')
+
+    # Add a ComfyUI workflow (no hosted model ID required).
+    graph = {
+        '1': {'class_type': 'CLIPTextEncode', 'inputs': {'text': ''}},
+        '2': {'class_type': 'LoadImage', 'inputs': {'image': 'placeholder.png'}},
+        '3': {'class_type': 'SaveImage', 'inputs': {'images': ['2', 0]}},
+    }
+    workflow = client.post(
+        '/api/workflows',
+        json={
+            'name': 'Portrait Edit',
+            'graph': graph,
+            'mappings': {'prompt': ['1', 'text'], 'source': ['2', 'image']},
+            'outputs': ['3'],
+        },
+    ).json()
+
+    response = client.get('/api/providers')
+    assert 'sk-openai-do-not-leak' not in response.text
+    assert 'sk-custom-do-not-leak' not in response.text
+    inventory = {item['id']: item for item in response.json()}
+
+    assert inventory['openai']['configured'] is True
+    assert inventory['openai']['operations']['image_generation']['available'] is True
+    assert inventory['openai']['operations']['image_editing']['available'] is True
+    assert inventory['openai']['operations']['text_output']['available'] is False
+
+    assert inventory['custom_chat']['configured'] is True
+    assert inventory['custom_chat']['prompt_model'] == 'custom-writer-1'
+    assert inventory['custom_chat']['operations']['text_output']['available'] is True
+    assert inventory['custom_chat']['operations']['text_with_image_input']['available'] is True
+    assert inventory['custom_chat']['operations']['image_generation']['available'] is False
+
+    assert inventory['comfyui']['configured'] is True
+    assert inventory['comfyui']['operations']['image_generation']['available'] is True
+    assert inventory['comfyui']['operations']['image_editing']['available'] is True
+    wf_entry = next(item for item in inventory['comfyui']['workflows'] if item['id'] == workflow['id'])
+    assert wf_entry['capabilities']['text_to_image'] is True
+    assert wf_entry['capabilities']['image_editing'] is True
+    assert wf_entry['capabilities']['reference_roles'] == ['source']
+
+
+def test_stored_runs_retain_resolved_provider_model_and_workflow_on_retry(client, monkeypatch):
+    monkeypatch.setenv('OPENAI_IMAGE_MODEL', 'initial-env-model')
+    monkeypatch.delenv('OPENAI_API_KEY', raising=False)
+
+    project_id = _project(client)
+    card_id = _card(client, project_id)
+    run = client.post(f'/api/projects/{project_id}/runs', json={'card_ids': [card_id]}).json()[0]
+    assert run['snapshot']['provider'] == 'openai'
+    assert run['snapshot']['model'] == 'initial-env-model'
+
+    # First tick fails cleanly because OPENAI_API_KEY is missing.
+    assert tick()
+    failed = client.get(f'/api/projects/{project_id}').json()['runs'][0]
+    assert failed['status'] == 'failed'
+    assert 'OPENAI_API_KEY' in failed['message']
+
+    # Change both env default and Studio default before retrying.
+    monkeypatch.setenv('OPENAI_API_KEY', 'openai-secret-token')
+    monkeypatch.setenv('OPENAI_IMAGE_MODEL', 'newer-env-model')
+    current_settings = client.get('/api/settings').json()
+    current_settings['openai_model'] = 'gpt-image-2.6-flare'
+    assert client.put('/api/settings', json=current_settings).status_code == 200
+
+    # Retry must execute with the original snapshot's resolved model.
+    seen_models = []
+    real_client = httpx.Client
+
+    def handler(request):
+        body = json.loads(request.read())
+        seen_models.append(body['model'])
+        return httpx.Response(
+            200,
+            json={'data': [{'b64_json': base64.b64encode(_png_bytes()).decode()}]},
+        )
+
+    monkeypatch.setattr(
+        providers.httpx, 'Client', lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw)
+    )
+    assert client.post(f"/api/runs/{run['id']}/retry").status_code == 200
+    assert tick()
+    assert seen_models == ['initial-env-model']
+
+    # Future runs pick up the new Studio default predictably.
+    next_run = client.post(f'/api/projects/{project_id}/runs', json={'card_ids': [card_id]}).json()[0]
+    assert next_run['snapshot']['model'] == 'gpt-image-2.6-flare'
+    assert tick()
+    assert seen_models == ['initial-env-model', 'gpt-image-2.6-flare']
+
+
+def test_comfyui_workflow_without_hosted_model_and_lifecycle_availability(client, monkeypatch):
+    monkeypatch.delenv('OPENAI_IMAGE_MODEL', raising=False)
+    graph = {
+        '1': {'class_type': 'CLIPTextEncode', 'inputs': {'text': ''}},
+        '2': {'class_type': 'SaveImage', 'inputs': {'images': ['1', 0]}},
+    }
+    workflow = client.post(
+        '/api/workflows',
+        json={
+            'name': 'Text Only Flux',
+            'graph': graph,
+            'mappings': {'prompt': ['1', 'text']},
+            'outputs': ['2'],
+        },
+    ).json()
+
+    project_id = _project(client)
+    card_id = _card(
+        client,
+        project_id,
+        provider='comfyui',
+        parameters={},
+        workflow_id=workflow['id'],
+    )
+    run = client.post(f'/api/projects/{project_id}/runs', json={'card_ids': [card_id]}).json()[0]
+    assert run['snapshot']['provider'] == 'comfyui'
+    assert run['snapshot']['model'] is None
+    assert run['snapshot']['workflow']['id'] == workflow['id']
+
+    # Adding a reference to a project with a workflow that does not map 'source' fails before provider calls.
+    project_two = _project(client)
+    _asset(client, project_two, role='source')
+    card_two = _card(
+        client,
+        project_two,
+        provider='comfyui',
+        parameters={},
+        workflow_id=workflow['id'],
+    )
+    run_fail = client.post(f'/api/projects/{project_two}/runs', json={'card_ids': [card_two]})
+    assert run_fail.status_code == 400
+    assert 'no mapping for source' in run_fail.json()['detail']
+
+    # Deprecated / disabled models carry safe availability_reason in /api/providers.
+    openai = next(item for item in client.get('/api/providers').json() if item['id'] == 'openai')
+    deprecated = next(model for model in openai['models'] if model['id'] == 'gpt-image-1')
+    assert deprecated['active'] is False
+    assert deprecated['status'] == 'deprecated'
+    assert 'Deprecated model' in deprecated['availability_reason']
+
+
+def test_add_new_provider_without_duplicating_model_selection(client, monkeypatch):
+    text_requests = []
+    image_requests = []
+
+    async def acme_text_adapter(target, request):
+        text_requests.append((target, request))
+        return f"Acme rewrite ({target.model_id})"
+
+    def acme_image_adapter(target, snapshot, progress, cancelled):
+        image_requests.append((target, snapshot))
+        progress('Generating with Acme', 50)
+        return [_png_bytes()]
+
+    def acme_credential():
+        key = os.getenv('ACME_API_KEY', '').strip()
+        if not key:
+            return None, 'Set ACME_API_KEY in the backend environment.'
+        return key, None
+
+    def acme_endpoint(operation, _options):
+        return httpx.URL(f'https://acme.example.test/v1/{operation}'), None
+
+    spec = model_resolution.ProviderSpec(
+        id='acme',
+        name='Acme AI',
+        operations=frozenset(model_resolution.ALL_OPERATIONS),
+        requires_model_id=True,
+        uses_workflows=False,
+        default_model_env='ACME_IMAGE_MODEL',
+        catalog_fallback_default='acme-image-v1',
+        credential_resolver=acme_credential,
+        endpoint_resolver=acme_endpoint,
+        text_adapter=acme_text_adapter,
+        image_adapter=acme_image_adapter,
+    )
+
+    model_resolution.register_provider(spec)
+    try:
+        monkeypatch.setenv('ACME_API_KEY', 'acme-secret-key')
+        monkeypatch.setenv('PROMPT_PROVIDER', 'acme')
+        monkeypatch.setenv('PROMPT_MODEL', 'acme-text-v1')
+        monkeypatch.setenv('PROMPT_ALLOW_IMAGES', 'true')
+        monkeypatch.delenv('PROMPT_BASE_URL', raising=False)
+        monkeypatch.delenv('OPENAI_API_KEY', raising=False)
+
+        # Safe UI inventory automatically includes the new provider without leaking secrets.
+        providers_response = client.get('/api/providers')
+        assert 'acme-secret-key' not in providers_response.text
+        inventory = {item['id']: item for item in providers_response.json()}
+        assert 'acme' in inventory
+        assert inventory['acme']['configured'] is True
+        assert inventory['acme']['default_model'] == 'acme-image-v1'
+        assert inventory['acme']['prompt_model'] == 'acme-text-v1'
+        assert inventory['acme']['operations']['text_output']['available'] is True
+        assert inventory['acme']['operations']['text_with_image_input']['available'] is True
+        assert inventory['acme']['operations']['image_generation']['available'] is True
+        assert inventory['acme']['operations']['image_editing']['available'] is True
+
+        # Wand routes to Acme through the shared resolver without modifying prompt_suggestions.py.
+        wand_response = client.post(
+            '/api/prompt-suggestion',
+            json={'kind': 'description', 'prompt': 'Tall ranger', 'image': _jpeg_b64()},
+        )
+        assert wand_response.status_code == 200
+        assert wand_response.json() == {'prompt': 'Acme rewrite (acme-text-v1)'}
+        assert len(text_requests) == 1
+        assert text_requests[0][0].provider_id == 'acme'
+        assert text_requests[0][0].operation == model_resolution.TEXT_WITH_IMAGE_INPUT
+        assert text_requests[0][0].credential == 'acme-secret-key'
+
+        # Card generation and image editing route to Acme through the shared resolver & worker.
+        project_id = _project(client)
+        card_id = _card(client, project_id, provider='acme', parameters={})
+        run = client.post(f'/api/projects/{project_id}/runs', json={'card_ids': [card_id]}).json()[0]
+        assert run['snapshot']['provider'] == 'acme'
+        assert run['snapshot']['model'] == 'acme-image-v1'
+        assert tick()
+        assert len(image_requests) == 1
+        assert image_requests[0][0].provider_id == 'acme'
+        assert image_requests[0][0].operation == model_resolution.IMAGE_GENERATION
+        assert image_requests[0][0].credential == 'acme-secret-key'
+
+        completed = client.get(f'/api/projects/{project_id}').json()['runs'][0]
+        edit = client.post(
+            f"/api/runs/{completed['id']}/revise",
+            json={'asset_id': completed['selected'], 'feedback': 'Add rain', 'request_only': True},
+        ).json()
+        assert edit['snapshot']['provider'] == 'acme'
+        assert tick()
+        assert len(image_requests) == 2
+        assert image_requests[1][0].operation == model_resolution.IMAGE_EDITING
+    finally:
+        model_resolution.unregister_provider('acme')
+        model_catalog.get_catalog.cache_clear()

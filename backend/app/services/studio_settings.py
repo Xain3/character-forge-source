@@ -1,11 +1,8 @@
 """Studio settings, model preferences, and provider catalog operations."""
-import os
-from copy import deepcopy
-
-from ..db import Record, records
-from ..model_catalog import get_catalog, parameter_definitions
-from ..reference_limits import WORKFLOW_REFERENCE_ROLES
-from ..service import settings, managed_models, effective_openai_default, is_hidden_model, model_preferences
+from ..db import Record
+from ..model_catalog import get_catalog
+from ..model_resolution import is_hidden_model, model_preferences, provider_inventory
+from ..service import settings
 
 def read_settings(session_factory):
     with session_factory() as s: return settings(s)
@@ -26,58 +23,8 @@ def save_settings(session_factory, body):
 
 
 def provider_info(session_factory):
-    catalog = get_catalog()
-    openai_catalog = catalog['providers']['openai']
-    comfyui_catalog = catalog['providers']['comfyui']
     with session_factory() as s:
-        default_model = effective_openai_default(s)
-        model = settings(s)['openai_model'] or default_model
-        openai_models = [entry | {'catalogued': True} for entry in managed_models(s, 'openai')]
-        workflows = records(s, 'workflow')
-        workflow_models = []
-        for workflow in workflows:
-            mappings = workflow.body['mappings']
-            reference_roles = sorted(role for role in mappings if role in WORKFLOW_REFERENCE_ROLES)
-            workflow_models.append({
-                'id': workflow.id,
-                'label': workflow.body['name'],
-                'catalogued': True,
-                'capabilities': {
-                    'text_to_image': 'prompt' in mappings,
-                    'image_editing': bool(reference_roles),
-                    'reference_roles': reference_roles,
-                    'output_nodes': workflow.body['outputs'],
-                },
-                'parameters': {key[6:]: {'target': target} for key, target in mappings.items() if key.startswith('param:')},
-            })
-    for model_id in {model, default_model}:
-        if model_id and not any(entry['id'] == model_id for entry in openai_models):
-            openai_models.append({
-                'id': model_id,
-                'label': model_id,
-                'catalogued': False,
-                'capabilities': {},
-                'parameters': deepcopy(parameter_definitions('openai', model_id)),
-            })
-    return [
-        {
-            'id': 'openai',
-            'name': openai_catalog.get('name', 'OpenAI Images'),
-            'configured': bool(os.getenv('OPENAI_API_KEY')),
-            'model': model,
-            'default_model': default_model,
-            'models': openai_models,
-            'custom_model_parameters': deepcopy(openai_catalog.get('custom_model_parameters', {})),
-            'source_url': openai_catalog.get('source_url'),
-        },
-        {
-            'id': 'comfyui',
-            'name': comfyui_catalog.get('name', 'ComfyUI / Flux'),
-            'configured': True,
-            'model': 'Imported workflow',
-            'workflows': workflow_models,
-        },
-    ]
+        return provider_inventory(s, studio_settings=settings(s))
 
 
 def save_model_preferences(session_factory, body):
@@ -86,7 +33,11 @@ def save_model_preferences(session_factory, body):
     keys = [(item['provider'], item['model_id']) for item in entries]
     if len(set(keys)) != len(keys):
         raise ValueError('Model preferences must not contain duplicate models.')
-    catalog_keys = {('openai', model['id']) for model in catalog['openai']['models']}
+    catalog_keys = {
+        (provider_id, model['id'])
+        for provider_id, provider in catalog.items()
+        for model in provider.get('models', [])
+    }
     if any(key not in catalog_keys for key in keys):
         raise ValueError('Model preferences contain an unknown catalog model.')
     if set(keys) != catalog_keys:

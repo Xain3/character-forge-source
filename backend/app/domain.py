@@ -144,12 +144,22 @@ class DeveloperSamplesToggleIn(Strict):
 class PrimitivePresetIn(Strict):
     title: str = Field(min_length=1, max_length=120)
     prompt: str = Field(min_length=1, max_length=20000)
-    provider: Literal['openai', 'comfyui'] | None = None
+    provider: str | None = None
     model_override: str | None = Field(default=None, max_length=120)
     workflow_id: str | None = Field(default=None, max_length=120)
     parameters: dict | None = None
     tags: list[str] | None = Field(default=None, max_length=50)
     export_options: ExportSettings | None = None
+
+    @field_validator('provider')
+    @classmethod
+    def valid_preset_provider(cls, value):
+        if value is None:
+            return None
+        from .model_resolution import is_image_provider
+        if not is_image_provider(value):
+            raise ValueError(f'Unknown image provider {value!r}.')
+        return value
 
     @field_validator('title', 'prompt')
     @classmethod
@@ -171,7 +181,8 @@ class PrimitivePresetIn(Strict):
 
     @model_validator(mode='after')
     def valid_workflow_provider(self):
-        if self.workflow_id and self.provider == 'openai':
+        from .model_resolution import uses_workflows
+        if self.workflow_id and self.provider and not uses_workflows(self.provider):
             raise ValueError('An imported workflow requires the ComfyUI provider.')
         if self.workflow_id and self.provider is None:
             self.provider = 'comfyui'
@@ -328,7 +339,7 @@ class CardIn(Strict):
 
     title: str = Field(min_length=1, max_length=120)
     prompt: str = ''
-    provider: Literal['openai', 'comfyui'] = 'openai'
+    provider: str = 'openai'
     parameters: dict = Field(default_factory=lambda: {'n': 1, 'size': 'auto', 'quality': 'auto', 'complexity': 'high', 'background': 'auto', 'output_format': 'webp', 'output_compression': 100})
     workflow_id: str | None = None
     parent_id: str | None = None
@@ -336,6 +347,13 @@ class CardIn(Strict):
     tags: list[str] = Field(default_factory=list, max_length=50)
     export_options: ExportSettings | None = None
     preset_source: PresetSource | None = None
+    @field_validator('provider')
+    @classmethod
+    def valid_card_provider(cls, value):
+        from .model_resolution import is_image_provider
+        if not is_image_provider(value):
+            raise ValueError(f'Unknown image provider {value!r}.')
+        return value
     @field_validator('tags')
     @classmethod
     def normalize_tags(cls, values):

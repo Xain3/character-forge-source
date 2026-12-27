@@ -44,6 +44,10 @@ export type StudioSettings = {
   reference_limits?: Partial<Record<ReferenceRole, number | null>>;
   total_reference_limit?: number | null;
 };
+export type OperationAvailability = {
+  available: boolean;
+  reason: string | null;
+};
 export type ModelInfo = {
   id: string;
   label: string;
@@ -51,6 +55,7 @@ export type ModelInfo = {
   catalogued: boolean;
   status?: 'current' | 'retiring' | 'deprecated';
   active?: boolean;
+  availability_reason?: string | null;
   capabilities: Record<string, unknown>;
   parameters: Record<
     string,
@@ -72,8 +77,17 @@ export type ProviderInfo = {
   id: string;
   name: string;
   configured: boolean;
+  available?: boolean;
+  availability_reason?: string | null;
+  operations?: Partial<
+    Record<
+      'text_output' | 'text_with_image_input' | 'image_generation' | 'image_editing',
+      OperationAvailability
+    >
+  >;
   model?: string;
   default_model?: string;
+  prompt_model?: string | null;
   models?: ModelInfo[];
   custom_model_parameters?: ModelInfo['parameters'];
   workflows?: ModelInfo[];

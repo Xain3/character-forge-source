@@ -1,50 +1,52 @@
 """Stateless prompt suggestions, independent of image generation and saved projects."""
-import asyncio
 import base64
 from dataclasses import dataclass, field
 from functools import cache
 from io import BytesIO
-from ipaddress import ip_address
 import json
-import os
 from pathlib import Path
 
 import httpx
 from PIL import Image
 
 from ..domain import PromptSuggestionIn, PromptSuggestionOut
+from ..model_resolution import (
+    ResolutionError,
+    ResolvedTarget,
+    TEXT_OUTPUT,
+    TEXT_WITH_IMAGE_INPUT,
+    UnsupportedOperationError,
+    get_provider,
+    resolve_prompt_target,
+)
 from ..providers import ProviderError
 
 
 @dataclass(frozen=True)
 class PromptConfig:
-    endpoint: httpx.URL
+    endpoint: httpx.URL | None
     model: str
     key: str = field(repr=False)
     effort: str
     images: bool
+    provider_id: str = 'openai'
+    target: ResolvedTarget | None = field(default=None, repr=False)
 
 
 def configuration() -> PromptConfig | None:
-    model = os.getenv('PROMPT_MODEL', '').strip()
-    effort = os.getenv('PROMPT_REASONING_EFFORT', '').strip()
-    base = os.getenv('PROMPT_BASE_URL', '').strip()
-    # A custom destination must never inherit the image provider's credentials.
-    key = os.getenv('PROMPT_API_KEY' if base else 'OPENAI_API_KEY', '').strip()
-    if not model or not key or effort not in ('', 'none', 'low'):
-        return None
     try:
-        url = httpx.URL(base or 'https://api.openai.com/v1')
-        if (url.scheme not in ('http', 'https') or not url.host
-                or url.userinfo or url.query or url.fragment):
-            return None
-        if url.scheme == 'http' and url.host != 'localhost' and not ip_address(url.host).is_loopback:
-            return None
-        endpoint = url.copy_with(path=url.path.rstrip('/') + '/chat/completions')
-    except (httpx.InvalidURL, ValueError):
+        target = resolve_prompt_target(TEXT_OUTPUT, require_credentials=True)
+    except ResolutionError:
         return None
-    return PromptConfig(endpoint, model, key, effort,
-                        os.getenv('PROMPT_ALLOW_IMAGES', '').lower() in ('true', '1'))
+    return PromptConfig(
+        endpoint=target.endpoint,
+        model=target.model_id or '',
+        key=target.credential or '',
+        effort=target.options.get('reasoning_effort', ''),
+        images=bool(target.capabilities.get('image_input', False)),
+        provider_id=target.provider_id,
+        target=target,
+    )
 
 
 @cache
@@ -92,14 +94,39 @@ def system_instruction(body: PromptSuggestionIn) -> str:
     return assembly['separator'].join(parts[key] for key in assembly['order'] if key in parts)
 
 
-async def suggest(config: PromptConfig, body: PromptSuggestionIn) -> PromptSuggestionOut:
+async def suggest(config: PromptConfig | ResolvedTarget, body: PromptSuggestionIn) -> PromptSuggestionOut:
+    operation = TEXT_WITH_IMAGE_INPUT if body.image is not None else TEXT_OUTPUT
+    if isinstance(config, ResolvedTarget):
+        target = config
+        if operation == TEXT_WITH_IMAGE_INPUT and not target.capabilities.get('image_input', False):
+            raise UnsupportedOperationError('Image inspiration is disabled for this model.')
+    elif config.target is not None:
+        target = config.target
+        if operation == TEXT_WITH_IMAGE_INPUT and not target.capabilities.get('image_input', False):
+            raise UnsupportedOperationError('Image inspiration is disabled for this model.')
+    else:
+        if operation == TEXT_WITH_IMAGE_INPUT and not config.images:
+            raise UnsupportedOperationError('Image inspiration is disabled for this model.')
+        target = ResolvedTarget(
+            provider_id=config.provider_id,
+            operation=operation,
+            model_id=config.model,
+            workflow=None,
+            capabilities={'text_output': True, 'image_input': config.images},
+            parameters={},
+            model_metadata=None,
+            source='explicit',
+            endpoint=config.endpoint,
+            credential=config.key,
+            options={'reasoning_effort': config.effort, 'allow_images': config.images},
+        )
+
     excluded = {'kind', 'operation', 'image'}
     if not body.references:
         excluded.add('references')
-    user = body.model_dump_json(exclude=excluded)
+    user_text = body.model_dump_json(exclude=excluded)
+    image_b64 = None
     if body.image is not None:
-        if not config.images:
-            raise ProviderError('Image inspiration is disabled for this model.')
         try:
             raw = base64.b64decode(body.image, validate=True)
             with Image.open(BytesIO(raw), formats=['JPEG']) as image:
@@ -108,52 +135,26 @@ async def suggest(config: PromptConfig, body: PromptSuggestionIn) -> PromptSugge
                 image.load()
         except (ValueError, OSError, Image.DecompressionBombError):
             raise ProviderError('Invalid reference image.') from None
-        user = [
-            {'type': 'text', 'text': user},
-            {'type': 'image_url', 'image_url': {'url': 'data:image/jpeg;base64,' + body.image}},
-        ]
-    payload = {
-        'model': config.model,
-        'messages': [
-            {'role': 'system', 'content': system_instruction(body)},
-            {'role': 'user', 'content': user},
-        ],
-        'max_completion_tokens': 8192,
-    }
-    if config.effort:
-        payload['reasoning_effort'] = config.effort
-    headers = {'Authorization': 'Bearer ' + config.key}
-    try:
-        # Never route unencrypted loopback requests through an environment proxy.
-        async with asyncio.timeout(30), httpx.AsyncClient(
-            timeout=30, trust_env=config.endpoint.scheme == 'https'
-        ) as client:
-            async with client.stream(
-                'POST', config.endpoint, headers=headers, json=payload
-            ) as response:
-                response.raise_for_status()
-                data = bytearray()
-                async for chunk in response.aiter_bytes():
-                    if len(data) + len(chunk) > 1_000_000:
-                        raise ProviderError('The prompt provider response was too large.')
-                    data.extend(chunk)
-    except (TimeoutError, httpx.TimeoutException):
-        raise ProviderError('The prompt provider timed out.') from None
-    except (httpx.HTTPError, httpx.InvalidURL, ValueError):
-        raise ProviderError('The prompt provider request failed.') from None
+        image_b64 = body.image
 
+    spec = get_provider(target.provider_id)
+    if spec.text_adapter is None:
+        raise UnsupportedOperationError(f'Provider {target.provider_id!r} has no text adapter.')
+
+    suggestion = await spec.text_adapter(
+        target,
+        {
+            'system_instruction': system_instruction(body),
+            'user_text': user_text,
+            'image_b64': image_b64,
+            'max_completion_tokens': 8192,
+        },
+    )
+    if body.operation == 'add':
+        suggestion = body.prompt + '\n' + suggestion
+        if len(suggestion) > 20000:
+            raise ProviderError('The addition would exceed the 20,000 character limit.')
     try:
-        choice = json.loads(data)['choices'][0]
-        message = choice['message']
-        if choice['finish_reason'] != 'stop' or message.get('refusal'):
-            raise ProviderError('The prompt provider did not return a complete suggestion.')
-        suggestion = message['content'].strip()
-        if not suggestion:
-            raise ValueError
-        if body.operation == 'add':
-            suggestion = body.prompt + '\n' + suggestion
-            if len(suggestion) > 20000:
-                raise ProviderError('The addition would exceed the 20,000 character limit.')
         return PromptSuggestionOut(prompt=suggestion)
-    except (ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError):
+    except ValueError:
         raise ProviderError('The prompt provider returned an invalid suggestion.') from None

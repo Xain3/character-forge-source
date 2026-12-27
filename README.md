@@ -200,6 +200,36 @@ Reference uploads, gallery reuse, and generation allow OpenAI models with unknow
 
 The application and worker read the same environment file at startup; restart both after changes. OpenAI requests use the standard hosted API, not a ChatGPT subscription. Image generation incurs provider usage charges. No live calls are made by the test suite.
 
+### Shared provider and model resolution
+
+Wand requests, card generations, and image edits share one backend resolver (`backend/app/model_resolution.py`) while keeping provider-specific HTTP payload construction in `backend/app/providers.py`. Each request resolves against an explicit operation:
+
+- `text_output` — wand prompt generation, editing, and continuation without image inspiration.
+- `text_with_image_input` — wand requests with an inspiration image (requires both `text_output` and `image_input` capabilities, plus `PROMPT_ALLOW_IMAGES=true`).
+- `image_generation` — card runs with no reference images (requires `text_to_image`).
+- `image_editing` — card runs with reference images and gallery revisions/edits (requires `image_editing` and respects `max_reference_images`, workflow reference role mappings, and app reference limits).
+
+Unsupported operations, unmapped workflow parameters/roles, and invalid model parameters fail before any provider call with an actionable explanation.
+
+**Resolution precedence for hosted image providers (e.g. OpenAI):**
+
+1. **Stored run snapshot** — queued runs, worker execution, retries, and revisions of generated runs reuse the snapshot’s recorded `provider`, `model`, `model_metadata`, and `workflow`. Changing a default later does not alter existing runs.
+2. **Card override** (`model_override`) — explicit per-card model ID. Preserved even if the model is later disabled or deprecated.
+3. **Studio preference** (`openai_model` in Studio settings) — used when active; ignored if hidden in Manage models.
+4. **Environment setting** (`OPENAI_IMAGE_MODEL`) — used when active; skipped if hidden in Manage models.
+5. **Catalog default** (`default_model` in `model_catalog.json`) — used when active.
+6. **First active managed model** — fallback in user preference order. At least one catalogued OpenAI model must remain active.
+
+**Missing, disabled, retiring, and deprecated models:**
+
+- **Missing / uncatalogued model IDs** remain usable with the provider’s `custom_model_parameters`; capabilities are not guessed beyond adapter defaults.
+- **Disabled / hidden models** cannot be saved as the Studio default and are skipped when evaluating environment or catalog defaults, while existing card overrides and historical run snapshots remain reproducible.
+- **Retiring models** remain selectable while active and carry a safe lifecycle notice in `/api/providers`.
+- **Deprecated models** default to `active: false` and can be reactivated in Manage models when needed.
+- **Imported ComfyUI workflows** do not require a hosted model ID; their capabilities and parameters come directly from each workflow’s graph and mappings.
+
+**Credential isolation and safe inventory:** Secrets are resolved only on the server and are never returned by `/api/providers`, `/api/frontend-config`, or run snapshots. OpenAI credentials (`OPENAI_API_KEY`) are sent only to `https://api.openai.com/v1`; custom Chat Completions endpoints (`PROMPT_BASE_URL`) always require their own `PROMPT_API_KEY` and must use HTTPS outside `localhost`/loopback. `/api/providers` reports each registered provider’s `configured` flag, per-operation availability, models/workflows, capabilities, and safe `availability_reason` strings.
+
 ### Optional AI prompt assistance
 
 The wand’s system instructions live in [assistance.json](backend/app/prompts/assistance.json).
