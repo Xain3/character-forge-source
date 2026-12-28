@@ -1,17 +1,12 @@
-import {useEffect, useId, useState} from 'react';
+import {useId, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {api} from '../../shared/api';
 import {compactCharacterName} from '../projects/characterNames';
-import {CharacterMarker, type Marker} from '../projects/CharacterMarker';
-import {InterfaceError, interfaceError} from '../../i18n/i18n';
+import {CharacterMarker} from '../projects/CharacterMarker';
+import {InterfaceError} from '../../i18n/i18n';
 import type {Card, Project, ProjectSummary} from '../../workspace/workspaceTypes';
 import '../../styles/linked-variants.css';
 
-type State = {
-  version: string;
-  dependents: {id: string; name: string; marker?: Marker; trashed?: boolean}[];
-  hidden: {cards: string[]; references: string[]};
-};
 type Props = {
   project: Project;
   projects: ProjectSummary[];
@@ -30,32 +25,8 @@ export function LinkedVariantControls({
   saveBeforeNavigation,
 }: Props) {
   const {t} = useTranslation();
-  const [state, setState] = useState<State | null>(null);
-  const [parent, setParent] = useState<Project | null>(null);
-  const [error, setError] = useState<unknown>(null);
+  const hidden = project.linked_hidden;
   const parentId = project.variant?.parent_id;
-  useEffect(() => {
-    let live = true;
-    setState(null);
-    setParent(null);
-    setError(null);
-    Promise.all([
-      api('/projects/' + project.id + '/linked-state'),
-      parentId ? api('/projects/' + parentId) : Promise.resolve(null),
-    ])
-      .then(([next, source]) => {
-        if (live) {
-          setState(next);
-          setParent(source);
-        }
-      })
-      .catch((reason) => {
-        if (live) setError(reason);
-      });
-    return () => {
-      live = false;
-    };
-  }, [project.id, project.linked_version, parentId]);
   async function mutate(path: string, extra: Record<string, unknown>, confirm?: string) {
     await act(async () => {
       const expectedVersion = (await saveBeforeNavigation()) ?? project.linked_version;
@@ -68,20 +39,10 @@ export function LinkedVariantControls({
       await refresh(project.id);
     });
   }
-  const source = projects.find((item) => item.id === parentId) ?? parent;
+  const source = projects.find((item) => item.id === parentId);
   const sourceName = source
     ? compactCharacterName(source, projects)
     : t('workspace.variant.sourceUnavailable');
-  function hiddenName(kind: 'cards' | 'references', id: string) {
-    if (kind === 'cards')
-      return (
-        parent?.cards.find((item) => (item.linked?.origin_id || item.id) === id)?.title ||
-        t('workspace.variant.hiddenCard')
-      );
-    return (
-      parent?.assets.find((item) => item.id === id)?.name || t('workspace.variant.hiddenReference')
-    );
-  }
   return (
     <section className="linked-variant-controls" aria-label={t('workspace.variant.controls')}>
       <CharacterMarker marker={source?.marker} />{' '}
@@ -141,10 +102,9 @@ export function LinkedVariantControls({
           {t('workspace.variant.detachCharacter')}
         </button>
       </div>
-      {error ? <p role="alert">{interfaceError(error)}</p> : null}
-      {state &&
+      {hidden &&
         (['cards', 'references'] as const).map((kind) =>
-          state.hidden[kind].length ? (
+          hidden[kind].length ? (
             <div key={kind}>
               <p>
                 {t(
@@ -154,31 +114,40 @@ export function LinkedVariantControls({
                 )}
               </p>
               <ul>
-                {state.hidden[kind].map((id) => (
-                  <li key={id}>
-                    {hiddenName(kind, id)}{' '}
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        void mutate('/linked-items/' + kind + '/visibility', {
-                          origin_id: id,
-                          hidden: false,
-                        })
-                      }
-                    >
-                      {t('workspace.variant.restoreItem', {name: hiddenName(kind, id)})}
-                    </button>
-                  </li>
-                ))}
+                {hidden[kind].map(({id, name}) => {
+                  const label =
+                    name ||
+                    t(
+                      kind === 'cards'
+                        ? 'workspace.variant.hiddenCard'
+                        : 'workspace.variant.hiddenReference',
+                    );
+                  return (
+                    <li key={id}>
+                      {label}{' '}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void mutate('/linked-items/' + kind + '/visibility', {
+                            origin_id: id,
+                            hidden: false,
+                          })
+                        }
+                      >
+                        {t('workspace.variant.restoreItem', {name: label})}
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           ) : null,
         )}
-      {state?.dependents.length ? (
+      {project.linked_dependents?.length ? (
         <p>
           {t('workspace.variant.dependents', {
-            names: state.dependents.map((item) => item.name).join(', '),
+            names: project.linked_dependents.map((item) => item.name).join(', '),
           })}
         </p>
       ) : null}
@@ -312,33 +281,9 @@ export function LinkedDependents({
   onOpen: (id: string) => void;
 }) {
   const {t} = useTranslation();
-  const [dependents, setDependents] = useState<State['dependents']>([]);
+  const dependents = project.linked_dependents;
   const markerIdPrefix = useId();
-  const hasLinkedChildren = projects.some(
-    (item) =>
-      (item.id === project.id && !!item.linked_children) ||
-      (item.variant?.mode === 'linked' && item.variant.parent_id === project.id),
-  );
-  useEffect(() => {
-    let live = true;
-    if (!hasLinkedChildren) {
-      setDependents([]);
-      return () => {
-        live = false;
-      };
-    }
-    api('/projects/' + project.id + '/linked-dependents')
-      .then((result) => {
-        if (live) setDependents(Array.isArray(result?.dependents) ? result.dependents : []);
-      })
-      .catch(() => {
-        if (live) setDependents([]);
-      });
-    return () => {
-      live = false;
-    };
-  }, [project.id, project.linked_version, hasLinkedChildren]);
-  if (!dependents.length) return null;
+  if (!dependents?.length) return null;
   const activeById = new Map(projects.map((item) => [item.id, item]));
   return (
     <section

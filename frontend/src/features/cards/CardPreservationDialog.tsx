@@ -4,6 +4,7 @@ import {createPortal} from 'react-dom';
 import {useTranslation} from 'react-i18next';
 import {formatList, interfaceError} from '../../i18n/i18n';
 import type {CardPreservationPreview, CardRemovalChoice} from './sourceCardRemoval';
+import {CharacterMarker, useMarkedCharacterName} from '../projects/CharacterMarker';
 
 export function CardPreservationDialog({
   name,
@@ -17,6 +18,8 @@ export function CardPreservationDialog({
   onClose: () => void;
 }) {
   const {t} = useTranslation();
+  const markedName = useMarkedCharacterName();
+  const markers = new Map(preview.dependents.map(({id, marker}) => [id, marker]));
   const [choices, setChoices] = useState<Record<string, CardRemovalChoice>>(
     Object.fromEntries(
       preview.branches.map((branch) => [
@@ -49,15 +52,20 @@ export function CardPreservationDialog({
         {preview.dependents.length > 0 && (
           <p>
             {t('workspace.variant.cardAffected', {
-              names: formatList(preview.dependents.map((item) => item.name)),
+              names: formatList(preview.dependents.map(markedName)),
             })}
           </p>
         )}
         <p>{t('workspace.variant.cardHiddenPreservation')}</p>
         {error ? <p role="alert">{interfaceError(error)}</p> : null}
         {preview.branches.map((branch) => (
-          <fieldset key={branch.id}>
-            <legend>{branch.name}</legend>
+          <fieldset
+            key={branch.id}
+            aria-label={markedName({...branch, marker: markers.get(branch.id)})}
+          >
+            <legend>
+              <CharacterMarker marker={markers.get(branch.id)} /> {branch.name}
+            </legend>
             {!branch.visible && <p>{t('workspace.variant.cardAlreadyHidden')}</p>}
             <label className="inline">
               <input
@@ -93,13 +101,17 @@ export function CardPreservationDialog({
             )}
             {branch.blockers.length > 0 && (
               <div>
-                <p>{t('workspace.variant.cardRemovalBlocked', {name: branch.name})}</p>
+                <p>
+                  {t('workspace.variant.cardRemovalBlocked', {
+                    name: markedName({...branch, marker: markers.get(branch.id)}),
+                  })}
+                </p>
                 <p>{t('workspace.variant.preserveDescendantsHelp')}</p>
                 <ul>
                   {branch.blockers.map((blocker) => (
                     <li key={blocker.id}>
                       {t('workspace.variant.cardBlockerDescription', {
-                        name: blocker.name,
+                        name: markedName({...blocker, marker: markers.get(blocker.id)}),
                         reasons: formatList(
                           blocker.reasons.map((reason) =>
                             t('workspace.variant.cardBlocker.' + reason),

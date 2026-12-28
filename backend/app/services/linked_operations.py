@@ -104,6 +104,7 @@ def project_linked_state(deps: GalleryDependencies, id: str):
             return {'version': view.version, 'dependents': linked_support.linked_dependents(s, id),
                     'cards': [{'id': key, **body} for key, body in projected.resolved.cards.items()],
                     'card_ids': card_ids, 'fields': view.resolved.fields,
+                    'instruction_patches': project.body['variant'].get('instruction_patches', []),
                     'references': [{'id': key, **body} for key, body in view.resolved.references.items()],
                     'provenance': view.resolved.provenance,
                     'hidden': {'cards': project.body['variant']['cards']['hidden'],
@@ -126,19 +127,16 @@ def card_preservation_preview(deps: GalleryDependencies, project_id: str, id: st
         card = get(s, id, 'card')
         if card.project_id != project_id: raise HTTPException(404, 'card not found')
         try:
-            ids = [card.project_id, *linked_persistence.descendants(s, card.project_id)]
-            views = {project_id: linked_persistence.read(s, project_id) for project_id in ids}
-            versions = {project_id: views[project_id].version for project_id in ids}
-            direct = [project_id for project_id in ids[1:]
-                      if linked_persistence._state(get(s, project_id, 'project'))['parent_id'] == card.project_id]
+            family = linked_persistence.read_family(s, project_id)
+            views = family.views
+            dependents = linked_support.dependent_summaries(s, list(views)[1:])
+            names = {item['id']: item['name'] for item in dependents}
             branches = []
-            for child in direct:
-                owners = [child, *linked_persistence.descendants(s, child)]
-                branches.append({'id': child, 'name': get(s, child, 'project').body['name'],
+            for child, owners in family.branches.items():
+                branches.append({'id': child, 'name': names[child],
                                  'visible': id in views[child].resolved.cards,
                                  'blockers': linked_lifecycle.card_branch_removal_blockers(s, id, owners, views)})
-            return {'dependents': linked_support.linked_dependents(s, card.project_id, id, 'card'), 'versions': versions,
-                    'branches': branches}
+            return {'dependents': dependents, 'versions': family.versions, 'branches': branches}
         except linked_persistence.LinkedConflict as exc:
             raise HTTPException(409, str(exc)) from exc
 
@@ -164,45 +162,38 @@ def reference_linked_dependents(deps: GalleryDependencies, id: str):
 
 
 def reference_preservation_preview(deps: GalleryDependencies, id: str):
-    with deps.session_factory() as s:
-        s.connection().exec_driver_sql('BEGIN')
-        asset = reference_row(s, id)
-        if asset.body.get('role') not in linked_persistence.REFERENCE_ROLES:
-            raise HTTPException(409, 'The active reference is no longer available.')
-        try:
-            ids = [asset.project_id, *linked_persistence.descendants(s, asset.project_id)]
-            versions = {project_id: linked_persistence.read(s, project_id).version for project_id in ids}
-            direct = [project_id for project_id in ids[1:]
-                      if linked_persistence._state(get(s, project_id, 'project'))['parent_id'] == asset.project_id]
-            return {'dependents': linked_support.linked_dependents(s, asset.project_id, id, 'reference'), 'versions': versions,
-                    'branches': [{'id': project_id, 'name': get(s, project_id, 'project').body['name'],
-                                  'visible': id in linked_persistence.read(s, project_id).resolved.references}
-                                 for project_id in direct]}
-        except linked_persistence.LinkedConflict as exc:
-            raise HTTPException(409, str(exc)) from exc
+    return project_reference_preview(deps, None, id)
 
 
-def reference_replacement_preview(deps: GalleryDependencies, id: str, asset_id: str):
+def project_reference_preview(deps: GalleryDependencies, id: str | None, asset_id: str, *, replacing=False):
     with deps.session_factory() as s:
         s.connection().exec_driver_sql('BEGIN')
-        get(s, id, 'project')
+        if id is not None:
+            get(s, id, 'project')
         asset = reference_row(s, asset_id)
+        if id is None:
+            id = asset.project_id
         if asset.body.get('role') not in linked_persistence.REFERENCE_ROLES:
             raise HTTPException(409, 'The active reference is no longer available.')
         try:
-            owners = [id, *linked_persistence.descendants(s, id)]
-            views = {owner: linked_persistence.read(s, owner) for owner in owners}
+            family = linked_persistence.read_family(s, id)
+            views = family.views
             if asset_id not in views[id].resolved.references:
                 raise linked_persistence.LinkedConflict('The active reference is no longer available in this character.')
-            direct = [owner for owner in owners[1:]
-                      if linked_persistence._state(get(s, owner, 'project'))['parent_id'] == id]
-            origin_scope = linked_persistence.reference_card_origins(views[id].resolved)[asset_id]
-            # The replacement retains its role and scope in the source project.
-            validate_added_reference(s, views[id].resolved, asset_id)
+            dependents = linked_support.dependent_summaries(s, list(views)[1:])
+            names = {item['id']: item['name'] for item in dependents}
+            if replacing:
+                origin_scope = linked_persistence.reference_card_origins(views[id].resolved)[asset_id]
+                validate_added_reference(s, views[id].resolved, asset_id)
             branches = []
-            for child in direct:
+            for child, owners in family.branches.items():
+                branch = {'id': child, 'name': names[child],
+                          'visible': asset_id in views[child].resolved.references}
+                branches.append(branch)
+                if not replacing:
+                    continue
                 blockers = []
-                for owner in [child, *linked_persistence.descendants(s, child)]:
+                for owner in owners:
                     view = views[owner]
                     projected, card_ids = linked_persistence.project_cards(s, owner, view)
                     candidate = projected.resolved
@@ -217,11 +208,9 @@ def reference_replacement_preview(deps: GalleryDependencies, id: str, asset_id: 
                         linked_persistence.validate_reference_limits(s, candidate)
                         validate_added_reference(s, candidate, '__replacement_preview__')
                     except ValueError:
-                        blockers.append({'id': owner, 'name': get(s, owner, 'project').body['name']})
-                branches.append({'id': child, 'name': get(s, child, 'project').body['name'],
-                                 'visible': asset_id in views[child].resolved.references, 'replacement_blockers': blockers})
-            return {'dependents': linked_support.linked_dependents(s, id, asset_id, 'reference'),
-                    'versions': {owner: view.version for owner, view in views.items()}, 'branches': branches}
+                        blockers.append({'id': owner, 'name': names[owner]})
+                branch['replacement_blockers'] = blockers
+            return {'dependents': dependents, 'versions': family.versions, 'branches': branches}
         except linked_persistence.LinkedConflict as exc:
             raise HTTPException(409, str(exc)) from exc
 
@@ -315,19 +304,19 @@ def edit_linked_local_card(deps: GalleryDependencies, id: str, card_id: str, bod
                 linked_support.linked_apply_content(s, project, state, origins, current, data)
                 if source != current.body.get('saved_source'):
                     linked_support.linked_batch_set(s, project, state, origins, current, 'saved_source', source)
-                linked_support.linked_batch_finish(deps.mark_edited, s, project, state)
-                return {'id': card_id, 'version': linked_persistence.read(s, id).version}
-            view = linked_persistence.read(s, id)
-            if view.version != body.expected_version:
-                raise linked_persistence.LinkedConflict('Linked character changed. Reload and try again.')
-            _, mapping = linked_persistence.project_cards(s, id, view)
-            origins = {projected: origin for origin, projected in mapping.items()}
+                view = linked_support.linked_batch_finish(deps.mark_edited, s, project, state)
+                return {'id': card_id, 'version': view.version}
             row = s.get(Record, card_id)
             if not row or row.kind != 'card' or row.project_id != id:
                 view = linked_persistence.update_inherited_card(s, id, body.expected_version, card_id,
                                                                 body.model_dump(exclude={'expected_version', 'base_version', 'saved_revision'}))
                 deps.mark_edited(s, id)
                 return {'id': card_id, 'version': view.version}
+            view = linked_persistence.read(s, id)
+            if view.version != body.expected_version:
+                raise linked_persistence.LinkedConflict('Linked character changed. Reload and try again.')
+            _, mapping = linked_persistence.project_cards(s, id, view)
+            origins = {projected: origin for origin, projected in mapping.items()}
             data = body.model_dump(exclude={'expected_version', 'base_version', 'saved_revision'})
             parent = data.get('parent_id')
             if parent is not None:
@@ -338,9 +327,9 @@ def edit_linked_local_card(deps: GalleryDependencies, id: str, card_id: str, bod
             for key in ('saved_source', 'provenance'):
                 if key in row.body: data[key] = deepcopy(row.body[key])
             row.body = data
-            linked_support.validate_linked_descendants(s, id)
+            view = linked_support.validate_linked_descendants(s, id)
             deps.mark_edited(s, id)
-            return {**serialize(row), 'parent_id': parent, 'version': linked_persistence.read(s, id).version}
+            return {**serialize(row), 'parent_id': parent, 'version': view.version}
     except linked_persistence.LinkedConflict as exc:
         raise HTTPException(409, str(exc)) from exc
 
@@ -403,9 +392,9 @@ def remove_linked_local_card(deps: GalleryDependencies, id: str, card_id: str, b
                 raise linked_persistence.LinkedConflict('Hide inherited cards instead of deleting them.')
             card_support.archive_card(s, card)
             s.flush()
-            linked_support.validate_linked_descendants(s, id)
+            view = linked_support.validate_linked_descendants(s, id)
             deps.mark_edited(s, id)
-            return {'version': linked_persistence.read(s, id).version}
+            return {'version': view.version}
     except linked_persistence.LinkedConflict as exc:
         raise HTTPException(409, str(exc)) from exc
 
@@ -438,10 +427,9 @@ def apply_linked_preset_update(deps: GalleryDependencies, id: str, card_id: str,
             updated = preset_updates.apply(s, card.body, body.target_revision, body.selected, body.confirm_resets, body.preset_version)
             data = CardIn.model_validate({key: updated[key] for key in CardIn.model_fields if key in updated}).model_dump()
             linked_support.linked_apply_content(s, project, state, origins, card, data)
-            linked_support.linked_batch_finish(deps.mark_edited, s, project, state)
-            version = linked_persistence.read(s, id).version
+            view = linked_support.linked_batch_finish(deps.mark_edited, s, project, state)
             s.commit()
-            return {'id': card_id, 'version': version}
+            return {'id': card_id, 'version': view.version}
 
 
 def remove_linked_local_reference(deps: GalleryDependencies, id: str, asset_id: str, body: LinkedDetachIn):
@@ -459,9 +447,9 @@ def remove_linked_local_reference(deps: GalleryDependencies, id: str, asset_id: 
             linked_support.require_no_linked_dependents(s, id, asset_id, 'reference')
             remove_reference(s, asset)
             s.flush()
-            linked_persistence.read(s, id)
+            view = linked_persistence.read(s, id)
             deps.mark_edited(s, id)
-            return {'version': linked_persistence.read(s, id).version}
+            return {'version': view.version}
     except linked_persistence.LinkedConflict as exc:
         raise HTTPException(409, str(exc)) from exc
 
@@ -483,36 +471,30 @@ def apply_selected_gallery_delete(deps: GalleryDependencies, id: str, body: Gall
     try:
         with deps.session_factory.begin() as s:
             s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-            _, view, items, _ = gallery_support.reviewed_gallery_delete_context(deps, s, id, body.asset_ids, body.folder_review)
+            _, family, items, _ = gallery_support.reviewed_gallery_delete_context(deps, s, id, body.asset_ids, body.folder_review)
             if body.folder_review is not None and not body.folder_review.expected_version:
                 raise linked_persistence.LinkedConflict('Folder memberships changed. Review your choices again.')
-            child_ids = linked_persistence.descendants(s, id)
-            owners = [id, *child_ids]
-            views = {owner: view if owner == id else linked_persistence.read(s, owner) for owner in owners}
-            if set(body.expected_versions) != set(owners) or any(
-                views[owner].version != body.expected_versions[owner] for owner in owners
-            ):
-                raise linked_persistence.LinkedConflict('Linked dependencies changed. Review them again.')
+            family.check_versions(body.expected_versions)
             references = [item for item in items if item.body.get('role') == 'source']
             reference_ids = {item.id for item in references}
             if set(body.choices) != reference_ids:
                 raise linked_persistence.LinkedConflict('Linked dependencies changed. Review them again.')
             other_items = [item for item in items if item.id not in reference_ids]
-            gallery_support.validate_reference_asset_deletion(deps.data_dir, s, id, references, body.asset_ids)
-            deps.delete_gallery_assets(s, id, other_items, additional_deleting=body.asset_ids)
+            asset_dir = deps.data_dir / 'assets'
+            for item in references:
+                linked_lifecycle._reference_file(asset_dir, item.body)
+            deps.delete_gallery_assets(s, id, other_items, reviewed_sources=references)
             if references:
-                linked_lifecycle.preserve_and_remove_references(
-                    [item.id for item in references], body.expected_versions, body.choices,
-                    session_factory=deps.session_factory, data_dir=deps.data_dir, target_project_id=id, session=s,
-                    created_files=created_files,
+                linked_lifecycle._apply_reference_changes(
+                    s, family, {item.id: item for item in references}, body.choices, asset_dir, created_files,
                 )
                 for item in references:
                     if item.project_id == id:
                         item.body = {**item.body, 'role': 'deleted', 'folder_cleanup_pending': True}
-                        for preview in records(s, 'card_preview', id):
-                            if preview.body.get('asset_id') == item.id:
-                                s.delete(preview)
-                deps.mark_edited(s, id)
+                local_ids = {item.id for item in references if item.project_id == id}
+                for preview in records(s, 'card_preview', id):
+                    if preview.body.get('asset_id') in local_ids:
+                        s.delete(preview)
             deleting = set(body.asset_ids)
             for folder in deps.scoped_folders(s, 'gallery_folder', id):
                 folder.body = {**folder.body, 'item_ids': [item_id for item_id in folder.body.get('item_ids', []) if item_id not in deleting]}

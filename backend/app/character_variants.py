@@ -1,25 +1,32 @@
-"""Character variant operations, separate from HTTP routing.
-
-Independent variants own their copied data. Future linked variants should define
-resolution and lifecycle rules here or in dedicated domain modules rather than
-changing the independent copy semantics.
-"""
+"""Materialize project duplicates and independent variants with their own cards and images."""
 from copy import deepcopy
 from pathlib import Path
-import shutil
 from uuid import uuid4
 
 from fastapi import HTTPException
 
-from .reference_links import LINK, with_links
-from .db import Record, records, serialize
-from .domain import IndependentVariantIn, validate_graph
-from .service import get, mark_project_edited
-from . import linked_persistence
+from . import linked_lifecycle, linked_persistence
 from .character_markers import new_marker
+from .db import Record, records, serialize
+from .domain import DuplicateProjectIn, IndependentVariantIn, validate_graph
+from .reference_links import LINK, with_links
+from .service import get, mark_project_edited
 
 
 def create_independent_variant(id: str, body: IndependentVariantIn, *, session_factory, data_dir: Path):
+    return copy_project(id, body, session_factory=session_factory, data_dir=data_dir, mark_edited=mark_project_edited)
+
+
+def copy_project(id: str, body: DuplicateProjectIn | IndependentVariantIn, *, session_factory, data_dir: Path, mark_edited):
+    independent = isinstance(body, IndependentVariantIn)
+    roles = set()
+    if independent or body.include_references:
+        roles.update(linked_persistence.REFERENCE_ROLES)
+    if independent:
+        if body.copy_generated:
+            roles.add('output')
+        if body.copy_finished:
+            roles.add('finished')
     copied = []
     try:
         with session_factory.begin() as s:
@@ -35,80 +42,96 @@ def create_independent_variant(id: str, body: IndependentVariantIn, *, session_f
             data['marker'] = new_marker(s)
             if resolved is not None:
                 data.update(resolved.fields)
-            for key in ('trashed_at', 'last_edited_at', 'last_opened_at', 'cover_asset_id'):
+            for key in ('trashed_at', 'last_edited_at', 'last_opened_at', 'cover_asset_id', 'variant'):
                 data.pop(key, None)
-            data.update(name=body.name, display_name=body.display_name, variant={'parent_id': id, 'mode': 'independent'})
+            data.update(name=body.name, display_name=body.display_name)
+            if independent:
+                data['variant'] = {'parent_id': id, 'mode': 'independent'}
             child = Record(id=uuid4().hex, kind='project', body=data)
             s.add(child)
-            if resolved is None:
-                cards = records(s, 'card', id)
-            else:
-                from types import SimpleNamespace
-                cards = [SimpleNamespace(id=key, body=value, created=s.get(Record, key).created)
-                         for key, value in resolved.cards.items()]
-            validate_graph([serialize(card) for card in cards])
-            card_ids = {card.id: uuid4().hex for card in cards}
-            for card in cards:
-                card_data = deepcopy(card.body)
+            cards = resolved.cards if resolved is not None else {row.id: row.body for row in records(s, 'card', id)}
+            validate_graph([{'id': key, **card} for key, card in cards.items()])
+            card_ids = {key: uuid4().hex for key in cards}
+            for key, card in cards.items():
+                card_data = deepcopy(card)
                 if card_data.get('parent_id'):
                     card_data['parent_id'] = card_ids[card_data['parent_id']]
-                s.add(Record(id=card_ids[card.id], kind='card', project_id=child.id, body=card_data))
-            roles = set(linked_persistence.REFERENCE_ROLES)
-            if body.copy_generated: roles.add('output')
-            if body.copy_finished: roles.add('finished')
-            if resolved is None:
-                assets = [asset for asset in with_links(s, id) if asset.body.get('role') in roles]
-            else:
-                assets = [Record(id=key, body=value) for key, value in resolved.references.items()]
-                assets += [asset for asset in records(s, 'asset', id)
-                           if asset.body.get('role') in roles - linked_persistence.REFERENCE_ROLES]
-            scopes = linked_persistence.reference_card_origins(resolved) if resolved is not None else {}
-            scoped_assets = []
-            for asset in assets:
-                target = scopes.get(asset.id, asset.body.get('card_id'))
-                if target is None or (isinstance(target, str) and target in card_ids):
-                    scoped_assets.append((asset, target))
-            asset_ids = {asset.id: uuid4().hex for asset, _ in scoped_assets}
-            for asset, target in scoped_assets:
-                new_id = asset_ids[asset.id]
-                source = asset.body.get('asset_id')
-                if source in asset_ids:
-                    s.add(Record(id=new_id, kind=LINK, project_id=child.id, body={
-                        'asset_id': asset_ids[source], 'role': asset.body['role'], 'card_id': card_ids.get(target),
-                    }))
-                    continue
-                path = 'project-copy-' + new_id + Path(asset.body['path']).suffix
-                destination = data_dir / 'assets' / path
-                try:
-                    src = (data_dir / 'assets' / asset.body['path']).open('rb')
-                except FileNotFoundError:
-                    raise HTTPException(400, 'An image file is missing. Restore or remove it before creating a variant.')
-                with src, destination.open('xb') as dst:
-                    copied.append(destination)
-                    shutil.copyfileobj(src, dst)
-                asset_data = {**deepcopy(asset.body), 'path': path}
-                if target is not None:
-                    asset_data['card_id'] = card_ids[target]
-                asset_data.pop('asset_id', None)
-                if asset_data.get('origin_asset_id'):
-                    if asset_data['origin_asset_id'] in asset_ids:
-                        asset_data['origin_asset_id'] = asset_ids[asset_data['origin_asset_id']]
-                    else:
-                        asset_data.pop('origin_asset_id')
-                # Runs are deliberately not copied; never retain a foreign run ID.
-                asset_data.pop('run_id', None)
-                if asset_data.get('source_id'):
-                    if asset_data['source_id'] in asset_ids:
-                        asset_data['source_id'] = asset_ids[asset_data['source_id']]
-                    else:
-                        asset_data.pop('source_id')
-                if isinstance(asset_data.get('finish'), dict) and asset_data['finish'].get('frame_id'):
-                    asset_data['finish']['frame_id'] = asset_ids.get(asset_data['finish']['frame_id'])
-                s.add(Record(id=new_id, kind='asset', project_id=child.id, body=asset_data))
+                s.add(Record(id=card_ids[key], kind='card', project_id=child.id, body=card_data))
+            if roles:
+                assets = _scoped_assets(s, id, resolved, roles, card_ids)
+                _copy_assets(s, child.id, assets, data_dir / 'assets', copied, independent=independent)
             s.flush()
-            mark_project_edited(s, child.id)
+            mark_edited(s, child.id)
             result = serialize(child)
         return result
     except Exception:
-        for path in copied: path.unlink(missing_ok=True)
+        for path in copied:
+            path.unlink(missing_ok=True)
         raise
+
+
+def _scoped_assets(s, project_id, resolved, roles, card_ids):
+    if resolved is None:
+        assets = {row.id: row.body for row in with_links(s, project_id) if row.body.get('role') in roles}
+        scopes = {}
+    else:
+        assets = dict(resolved.references)
+        extra_roles = roles - linked_persistence.REFERENCE_ROLES
+        if extra_roles:
+            assets.update((row.id, row.body) for row in records(s, 'asset', project_id) if row.body.get('role') in extra_roles)
+        scopes = linked_persistence.reference_card_origins(resolved)
+    scoped = {}
+    for key, asset in assets.items():
+        target = scopes.get(key, asset.get('card_id'))
+        if target is None or (isinstance(target, str) and target in card_ids):
+            scoped[key] = (asset, card_ids.get(target))
+    return scoped
+
+
+def _copy_file(asset_dir, asset, new_id, copied, independent):
+    path = linked_lifecycle._reference_file(asset_dir, asset)
+    try:
+        return linked_lifecycle._copy_reference_file(path, new_id, copied)
+    except linked_persistence.LinkedConflict as exc:
+        if isinstance(exc.__cause__, FileNotFoundError) and exc.__cause__.filename == str(path):
+            message = ('An image file is missing. Restore or remove it before creating a variant.' if independent else
+                       'A reference or frame file is missing. Restore or detach it before duplicating.')
+            raise HTTPException(400, message) from exc
+        # Lifecycle reports I/O failures as conflicts; project copies report server errors.
+        if isinstance(exc.__cause__, OSError):
+            raise exc.__cause__
+        raise
+
+
+def _copy_assets(s, project_id, assets, asset_dir, copied, *, independent):
+    # A variant's references can point forward to optional outputs. Duplicates
+    # only reuse images already materialized in reference order.
+    asset_ids = {key: uuid4().hex for key in assets} if independent else {}
+    for key, (asset, target) in assets.items():
+        if not independent:
+            asset_ids[key] = uuid4().hex
+        new_id = asset_ids[key]
+        source = asset.get('asset_id')
+        if source in asset_ids:
+            s.add(Record(id=new_id, kind=LINK, project_id=project_id, body={
+                'asset_id': asset_ids[source], 'role': asset['role'], 'card_id': target,
+            }))
+            continue
+        data = deepcopy(asset)
+        data['path'] = _copy_file(asset_dir, asset, new_id, copied, independent)
+        if target is not None:
+            data['card_id'] = target
+        data.pop('asset_id', None)
+        if independent:
+            data.pop('run_id', None)
+            for field in ('origin_asset_id', 'source_id'):
+                if data.get(field):
+                    if data[field] in asset_ids:
+                        data[field] = asset_ids[data[field]]
+                    else:
+                        data.pop(field)
+            if isinstance(data.get('finish'), dict) and data['finish'].get('frame_id'):
+                data['finish']['frame_id'] = asset_ids.get(data['finish']['frame_id'])
+        else:
+            data.pop('origin_asset_id', None)
+        s.add(Record(id=new_id, kind='asset', project_id=project_id, body=data))

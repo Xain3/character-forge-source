@@ -2,9 +2,10 @@ import type {TFunction} from 'i18next';
 import {api} from '../../shared/api';
 import {formatList} from '../../i18n/i18n';
 import type {Card, Project} from '../../workspace/workspaceTypes';
+import type {MarkedCharacter} from '../projects/CharacterMarker';
 
 export type CardPreservationPreview = {
-  dependents: {id: string; name: string}[];
+  dependents: MarkedCharacter[];
   versions: Record<string, string>;
   branches: {
     id: string;

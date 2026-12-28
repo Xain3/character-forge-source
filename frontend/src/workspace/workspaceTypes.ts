@@ -113,6 +113,8 @@ export type ProjectField = 'description' | 'personality' | 'instructions';
 export type Project = CharacterNames & {
   id: string;
   linked_children?: number;
+  linked_dependents?: {id: string; name: string; marker?: Marker; trashed?: boolean}[];
+  linked_hidden?: Record<'cards' | 'references', {id: string; name: string | null}[]>;
   description?: string;
   personality?: string;
   marker?: Marker;

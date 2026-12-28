@@ -185,6 +185,10 @@ detaching a character copies its resolved values.
 
 Use [characterNames.ts](../frontend/src/features/projects/characterNames.ts) for character labels. The library shows `characterName` with the full name below it when different. For compact controls, pass the complete active character list to `compactCharacterName` so aliases that collide with another alias or full name fall back to the full name, even in filtered views. Check abbreviated prefixes with `isAmbiguousCharacterName` in truncated mode before displaying them. Keep the full name available to assistive technology and on hover, and use it for headings and destructive confirmations.
 
+Preservation dialogs pair each branch name with its persistent character marker.
+Use the marker's localized description in accessible group names and in text
+summaries of affected or blocked characters.
+
 ## Bulk character trash
 
 The character library exposes selection controls alongside its search and view

@@ -441,6 +441,75 @@ def test_bulk_trash_preview_reports_trashed_descendants_and_fingerprints_changes
     assert preview_bulk_trash(database, ['root'])['version'] != preview['version']
 
 
+def test_reviews_skip_unrelated_heavy_records_and_keep_versions(database, tmp_path):
+    from sqlalchemy import event
+    from app.services.linked_recovery import preview_recovery, preview_source_chain
+    from app.services.projects import preview_bulk_trash
+
+    (tmp_path / 'assets').mkdir()
+    (tmp_path / 'assets' / 'ref.png').write_bytes(b'reference')
+    child = linked(database, 'root', 'Child')
+    sibling = linked(database, 'root', 'Sibling')
+    with database.begin() as s:
+        project = s.get(Record, sibling)
+        project.body = {**project.body, 'trashed_at': 'now'}
+
+    def versions():
+        recovery = preview_recovery(database, tmp_path, sibling)
+        assert recovery['version'] == preview_source_chain(database, tmp_path, sibling)['version']
+        return recovery['version'], preview_bulk_trash(database, [child])['version']
+
+    initial = versions()
+    with database.begin() as s:
+        s.add(Record(id='other', kind='project', body={'name': 'Other'}))
+        for key, kind, owner in [('history', 'run', 'root'), ('unrelated', 'run', 'other'),
+                                 ('recovery-other', 'recovery_snapshot', 'other')]:
+            s.add(Record(id=key, kind=kind, project_id=owner, body={'payload': 'x' * 100_000}))
+    loaded = set()
+
+    @event.listens_for(database, 'loaded_as_persistent')
+    def track_loaded(session, row):
+        loaded.add(row.id)
+
+    assert versions() == initial
+    assert loaded.isdisjoint({'history', 'unrelated', 'recovery-other'})
+
+
+def test_bulk_review_tracks_new_descendants_and_shared_inputs(database):
+    from app.services.projects import preview_bulk_trash
+
+    child = linked(database, 'root', 'Child')
+    with database.begin() as s:
+        project = s.get(Record, child)
+        project.body = {**project.body, 'variant': {**project.body['variant'], 'instruction_patches': ['patch']}}
+        s.add_all([
+            Record(id='patch', kind='instruction_patch', body={'instructions': 'Text'}),
+            Record(id='source-output', kind='asset', project_id='root',
+                   body={'role': 'output', 'path': 'output.png', 'image_tag_ids': ['tag']}),
+            Record(id='tag', kind='image_tag', body={'name': 'Red'}),
+            Record(id='link', kind='reference_link', project_id=child,
+                   body={'asset_id': 'source-output', 'role': 'character'}),
+            Record(id='frame', kind='asset', project_id='other', body={'role': 'frame'}),
+            Record(id='finished', kind='asset', project_id=child,
+                   body={'role': 'finished', 'finish': {'frame_id': 'frame'}}),
+        ])
+
+    def version():
+        return preview_bulk_trash(database, [child])['version']
+
+    initial = version()
+    leaf = linked(database, child, 'New branch')
+    previous = version()
+    assert previous != initial
+    for key in ('card', 'patch', 'source-output', 'tag', 'frame', leaf):
+        with database.begin() as s:
+            row = s.get(Record, key)
+            row.body = {**row.body, 'name': 'Renamed'}
+        updated = version()
+        assert updated != previous, key
+        previous = updated
+
+
 def test_bulk_trash_preview_rejects_unavailable_and_duplicate_selection(database):
     from fastapi import HTTPException
     from app.services.projects import preview_bulk_trash
@@ -1249,6 +1318,57 @@ def test_current_source_fallback_refuses_to_override_available_snapshot(database
         restore_from_current_source(database, tmp_path, child, body)
     with database() as s:
         assert s.get(Record, child).body.get('trashed_at')
+
+
+def test_recovery_rechecks_snapshot_folders_tag_matches_and_files(database, tmp_path):
+    from fastapi import HTTPException
+    from app.domain import RestoreSnapshotIn
+    from app.recovery_snapshot import _manifest_digest, store
+    from app.services.linked_recovery import preview_recovery, restore_from_snapshot
+
+    (tmp_path / 'assets').mkdir()
+    (tmp_path / 'assets' / 'ref.png').write_bytes(b'reference')
+    child = linked(database, 'root', 'Child')
+    with database.begin() as s:
+        s.add_all([
+            Record(id='tag', kind='image_tag', body={'name': 'Red'}),
+            Record(id='folder', kind='character_folder', body={'name': 'Family', 'item_ids': [child]}),
+        ])
+        ref = s.get(Record, 'ref')
+        ref.body = {**ref.body, 'image_tag_ids': ['tag']}
+        manifest = store(s, child, data_dir=tmp_path, created=[])
+        project = s.get(Record, child)
+        project.body = {**project.body, 'trashed_at': 'now'}
+        s.get(Record, 'folder').body = {'name': 'Family', 'item_ids': []}
+        s.delete(s.get(Record, 'tag'))
+
+    def version():
+        return preview_recovery(database, tmp_path, child)['version']
+
+    body = RestoreSnapshotIn(expected_version=version(), confirmed=True, tag_choices={'tag': 'skip'})
+    with database.begin() as s:
+        s.add(Record(id='same-name', kind='image_tag', body={'name': 'RED'}))
+    with pytest.raises(HTTPException, match='changed'):
+        restore_from_snapshot(database, tmp_path, child, body)
+    body.expected_version = version()
+    with database.begin() as s:
+        s.get(Record, 'folder').body = {'name': 'Renamed', 'item_ids': []}
+    with pytest.raises(HTTPException, match='changed'):
+        restore_from_snapshot(database, tmp_path, child, body)
+    body.expected_version = version()
+    with database.begin() as s:
+        row = s.get(Record, 'recovery-' + child)
+        damaged = {**row.body, 'character_folder_ids': [{}]}
+        row.body = {**damaged, 'manifest_sha256': _manifest_digest(damaged)}
+    review = preview_recovery(database, tmp_path, child)
+    assert review['snapshot_available'] and not review['available_folders']
+    assert body.expected_version != review['version']
+    body.expected_version = review['version']
+    (tmp_path / 'recovery' / manifest['snapshot_id'] / manifest['files']['ref.png']['name']).unlink()
+    with pytest.raises(HTTPException, match='changed'):
+        restore_from_snapshot(database, tmp_path, child, body)
+    with database() as s:
+        assert s.get(Record, child).body['trashed_at']
 
 
 def test_snapshot_recovery_is_independent_and_requires_missing_tag_choices(database, tmp_path):

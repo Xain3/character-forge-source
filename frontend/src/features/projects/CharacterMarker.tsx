@@ -19,6 +19,16 @@ type Shape = keyof typeof symbols;
 type Color = (typeof colors)[number];
 export type Marker = {shapes: Shape[]; color: Color};
 export type MarkerChoice = {shape: Shape; color: Color};
+export type MarkedCharacter = {id: string; name: string; marker?: Marker};
+
+export function useMarkedCharacterName() {
+  const {t} = useTranslation();
+  const describe = useMarkerDescription();
+  return ({name, marker}: MarkedCharacter) => {
+    const description = describe(marker);
+    return description ? t('workspace.marker.markedName', {name, description}) : name;
+  };
+}
 
 export function useMarkerDescription() {
   const {t} = useTranslation();

@@ -2,22 +2,20 @@
 import hashlib
 import json
 import re
-import shutil
 from collections import defaultdict
-from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
-from uuid import uuid4
 
 from fastapi import HTTPException
 
 from ..reference_links import LINK, with_links
 from .. import saved_cards as library, linked_lifecycle, linked_persistence, recovery_snapshot
-from ..db import Record, records, serialize
-from ..domain import validate_graph
+from ..db import Record, records, run_states, serialize
+from ..character_variants import copy_project
 from ..character_markers import new_marker
 from ..service import ACTIVE, get
-from . import template_support
+from ..linked_resolution import resolve
+from . import linked_recovery, linked_support, template_support
 
 COVER_ASSET_ROLES = linked_persistence.REFERENCE_ROLES | {'output', 'finished'}
 
@@ -142,81 +140,7 @@ def edit_project_instructions(session_factory, data_dir, mark_edited, id: str, b
 
 
 def duplicate_project(session_factory, data_dir, mark_edited, id: str, body):
-    copied = []
-    try:
-        with session_factory.begin() as s:
-            s.connection().exec_driver_sql('BEGIN IMMEDIATE')
-            source = get(s, id, 'project')
-            resolved = None
-            if source.body.get('variant', {}).get('mode') == 'linked':
-                try:
-                    resolved = linked_persistence.read(s, id).resolved
-                except linked_persistence.LinkedConflict as exc:
-                    raise HTTPException(409, str(exc)) from exc
-            project_body = deepcopy(source.body)
-            project_body['marker'] = new_marker(s)
-            if resolved is not None:
-                project_body.update(resolved.fields)
-            project_body.pop('trashed_at', None)
-            project_body.pop('last_edited_at', None)
-            project_body.pop('last_opened_at', None)
-            project_body.pop('cover_asset_id', None)
-            project_body.pop('variant', None)
-            project_body.update(name=body.name, display_name=body.display_name)
-            project = Record(id=uuid4().hex, kind='project', body=project_body)
-            s.add(project)
-            if resolved is None:
-                cards = records(s, 'card', id)
-            else:
-                from types import SimpleNamespace
-                cards = [SimpleNamespace(id=key, body=value, created=s.get(Record, key).created)
-                         for key, value in resolved.cards.items()]
-            validate_graph([serialize(card) for card in cards])
-            ids = {card.id: uuid4().hex for card in cards}
-            for card in cards:
-                data = deepcopy(card.body)
-                if data.get('parent_id'): data['parent_id'] = ids[data['parent_id']]
-                s.add(Record(id=ids[card.id], kind='card', project_id=project.id, body=data))
-            if body.include_references:
-                assets = (with_links(s, id) if resolved is None else
-                          [Record(id=key, body=value) for key, value in resolved.references.items()])
-                reference_scopes = linked_persistence.reference_card_origins(resolved) if resolved is not None else {}
-                copied_ids = {}
-                for asset in assets:
-                    if asset.body.get('role') not in linked_persistence.REFERENCE_ROLES: continue
-                    card_id = reference_scopes.get(asset.id, asset.body.get('card_id'))
-                    if card_id is not None and (not isinstance(card_id, str) or card_id not in ids):
-                        continue
-                    aid = uuid4().hex
-                    copied_ids[asset.id] = aid
-                    source = asset.body.get('asset_id')
-                    if source in copied_ids:
-                        s.add(Record(id=aid, kind=LINK, project_id=project.id, body={
-                            'asset_id': copied_ids[source], 'role': asset.body['role'], 'card_id': ids.get(card_id),
-                        }))
-                        continue
-                    path = 'project-copy-' + aid + Path(asset.body['path']).suffix
-                    destination = data_dir / 'assets' / path
-                    try:
-                        src = (data_dir / 'assets' / asset.body['path']).open('rb')
-                    except FileNotFoundError:
-                        raise HTTPException(400, 'A reference or frame file is missing. Restore or detach it before duplicating.')
-                    with src, destination.open('xb') as dst:
-                        copied.append(destination)
-                        shutil.copyfileobj(src, dst)
-                    data = {**deepcopy(asset.body), 'path': path}
-                    if card_id is not None:
-                        data['card_id'] = ids[card_id]
-                    data.pop('origin_asset_id', None)
-                    data.pop('asset_id', None)
-                    s.add(Record(id=aid, kind='asset', project_id=project.id, body=data))
-            s.flush()
-            mark_edited(s, project.id)
-            result = serialize(project)
-        return result
-    except Exception:
-        for path in copied: path.unlink(missing_ok=True)
-        raise
+    return copy_project(id, body, session_factory=session_factory, data_dir=data_dir, mark_edited=mark_edited)
 
 
 def _bulk_trash_preview(s, project_ids, folder_review=None, data_dir=None):
@@ -235,18 +159,18 @@ def _bulk_trash_preview(s, project_ids, folder_review=None, data_dir=None):
         if (set(folder_review.expected_members) != members or set(folder_review.expected_shared) != shared
                 or deleting & retaining or deleting | retaining != members or deleting != set(project_ids)):
             raise HTTPException(409, 'The folder contents changed. Review your choices again.')
-    projects = {row.id: row for row in records(s, 'project')}
     selected = set(project_ids)
-    if any(key not in projects or projects[key].body.get('trashed_at') for key in selected):
-        raise HTTPException(409, 'A selected character is unavailable. Review your selection again.')
-
     try:
+        children = linked_persistence._children(s)
         affected = set(selected)
         for key in selected:
-            affected.update(linked_persistence.descendants(s, key))
+            affected.update(linked_persistence._descendants(children, key))
+        projects = {row.id: row for row in s.query(Record).filter(
+            Record.kind == 'project', Record.id.in_(affected))}
+        if any(key not in projects or projects[key].body.get('trashed_at') for key in selected):
+            raise HTTPException(409, 'A selected character is unavailable. Review your selection again.')
         # Validate all selected chains, including independent roots.
-        for key in selected:
-            linked_persistence.read(s, key)
+        selected_views = linked_persistence.read_many(s, selected)
     except linked_persistence.LinkedConflict as exc:
         raise HTTPException(409, str(exc)) from exc
 
@@ -259,10 +183,12 @@ def _bulk_trash_preview(s, project_ids, folder_review=None, data_dir=None):
                 and not project.body.get('trashed_at')):
             boundary.append({'id': key, 'name': project.body.get('name', ''),
                              'parent_id': state['parent_id'],
-                             'descendants': sorted(linked_persistence.descendants(s, key)),
+                             'descendants': sorted(linked_persistence._descendants(children, key)),
                              'trashed': bool(project.body.get('trashed_at'))})
         try:
-            if project.body.get('trashed_at'):
+            if key in selected_views:
+                view = selected_views[key]
+            elif project.body.get('trashed_at'):
                 with linked_persistence.include_trashed():
                     view = linked_persistence.read(s, key)
             else:
@@ -284,16 +210,11 @@ def _bulk_trash_preview(s, project_ids, folder_review=None, data_dir=None):
         except linked_persistence.LinkedConflict as exc:
             blockers.append({'id': key, 'name': project.body.get('name', ''),
                              'reason': str(exc)})
-        if key in selected and any(run.body.get('status') in ACTIVE or run.body.get('worker_in_flight')
-                                   for run in records(s, 'run', key)):
+        if key in selected and any(run.get('status') in ACTIVE or run.get('worker_in_flight')
+                                   for run in run_states(s, key).values()):
             blockers.append({'id': key, 'name': project.body.get('name', ''), 'reason': 'active_run'})
 
-    # Include folders and the full linked state in the review token. This is
-    # intentionally conservative: unrelated edits can require a fresh review.
-    snapshot = [[row.kind, row.id, row.project_id, row.created.isoformat(), row.body]
-                for row in s.query(Record).order_by(Record.kind, Record.id).all()]
-    version = hashlib.sha256(json.dumps([sorted(project_ids), folder_review.model_dump() if folder_review else None, snapshot], sort_keys=True, separators=(',', ':'),
-                                        ensure_ascii=False).encode()).hexdigest()
+    version = linked_recovery.review_version(s, selected, affected, folder_review=folder_review)
     return {'selected': [{'id': key, 'name': projects[key].body.get('name', ''),
                           'marker': projects[key].body.get('marker')}
                          for key in project_ids],
@@ -484,22 +405,39 @@ def project(session_factory, data_dir, mark_edited, id: str):
             Record.kind == 'project', variant['mode'].as_string() == 'linked',
             variant['parent_id'].as_string() == id,
         ).count()
-        if direct_children: result['linked_children'] = direct_children
+        if direct_children:
+            result['linked_children'] = direct_children
+            result['linked_dependents'] = linked_support.linked_dependents(s, id)
         if isinstance(p.body.get('variant'), dict) and p.body['variant'].get('mode') == 'linked':
             try:
-                view = linked_persistence.read(s, id)
+                chain = linked_persistence._read_chain(s, id)
+                view = linked_persistence.resolve_chain(s, id, chain)
                 projected, card_ids = linked_persistence.project_cards(s, id, view)
             except linked_persistence.LinkedConflict as exc:
                 raise HTTPException(409, str(exc)) from exc
+            state = p.body['variant']
+            if state['cards']['hidden'] or state['references']['hidden']:
+                # Use the same snapshot, before this layer's masks and local overrides.
+                parent = resolve(state['parent_id'], chain)
+                result['linked_hidden'] = {
+                    'cards': [{'id': key, 'name': parent.cards[key].get('title')}
+                              for key in state['cards']['hidden']],
+                    'references': [{'id': key, 'name': parent.references[key].get('name')}
+                                   for key in state['references']['hidden']],
+                }
             result.update(view.resolved.fields)
             result['linked_version'] = view.version
             result['linked_fields'] = view.resolved.provenance['fields']
             for card in data['archived_cards']:
                 parent = card.get('parent_id')
                 card['parent_unavailable'] = bool(parent and parent not in view.resolved.cards)
+            origin_ids = [*card_ids, *projected.resolved.references]
+            origins = {row.id: row for row in s.query(
+                Record.id, Record.kind, Record.project_id, Record.created
+            ).filter(Record.id.in_(origin_ids))} if origin_ids else {}
             result['cards'] = []
             for origin, projected_id in card_ids.items():
-                row = s.get(Record, origin)
+                row = origins[origin]
                 content = projected.resolved.cards[projected_id]
                 card = {'id': projected_id, 'created': row.created.isoformat(), **content,
                         'edit_version': library.version(content), 'saved_status': library.status(content, sources),
@@ -510,7 +448,7 @@ def project(session_factory, data_dir, mark_edited, id: str):
                 result['cards'].append(card)
             local_assets = [asset for asset in data['assets'] if asset.get('role') not in linked_persistence.REFERENCE_ROLES]
             for origin, content in projected.resolved.references.items():
-                row = s.get(Record, origin)
+                row = origins[origin]
                 target = result['reference_links'] if row.kind == LINK else local_assets
                 target.append({'id': origin, 'created': row.created.isoformat(), **content,
                                      'linked': {'inherited': row.project_id != id, 'origin_id': origin}})

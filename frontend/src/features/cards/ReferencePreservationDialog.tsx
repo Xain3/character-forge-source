@@ -3,6 +3,11 @@ import {trapDialogTab, useDialogFocus} from '../../shared/dialogFocus';
 import {createPortal} from 'react-dom';
 import {useTranslation} from 'react-i18next';
 import {formatList, interfaceError} from '../../i18n/i18n';
+import {
+  CharacterMarker,
+  useMarkedCharacterName,
+  type MarkedCharacter,
+} from '../projects/CharacterMarker';
 
 export type ReferencePreview = {
   branches: {
@@ -11,7 +16,7 @@ export type ReferencePreview = {
     visible: boolean;
     replacement_blockers?: {id: string; name: string}[];
   }[];
-  dependents: {id: string; name: string}[];
+  dependents: MarkedCharacter[];
   versions: Record<string, string>;
 };
 
@@ -29,6 +34,8 @@ export function ReferencePreservationDialog({
   replacementName?: string;
 }) {
   const {t} = useTranslation();
+  const markedName = useMarkedCharacterName();
+  const markers = new Map(preview.dependents.map(({id, marker}) => [id, marker]));
   const [choices, setChoices] = useState<Record<string, 'preserve' | 'remove'>>(
     Object.fromEntries(preview.branches.map((branch) => [branch.id, 'preserve'])),
   );
@@ -66,14 +73,19 @@ export function ReferencePreservationDialog({
         {preview.dependents.length > 0 && (
           <p>
             {t('workspace.variant.referenceAffected', {
-              names: formatList(preview.dependents.map((item) => item.name)),
+              names: formatList(preview.dependents.map(markedName)),
             })}
           </p>
         )}
         {error ? <p role="alert">{interfaceError(error)}</p> : null}
         {preview.branches.map((branch) => (
-          <fieldset key={branch.id}>
-            <legend>{branch.name}</legend>
+          <fieldset
+            key={branch.id}
+            aria-label={markedName({...branch, marker: markers.get(branch.id)})}
+          >
+            <legend>
+              <CharacterMarker marker={markers.get(branch.id)} /> {branch.name}
+            </legend>
             {!branch.visible && <p>{t('workspace.variant.referenceAlreadyHidden')}</p>}
             <label className="inline">
               <input
@@ -109,7 +121,11 @@ export function ReferencePreservationDialog({
             {replacementName !== undefined && !!branch.replacement_blockers?.length && (
               <p>
                 {t('workspace.variant.replacementBlocked', {
-                  names: formatList(branch.replacement_blockers.map((item) => item.name)),
+                  names: formatList(
+                    branch.replacement_blockers.map((item) =>
+                      markedName({...item, marker: markers.get(item.id)}),
+                    ),
+                  ),
                 })}
               </p>
             )}

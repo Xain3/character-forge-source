@@ -486,6 +486,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     referenceSelection,
   } = useReferenceActions({
     project,
+    getActiveProject,
     projects,
     settings,
     providers,
