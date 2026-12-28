@@ -65,10 +65,7 @@ it('offers gallery bulk actions for visible selections and preserves them after 
       )}
     </ImageTags>,
   );
-  await screen.findByRole('button', {name: 'Tag selected'});
-  expect((screen.getByRole('button', {name: 'Tag selected'}) as HTMLButtonElement).disabled).toBe(
-    true,
-  );
+  expect(screen.queryByRole('button', {name: 'Tag selected'})).toBeNull();
   fireEvent.click(screen.getByLabelText('Select one'));
   const menu = screen.getByRole('button', {name: 'Selected image actions'});
   fireEvent.click(menu);
@@ -77,6 +74,7 @@ it('offers gallery bulk actions for visible selections and preserves them after 
   expect(document.activeElement).toBe(menu);
   fireEvent.click(screen.getByRole('button', {name: 'Tag selected (1)'}));
   const dialog = screen.getByRole('dialog', {name: 'Tag selected images'});
+  await within(dialog).findByRole('option', {name: 'portrait'});
   fireEvent.change(within(dialog).getByLabelText('Tag'), {target: {value: 'p'}});
   fireEvent.click(within(dialog).getByRole('button', {name: 'Remove'}));
   await waitFor(() =>

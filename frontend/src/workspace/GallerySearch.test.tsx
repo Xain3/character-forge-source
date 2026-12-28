@@ -49,7 +49,7 @@ it('filters gallery names and hides the gallery while searching all sections', a
   );
   render(<App />);
   await screen.findByRole('heading', {name: 'Hero'});
-  fireEvent.click(screen.getByRole('button', {name: /Asset gallery/}));
+  fireEvent.click(screen.getByRole('button', {name: 'Asset gallery 2'}));
   expect(await screen.findByRole('heading', {name: 'Portrait'})).toBeTruthy();
   fireEvent.click(screen.getByRole('checkbox', {name: 'Select Portrait'}));
   const feedback = () =>
@@ -62,7 +62,7 @@ it('filters gallery names and hides the gallery while searching all sections', a
   expect(
     (within(portrait).getByRole('checkbox', {name: 'Select Portrait'}) as HTMLInputElement).checked,
   ).toBe(true);
-  fireEvent.click(within(portrait).getByText('Details for Portrait'));
+  fireEvent.click(within(portrait).getByLabelText('Details for Portrait'));
   expect(feedback().value).toBe('More light');
   fireEvent.change(feedback(), {target: {value: 'More contrast'}});
   expect(within(portrait).getByRole('button', {name: 'Token tools'})).toBeTruthy();
@@ -78,6 +78,8 @@ it('filters gallery names and hides the gallery while searching all sections', a
   fireEvent.change(search, {target: {value: 'missing'}});
   expect(screen.queryByRole('heading', {name: 'Portrait'})).toBeNull();
   expect(screen.getByText('No images match these filters.')).toBeTruthy();
+  expect(screen.getByText(/1 selected image is filtered out/)).toBeTruthy();
+  expect(screen.getByRole('status', {name: 'Asset gallery 0'})).toBeTruthy();
   fireEvent.change(search, {target: {value: 'portrait'}});
   fireEvent.click(screen.getByRole('button', {name: 'Searching names only; switch to tags'}));
   expect(await screen.findByRole('heading', {name: 'Sketch'})).toBeTruthy();
@@ -88,5 +90,5 @@ it('filters gallery names and hides the gallery while searching all sections', a
   expect(screen.getByRole('heading', {name: 'Portrait'})).toBeTruthy();
   expect(screen.getByRole('heading', {name: 'Sketch'})).toBeTruthy();
   fireEvent.click(screen.getByRole('button', {name: 'Search all sections'}));
-  expect(screen.queryByRole('heading', {name: 'Your character, reimagined'})).toBeNull();
+  expect(screen.queryByRole('group', {name: 'Folder browser'})).toBeNull();
 });

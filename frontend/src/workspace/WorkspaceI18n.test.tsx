@@ -579,7 +579,7 @@ describe('workspace interface localization', () => {
     );
     render(<App />);
     await screen.findByRole('heading', {name: 'User {{character}}'});
-    fireEvent.click(screen.getByRole('button', {name: 'Asset gallery 0'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Asset gallery 1'}));
     fireEvent.click(await screen.findByRole('button', {name: 'Token tools'}));
     await french();
     const dialog = screen.getByRole('dialog', {name: 'Outils de jeton'});
