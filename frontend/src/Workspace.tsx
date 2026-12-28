@@ -1011,15 +1011,17 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           {showCharacterLibrary ? (
             <FolderBrowser
               scope="characters"
+              inlineControls
               items={projects}
               request={api}
               onContentsChanged={() => refresh()}
             >
-              {(items, membership, view, reload) => (
+              {(items, membership, view, reload, controls) => (
                 <CharacterLibrary
                   full
                   characters={items}
                   allCharacters={projects}
+                  folderControls={controls}
                   folderAction={membership}
                   folderFiltered={view !== 'all'}
                   onBulkTrashDone={reload}

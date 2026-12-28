@@ -23,8 +23,8 @@
 .full-character-list.grid .project, .home-portrait:has(img) { position: relative; }
 .full-character-list.grid .project .character-marker, .home-portrait:has(img) .character-marker {
   position: absolute;
-  inset-block-start: 16px;
-  inset-inline-start: 16px;
+  inset-block-start: 10px;
+  inset-inline-end: 10px;
 }
 .home-portrait:has(img) .character-marker { inset: 4px auto auto 4px; }
 .marker-caption { overflow-wrap: anywhere; }

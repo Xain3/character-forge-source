@@ -18,7 +18,7 @@ import {
   type Marker,
   type MarkerChoice,
 } from './CharacterMarker';
-import {MoreHorizontal, Trash2, X} from '../../shared/icons';
+import {Grid2X2, List, MoreHorizontal, Plus, Search, Trash2, X} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
 import {formatNumber, interfaceError} from '../../i18n/i18n';
 import {SavedIndicators} from '../cards/SavedCardEditor';
@@ -73,6 +73,7 @@ type Props = {
   loadCovers?: (id: string) => Promise<CoverOptions>;
   onMarker?: (id: string, choice: MarkerChoice) => Promise<void>;
   onCover?: (id: string, asset: string | null) => Promise<void>;
+  folderControls?: React.ReactNode;
   folderAction?: (character: CharacterSummary) => React.ReactNode;
   folderFiltered?: boolean;
   onBulkTrashDone?: () => Promise<void>;
@@ -104,6 +105,7 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
       loadError = null,
       onRetry,
       showTrash = true,
+      folderControls,
       folderAction,
       folderFiltered = false,
       onBulkTrashDone,
@@ -114,7 +116,6 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
     const {t} = useTranslation();
     const describeMarker = useMarkerDescription();
     const [markerTarget, setMarkerTarget] = useState<CharacterSummary | null>(null);
-    const [bulkSelecting, setBulkSelecting] = useState(false);
     const [bulkSelected, setBulkSelected] = useState<string[]>([]);
     const [bulkReview, setBulkReview] = useState<string[] | null>(null);
     const [menu, setMenu] = useState<string | null>(null);
@@ -368,6 +369,8 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
     const trashButton = (
       <button
         ref={trashRef}
+        aria-label={t('workspace.trash')}
+        title={t('workspace.trash')}
         type="button"
         className="trash-link"
         onClick={(event) => void openTrash(event.currentTarget)}
@@ -385,7 +388,6 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
             onDone={async () => {
               setBulkReview(null);
               setBulkSelected([]);
-              setBulkSelecting(false);
               await onBulkTrashDone();
             }}
           />
@@ -404,69 +406,88 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
         {full && (
           <>
             <div className="library-heading">
-              <div>
+              <div className="library-title">
                 <h1>{t('workspace.characterLibrary')}</h1>
-                <p className="muted">{t('workspace.library.description')}</p>
+                {!loading && !loadError && (
+                  <span
+                    className="library-count"
+                    role="status"
+                    aria-label={t('workspace.tags.results', {number: formatNumber(shown.length)})}
+                  >
+                    {formatNumber(shown.length)}
+                  </span>
+                )}
               </div>
-              <div className="library-heading-actions">
-                <button className="primary" onClick={onCreate}>
-                  {t('workspace.newCharacter')}
-                </button>
-              </div>
+              <button className="primary" onClick={onCreate}>
+                <Plus size={17} aria-hidden="true" />
+                {t('workspace.newCharacter')}
+              </button>
             </div>
             <div className="library-controls">
-              <label>
-                {t('workspace.library.search')}
-                <input value={query} onChange={(event) => setQuery(event.target.value)} />
+              <label className="library-search">
+                <Search size={17} aria-hidden="true" />
+                <input
+                  type="search"
+                  aria-label={t('workspace.library.search')}
+                  placeholder={t('workspace.library.search')}
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
               </label>
-              <label>
-                {t('workspace.library.sort')}
-                <select value={sort} onChange={(event) => setSort(event.target.value)}>
-                  <option value="opened">{t('workspace.library.recentlyOpened')}</option>
-                  <option value="edited">{t('workspace.library.recentlyEdited')}</option>
-                  <option value="name">{t('workspace.library.name')}</option>
-                </select>
-              </label>
-              {onBulkTrashDone && (
-                <div className="actions">
+              {folderControls}
+              {tags.toggle}
+              <select
+                className="library-sort"
+                aria-label={t('workspace.library.sort')}
+                value={sort}
+                onChange={(event) => setSort(event.target.value)}
+              >
+                <option value="opened">{t('workspace.library.recentlyOpened')}</option>
+                <option value="edited">{t('workspace.library.recentlyEdited')}</option>
+                <option value="name">{t('workspace.library.name')}</option>
+              </select>
+              <div className="library-view-controls">
+                <div
+                  className="library-view-switch"
+                  role="group"
+                  aria-label={t('workspace.library.view')}
+                >
                   <button
                     type="button"
-                    aria-pressed={bulkSelecting}
-                    onClick={() => {
-                      setBulkSelecting(!bulkSelecting);
-                      setBulkSelected([]);
-                    }}
+                    className="icon"
+                    aria-label={t('workspace.library.grid')}
+                    title={t('workspace.library.grid')}
+                    aria-pressed={view === 'grid'}
+                    onClick={() => setView('grid')}
                   >
-                    {t(
-                      bulkSelecting
-                        ? 'workspace.bulkTrash.stopSelecting'
-                        : 'workspace.bulkTrash.select',
-                    )}
+                    <Grid2X2 size={18} aria-hidden="true" />
                   </button>
-                  {bulkSelecting && (
-                    <button
-                      type="button"
-                      disabled={!bulkSelected.length || busy}
-                      onClick={() => setBulkReview([...bulkSelected])}
-                    >
-                      {t('workspace.bulkTrash.review', {count: bulkSelected.length})}
-                    </button>
-                  )}
-                </div>
-              )}
-              <div className="library-view-controls">
-                <div className="actions" role="group" aria-label={t('workspace.library.view')}>
-                  <button aria-pressed={view === 'grid'} onClick={() => setView('grid')}>
-                    {t('workspace.library.grid')}
-                  </button>
-                  <button aria-pressed={view === 'list'} onClick={() => setView('list')}>
-                    {t('workspace.library.list')}
+                  <button
+                    type="button"
+                    className="icon"
+                    aria-label={t('workspace.library.list')}
+                    title={t('workspace.library.list')}
+                    aria-pressed={view === 'list'}
+                    onClick={() => setView('list')}
+                  >
+                    <List size={18} aria-hidden="true" />
                   </button>
                 </div>
                 {showTrash && <div className="library-trash-control">{trashButton}</div>}
               </div>
             </div>
-            {tags.controls(shown.length)}
+            {tags.controls}
+            {onBulkTrashDone && bulkSelected.length > 0 && (
+              <div className="actions">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setBulkReview([...bulkSelected])}
+                >
+                  {t('workspace.bulkTrash.review', {count: bulkSelected.length})}
+                </button>
+              </div>
+            )}
             {characters.some((character) => character.variant) && (
               <details className="variant-families">
                 <summary>{t('workspace.variant.families')}</summary>
@@ -539,7 +560,7 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                 className={'project-row' + (activeId === character.id ? ' active' : '')}
                 key={character.id}
               >
-                {full && bulkSelecting && (
+                {full && onBulkTrashDone && (
                   <label className="character-bulk-select">
                     <input
                       type="checkbox"

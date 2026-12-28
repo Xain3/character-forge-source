@@ -191,8 +191,13 @@ summaries of affected or blocked characters.
 
 ## Bulk character trash
 
-The character library exposes selection controls alongside its search and view
-controls. A modal reviews selected characters, surviving linked boundaries,
+The character library pairs the result count with its heading. Search, folders,
+the expandable Tags panel, sort, the Grid/List switch and Trash share a wrapping
+toolbar. Active filters remain visible when Tags closes. Grid cards place the
+selection checkbox and marker in opposite corners and keep actions by the name.
+Selecting characters reveals a review action below the toolbar. The collapsed
+rail uses an image search icon with a hover and keyboard focus label.
+A modal reviews selected characters, surviving linked boundaries,
 already-trashed descendants, and blockers before a confirmed operation. Folder
 deletion uses the same review when linked characters are affected.
 
@@ -228,7 +233,7 @@ Preservation, recovery, folder and asset dialogs share [dialogFocus](../frontend
 - The three sections share the library heading typography, a 20px inset below the divider and 16px before the content. On desktop they start expanded. The browser remembers each section separately for desktop and mobile. Empty slots are compact upload rows. Attached images show thumbnails with replace and remove actions. The Additional references header shows the shared total including the source, even when collapsed. Replacement controls identify both the image role and filename.
 - Collapsed sections show the source thumbnail or an available upload action, additional thumbnails in role order, and the names of populated text fields. Blank or whitespace-only fields are omitted. The nested Character profile summary covers only Description and Personality.
 - Desktop uses an 88px header, a 272px sidebar and a flexible main region. At 1050px the sidebar narrows to 230px and the toolbar stacks.
-- At 720px the shell becomes vertical, the header is 76px high, the generation grid becomes one column, and tabs scroll horizontally. All characters have the same mobile sidebar. Profile and instructions starts open, with Character profile collapsed. Both reference sections start closed unless the order is Reference images first, which also opens Source image. Mobile and coarse-pointer layouts place 44px replace and remove controls below each thumbnail. The home sidebar has additional feature-specific behavior in [home-sidebar.css](../frontend/src/styles/home-sidebar.css).
+- At 720px the shell becomes vertical, the header puts the model selector on its own row, the generation grid becomes one column, and tabs scroll horizontally. All characters have the same mobile sidebar. Profile and instructions starts open, with Character profile collapsed. Both reference sections start closed unless the order is Reference images first, which also opens Source image. Mobile and coarse-pointer layouts place 44px replace and remove controls below each thumbnail. The home sidebar has additional feature-specific behavior in [home-sidebar.css](../frontend/src/styles/home-sidebar.css).
 - The current generation grid uses `repeat(auto-fit, minmax(min(100%, 300px), 1fr))` with a `clamp(20px, 2vw, 36px)` gap outside the mobile override. Gallery cards use an auto-fill grid with a 270px minimum. Feature-specific breakpoints also exist at 600px and 560px.
 - Main layout rules are in [style.css](../frontend/src/styles/style.css), with later card overrides in [generation-cards.css](../frontend/src/styles/generation-cards.css). These are observed breakpoints, not a centralized breakpoint scale.
 
