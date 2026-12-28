@@ -17,5 +17,7 @@
   background: transparent;
   border-color: transparent;
 }
+.folder-dialog { overflow-wrap:anywhere }
+.folder-dialog select { text-overflow:ellipsis }
 .folder-dialog h2{margin-bottom:20px}.folder-choice{display:flex;align-items:flex-start;gap:9px;margin:12px 0}.folder-choice input{margin-top:3px}.folder-choice small{display:block;color:var(--color-text-muted)}.folder-review{list-style:none;padding:0;max-height:40vh;overflow:auto}.folder-review li{border-top:1px solid var(--color-border)}.folder-dialog summary{cursor:pointer}.folder-dialog details{margin:16px 0}.folder-item-action{padding:8px}
 .folder-review fieldset{border:0;margin:0;padding:12px 0}.folder-review legend{font-weight:600}.folder-review fieldset p{margin:6px 0}.folder-manage{min-width:36px;min-height:36px}

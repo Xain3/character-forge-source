@@ -604,10 +604,10 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
                   <span className="project-name">
                     {label}
                     <SavedIndicators count={character.saved_card_changes} />
-                    {full && tags.labels(character.id)}
                     {full && label !== character.name && (
                       <small className="muted">{character.name}</small>
                     )}
+                    {full && tags.labels(character.id)}
                   </span>
                 </button>
                 {full && folderAction && (

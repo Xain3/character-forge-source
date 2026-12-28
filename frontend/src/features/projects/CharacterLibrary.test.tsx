@@ -1396,7 +1396,7 @@ it('intersects character tags with search and keeps filters across views', async
       full
       characters={[
         {id: 'a', name: 'Alpha'},
-        {id: 'b', name: 'Beta'},
+        {id: 'b', name: 'Beta', display_name: 'Bee'},
         {id: 'c', name: 'Gamma'},
       ]}
       busy={false}
@@ -1414,7 +1414,13 @@ it('intersects character tags with search and keeps filters across views', async
   await screen.findByRole('button', {name: 'healer'});
   click('healer');
   click('mage');
+  const checkIdentity = () => {
+    const character = screen.getByRole('button', {name: /Bee.*Beta.*healer.*mage/});
+    expect(character.getAttribute('title')).toBe('Beta');
+  };
+  checkIdentity();
   click('List');
+  checkIdentity();
   expect(rows()).toEqual(['Beta']);
   const mode = screen.getByLabelText('Filter by character tags');
   fireEvent.change(mode, {target: {value: 'any'}});

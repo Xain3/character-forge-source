@@ -195,6 +195,8 @@ The character library pairs the result count with its heading. Search, folders,
 the expandable Tags panel, sort, the Grid/List switch and Trash share a wrapping
 toolbar. Active filters remain visible when Tags closes. Grid cards place the
 selection checkbox and marker in opposite corners and keep actions by the name.
+Full names appear below display names, followed by a localized list of tags.
+On narrow screens list rows move selection and actions below the identity.
 Selecting characters reveals a review action below the toolbar. The collapsed
 rail uses an image search icon with a hover and keyboard focus label.
 A modal reviews selected characters, surviving linked boundaries,

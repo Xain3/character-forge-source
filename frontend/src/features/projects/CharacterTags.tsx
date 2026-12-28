@@ -61,14 +61,15 @@ export function useCharacterTags(full: boolean, characters: Target[]) {
   return {
     ready: !!data,
     edit,
-    labels: (id: string) =>
-      tags
-        .filter((tag) => tag.members.includes(id))
-        .map((tag) => (
-          <small className="muted" key={tag.id}>
-            {tag.name}
-          </small>
-        )),
+    labels: (id: string) => {
+      const names = tags.filter((tag) => tag.members.includes(id)).map((tag) => tag.name);
+      return names.length ? (
+        <small className="muted character-tag-list">
+          <TagIcon size={13} aria-hidden="true" />{' '}
+          {formatList(names, {style: 'short', type: 'unit'})}
+        </small>
+      ) : null;
+    },
     matches: (id: string) =>
       !full ||
       (mode === 'none'
