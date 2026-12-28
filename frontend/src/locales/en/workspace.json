@@ -470,8 +470,6 @@
     "addCardDescription": "A new pose. A new expression.<break/>A whole new possibility.",
     "connectedWorkflow": "Build a connected workflow.",
     "connectedWorkflowHelp": "Set a card’s input to another card, then run all. Multiple results pause for your selection in the gallery.",
-    "characterReimagined": "Your character, reimagined",
-    "galleryHelp": "Select a result, refine it, or make a token.",
     "deleteGalleryImageConfirmation": "Permanently delete {{name}}? This cannot be undone.",
     "uploadArtwork": "Upload",
     "galleryWaiting": "Your gallery is waiting",

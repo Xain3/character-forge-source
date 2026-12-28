@@ -542,7 +542,12 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       setBusy(false);
     }
   }
-  const outputs = project?.assets.filter((a) => ['output', 'finished'].includes(a.role)) || [];
+  const galleryAssets = project
+    ? [
+        ...project.assets.filter((a) => ['output', 'finished'].includes(a.role)),
+        ...project.assets.filter((a) => a.role === 'source' && !a.card_id),
+      ]
+    : [];
   const historyCount =
     project?.runs.filter((run) => !isClearedHistoryRun(run, project.cleared_run_ids || []))
       .length ?? 0;
@@ -1170,15 +1175,17 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   </button>
                   <button
                     aria-label={t('workspace.assetGalleryCount', {
-                      count: outputs.length,
-                      number: formatNumber(outputs.length),
+                      count: galleryAssets.length,
+                      number: formatNumber(galleryAssets.length),
                     })}
                     className={!searchAll && tab === 'gallery' ? 'active' : ''}
                     onClick={() => setTab('gallery')}
                   >
                     <ImageIcon size={17} aria-hidden="true" />
                     <span className="workspace-tab-label">{t('workspace.assetGallery')}</span>{' '}
-                    <span className="workspace-tab-count">{formatNumber(outputs.length)}</span>
+                    <span className="workspace-tab-count">
+                      {formatNumber(galleryAssets.length)}
+                    </span>
                   </button>
                   <button
                     aria-label={t('workspace.runHistoryCount', {
@@ -1335,9 +1342,43 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               )}
               {!searchAll && tab === 'gallery' && (
                 <LazyViewBoundary onDismiss={() => setTab('board')}>
+                  {activeTagFilter && !filterPanelOpen && (
+                    <div
+                      className="gallery-active-filters"
+                      role="group"
+                      aria-label={t('imageTags.activeFilters')}
+                    >
+                      {tagFilter.selected.length > 0 && (
+                        <span>
+                          {formatList(tagFilter.selected, {
+                            type: tagFilter.mode === 'all' ? 'conjunction' : 'disjunction',
+                          })}
+                        </span>
+                      )}
+                      {tagFilter.untagged && (
+                        <span>
+                          {t(
+                            searchFields !== 'name' && searchQuery.trim()
+                              ? 'imageTags.noOtherTags'
+                              : 'imageTags.untagged',
+                          )}
+                        </span>
+                      )}
+                      {tagFilter.advanced && <span>{t('imageTags.advanced')}</span>}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTagFilter(initialTagFilter());
+                          setTagRenames([]);
+                        }}
+                      >
+                        {t('imageTags.clearFilters')}
+                      </button>
+                    </div>
+                  )}
                   <WorkspaceGallery
                     project={project}
-                    outputs={outputs}
+                    galleryAssets={galleryAssets}
                     searchQuery={searchQuery}
                     searchFields={searchFields}
                     filterTags={(tags, known) => filterTags(tags, known, true)}
