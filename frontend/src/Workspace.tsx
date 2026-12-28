@@ -5,6 +5,7 @@ import {formatNumber, formatList, interfaceError, InterfaceError} from './i18n/i
 import {Trans, useTranslation} from 'react-i18next';
 import {
   Flame,
+  Search,
   Plus,
   Settings,
   Layers,
@@ -814,7 +815,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           </button>
         </div>
       </header>
-      <div className="shell">
+      <div className={showCharacterLibrary ? 'shell library-shell' : 'shell'}>
         <aside>
           <div className="side-head">
             <span className="side-head-title">{t('workspace.characterLibrary')}</span>
@@ -945,8 +946,14 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
             </>
           )}
           <div className="side-bottom">
-            <button type="button" onClick={() => setModal('image-tags')}>
-              {t('imageTags.open')}
+            <button
+              type="button"
+              className="image-search-trigger"
+              aria-label={t('imageTags.open')}
+              onClick={() => setModal('image-tags')}
+            >
+              <Search size={18} aria-hidden="true" />
+              <span>{t('imageTags.open')}</span>
             </button>
             {!showCharacterLibrary && (
               <button

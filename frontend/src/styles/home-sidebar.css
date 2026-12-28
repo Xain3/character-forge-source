@@ -40,3 +40,37 @@
  .shell:has(.sidebar-collapsed) aside .trash-link span{display:inline}
  aside .project-list .library-view-all{margin-left:auto}
 }
+
+.shell:has(.sidebar-collapsed) .image-search-trigger {
+  position:relative;
+  width:40px;
+  height:40px;
+  padding:0;
+  color:var(--color-text-secondary);
+  background:transparent;
+  border-color:transparent;
+}
+.shell:has(.sidebar-collapsed) .image-search-trigger span { display:none }
+.shell:has(.sidebar-collapsed) .image-search-trigger:is(:hover,:focus-visible) span {
+  display:block;
+  position:absolute;
+  z-index:10;
+  inset-inline-start:100%;
+  white-space:nowrap;
+  padding:8px 12px;
+  background:var(--menu-background);
+  border:1px solid var(--menu-border);
+  border-radius:var(--menu-radius);
+}
+@media(max-width:720px) {
+  .library-shell:has(.sidebar-collapsed) aside {
+    display:grid;
+    grid-template-columns:auto 1fr auto;
+    align-items:center;
+    padding:4px 12px;
+  }
+  .library-shell:has(.sidebar-collapsed) aside>.side-bottom { grid-column:3; grid-row:1; padding:0 }
+  .library-shell:has(.sidebar-collapsed) aside .recent-toggle { margin:0 6px; align-self:center; justify-self:start }
+  .library-shell:has(.sidebar-collapsed) .image-search-trigger:is(:hover,:focus-visible) span { inset-inline:auto 100% }
+  .library-shell main { padding:18px 14px 0 }
+}
