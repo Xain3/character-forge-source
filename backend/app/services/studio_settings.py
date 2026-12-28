@@ -1,7 +1,10 @@
 """Studio settings, model preferences, and provider catalog operations."""
 from ..db import Record
 from ..model_catalog import get_catalog
-from ..model_resolution import is_hidden_model, model_preferences, provider_inventory
+from ..model_resolution import (
+    image_candidate, image_model, validate_endpoint_url, is_hidden_model,
+    model_preferences, provider_inventory,
+)
 from ..service import settings
 
 def read_settings(session_factory):
@@ -9,9 +12,9 @@ def read_settings(session_factory):
 
 
 def save_settings(session_factory, body):
-    from urllib.parse import urlparse
-    u = urlparse(body.comfyui_url)
-    if u.scheme not in ['http', 'https'] or not u.hostname or u.username or u.password: raise ValueError('Enter a valid ComfyUI HTTP URL without credentials.')
+    validate_endpoint_url(body.comfyui_url, allow_non_loopback_http=True, label='ComfyUI URL')
+    if body.openai_model and not image_candidate(image_model('openai', body.openai_model)):
+        raise ValueError('Choose an image model for the studio default.')
     with session_factory.begin() as s:
         if body.openai_model and is_hidden_model(s, 'openai', body.openai_model):
             raise ValueError('Activate this model in Manage models before selecting it as the studio default.')
@@ -33,16 +36,20 @@ def save_model_preferences(session_factory, body):
     keys = [(item['provider'], item['model_id']) for item in entries]
     if len(set(keys)) != len(keys):
         raise ValueError('Model preferences must not contain duplicate models.')
+    providers = {provider for provider, _ in keys}
     catalog_keys = {
         (provider_id, model['id'])
         for provider_id, provider in catalog.items()
-        for model in provider.get('models', [])
+        if provider_id in providers
+        for model in provider.get('models', []) if image_candidate(model)
     }
     if any(key not in catalog_keys for key in keys):
         raise ValueError('Model preferences contain an unknown catalog model.')
     if set(keys) != catalog_keys:
-        raise ValueError('Model preferences must include every catalog model. Reload and try again.')
-    if not any(item['provider'] == 'openai' and item['active'] for item in entries):
+        raise ValueError('Model preferences must include every image model for each submitted provider. Reload and try again.')
+    if not entries or ('openai' in providers and not any(
+        item['provider'] == 'openai' and item['active'] for item in entries
+    )):
         raise ValueError('At least one OpenAI model must be active.')
     with session_factory.begin() as s:
         previous = model_preferences(s)

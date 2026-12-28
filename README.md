@@ -228,6 +228,8 @@ Unsupported operations, unmapped workflow parameters/roles, and invalid model pa
 - **Deprecated models** default to `active: false` and can be reactivated in Manage models when needed.
 - **Imported ComfyUI workflows** do not require a hosted model ID; their capabilities and parameters come directly from each workflow’s graph and mappings.
 
+For providers that support both text and images, `/api/providers` lists image choices in `models` and reports the wand separately in `prompt_model` and `prompt_capabilities`. An uncatalogued wand model is reserved for text. To use a single model for both, declare its text and image capabilities in the catalog. Saving image preferences updates only the submitted providers.
+
 **Credential isolation and safe inventory:** Secrets are resolved only on the server and are never returned by `/api/providers`, `/api/frontend-config`, or run snapshots. OpenAI credentials (`OPENAI_API_KEY`) are sent only to `https://api.openai.com/v1`; custom Chat Completions endpoints (`PROMPT_BASE_URL`) always require their own `PROMPT_API_KEY` and must use HTTPS outside `localhost`/loopback. `/api/providers` reports each registered provider’s `configured` flag, per-operation availability, models/workflows, capabilities, and safe `availability_reason` strings.
 
 ### Optional AI prompt assistance

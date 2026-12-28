@@ -428,3 +428,61 @@ def test_add_new_provider_without_duplicating_model_selection(client, monkeypatc
     finally:
         model_resolution.unregister_provider('acme')
         model_catalog.get_catalog.cache_clear()
+
+
+@pytest.mark.parametrize('catalogued', [False, True])
+def test_wand_model_excluded_from_image_defaults_and_runs(client, monkeypatch, catalogued):
+    monkeypatch.setenv('PROMPT_MODEL', 'writer')
+    monkeypatch.setenv('OPENAI_API_KEY', 'dummy')
+    monkeypatch.setenv('OPENAI_IMAGE_MODEL', 'writer')
+    monkeypatch.delenv('PROMPT_BASE_URL', raising=False)
+    monkeypatch.delenv('PROMPT_PROVIDER', raising=False)
+    catalog = model_catalog.get_catalog()['providers']['openai']
+    if catalogued:
+        writer = {'id': 'writer', 'active': True, 'capabilities': {'text_output': True}}
+        monkeypatch.setitem(catalog, 'models', [writer, *catalog['models']])
+    info = next(p for p in client.get('/api/providers').json() if p['id'] == 'openai')
+    assert info['prompt_model'] == 'writer'
+    assert info['default_model'] != 'writer'
+    assert all(m['id'] != 'writer' for m in info['models'])
+    assert client.put('/api/settings', json={'instructions': '', 'openai_model': 'writer'}).status_code == 400
+    project = _project(client)
+    card = _card(client, project, model_override='writer')
+    response = client.post(f'/api/projects/{project}/runs', json={'card_ids': [card]})
+    assert response.status_code == 400
+    assert 'writer' in response.text
+    with pytest.raises(model_resolution.UnsupportedOperationError, match='image editing'):
+        providers.validate({
+            'card': {'provider': 'openai'}, 'model': 'writer',
+            'references': [{'role': 'source', 'path': 'sample.png'}],
+        })
+
+
+def test_private_comfy_url_stays_out_of_settings_and_runs(client, monkeypatch):
+    monkeypatch.setenv('COMFYUI_URL', 'https://user:dummy-secret@example.test')
+    assert 'dummy-secret' not in client.get('/api/settings').text
+    assert 'dummy-secret' not in client.get('/api/providers').text
+    project = _project(client)
+    card = _card(client, project)
+    run = client.post(f'/api/projects/{project}/runs', json={'card_ids': [card]}).json()[0]
+    assert 'comfyui_url' not in run['snapshot']
+
+
+def test_openai_preferences_with_another_catalog_provider(client, monkeypatch):
+    catalog = model_catalog.get_catalog()['providers']
+    monkeypatch.setitem(catalog, 'custom_chat', {'models': [{'id': 'writer', 'active': True}]})
+    info = next(p for p in client.get('/api/providers').json() if p['id'] == 'openai')
+    models = [{'provider': 'openai', 'model_id': m['id'], 'active': m['active']}
+              for m in info['models'] if m['catalogued']]
+    assert client.put('/api/model-preferences', json={'models': models}).status_code == 200
+
+
+def test_editing_unavailable_without_an_eligible_model(client, monkeypatch):
+    monkeypatch.setenv('OPENAI_API_KEY', 'dummy')
+    monkeypatch.delenv('OPENAI_IMAGE_MODEL', raising=False)
+    for model in model_catalog.get_catalog()['providers']['openai']['models']:
+        monkeypatch.setitem(model['capabilities'], 'image_editing', False)
+    info = next(p for p in client.get('/api/providers').json() if p['id'] == 'openai')
+    assert info['operations']['image_generation']['available']
+    assert not info['operations']['image_editing']['available']
+    assert 'image editing' in info['operations']['image_editing']['reason']

@@ -5,9 +5,12 @@ from fastapi import HTTPException
 from .db import Session, Record, records, serialize, pending_runs, run_states
 from .prompt_variables import render
 from .domain import project_prompt, DEFAULT_INSTRUCTIONS, validate_graph
-from .model_catalog import get_catalog, model_metadata
+from .model_catalog import get_catalog
 from .model_resolution import (
     effective_default_model,
+    image_model as model_metadata,
+    validate_endpoint_url,
+    ProviderUnavailableError,
     is_hidden_model,
     managed_models,
     model_preferences,
@@ -42,6 +45,10 @@ def settings(s):
     row = s.get(Record, 'settings')
     defaults = {'instructions': DEFAULT_INSTRUCTIONS, 'comfyui_url': os.getenv('COMFYUI_URL', 'http://127.0.0.1:8188'), 'openai_model': None, 'open_character_on_startup': True, 'startup_page': None, 'default_export_format': 'original', 'template_count_placement': 'right', 'sidebar_order': 'hybrid'}
     config = {**defaults, **deepcopy(row.body)} if row else defaults
+    try:
+        validate_endpoint_url(config['comfyui_url'], allow_non_loopback_http=True)
+    except ProviderUnavailableError:
+        config['comfyui_url'] = ''
     limits = get_reference_limits()
     config['reference_limits'] = {role: limits[role] for role in ROLES}
     config['total_reference_limit'] = limits['total']
@@ -150,7 +157,9 @@ def snapshot(s, card, source=None, feedback='', linked_view=None, *, inputs=None
     resolved_card = {**deepcopy(card_body), 'prompt': render(card_body)}
     snap = {'provider': provider_id, 'model': model, 'card': resolved_card, 'project': project_body, 'instructions': config['instructions'],
             'prompt': project_prompt(config['instructions'], project_body, resolved_card['prompt'], feedback),
-            'references': refs, 'workflow': wf, 'comfyui_url': config['comfyui_url'], 'feedback': feedback}
+            'references': refs, 'workflow': wf, 'feedback': feedback}
+    if uses_workflows(provider_id):
+        snap['comfyui_url'] = config['comfyui_url']
     if linked_view is not None:
         snap['cards'] = deepcopy(linked_view.resolved.cards)
         snap['inheritance_version'] = linked_view.version

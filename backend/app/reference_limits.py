@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import get_args
 from .db import Record
 from .domain import ReferenceRole
-from .model_resolution import UnsupportedOperationError, get_provider, is_image_provider, uses_workflows
+from .model_resolution import IMAGE_EDITING, supports_image, UnsupportedOperationError, get_provider, is_image_provider, uses_workflows
 
 ROLES = get_args(ReferenceRole)
 SINGLETON_ROLES = tuple(role for role in ROLES if role != 'character')
@@ -65,7 +65,7 @@ def replaces_shared(role, character_limit):
 
 
 def validate_model_references(model_id, capabilities, count):
-    if count and not capabilities.get('image_editing', True):
+    if count and not supports_image(capabilities, IMAGE_EDITING):
         raise UnsupportedOperationError(f'Model {model_id!r} does not support image editing.')
     maximum = capabilities.get('max_reference_images')
     if maximum is not None and count > maximum:

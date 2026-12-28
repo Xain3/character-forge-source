@@ -278,6 +278,29 @@ def model_preferences(s) -> list[dict[str, Any]]:
     return deepcopy(row.body['models']) if row else []
 
 
+def supports_image(capabilities, operation):
+    flag = 'image_editing' if operation == IMAGE_EDITING else 'text_to_image'
+    # Older image catalogs omit capability flags. A text model must opt in.
+    return capabilities.get(flag, not capabilities.get('text_output', False)) and (
+        operation != IMAGE_EDITING or capabilities.get('max_reference_images') != 0
+    )
+
+
+def image_model(provider_id, model_id):
+    metadata = model_metadata(provider_id, model_id)
+    if (
+        not metadata.get('catalogued')
+        and provider_id == configured_prompt_provider_id()
+        and model_id == os.getenv('PROMPT_MODEL', '').strip()
+    ):
+        metadata['capabilities'] = {'text_output': True}
+    return metadata
+
+
+def image_candidate(metadata):
+    return any(supports_image(metadata.get('capabilities', {}), op) for op in IMAGE_OPERATIONS)
+
+
 def managed_models(s, provider_id: str) -> list[dict[str, Any]]:
     catalog = catalog_provider(provider_id)
     preferences = [item for item in model_preferences(s) if item['provider'] == provider_id]
@@ -292,13 +315,16 @@ def managed_models(s, provider_id: str) -> list[dict[str, Any]]:
         model['alias'] = preference['alias'] if preference else ''
         if preference:
             model['active'] = preference['active']
-        result.append(model)
+        if image_candidate(model):
+            result.append(model)
     return result
 
 
 def is_hidden_model(s, provider_id: str, model_id: str | None) -> bool:
     if not model_id:
         return False
+    if not image_candidate(image_model(provider_id, model_id)):
+        return True
     return any(model['id'] == model_id and not model['active'] for model in managed_models(s, provider_id))
 
 
@@ -507,10 +533,10 @@ def resolve_snapshot_target(
     if not model_id:
         raise ResolutionError(f'No model is configured for provider {provider_id!r}.')
 
-    metadata = snapshot.get('model_metadata') or model_metadata(provider_id, model_id)
+    metadata = snapshot.get('model_metadata') or image_model(provider_id, model_id)
     capabilities = deepcopy(metadata.get('capabilities', {}))
     validate_model_references(model_id, capabilities, len(references))
-    if not references and not capabilities.get('text_to_image', True):
+    if not references and not supports_image(capabilities, IMAGE_GENERATION):
         raise UnsupportedOperationError(f'Model {model_id!r} does not support text-to-image generation.')
     validate_parameters(provider_id, model_id, params, metadata.get('parameters', {}))
 
@@ -586,6 +612,7 @@ def _operation_status(
     config_reason: str | None,
     prompt_provider_id: str,
     prompt_model: str,
+    models=(),
     workflow_count: int = 0,
     has_editing_workflow: bool = False,
 ) -> dict[str, Any]:
@@ -634,6 +661,13 @@ def _operation_status(
 
     if not configured:
         return {'available': False, 'reason': config_reason}
+    if spec.image_adapter is None:
+        return {'available': False, 'reason': f'{spec.name} has no image adapter.'}
+    endpoint, reason = spec.endpoint_resolver(operation, {})
+    if endpoint is None and reason:
+        return {'available': False, 'reason': reason}
+    if not any(m.get('active', True) and supports_image(m.get('capabilities', {}), operation) for m in models):
+        return {'available': False, 'reason': f'No active model supports {operation.replace("_", " ")}.'}
     return {'available': True, 'reason': None}
 
 
@@ -747,20 +781,6 @@ def provider_inventory(s, *, studio_settings: dict[str, Any]) -> list[dict[str, 
                         'availability_reason': None,
                     })
 
-        if prompt_model and prompt_provider_id == spec.id and not any(
-            entry['id'] == prompt_model for entry in models
-        ):
-            meta = model_metadata(spec.id, prompt_model)
-            allow_images = os.getenv('PROMPT_ALLOW_IMAGES', '').lower() in ('true', '1')
-            models.append({
-                'id': prompt_model,
-                'label': meta.get('label', prompt_model),
-                'catalogued': meta.get('catalogued', False),
-                'capabilities': _normalize_text_capabilities(meta, allow_images),
-                'parameters': deepcopy(meta.get('parameters', {})),
-                'availability_reason': None,
-            })
-
         operations = {
             op: _operation_status(
                 spec,
@@ -769,6 +789,7 @@ def provider_inventory(s, *, studio_settings: dict[str, Any]) -> list[dict[str, 
                 config_reason=config_reason,
                 prompt_provider_id=prompt_provider_id,
                 prompt_model=prompt_model,
+                models=models,
             )
             for op in (TEXT_OUTPUT, TEXT_WITH_IMAGE_INPUT, IMAGE_GENERATION, IMAGE_EDITING)
         }
@@ -790,6 +811,19 @@ def provider_inventory(s, *, studio_settings: dict[str, Any]) -> list[dict[str, 
                 entry['source_url'] = catalog.get('source_url')
         if prompt_model and prompt_provider_id == spec.id:
             entry['prompt_model'] = prompt_model
+            meta = model_metadata(spec.id, prompt_model)
+            entry['prompt_capabilities'] = _normalize_text_capabilities(
+                meta, os.getenv('PROMPT_ALLOW_IMAGES', '').lower() in ('true', '1')
+            )
+            if not spec.operations & IMAGE_OPERATIONS:
+                models.append({
+                    'id': prompt_model,
+                    'label': meta.get('label', prompt_model),
+                    'catalogued': meta.get('catalogued', False),
+                    'capabilities': entry['prompt_capabilities'],
+                    'parameters': deepcopy(meta.get('parameters', {})),
+                    'availability_reason': None,
+                })
         inventory.append(entry)
 
     return inventory
