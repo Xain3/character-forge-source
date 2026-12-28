@@ -86,8 +86,9 @@ export type ProviderInfo = {
     >
   >;
   model?: string;
-  default_model?: string;
+  default_model?: string | null;
   prompt_model?: string | null;
+  prompt_capabilities?: Record<string, unknown>;
   models?: ModelInfo[];
   custom_model_parameters?: ModelInfo['parameters'];
   workflows?: ModelInfo[];

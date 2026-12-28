@@ -1,4 +1,5 @@
 """Application reference policy and provider constraints."""
+from collections import Counter
 import json
 from functools import lru_cache
 from pathlib import Path
@@ -31,6 +32,18 @@ def limit_for_role(role):
 
 def total_reference_limit():
     return get_reference_limits()['total']
+
+
+def validate_reference_roles(spec, references):
+    # Revisions and parent outputs add sources after the card's reference checks.
+    if spec.reference_role_limits is None:
+        return
+    counts = Counter(ref['role'].rstrip('0123456789') for ref in references)
+    for role, maximum in spec.reference_role_limits.items():
+        if counts[role] > maximum:
+            raise UnsupportedOperationError(
+                f'{spec.name} supports at most {maximum} {role} references.'
+            )
 
 
 def provider_limits(s, card):

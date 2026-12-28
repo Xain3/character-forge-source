@@ -218,7 +218,7 @@ Unsupported operations, unmapped workflow parameters/roles, and invalid model pa
 3. **Studio preference** (`openai_model` in Studio settings) — used when active; ignored if hidden in Manage models.
 4. **Environment setting** (`OPENAI_IMAGE_MODEL`) — used when active; skipped if hidden in Manage models.
 5. **Catalog default** (`default_model` in `model_catalog.json`) — used when active.
-6. **First active managed model** — fallback in user preference order. At least one catalogued OpenAI model must remain active.
+6. **First active managed model** — fallback in user preference order. If no eligible default exists, choose an explicit image model or activate one in Manage models before submitting a run.
 
 **Missing, disabled, retiring, and deprecated models:**
 
@@ -226,7 +226,7 @@ Unsupported operations, unmapped workflow parameters/roles, and invalid model pa
 - **Disabled / hidden models** cannot be saved as the Studio default and are skipped when evaluating environment or catalog defaults, while existing card overrides and historical run snapshots remain reproducible.
 - **Retiring models** remain selectable while active and carry a safe lifecycle notice in `/api/providers`.
 - **Deprecated models** default to `active: false` and can be reactivated in Manage models when needed.
-- **Imported ComfyUI workflows** do not require a hosted model ID; their capabilities and parameters come directly from each workflow’s graph and mappings.
+- **Imported ComfyUI workflows** do not require a hosted model ID; every mapped image is required, so only workflows without image mappings support prompt-only generation. Leave the ComfyUI server URL blank to disable it without affecting other settings.
 
 For providers that support both text and images, `/api/providers` lists image choices in `models` and reports the wand separately in `prompt_model` and `prompt_capabilities`. An uncatalogued wand model is reserved for text. To use a single model for both, declare its text and image capabilities in the catalog. Saving image preferences updates only the submitted providers.
 

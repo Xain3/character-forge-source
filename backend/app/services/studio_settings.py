@@ -12,7 +12,8 @@ def read_settings(session_factory):
 
 
 def save_settings(session_factory, body):
-    validate_endpoint_url(body.comfyui_url, allow_non_loopback_http=True, label='ComfyUI URL')
+    if body.comfyui_url:
+        validate_endpoint_url(body.comfyui_url, allow_non_loopback_http=True, label='ComfyUI URL')
     if body.openai_model and not image_candidate(image_model('openai', body.openai_model)):
         raise ValueError('Choose an image model for the studio default.')
     with session_factory.begin() as s:

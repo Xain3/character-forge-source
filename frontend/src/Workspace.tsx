@@ -549,8 +549,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   const inputUsages = assetUsages(project?.cards || [], project?.runs || [], 'input');
   const resultUsages = assetUsages(project?.cards || [], project?.runs || [], 'result');
   const openaiProvider = providers.find((p) => p.id === 'openai');
-  const defaultModel =
-    providers.find((p) => p.id === 'openai')?.default_model || 'gpt-image-2.6-sunburst';
+  const defaultModel = openaiProvider?.default_model || '';
   const catalogModels = openaiProvider?.models || [];
   const customModelIds = [settings.openai_model, card?.model_override?.trim()].filter(
     (id): id is string =>
@@ -792,9 +791,11 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
             }}
           >
             <option value="">
-              {t('workspace.openaiDefault', {
-                model: defaultModelInfo?.alias || defaultModelInfo?.label || defaultModel,
-              })}
+              {defaultModel
+                ? t('workspace.openaiDefault', {
+                    model: defaultModelInfo?.alias || defaultModelInfo?.label || defaultModel,
+                  })
+                : t('workspace.noOpenaiDefault')}
             </option>
             {activeModels.map((model) => (
               <option key={model.id} value={model.id}>

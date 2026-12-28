@@ -66,7 +66,7 @@ export function useReferenceActions({
     return cardPickerItem(
       card,
       workflows,
-      settings.openai_model || provider?.model || provider?.default_model,
+      settings.openai_model || provider?.model || provider?.default_model || undefined,
       project ?? undefined,
     );
   }

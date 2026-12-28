@@ -76,26 +76,6 @@ def catalog_model(provider_id, model_id):
     )
 
 
-def is_hidden_model(provider_id, model_id):
-    model = catalog_model(provider_id, model_id)
-    return model is not None and not model['active']
-
-
-def default_model_for_provider(provider_id, env_var=None):
-    provider = catalog_provider(provider_id)
-    env_model = os.getenv(env_var, '').strip() if env_var else ''
-    if env_model and not is_hidden_model(provider_id, env_model):
-        return env_model
-    configured = provider.get('default_model')
-    if configured and not is_hidden_model(provider_id, configured):
-        return configured
-    return next((model['id'] for model in provider.get('models', []) if model.get('active')), None)
-
-
-def default_openai_model():
-    return default_model_for_provider('openai', 'OPENAI_IMAGE_MODEL') or 'gpt-image-2.6-sunburst'
-
-
 def _validate_parameter_definitions(provider_id, model_id, definitions, path):
     if not isinstance(definitions, dict):
         raise RuntimeError(f'Model catalog {path} has invalid parameters for {provider_id}/{model_id}.')

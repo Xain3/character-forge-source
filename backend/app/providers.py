@@ -10,7 +10,6 @@ from contextlib import ExitStack
 import httpx
 from .db import DATA
 from .domain import map_workflow
-from .model_catalog import default_openai_model
 from .model_resolution import (
     ProviderUnavailableError,
     ResolvedTarget,
@@ -94,7 +93,7 @@ async def chat_completions(target: ResolvedTarget, request: dict) -> str:
 def openai(snapshot, progress, cancelled, *, target: ResolvedTarget | None = None):
     key = target.credential if target and target.credential else os.getenv('OPENAI_API_KEY')
     if not key: raise ProviderError('OpenAI is not configured. Add OPENAI_API_KEY to the backend environment.')
-    model_id = target.model_id if target and target.model_id else (snapshot.get('model') or default_openai_model())
+    model_id = (target or resolve_snapshot_target(snapshot)).model_id
     payload = {'model': model_id, 'prompt': snapshot['prompt'], **snapshot['card']['parameters']}
     refs = snapshot['references']
     if refs:

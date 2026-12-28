@@ -38,12 +38,18 @@ def configuration() -> PromptConfig | None:
         target = resolve_prompt_target(TEXT_OUTPUT, require_credentials=True)
     except ResolutionError:
         return None
+    try:
+        resolve_prompt_target(TEXT_WITH_IMAGE_INPUT, require_credentials=True)
+    except ResolutionError:
+        images = False
+    else:
+        images = True
     return PromptConfig(
         endpoint=target.endpoint,
         model=target.model_id or '',
         key=target.credential or '',
         effort=target.options.get('reasoning_effort', ''),
-        images=bool(target.capabilities.get('image_input', False)),
+        images=images,
         provider_id=target.provider_id,
         target=target,
     )
@@ -102,8 +108,8 @@ async def suggest(config: PromptConfig | ResolvedTarget, body: PromptSuggestionI
             raise UnsupportedOperationError('Image inspiration is disabled for this model.')
     elif config.target is not None:
         target = config.target
-        if operation == TEXT_WITH_IMAGE_INPUT and not target.capabilities.get('image_input', False):
-            raise UnsupportedOperationError('Image inspiration is disabled for this model.')
+        if target.operation != operation:
+            target = resolve_prompt_target(operation, provider_id=target.provider_id, model_id=target.model_id)
     else:
         if operation == TEXT_WITH_IMAGE_INPUT and not config.images:
             raise UnsupportedOperationError('Image inspiration is disabled for this model.')

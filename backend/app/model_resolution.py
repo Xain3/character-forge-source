@@ -10,7 +10,6 @@ import httpx
 from .db import Record, records
 from .model_catalog import (
     catalog_provider,
-    default_model_for_provider,
     model_metadata,
     parameter_definitions,
     validate_parameters,
@@ -159,7 +158,10 @@ def _comfyui_credential() -> tuple[str | None, str | None]:
 def _comfyui_endpoint(operation: str, options: dict[str, Any]) -> tuple[httpx.URL | None, str | None]:
     if operation not in IMAGE_OPERATIONS:
         return None, 'ComfyUI supports image workflows only.'
-    raw_url = (options.get('comfyui_url') or os.getenv('COMFYUI_URL', 'http://127.0.0.1:8188')).strip()
+    raw_url = options.get('comfyui_url')
+    if raw_url is None:
+        raw_url = os.getenv('COMFYUI_URL', 'http://127.0.0.1:8188')
+    raw_url = raw_url.strip()
     if not raw_url:
         return None, 'Configure a ComfyUI server URL in Studio settings.'
     try:
@@ -237,7 +239,6 @@ def _register_builtins() -> None:
             uses_workflows=False,
             default_model_env='OPENAI_IMAGE_MODEL',
             studio_model_setting='openai_model',
-            catalog_fallback_default='gpt-image-2.6-sunburst',
             credential_resolver=_openai_credential,
             endpoint_resolver=_openai_endpoint,
             text_adapter=_builtin_chat_adapter,
@@ -274,6 +275,8 @@ _register_builtins()
 
 
 def model_preferences(s) -> list[dict[str, Any]]:
+    if s is None:  # Legacy snapshots can lack a model and have no database session.
+        return []
     row = s.get(Record, 'model_preferences')
     return deepcopy(row.body['models']) if row else []
 
@@ -340,7 +343,8 @@ def effective_default_model_with_source(s, provider_id: str) -> tuple[str, str]:
     active = next((model['id'] for model in models if model['active']), None)
     if active:
         return active, 'active_fallback'
-    if spec.catalog_fallback_default and not is_hidden_model(s, provider_id, spec.catalog_fallback_default):
+    if (spec.catalog_fallback_default and not catalog_provider(provider_id)['models']
+            and not is_hidden_model(s, provider_id, spec.catalog_fallback_default)):
         return spec.catalog_fallback_default, 'catalog_default'
     if provider_id == 'openai':
         raise ResolutionError('At least one OpenAI model must be active.')
@@ -460,13 +464,29 @@ def resolve_prompt_target(
     )
 
 
+def workflow_capabilities(workflow):
+    from .reference_limits import WORKFLOW_REFERENCE_ROLES
+
+    mappings = workflow['mappings']
+    roles = sorted(set(mappings).intersection(WORKFLOW_REFERENCE_ROLES))
+    # map_workflow requires every mapped image, even for a prompt-only request.
+    return {
+        'text_output': False,
+        'image_input': False,
+        'text_to_image': 'prompt' in mappings and not roles,
+        'image_editing': bool(roles),
+        'reference_roles': roles,
+        'output_nodes': workflow.get('outputs', []),
+    }
+
+
 def resolve_snapshot_target(
     snapshot: dict[str, Any],
     *,
     require_credentials: bool = False,
 ) -> ResolvedTarget:
     from .domain import map_workflow
-    from .reference_limits import WORKFLOW_REFERENCE_ROLES, validate_model_references
+    from .reference_limits import validate_reference_roles, validate_model_references
 
     provider_id = snapshot.get('provider') or snapshot['card']['provider']
     spec = get_provider(provider_id)
@@ -479,6 +499,7 @@ def resolve_snapshot_target(
     if spec.image_adapter is None:
         raise UnsupportedOperationError(f'Provider {provider_id!r} has no image adapter.')
 
+    validate_reference_roles(spec, references)
     params = snapshot['card'].get('parameters', {})
     if spec.uses_workflows:
         wf = snapshot.get('workflow')
@@ -495,21 +516,13 @@ def resolve_snapshot_target(
             if ref['role'] not in mappings:
                 raise UnsupportedOperationError(f"Workflow has no mapping for {ref['role']}.")
         map_workflow(wf, snapshot['prompt'], {r['role']: r['path'] for r in references}, params)
-        reference_roles = sorted(role for role in mappings if role in WORKFLOW_REFERENCE_ROLES)
-        capabilities = {
-            'text_output': False,
-            'image_input': False,
-            'text_to_image': 'prompt' in mappings,
-            'image_editing': bool(reference_roles),
-            'reference_roles': reference_roles,
-            'output_nodes': wf.get('outputs', []),
-        }
+        capabilities = workflow_capabilities(wf)
         workflow_params = {
             key[6:]: {'target': target} for key, target in mappings.items() if key.startswith('param:')
         }
         comfyui_url = snapshot.get('comfyui_url')
         endpoint, endpoint_reason = spec.endpoint_resolver(operation, {'comfyui_url': comfyui_url})
-        if require_credentials and endpoint is None:
+        if endpoint is None:
             raise ProviderUnavailableError(endpoint_reason or 'ComfyUI server URL is not configured.')
         return ResolvedTarget(
             provider_id=provider_id,
@@ -525,14 +538,7 @@ def resolve_snapshot_target(
             options={'comfyui_url': comfyui_url},
         )
 
-    model_id = (
-        snapshot.get('model')
-        or default_model_for_provider(provider_id, spec.default_model_env)
-        or spec.catalog_fallback_default
-    )
-    if not model_id:
-        raise ResolutionError(f'No model is configured for provider {provider_id!r}.')
-
+    model_id = snapshot.get('model') or effective_default_model(None, provider_id)
     metadata = snapshot.get('model_metadata') or image_model(provider_id, model_id)
     capabilities = deepcopy(metadata.get('capabilities', {}))
     validate_model_references(model_id, capabilities, len(references))
@@ -613,8 +619,6 @@ def _operation_status(
     prompt_provider_id: str,
     prompt_model: str,
     models=(),
-    workflow_count: int = 0,
-    has_editing_workflow: bool = False,
 ) -> dict[str, Any]:
     if operation not in spec.operations:
         return {'available': False, 'reason': f'{spec.name} does not support {operation.replace("_", " ")}.'}
@@ -627,36 +631,23 @@ def _operation_status(
                 'available': False,
                 'reason': f'Prompt assistance is currently routed to {prompt_provider_id}.',
             }
-        effort = os.getenv('PROMPT_REASONING_EFFORT', '').strip()
-        if effort not in VALID_REASONING_EFFORTS:
-            return {'available': False, 'reason': 'PROMPT_REASONING_EFFORT must be blank, none, or low.'}
-        if spec.text_adapter is None:
-            return {'available': False, 'reason': f'Provider {spec.id!r} has no text adapter.'}
-        endpoint, endpoint_reason = spec.endpoint_resolver(operation, {})
-        if endpoint is None and endpoint_reason:
-            return {'available': False, 'reason': endpoint_reason}
-        credential, credential_reason = spec.credential_resolver()
-        if not credential:
-            return {'available': False, 'reason': credential_reason or f'Provider {spec.id!r} is not configured.'}
-        metadata = model_metadata(spec.id, prompt_model)
-        allow_images = os.getenv('PROMPT_ALLOW_IMAGES', '').lower() in ('true', '1')
-        capabilities = _normalize_text_capabilities(metadata, allow_images)
-        if not capabilities.get('text_output', False):
-            return {'available': False, 'reason': f'Model {prompt_model!r} does not support text output.'}
-        if operation == TEXT_WITH_IMAGE_INPUT and not capabilities.get('image_input', False):
-            return {'available': False, 'reason': 'Image inspiration is disabled for this model.'}
+        try:
+            resolve_prompt_target(operation, provider_id=spec.id, model_id=prompt_model)
+        except ResolutionError as exc:
+            return {'available': False, 'reason': str(exc)}
         return {'available': True, 'reason': None}
 
     if spec.uses_workflows:
         if not configured:
             return {'available': False, 'reason': config_reason}
-        if workflow_count == 0:
+        if not models:
             return {'available': False, 'reason': 'Import a ComfyUI workflow to run this provider.'}
-        if operation == IMAGE_EDITING and not has_editing_workflow:
-            return {
-                'available': False,
-                'reason': 'No imported ComfyUI workflow maps a reference image input.',
-            }
+        if not any(supports_image(m['capabilities'], operation) for m in models):
+            reason = (
+                'No imported ComfyUI workflow maps a reference image input.'
+                if operation == IMAGE_EDITING else 'All imported ComfyUI workflows require reference images.'
+            )
+            return {'available': False, 'reason': reason}
         return {'available': True, 'reason': None}
 
     if not configured:
@@ -673,8 +664,6 @@ def _operation_status(
 
 def provider_inventory(s, *, studio_settings: dict[str, Any]) -> list[dict[str, Any]]:
     """Build a safe, secret-free inventory of registered providers, models, and capabilities."""
-    from .reference_limits import WORKFLOW_REFERENCE_ROLES
-
     prompt_model = os.getenv('PROMPT_MODEL', '').strip()
     prompt_provider_id = configured_prompt_provider_id()
     inventory: list[dict[str, Any]] = []
@@ -701,28 +690,17 @@ def provider_inventory(s, *, studio_settings: dict[str, Any]) -> list[dict[str, 
             workflow_models = []
             for workflow in workflows:
                 mappings = workflow.body['mappings']
-                reference_roles = sorted(role for role in mappings if role in WORKFLOW_REFERENCE_ROLES)
                 workflow_models.append({
                     'id': workflow.id,
                     'label': workflow.body['name'],
                     'catalogued': True,
-                    'capabilities': {
-                        'text_output': False,
-                        'image_input': False,
-                        'text_to_image': 'prompt' in mappings,
-                        'image_editing': bool(reference_roles),
-                        'reference_roles': reference_roles,
-                        'output_nodes': workflow.body['outputs'],
-                    },
+                    'capabilities': workflow_capabilities(workflow.body),
                     'parameters': {
                         key[6:]: {'target': target}
                         for key, target in mappings.items()
                         if key.startswith('param:')
                     },
                 })
-            has_editing_workflow = any(
-                wf['capabilities']['image_editing'] for wf in workflow_models
-            )
             operations = {
                 op: _operation_status(
                     spec,
@@ -731,8 +709,7 @@ def provider_inventory(s, *, studio_settings: dict[str, Any]) -> list[dict[str, 
                     config_reason=config_reason,
                     prompt_provider_id=prompt_provider_id,
                     prompt_model=prompt_model,
-                    workflow_count=len(workflow_models),
-                    has_editing_workflow=has_editing_workflow,
+                    models=workflow_models,
                 )
                 for op in (TEXT_OUTPUT, TEXT_WITH_IMAGE_INPUT, IMAGE_GENERATION, IMAGE_EDITING)
             }
@@ -815,6 +792,7 @@ def provider_inventory(s, *, studio_settings: dict[str, Any]) -> list[dict[str, 
             entry['prompt_capabilities'] = _normalize_text_capabilities(
                 meta, os.getenv('PROMPT_ALLOW_IMAGES', '').lower() in ('true', '1')
             )
+            entry['prompt_capabilities']['image_input'] = operations[TEXT_WITH_IMAGE_INPUT]['available']
             if not spec.operations & IMAGE_OPERATIONS:
                 models.append({
                     'id': prompt_model,

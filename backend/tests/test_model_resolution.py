@@ -226,10 +226,11 @@ def test_openai_custom_chat_comfyui_and_disabled_wand_inventory(client, monkeypa
     assert inventory['custom_chat']['operations']['image_generation']['available'] is False
 
     assert inventory['comfyui']['configured'] is True
-    assert inventory['comfyui']['operations']['image_generation']['available'] is True
+    assert inventory['comfyui']['operations']['image_generation']['available'] is False
+    assert inventory['comfyui']['operations']['image_generation']['reason']
     assert inventory['comfyui']['operations']['image_editing']['available'] is True
     wf_entry = next(item for item in inventory['comfyui']['workflows'] if item['id'] == workflow['id'])
-    assert wf_entry['capabilities']['text_to_image'] is True
+    assert wf_entry['capabilities']['text_to_image'] is False
     assert wf_entry['capabilities']['image_editing'] is True
     assert wf_entry['capabilities']['reference_roles'] == ['source']
 
@@ -460,7 +461,16 @@ def test_wand_model_excluded_from_image_defaults_and_runs(client, monkeypatch, c
 
 def test_private_comfy_url_stays_out_of_settings_and_runs(client, monkeypatch):
     monkeypatch.setenv('COMFYUI_URL', 'https://user:dummy-secret@example.test')
-    assert 'dummy-secret' not in client.get('/api/settings').text
+    settings = client.get('/api/settings').json()
+    assert settings['comfyui_url'] == ''
+    settings['instructions'] = 'Changed independently'
+    assert client.put('/api/settings', json=settings).status_code == 200
+    assert client.get('/api/settings').json()['instructions'] == 'Changed independently'
+    monkeypatch.setenv('COMFYUI_URL', 'http://localhost:8188')
+    comfy = next(p for p in client.get('/api/providers').json() if p['id'] == 'comfyui')
+    assert not comfy['configured']
+    settings['comfyui_url'] = 'https://user:dummy-secret@example.test'
+    assert client.put('/api/settings', json=settings).status_code == 400
     assert 'dummy-secret' not in client.get('/api/providers').text
     project = _project(client)
     card = _card(client, project)
@@ -486,3 +496,69 @@ def test_editing_unavailable_without_an_eligible_model(client, monkeypatch):
     assert info['operations']['image_generation']['available']
     assert not info['operations']['image_editing']['available']
     assert 'image editing' in info['operations']['image_editing']['reason']
+
+
+def test_no_implicit_openai_model_when_catalog_has_no_active_image(client, monkeypatch):
+    monkeypatch.delenv('OPENAI_IMAGE_MODEL', raising=False)
+    monkeypatch.setenv('OPENAI_API_KEY', 'dummy')
+    monkeypatch.setitem(model_catalog.get_catalog()['providers'], 'openai', {'models': [
+        {'id': 'writer', 'active': True, 'capabilities': {'text_output': True}},
+        {'id': 'legacy', 'active': False, 'capabilities': {'text_to_image': True}},
+    ]})
+    info = next(p for p in client.get('/api/providers').json() if p['id'] == 'openai')
+    assert info['default_model'] is None
+    assert not info['operations']['image_generation']['available']
+    project = _project(client)
+    card = _card(client, project, parameters={})
+    response = client.post(f'/api/projects/{project}/runs', json={'card_ids': [card]})
+    assert response.status_code == 400
+    assert 'active' in response.text
+    assert not client.get(f'/api/projects/{project}').json()['runs']
+
+
+def test_revision_respects_provider_source_limit(client, monkeypatch):
+    calls = []
+
+    def adapter(target, snapshot, progress, cancelled):
+        calls.append(target.operation)
+        return [_png_bytes()]
+
+    spec = model_resolution.ProviderSpec(
+        id='style_only', name='Style Only', operations=model_resolution.IMAGE_OPERATIONS,
+        reference_role_limits={'source': 0, 'style': 1}, catalog_fallback_default='style-v1',
+        credential_resolver=lambda: ('dummy', None), image_adapter=adapter,
+    )
+    monkeypatch.setitem(model_resolution._PROVIDERS, spec.id, spec)
+    project = _project(client)
+    card = _card(client, project, provider=spec.id, parameters={})
+    assert client.post(f'/api/projects/{project}/runs', json={'card_ids': [card]}).status_code == 201
+    assert tick()
+    run = client.get(f'/api/projects/{project}').json()['runs'][0]
+    response = client.post(
+        f"/api/runs/{run['id']}/revise",
+        json={'asset_id': run['selected'], 'feedback': 'More red', 'request_only': True},
+    )
+    assert response.status_code == 400
+    assert 'source' in response.text
+    assert not tick()
+    assert calls == [model_resolution.IMAGE_GENERATION]
+
+
+def test_wand_image_flag_requires_provider_support(client, monkeypatch):
+    spec = model_resolution.ProviderSpec(
+        id='writer', name='Writer', operations=frozenset({model_resolution.TEXT_OUTPUT}),
+        credential_resolver=lambda: ('dummy', None), text_adapter=lambda *_: pytest.fail('unexpected call'),
+        endpoint_resolver=lambda *_: (httpx.URL('https://example.test'), None),
+    )
+    monkeypatch.setitem(model_resolution._PROVIDERS, spec.id, spec)
+    monkeypatch.setenv('PROMPT_PROVIDER', spec.id)
+    monkeypatch.setenv('PROMPT_MODEL', 'writer-v1')
+    monkeypatch.setenv('PROMPT_ALLOW_IMAGES', 'true')
+    config = client.get('/api/frontend-config').json()
+    assert config['prompt_assistance']
+    assert not config['prompt_images']
+    info = next(p for p in client.get('/api/providers').json() if p['id'] == spec.id)
+    assert not info['operations']['text_with_image_input']['available']
+    assert not info['prompt_capabilities']['image_input']
+    response = client.post('/api/prompt-suggestion', json={'kind': 'image', 'prompt': '', 'image': _jpeg_b64()})
+    assert response.status_code == 400
