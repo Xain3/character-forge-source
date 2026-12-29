@@ -12,56 +12,46 @@
   container-type: inline-size;
 }
 
-.board-toolbar-actions {
-  justify-content: flex-end;
-  min-width: 0;
+.toolbar.board-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 16px 0;
+  gap: 12px;
 }
-
-.board-hidden-selection {
-  flex-basis: 100%;
-  text-align: right;
+.board-heading, .board-heading h2 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
-
-@container (max-width: 820px) {
-  .toolbar.board-toolbar {
-    flex-direction: column;
-    gap: 12px;
-  }
-  .board-toolbar-actions {
-    width: 100%;
-    justify-content: flex-start;
-  }
-  .board-hidden-selection {
-    text-align: left;
-  }
+.board-heading { justify-content: space-between; }
+.board-heading h2 { font-size: 1.15rem; margin: 0; }
+.board-heading h2 span {
+  font-size: .75rem;
+  padding: 3px 8px;
+  color: var(--color-text-secondary);
+  background: var(--color-surface-control);
+  border-radius: 20px;
 }
-
-@container (max-width: 500px) {
+.board-toolbar-actions .select-all-cards { margin-right: auto; }
+#board-hidden-selection { margin: 0 0 12px; }
+.board-toolbar button { min-height: 38px; padding-inline: 12px; }
+@container (max-width: 650px) {
   .board-toolbar-actions {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: auto 1fr auto;
+    gap: 6px;
   }
-  .board-toolbar-actions > button,
-  .board-toolbar-actions > .selected-run-actions {
-    width: 100%;
-    min-width: 0;
-  }
-  .board-toolbar-actions .selected-run-actions > button {
-    flex: 1;
-    min-width: 0;
-  }
-  .board-hidden-selection {
-    grid-column: 1 / -1;
-  }
+  .board-toolbar button { padding-inline: 8px; }
+  .board-toolbar-actions .item-view-toggle { gap: 4px; }
+  .board-toolbar-actions .selected-run-actions { grid-column: 2 / -1; }
+  .board-toolbar-actions .selected-run-actions > button { flex: 1; }
+  .board-toolbar-actions .select-all-cards { margin: 0; }
 }
-
-@container (max-width: 400px) {
-  .board-toolbar-actions > .primary,
-  .board-toolbar-actions > .selected-run-actions {
-    grid-column: 1 / -1;
-  }
+@container (max-width: 350px) {
+  .board-heading h2 { font-size: .98rem; }
+  .board-toolbar button { font-size: .77rem; padding-inline: 6px; }
 }
-
 @media (min-width: 851px) and (max-width: 1050px) {
   .toolbar {
     flex-direction: row;

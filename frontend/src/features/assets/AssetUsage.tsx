@@ -14,9 +14,21 @@ type Run = {
   selected: string | null;
   outputs: string[];
   created?: string;
+  status?: string;
 };
 type Usage = {card: Card; run: Run};
 export type AssetUsages = Map<string, {latest: Usage[]; previous: Usage[]}>;
+
+const knownStatuses = new Set([
+  'queued',
+  'waiting',
+  'running',
+  'completed',
+  'failed',
+  'cancelled',
+  'blocked',
+  'interrupted',
+]);
 
 function referencedIds(snapshot: unknown): string[] {
   if (
@@ -96,6 +108,46 @@ export function AssetUsage({
     trigger.current?.focus();
   }
   const historyLabel = t(`workspace.assetUsage.${kind}.hasHistory`);
+  function renderUsageItem({card, run}: Usage, key: string) {
+    const statusText = run.status
+      ? knownStatuses.has(run.status)
+        ? t(`components.generation.status.${run.status}`)
+        : run.status
+      : null;
+    const versionText = versions.has(run.id)
+      ? t(
+          (series.get(run.id) || 1) > 1
+            ? 'workspace.generationSeriesVersion'
+            : 'workspace.generationVersion',
+          {
+            series: formatNumber(series.get(run.id) || 1),
+            version: formatNumber(versions.get(run.id)!),
+          },
+        )
+      : null;
+    const createdText = run.created
+      ? formatDate(/(?:Z|[+-]\d{2}:\d{2})$/i.test(run.created) ? run.created : run.created + 'Z', {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        })
+      : null;
+    return (
+      <li key={key} className="asset-usage-item">
+        <span className="asset-usage-card-title">{card.title}</span>
+        {(statusText || versionText || createdText) && (
+          <span className="asset-usage-meta">
+            {statusText && (
+              <span className={`status ${knownStatuses.has(run.status || '') ? run.status : ''}`}>
+                {statusText}
+              </span>
+            )}
+            {versionText && <span className="asset-usage-version">{versionText}</span>}
+            {createdText && <span className="asset-usage-date">{createdText}</span>}
+          </span>
+        )}
+      </li>
+    );
+  }
   const content = (
     <>
       <Layers size={15} aria-hidden="true" />
@@ -158,56 +210,27 @@ export function AssetUsage({
                   <X size={18} />
                 </button>
               </div>
-              <h3>{t('workspace.assetUsage.latest')}</h3>
+              <div className="asset-usage-section-heading">
+                <h3>{t('workspace.assetUsage.latest')}</h3>
+                <span className="asset-usage-count">{formatNumber(latest.length)}</span>
+              </div>
               {latest.length ? (
-                <ul>
-                  {latest.map(({card}) => (
-                    <li key={card.id}>{card.title}</li>
-                  ))}
+                <ul className="asset-usage-list">
+                  {latest.map((item) => renderUsageItem(item, item.card.id))}
                 </ul>
               ) : (
-                <p>{t(`workspace.assetUsage.${kind}.noLatest`)}</p>
+                <p className="muted">{t(`workspace.assetUsage.${kind}.noLatest`)}</p>
               )}
               {previous.length > 0 && (
-                <details>
+                <details className="asset-usage-previous">
                   <summary>
                     {t('workspace.assetUsage.previous', {
                       count: previous.length,
                       number: formatNumber(previous.length),
                     })}
                   </summary>
-                  <ul>
-                    {previous.map(({card, run}) => (
-                      <li key={run.id}>
-                        {card.title}
-                        {versions.has(run.id) && (
-                          <span>
-                            {' '}
-                            {t(
-                              (series.get(run.id) || 1) > 1
-                                ? 'workspace.generationSeriesVersion'
-                                : 'workspace.generationVersion',
-                              {
-                                series: formatNumber(series.get(run.id) || 1),
-                                version: formatNumber(versions.get(run.id)!),
-                              },
-                            )}
-                          </span>
-                        )}
-                        {run.created && (
-                          <span>
-                            {' '}
-                            ·{' '}
-                            {formatDate(
-                              /(?:Z|[+-]\d{2}:\d{2})$/i.test(run.created)
-                                ? run.created
-                                : run.created + 'Z',
-                              {dateStyle: 'medium', timeStyle: 'short'},
-                            )}
-                          </span>
-                        )}
-                      </li>
-                    ))}
+                  <ul className="asset-usage-list">
+                    {previous.map((item) => renderUsageItem(item, item.run.id))}
                   </ul>
                 </details>
               )}

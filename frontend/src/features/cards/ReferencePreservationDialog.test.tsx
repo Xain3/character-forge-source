@@ -5,25 +5,29 @@ import '../../i18n/i18n';
 import {ReferencePreservationDialog} from './ReferencePreservationDialog';
 
 afterEach(() => cleanup());
-it('defaults to preserving each branch and submits explicit independent choices', async () => {
+it('distinguishes same-name branches and submits choices by branch ID', async () => {
   const confirm = vi.fn(async () => {});
   render(
     <ReferencePreservationDialog
       name="Reference"
       preview={{
         branches: [
-          {id: 'a', name: 'Alpha', visible: true},
-          {id: 'b', name: 'Beta', visible: true},
+          {id: 'a', name: 'Alex', visible: true},
+          {id: 'b', name: 'Alex', visible: true},
         ],
-        dependents: [],
+        dependents: [
+          {id: 'a', name: 'Alex', marker: {color: 'teal', shapes: ['circle']}},
+          {id: 'b', name: 'Alex', marker: {color: 'teal', shapes: ['diamond']}},
+        ],
         versions: {},
       }}
       onConfirm={confirm}
       onClose={() => {}}
     />,
   );
-  const alpha = screen.getByRole('group', {name: 'Alpha'});
-  const beta = screen.getByRole('group', {name: 'Beta'});
+  const alpha = screen.getByRole('group', {name: /Alex.*circle/i});
+  const beta = screen.getByRole('group', {name: /Alex.*diamond/i});
+  expect(within(beta).getByRole('img', {name: /diamond/i})).toBeTruthy();
   expect((within(alpha).getByLabelText('Preserve the reference') as HTMLInputElement).checked).toBe(
     true,
   );

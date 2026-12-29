@@ -21,6 +21,7 @@ export {
   Info,
   Layers,
   LayoutTemplate,
+  List,
   Monitor,
   Moon,
   MoreHorizontal,

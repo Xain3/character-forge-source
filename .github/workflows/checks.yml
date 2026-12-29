@@ -83,7 +83,8 @@ jobs:
   frontend-checks:
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
-    runs-on: ubuntu-latest
+    # Playwright 1.58.2 provides Chromium headless shell for Ubuntu 24.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -104,6 +105,20 @@ jobs:
       - if: github.event.pull_request.draft != true
         run: npm run build
         working-directory: frontend
+      - name: Check responsive collections in Chromium
+        if: github.event.pull_request.draft != true
+        working-directory: frontend
+        run: |
+          npx playwright install --with-deps chromium --only-shell
+          npm run test:responsive
+      - name: Save browser failure screenshots and traces
+        if: failure() && github.event.pull_request.draft != true
+        uses: actions/upload-artifact@v4
+        with:
+          name: responsive-failures
+          path: frontend/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
       - uses: actions/setup-python@v5
         if: github.event.pull_request.draft != true
         with:

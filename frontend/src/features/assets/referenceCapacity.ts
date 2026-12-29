@@ -60,12 +60,15 @@ export function referencePolicy(
 }
 
 export function effectiveReferences(references: Asset[], cardId: string, limitForCard: CardLimit) {
-  return referenceRoles.flatMap((role) => {
-    const shared = references.filter((ref) => ref.role === role && !ref.card_id);
-    const overrides = references.filter((ref) => ref.role === role && ref.card_id === cardId);
-    if (role === 'character' && limitForCard(cardId, role) !== 1) return [...shared, ...overrides];
-    return overrides.length ? overrides : shared;
-  });
+  const overrides = new Set(
+    references.filter((ref) => ref.card_id === cardId).map((ref) => ref.role),
+  );
+  if (limitForCard(cardId, 'character') !== 1) overrides.delete('character');
+  return references.filter(
+    (ref) =>
+      isReferenceRole(ref.role) &&
+      (ref.card_id === cardId || (!ref.card_id && !overrides.has(ref.role))),
+  );
 }
 
 export function sharedRoleLimit(

@@ -67,4 +67,35 @@ describe('generation history visibility', () => {
     );
     expect(screen.getByText('active')).toBeTruthy();
   });
+  it('combines status and name filters, targets the matching run and resets status on view change', () => {
+    const action = vi.fn();
+    render(
+      <GenerationHistory
+        runs={[
+          run('portrait failed', 'failed'),
+          run('portrait running', 'running'),
+          run('landscape', 'failed'),
+          run('portrait archived', 'completed'),
+        ]}
+        projectName="Project"
+        clearedIds={['portrait archived']}
+        busy={false}
+        onVisibilityChange={vi.fn()}
+        searchQuery="portrait"
+        searchFields="name"
+        statusLabel={(status) => status}
+        onRunAction={action}
+      />,
+    );
+    const filter = screen.getByRole('combobox', {name: 'Filter by run status'});
+    fireEvent.change(filter, {target: {value: 'failed'}});
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', {name: 'Retry'}));
+    expect(action).toHaveBeenCalledWith('portrait failed', 'retry');
+    fireEvent.change(filter, {target: {value: 'running'}});
+    fireEvent.click(screen.getByRole('button', {name: 'Cancel'}));
+    expect(action).toHaveBeenCalledWith('portrait running', 'cancel');
+    fireEvent.click(screen.getByRole('button', {name: 'Show cleared'}));
+    expect(screen.getByText('portrait archived')).toBeTruthy();
+  });
 });

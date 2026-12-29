@@ -162,9 +162,9 @@ describe('select all cards', () => {
     expect(screen.queryByRole('heading', {name: 'Portrait'})).toBeNull();
     fireEvent.click(screen.getByRole('button', {name: 'Select all'}));
     expect(screen.getByRole('button', {name: 'Run selected (2)'})).toBeTruthy();
-    expect(
-      screen.getByText('1 selected card is hidden by the current search or filters.'),
-    ).toBeTruthy();
+    expect(screen.getByRole('status', {name: 'Bulk selection'}).textContent).toContain(
+      '2 selected · 1 hidden by filters',
+    );
     const runGroup = screen
       .getByRole('button', {name: 'Run selected (2)'})
       .closest('.selected-run-actions');
@@ -172,6 +172,20 @@ describe('select all cards', () => {
     expect(
       screen.getByRole('button', {name: 'Run selected (2)'}).getAttribute('aria-describedby'),
     ).toBe('board-hidden-selection');
+    fireEvent.click(screen.getByRole('button', {name: 'Clear hidden selections'}));
+    expect(screen.getByRole('button', {name: 'Run selected (1)'})).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox', {name: 'Search workspace by name'}), {
+      target: {value: ''},
+    });
+    expect((screen.getByRole('checkbox', {name: 'Select Pose'}) as HTMLInputElement).checked).toBe(
+      true,
+    );
+    expect(
+      (screen.getByRole('checkbox', {name: 'Select Portrait'}) as HTMLInputElement).checked,
+    ).toBe(false);
+    fireEvent.change(screen.getByRole('searchbox', {name: 'Search workspace by name'}), {
+      target: {value: 'pose'},
+    });
     fireEvent.click(screen.getByRole('button', {name: 'Search all sections'}));
     expect(await screen.findByRole('button', {name: 'Pose set'})).toBeTruthy();
     expect(screen.getByRole('button', {name: 'Pose saved'})).toBeTruthy();
@@ -191,6 +205,7 @@ describe('select all cards', () => {
     const cards = ['Pose', 'Portrait'].map((title, index) => ({
       id: String(index),
       title,
+      tags: ['winter'],
       prompt: '',
       provider: 'openai',
       parameters: {},
@@ -230,7 +245,9 @@ describe('select all cards', () => {
     expect(
       (within(pose).getByRole('checkbox', {name: 'Select Pose'}) as HTMLInputElement).checked,
     ).toBe(true);
-    fireEvent.click(within(pose).getByText('Details for Pose'));
+    expect(within(pose).getByText('winter').closest('details')).toBeNull();
+    expect(pose.querySelector('.board-card-meta .status')?.textContent).toBeTruthy();
+    fireEvent.click(within(pose).getByLabelText('Details for Pose'));
     expect(within(pose).getByRole('button', {name: 'Generate'})).toBeTruthy();
     fireEvent.click(screen.getByRole('button', {name: 'Cards'}));
     expect(pose.querySelector('.card-art .provider-badge')?.textContent).toBe('OpenAI Images');

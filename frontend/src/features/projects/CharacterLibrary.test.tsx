@@ -258,6 +258,33 @@ describe('character library actions', () => {
     expect(order()).toEqual(expected);
   });
 
+  it('saves contextual order changes and reflects them in Studio settings', async () => {
+    const state = setup();
+    render(<App />);
+    await screen.findByRole('heading', {name: 'Alpha'});
+    const trigger = screen.getByLabelText('Character sidebar layout');
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('button', {name: 'Reference images first'}));
+    await waitFor(() =>
+      expect(
+        state.requests.some(
+          (request) =>
+            request.url === '/api/settings' &&
+            request.method === 'PUT' &&
+            request.body.sidebar_order === 'images_first',
+        ),
+      ).toBe(true),
+    );
+    fireEvent.click(screen.getByRole('button', {name: 'Settings'}));
+    const select = (await screen.findByLabelText('Character sidebar order')) as HTMLSelectElement;
+    expect(select.value).toBe('images_first');
+    fireEvent.change(select, {target: {value: 'instructions_first'}});
+    fireEvent.submit(select.form!);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(trigger);
+    expect(screen.getByRole('button', {name: 'Instructions first', pressed: true})).toBeTruthy();
+  });
+
   it('persists collapsed sidebar sections across character renders', async () => {
     setup();
     const view = render(<App />);
@@ -746,8 +773,31 @@ it('filters and sorts the full library and switches views', async () => {
   fireEvent.change(screen.getByLabelText('Search characters'), {target: {value: ''}});
   fireEvent.change(screen.getByLabelText('Sort by'), {target: {value: 'name'}});
   expect(document.querySelector('.full-character-list .project-name')?.textContent).toBe('Alpha');
-  fireEvent.click(screen.getByRole('button', {name: 'List'}));
+  const view = screen.getByRole('group', {name: 'Library view'});
+  const tags = screen.getByRole('button', {name: 'Tags', expanded: false});
+  expect(tags.compareDocumentPosition(view) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const grid = within(view).getByRole('button', {name: 'Grid', pressed: true});
+  const list = within(view).getByRole('button', {name: 'List', pressed: false});
+  fireEvent.click(list);
   expect(document.querySelector('.full-character-list.list')).toBeTruthy();
+  expect(list.getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(grid);
+  expect(document.querySelector('.full-character-list.grid')).toBeTruthy();
+});
+
+it('selects characters with per-card checkboxes without a separate selection mode', async () => {
+  setup();
+  render(<App />);
+  await screen.findByRole('heading', {name: 'Alpha'});
+  fireEvent.click(screen.getByRole('button', {name: 'View all'}));
+  await screen.findByRole('heading', {name: 'CHARACTER LIBRARY'});
+  expect(screen.queryByRole('button', {name: 'Select characters'})).toBeNull();
+  expect(screen.queryByRole('button', {name: /Review \d+ characters?/})).toBeNull();
+  fireEvent.click(screen.getByRole('checkbox', {name: 'Select Alpha'}));
+  expect(screen.getByRole('checkbox', {name: 'Select Alpha'})).toHaveProperty('checked', true);
+  expect(screen.getByRole('button', {name: 'Review 1 character'})).toBeTruthy();
+  fireEvent.click(screen.getByRole('checkbox', {name: 'Select Alpha'}));
+  expect(screen.queryByRole('button', {name: /Review \d+ characters?/})).toBeNull();
 });
 
 it('identifies same-name characters in actions and saves the marker on the selected ID', async () => {
@@ -784,9 +834,11 @@ it('identifies same-name characters in actions and saves the marker on the selec
   fireEvent.click(screen.getByRole('button', {name: 'Triangle'}));
   fireEvent.click(screen.getByRole('button', {name: 'Teal'}));
   fireEvent.click(screen.getByRole('button', {name: 'Save marker'}));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
   expect(onMarker).toHaveBeenCalledWith('two', {shape: 'triangle', color: 'teal'});
-  expect(document.activeElement).toBe(trigger);
 });
 
 it('orders never-opened characters after opened characters with deterministic ties', () => {
@@ -1059,7 +1111,12 @@ it('labels the home gallery and keeps a single accessible trash entry across nav
   const main = screen.getByRole('main');
   const trash = within(main).getByRole('button', {name: 'Trash'});
   expect(trash.querySelector('svg')).toBeTruthy();
-  expect(trash.closest('.library-view-controls')?.textContent).toBe('GridListTrash');
+  const view = within(main).getByRole('group', {name: 'Library view'});
+  expect(trash.closest('.library-view-controls')?.contains(view)).toBe(true);
+  for (const button of within(view).getAllByRole('button')) {
+    expect(button.querySelector('svg')).toBeTruthy();
+    expect(button.textContent).toBe('');
+  }
   expect(screen.getAllByRole('button', {name: 'Trash'})).toHaveLength(1);
   expect(
     within(screen.getByRole('complementary')).queryByRole('button', {name: 'Trash'}),
@@ -1339,7 +1396,7 @@ it('intersects character tags with search and keeps filters across views', async
       full
       characters={[
         {id: 'a', name: 'Alpha'},
-        {id: 'b', name: 'Beta'},
+        {id: 'b', name: 'Beta', display_name: 'Bee'},
         {id: 'c', name: 'Gamma'},
       ]}
       busy={false}
@@ -1352,10 +1409,18 @@ it('intersects character tags with search and keeps filters across views', async
   const click = (name: string) => fireEvent.click(screen.getByRole('button', {name}));
   const rows = () =>
     Array.from(document.querySelectorAll('.project')).map((el) => el.getAttribute('title'));
+  expect(screen.queryByRole('button', {name: 'Clear tags'})).toBeNull();
+  click('Tags');
   await screen.findByRole('button', {name: 'healer'});
   click('healer');
   click('mage');
+  const checkIdentity = () => {
+    const character = screen.getByRole('button', {name: /Bee.*Beta.*healer.*mage/});
+    expect(character.getAttribute('title')).toBe('Beta');
+  };
+  checkIdentity();
   click('List');
+  checkIdentity();
   expect(rows()).toEqual(['Beta']);
   const mode = screen.getByLabelText('Filter by character tags');
   fireEvent.change(mode, {target: {value: 'any'}});
@@ -1364,7 +1429,10 @@ it('intersects character tags with search and keeps filters across views', async
   expect(rows()).toEqual(['Gamma']);
   fireEvent.change(screen.getByLabelText('Search characters'), {target: {value: 'alp'}});
   expect(rows()).toEqual([]);
+  click('Tags');
+  expect(screen.getByText('Untagged')).toBeTruthy();
   click('Clear tags');
+  expect(screen.queryByRole('button', {name: 'Clear tags'})).toBeNull();
   expect(rows()).toEqual(['Alpha']);
 });
 
@@ -1382,6 +1450,7 @@ it('retains staged tags for retry and discards them on cancel', async () => {
       onRestore={vi.fn()}
     />,
   );
+  fireEvent.click(screen.getByRole('button', {name: 'Tags'}));
   await screen.findByLabelText('Filter by character tags');
   function edit() {
     fireEvent.click(screen.getByRole('button', {name: 'Actions for Alpha'}));
@@ -1397,4 +1466,46 @@ it('retains staged tags for retry and discards them on cancel', async () => {
   fireEvent.click(screen.getByRole('button', {name: 'Cancel'}));
   edit();
   expect(screen.queryByRole('checkbox', {name: 'healer'})).toBeNull();
+});
+
+it('reports and clears only selections hidden by search or folder changes', () => {
+  const characters = [
+    {id: 'a', name: 'Alpha'},
+    {id: 'b', name: 'Beta'},
+    {id: 'c', name: 'Gamma'},
+  ];
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ok: true, json: async () => ({tags: []})}));
+  const props = {
+    full: true,
+    characters,
+    busy: false,
+    onAction: vi.fn(),
+    onOpen: vi.fn(),
+    loadTrash: vi.fn(),
+    onRestore: vi.fn(),
+    onBulkTrashDone: vi.fn(),
+  };
+  const {rerender} = render(<CharacterLibrary {...props} />);
+  for (const name of ['Alpha', 'Beta', 'Gamma']) {
+    fireEvent.click(screen.getByRole('checkbox', {name: 'Select ' + name}));
+  }
+  fireEvent.change(screen.getByLabelText('Search characters'), {target: {value: 'Alpha'}});
+  expect(screen.getByRole('status', {name: 'Character selection'}).textContent).toContain(
+    '3 selected · 2 hidden by filters',
+  );
+  fireEvent.click(screen.getByRole('button', {name: 'Clear hidden selections'}));
+  expect(screen.getByRole('button', {name: 'Review 1 character'})).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Search characters'), {target: {value: ''}});
+  expect((screen.getByRole('checkbox', {name: 'Select Alpha'}) as HTMLInputElement).checked).toBe(
+    true,
+  );
+  expect((screen.getByRole('checkbox', {name: 'Select Beta'}) as HTMLInputElement).checked).toBe(
+    false,
+  );
+  rerender(<CharacterLibrary {...props} characters={characters.slice(1)} folderFiltered />);
+  expect(screen.getByRole('status', {name: 'Character selection'}).textContent).toContain(
+    '1 hidden by filters',
+  );
+  fireEvent.click(screen.getByRole('button', {name: 'Clear hidden selections'}));
+  expect(screen.queryByRole('button', {name: /^Review /})).toBeNull();
 });

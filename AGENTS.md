@@ -175,6 +175,38 @@ docker compose up --build
 
 ## Pull request guidelines
 
+### Collection UI verification
+
+For changes to collection screens or shared controls, exercise the affected
+views in a browser at **320, 390, 768 and 1366 CSS pixels** wide. Use isolated
+sample data. Follow the [collection conventions](docs/design-report.md#collection-design-conventions)
+and apply the relevant rows below to each changed workflow.
+
+| Scenario | What to verify |
+| --- | --- |
+| Empty, one item, then 12–20 items | Empty-state guidance and creation remain reachable. One item keeps a reasonable width. Populated rows align and scroll normally. |
+| Maximum accepted name and a long unbroken string | Titles, messages, tags and dialog headings wrap without hiding controls. Check the page and individual containers for overflow. |
+| Multiple folders and tags | Combine search, sorting and filters, collapse the panel, switch applicable tabs and clear filters. Check visible counts and zero matches. |
+| Portrait, landscape, square and missing images | Check proportions, placeholders, badges, uploads and thumbnail actions in grid and list views. |
+| Mixed statuses, revisions and expanded details | Open previews, snapshots, menus and dialogs. Check that the selected revision, status, message and available actions agree. |
+| Partially and fully hidden selections | Select several items, filter and change views. Verify the operation scope, clear hidden selections where offered and confirm that visible selections survive. |
+| Keyboard and narrow layouts | Tab through controls, open and dismiss dialogs, check focus return and exercise touch-sized controls. Check for overlap, clipping and unintended horizontal scrolling. |
+
+Run the automated Chromium checks from `frontend/` after installing dependencies.
+Install the matching browser once and again after Playwright upgrades.
+
+```bash
+npx playwright install chromium --only-shell
+npm run build
+npm run test:responsive
+```
+
+The frontend CI job runs these checks after a non-draft build and retains failure artifacts for seven days. The tests serve the production build on loopback with mocked API responses.
+Rebuild after frontend changes. For one width use `npm run test:responsive -- --project=320`.
+Inspect failure screenshots and traces in `frontend/test-results/`. Record the
+widths and states exercised in the PR and identify any gaps in coverage.
+Use the screenshot guidance below for visual review.
+
 ### Screenshots for user-interface changes
 
 For every pull request that changes the rendered interface or

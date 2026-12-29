@@ -5,6 +5,7 @@ import {formatNumber, formatList, interfaceError, InterfaceError} from './i18n/i
 import {Trans, useTranslation} from 'react-i18next';
 import {
   Flame,
+  Search,
   Plus,
   Settings,
   Layers,
@@ -48,6 +49,7 @@ import {cardMainImage, generationSeries, generationVersions} from './features/ge
 import {GenerationControls, VersionHistory} from './features/generation/GenerationControls';
 import {CharacterLibrary, type CharacterLibraryHandle} from './features/projects/CharacterLibrary';
 import {CharacterSidebarSections} from './features/projects/CharacterSidebarSections';
+import {SidebarControls} from './features/projects/SidebarControls';
 
 import {
   compactCharacterName,
@@ -65,7 +67,8 @@ import './styles/preset-update.css';
 import {retainCards} from './features/cards/cardSelection';
 import type {TagRename, TagType} from './features/assets/ImageTags';
 import {caseFold} from './shared/caseFold';
-import type {Rule} from './features/assets/tagRules';
+import {ActiveFilterSummary} from './shared/ActiveFilterSummary';
+import {hasRule, type Rule} from './features/assets/tagRules';
 import './styles/image-tags.css';
 import {
   WorkspaceSearch,
@@ -485,6 +488,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     referenceSelection,
   } = useReferenceActions({
     project,
+    getActiveProject,
     projects,
     settings,
     providers,
@@ -540,7 +544,12 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
       setBusy(false);
     }
   }
-  const outputs = project?.assets.filter((a) => ['output', 'finished'].includes(a.role)) || [];
+  const galleryAssets = project
+    ? [
+        ...project.assets.filter((a) => ['output', 'finished'].includes(a.role)),
+        ...project.assets.filter((a) => a.role === 'source' && !a.card_id),
+      ]
+    : [];
   const historyCount =
     project?.runs.filter((run) => !isClearedHistoryRun(run, project.cleared_run_ids || []))
       .length ?? 0;
@@ -813,11 +822,24 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           </button>
         </div>
       </header>
-      <div className="shell">
+      <div className={showCharacterLibrary ? 'shell library-shell' : 'shell'}>
         <aside>
           <div className="side-head">
             <span className="side-head-title">{t('workspace.characterLibrary')}</span>
             <div className="side-head-actions">
+              <SidebarControls
+                order={settings.sidebar_order}
+                busy={busy}
+                onChange={(sidebar_order) =>
+                  void act(async () => {
+                    const saved: StudioSettings = await api('/settings', 'PUT', {
+                      ...settingsPayload(settings),
+                      sidebar_order,
+                    });
+                    setSettings(saved);
+                  })
+                }
+              />
               <button
                 type="button"
                 className="icon"
@@ -931,8 +953,14 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
             </>
           )}
           <div className="side-bottom">
-            <button type="button" onClick={() => setModal('image-tags')}>
-              {t('imageTags.open')}
+            <button
+              type="button"
+              className="image-search-trigger"
+              aria-label={t('imageTags.open')}
+              onClick={() => setModal('image-tags')}
+            >
+              <Search size={18} aria-hidden="true" />
+              <span>{t('imageTags.open')}</span>
             </button>
             {!showCharacterLibrary && (
               <button
@@ -990,15 +1018,17 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           {showCharacterLibrary ? (
             <FolderBrowser
               scope="characters"
+              inlineControls
               items={projects}
               request={api}
               onContentsChanged={() => refresh()}
             >
-              {(items, membership, view, reload) => (
+              {(items, membership, view, reload, controls) => (
                 <CharacterLibrary
                   full
                   characters={items}
                   allCharacters={projects}
+                  folderControls={controls}
                   folderAction={membership}
                   folderFiltered={view !== 'all'}
                   onBulkTrashDone={reload}
@@ -1156,15 +1186,17 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   </button>
                   <button
                     aria-label={t('workspace.assetGalleryCount', {
-                      count: outputs.length,
-                      number: formatNumber(outputs.length),
+                      count: galleryAssets.length,
+                      number: formatNumber(galleryAssets.length),
                     })}
                     className={!searchAll && tab === 'gallery' ? 'active' : ''}
                     onClick={() => setTab('gallery')}
                   >
                     <ImageIcon size={17} aria-hidden="true" />
                     <span className="workspace-tab-label">{t('workspace.assetGallery')}</span>{' '}
-                    <span className="workspace-tab-count">{formatNumber(outputs.length)}</span>
+                    <span className="workspace-tab-count">
+                      {formatNumber(galleryAssets.length)}
+                    </span>
                   </button>
                   <button
                     aria-label={t('workspace.runHistoryCount', {
@@ -1229,6 +1261,43 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   }}
                 />
               </div>
+              {activeTagFilter && !filterPanelOpen && (
+                <ActiveFilterSummary
+                  className="workspace-active-filters"
+                  label={t('imageTags.activeFilters')}
+                  clearLabel={t('imageTags.clearFilters')}
+                  items={[
+                    ...(tagFilter.selected.length > 0
+                      ? [
+                          formatList(
+                            tagFilter.selected.map(
+                              (selectedTag) =>
+                                catalogTags.find((tag) => caseFold(tag) === selectedTag) ||
+                                selectedTag,
+                            ),
+                            {type: tagFilter.mode === 'all' ? 'conjunction' : 'disjunction'},
+                          ),
+                        ]
+                      : []),
+                    ...(tagFilter.untagged
+                      ? [
+                          t(
+                            searchFields !== 'name' && searchQuery.trim()
+                              ? 'imageTags.noOtherTags'
+                              : 'imageTags.untagged',
+                          ),
+                        ]
+                      : []),
+                    ...(tagFilter.advanced && hasRule(tagFilter.expression)
+                      ? [t('imageTags.advanced')]
+                      : []),
+                  ]}
+                  onClear={() => {
+                    setTagFilter(initialTagFilter());
+                    setTagRenames([]);
+                  }}
+                />
+              )}
               {searchAll && (
                 <div className="workspace-search-results" aria-live="polite">
                   {!searchQuery.trim() && !activeTagFilter ? (
@@ -1302,10 +1371,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   getActiveProject={getActiveProject}
                   {...boardExport}
                   setViewing={setViewing}
-                  onUseAsReference={(assetId, targetCardId) => {
-                    const asset = project.assets.find((item) => item.id === assetId);
-                    if (asset) selectReference(asset, targetCardId);
-                  }}
+                  onUseAsReference={selectReference}
                   onRemoveReference={(asset) => void act(() => removeReference(asset))}
                   cardAction={cardAction}
                   presetCatalogReady={presetCatalogReady}
@@ -1326,7 +1392,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 <LazyViewBoundary onDismiss={() => setTab('board')}>
                   <WorkspaceGallery
                     project={project}
-                    outputs={outputs}
+                    galleryAssets={galleryAssets}
                     searchQuery={searchQuery}
                     searchFields={searchFields}
                     filterTags={(tags, known) => filterTags(tags, known, true)}
@@ -1566,10 +1632,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 }
                 exportOptions={{...studioExportOptions, ...viewingCard?.export_options}}
                 onConfigureExport={() => editCardExportOptions(viewing.cardId)}
-                onUseAsReference={() => {
-                  const asset = project?.assets.find((item) => item.id === viewing.id);
-                  if (asset) selectReference(asset, viewing.cardId);
-                }}
+                onUseAsReference={() => selectReference(viewing.id, viewing.cardId)}
                 onClose={() => setViewing(null)}
                 onUpload={async (file) => {
                   const body = new FormData();

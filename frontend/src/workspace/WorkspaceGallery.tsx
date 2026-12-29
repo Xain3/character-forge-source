@@ -1,8 +1,9 @@
 import {useTranslation} from 'react-i18next';
-import {useState} from 'react';
+import {useRef, useState} from 'react';
 import {Image as ImageIcon, Upload, Check, RefreshCw, Tag} from '../shared/icons';
 import {api, file} from '../shared/api';
 import {ItemViewDetails, ItemViewToggle, type ItemViewMode} from '../shared/ItemView';
+import {SelectionFeedback} from '../shared/SelectionFeedback';
 import {formatNumber, InterfaceError} from '../i18n/i18n';
 import {FolderBrowser} from '../features/projects/FolderBrowser';
 import {GenerationDetails, assetGenerationRun} from '../features/generation/GenerationDetails';
@@ -16,7 +17,7 @@ import type {Asset, Project} from './workspaceTypes';
 
 type Props = {
   project: Project;
-  outputs: Asset[];
+  galleryAssets: Asset[];
   searchQuery: string;
   searchFields: WorkspaceSearchFields;
   filterTags: (tags: string[], known?: boolean) => boolean;
@@ -40,7 +41,7 @@ type Props = {
 
 export function WorkspaceGallery({
   project,
-  outputs,
+  galleryAssets,
   searchQuery,
   searchFields,
   filterTags,
@@ -62,6 +63,7 @@ export function WorkspaceGallery({
   afterBulkDelete,
 }: Props) {
   const {t} = useTranslation();
+  const uploadInput = useRef<HTMLInputElement>(null);
   const [view, setView] = useState<ItemViewMode>('cards');
   return (
     <ImageTags
@@ -71,10 +73,7 @@ export function WorkspaceGallery({
       searchQuery={searchQuery}
       searchFields={searchFields}
       workspaceFilter={filterTags}
-      projectAssets={[
-        ...outputs,
-        ...project.assets.filter((a) => a.role === 'source' && !a.card_id),
-      ]}
+      projectAssets={galleryAssets}
       onAssetsChanged={() => refresh(project.id)}
       revision={
         imageTagRevision +
@@ -95,70 +94,74 @@ export function WorkspaceGallery({
         <FolderBrowser
           key={project.id}
           scope={project.id}
-          items={[...outputs, ...project.assets.filter((a) => a.role === 'source' && !a.card_id)]}
+          items={galleryAssets}
           request={api}
           onContentsChanged={() => refresh(project.id)}
-          renderHeader={(reloadFolders, folderItems) => {
-            const selectableAssetIds = folderItems
-              .filter((asset) => visibleIds.has(asset.id))
-              .map((asset) => asset.id);
-            const hiddenSelectedCount = folderItems.filter(
-              (asset) => !visibleIds.has(asset.id) && selectedAssetIds.includes(asset.id),
-            ).length;
+          inlineControls
+        >
+          {(galleryItems, membership, _view, reloadFolders, controls) => {
+            const matches = galleryItems.filter((asset) => visibleIds.has(asset.id));
+            const selectableAssetIds = matches.map((asset) => asset.id);
+            const shown = new Set(selectableAssetIds);
+            const hidden = selectedAssetIds.filter((id) => !shown.has(id));
+            const included = hidden.filter((id) => visibleIds.has(id)).length;
+            const excluded = hidden.length - included;
             return (
-              <div className="toolbar gallery-toolbar">
-                <div>
-                  <h2>{t('workspace.characterReimagined')}</h2>
-                  <p className="muted">{t('workspace.galleryHelp')}</p>
-                </div>
-                <div className="gallery-toolbar-actions">
-                  <ItemViewToggle view={view} onChange={setView} />
-                  <button
-                    type="button"
-                    className="select-all-cards"
-                    disabled={!selectableAssetIds.length}
-                    onClick={() => toggleSelection(selectableAssetIds)}
-                  >
-                    {t(
-                      selectionState(selectableAssetIds)
-                        ? 'imageTags.deselectAll'
-                        : 'imageTags.selectAll',
-                    )}
-                  </button>
-                  {hiddenSelectedCount > 0 && (
-                    <div className="gallery-hidden-selection" role="status">
-                      <span>{t('imageTags.hiddenSelected', {count: hiddenSelectedCount})}</span>
-                      <button
-                        type="button"
-                        className="secondary"
-                        onClick={() =>
-                          toggleSelection(selectedAssetIds.filter((id) => !visibleIds.has(id)))
-                        }
-                      >
-                        {t('imageTags.clearHiddenSelection')}
-                      </button>
-                    </div>
-                  )}
-                  {bulkActions((ids) => afterBulkDelete(ids, reloadFolders))}
-                  <button
-                    type="button"
-                    className="secondary"
-                    aria-label={t('manageTags.title')}
-                    onClick={openTags}
-                  >
-                    <Tag size={16} aria-hidden="true" />
-                    {t('manageTags.short')}
-                  </button>
-                  <label className="button secondary">
-                    <Upload size={16} />
-                    {t('workspace.uploadArtwork')}
+              <>
+                <div className="gallery-toolbar">
+                  <div className="gallery-scope">
+                    <h2>{t('workspace.assetGallery')}</h2>
+                    <span
+                      role="status"
+                      className="gallery-count"
+                      aria-label={t('workspace.assetGalleryCount', {
+                        number: formatNumber(matches.length),
+                      })}
+                    >
+                      {formatNumber(matches.length)}
+                    </span>
+                  </div>
+                  {controls}
+                  <div className="gallery-toolbar-actions">
+                    <ItemViewToggle view={view} onChange={setView} />
+                    <button
+                      type="button"
+                      className="select-all-cards"
+                      disabled={!selectableAssetIds.length}
+                      onClick={() => toggleSelection(selectableAssetIds)}
+                    >
+                      {t(
+                        selectionState(selectableAssetIds)
+                          ? 'imageTags.deselectAll'
+                          : 'imageTags.selectAll',
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary"
+                      aria-label={t('manageTags.title')}
+                      onClick={openTags}
+                    >
+                      <Tag size={16} aria-hidden="true" />
+                      {t('manageTags.short')}
+                    </button>
+                    <button
+                      type="button"
+                      className="primary"
+                      onClick={() => uploadInput.current?.click()}
+                    >
+                      <Upload size={16} />
+                      {t('workspace.uploadArtwork')}
+                    </button>
                     <input
+                      ref={uploadInput}
                       aria-label={t('workspace.uploadArtwork')}
                       type="file"
                       accept="image/*"
                       hidden
                       onChange={(e) => {
                         const f = e.target.files?.[0];
+                        e.target.value = '';
                         if (f)
                           void act(async () => {
                             await upload('source', f);
@@ -166,28 +169,38 @@ export function WorkspaceGallery({
                           });
                       }}
                     />
-                  </label>
+                  </div>
                 </div>
-              </div>
-            );
-          }}
-        >
-          {(galleryItems, membership, _view, reloadFolders) => (
-            <>
-              {!outputs.length && !project.assets.some((a) => a.role === 'source' && !a.card_id) ? (
-                <div className="empty">
-                  <ImageIcon size={38} />
-                  <h3>{t('workspace.galleryWaiting')}</h3>
-                  <p>{t('workspace.galleryEmptyHelp')}</p>
-                </div>
-              ) : null}
-              <div className={'gallery project-gallery' + (view === 'list' ? ' item-list' : '')}>
-                {!galleryItems.some((a) => visibleIds.has(a.id)) && galleryItems.length > 0 && (
-                  <p className="muted">{t('imageTags.noResults')}</p>
-                )}
-                {galleryItems
-                  .filter((a) => visibleIds.has(a.id))
-                  .map((a) => {
+                <SelectionFeedback
+                  className="selection-feedback-surface gallery-hidden-selection"
+                  selectedCount={selectedAssetIds.length}
+                  hiddenCount={hidden.length}
+                  onClear={() => toggleSelection(hidden)}
+                  clearLabel={t('imageTags.clearHiddenSelection')}
+                  detail={
+                    <>
+                      {included > 0 && (
+                        <span>{t('imageTags.hiddenSelected', {count: included})}</span>
+                      )}
+                      {excluded > 0 && (
+                        <span>{t('imageTags.filteredSelected', {count: excluded})}</span>
+                      )}
+                    </>
+                  }
+                />
+                {bulkActions((ids) => afterBulkDelete(ids, reloadFolders))}
+                {!galleryAssets.length ? (
+                  <div className="empty">
+                    <ImageIcon size={38} />
+                    <h3>{t('workspace.galleryWaiting')}</h3>
+                    <p>{t('workspace.galleryEmptyHelp')}</p>
+                  </div>
+                ) : null}
+                <div className={'gallery project-gallery' + (view === 'list' ? ' item-list' : '')}>
+                  {!matches.length && galleryItems.length > 0 && (
+                    <p className="muted">{t('imageTags.noResults')}</p>
+                  )}
+                  {matches.map((a) => {
                     const r = project.runs.find((r) => r.outputs.includes(a.id));
                     const generationRun = r || assetGenerationRun(a, project.assets, project.runs);
                     const version = a.run_id ? versions.get(a.run_id) : undefined;
@@ -236,7 +249,7 @@ export function WorkspaceGallery({
                               }}
                             />
                           </div>
-                          <ItemViewDetails view={view} name={a.name}>
+                          <ItemViewDetails compact view={view} name={a.name}>
                             <div className="asset-usage-panel">
                               <div className="asset-usage-line">
                                 <span>{t('workspace.assetUsage.usedIn')}</span>
@@ -342,9 +355,10 @@ export function WorkspaceGallery({
                       </article>
                     );
                   })}
-              </div>
-            </>
-          )}
+                </div>
+              </>
+            );
+          }}
         </FolderBrowser>
       )}
     </ImageTags>

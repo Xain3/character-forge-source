@@ -5,6 +5,7 @@ import {Upload, X} from '../../shared/icons';
 import {formatNumber} from '../../i18n/i18n';
 import {file} from '../../shared/api';
 import type {Asset} from '../../workspace/workspaceTypes';
+import '../../styles/token-editor.css';
 
 export function TokenEditor({
   asset,

@@ -118,12 +118,16 @@ export function ReuseReferenceDialog({
         ? referenceLimitForCard(targetCardId, value)
         : 0;
   }
-  function capacity(removals: string[], target = scope === 'card' ? targetCardId : null) {
+  function capacity(
+    removals: string[],
+    target = scope === 'card' ? targetCardId : null,
+    selectedRole = role,
+  ) {
     return referenceCapacityAfterAdd({
       references,
       cardIds: target ? [target] : cardIds,
       targetCardId: target,
-      role,
+      role: selectedRole,
       projectLimits: projectRoleLimits,
       limitForCard: referenceLimitForCard,
       totalLimit,
@@ -131,11 +135,21 @@ export function ReuseReferenceDialog({
       removals,
     });
   }
+  const target = activeCards[0];
+  const alreadyLinked =
+    !fixedRole &&
+    references.some(
+      (ref) =>
+        (ref.asset_id ?? ref.id) === asset.id &&
+        ref.role === role &&
+        (scope === 'project' ? !ref.card_id : ref.card_id === targetCardId),
+    );
   const initialCapacity = capacity([]);
   const {roleOverflow: requiredRoleRemovals, totalOverflow: requiredTotalRemovals} =
     initialCapacity;
   const minimumRemovalCount = Math.max(requiredRoleRemovals, requiredTotalRemovals);
-  const needsRemovalPrompt = (scope === 'project' || !!targetCardId) && minimumRemovalCount > 0;
+  const needsRemovalPrompt =
+    !alreadyLinked && (scope === 'project' || !!targetCardId) && minimumRemovalCount > 0;
 
   const removableReferences = references.filter((ref) => ref.id !== asset.id);
   const remaining = removableReferences.filter((ref) => !selectedRemovalIds.includes(ref.id));
@@ -250,19 +264,24 @@ export function ReuseReferenceDialog({
     limit: roleLimit(value),
   }));
   const roleTitle = roleTitles[role];
+  function roleForTarget(id: string) {
+    if (supports(id, role)) return role;
+    if (!fixedRole) return referenceRoles.find((value) => supports(id, value));
+  }
   function pickerCard(card: TargetCard) {
-    if (!supports(card.id, role)) {
+    const nextRole = roleForTarget(card.id);
+    if (!nextRole) {
       return {
         ...card,
         disabled: true,
         status: t('generationDetails.referenceUnsupported', {role: roleTitle}),
       };
     }
-    const limit = referenceLimitForCard(card.id, role);
+    const limit = referenceLimitForCard(card.id, nextRole);
     const used = effectiveReferences(references, card.id, referenceLimitForCard).filter(
-      (ref) => ref.role === role,
+      (ref) => ref.role === nextRole,
     ).length;
-    const {fits, roleOverflow, totalOverflow} = capacity([], card.id);
+    const {fits, roleOverflow, totalOverflow} = capacity([], card.id, nextRole);
     const disabled = !fits && !roleOverflow && !totalOverflow;
     const status = t(
       disabled
@@ -274,17 +293,20 @@ export function ReuseReferenceDialog({
             : limit === 1 && used
               ? 'generationDetails.referenceReplacement'
               : 'generationDetails.referenceCapacity',
-      {role: roleTitle, used: formatNumber(used), limit: formatNumber(limit)},
+      {role: roleTitles[nextRole], used: formatNumber(used), limit: formatNumber(limit)},
     );
     return {...card, status, disabled, incompatible: !fits};
   }
   const availableRoles = roles.filter((item) =>
     scope === 'project'
       ? projectRoles.includes(item.value) && item.limit > 0
-      : cards.some((card) => supports(card.id, item.value)),
+      : target
+        ? supports(target.id, item.value)
+        : cards.some((card) => supports(card.id, item.value)),
   );
   const canSubmit =
     !pending &&
+    !alreadyLinked &&
     (scope === 'project'
       ? cards.length > 0 || !!fixedRole
       : cards.some((card) => card.id === targetCardId && supports(card.id, role))) &&
@@ -367,11 +389,17 @@ export function ReuseReferenceDialog({
             selectedIds={targetCardId ? [targetCardId] : []}
             disabled={pending}
             onChange={([id]) => {
-              if (id === targetCardId || !supports(id, role)) return;
+              if (id === targetCardId) return;
+              const next = roleForTarget(id);
+              if (!next) return;
+              setRole(next);
               setTargetCardId(id);
               setSelectedRemovalIds([]);
             }}
           />
+        )}
+        {scope === 'card' && targetCardId && !target && (
+          <p role="alert">{t('generationDetails.referenceTargetMissing')}</p>
         )}
         {!cards.length && !fixedRole && (
           <p className="muted">{t('generationDetails.noReferenceTarget')}</p>
@@ -409,9 +437,6 @@ export function ReuseReferenceDialog({
                     value={item.value}
                     checked={role === item.value}
                     onChange={() => {
-                      if (scope === 'card' && targetCardId && !supports(targetCardId, item.value)) {
-                        setTargetCardId('');
-                      }
                       setRole(item.value);
                       setSelectedRemovalIds([]);
                     }}
@@ -486,7 +511,7 @@ export function ReuseReferenceDialog({
                               disabled={pending}
                               onClick={() => toggleRemoval(reference.id)}
                             >
-                              <img src={file(reference.id)} alt="" />
+                              <img src={file(reference.asset_id ?? reference.id)} alt="" />
                               <span className="reference-removal-card-title">{reference.name}</span>
                               <span className="reference-removal-scope">{scopeLabel}</span>
                             </button>
@@ -513,6 +538,27 @@ export function ReuseReferenceDialog({
                 </p>
               )}
             </section>
+          )}
+          {!fixedRole && target && availableRoles.length > 0 && (
+            <div className="reference-summary" role="status">
+              {alreadyLinked ? (
+                t('generationDetails.referenceAlreadyLinked')
+              ) : (
+                <>
+                  <strong>
+                    {t('generationDetails.referenceSelectionSummary', {
+                      image: asset.name,
+                      role: roleTitle,
+                      target:
+                        scope === 'project'
+                          ? t('generationDetails.referenceProjectScope')
+                          : target.title,
+                    })}
+                  </strong>
+                  <small>{t('generationDetails.referenceOriginalSafe')}</small>
+                </>
+              )}
+            </div>
           )}
           <div className="form-actions">
             <button type="button" disabled={pending} onClick={onClose}>

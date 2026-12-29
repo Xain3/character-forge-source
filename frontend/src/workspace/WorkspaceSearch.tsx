@@ -203,7 +203,9 @@ export function WorkspaceSearch({
   useEffect(() => {
     if (!filterOpen) return;
     const dismiss = (event: PointerEvent) => {
-      if (!filterGroup.current?.contains(event.target as Node)) setFilterOpen(false);
+      const target = event.target as HTMLElement | null;
+      if (!filterGroup.current?.contains(target) && !target?.closest('.image-tag-dialog-overlay'))
+        setFilterOpen(false);
     };
     document.addEventListener('pointerdown', dismiss);
     return () => document.removeEventListener('pointerdown', dismiss);

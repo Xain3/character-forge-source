@@ -1,3 +1,4 @@
+import {SelectionFeedback} from '../../shared/SelectionFeedback';
 import {previewPrompt} from '../cards/promptVariables';
 import type {ComponentProps, Dispatch, SetStateAction} from 'react';
 import {useState} from 'react';
@@ -116,24 +117,35 @@ export function GenerationBoard({
       matchesSearch(item.title, item.tags || [], searchQuery, searchFields) &&
       filterTags(item.tags || []),
   );
+  const runs = [...project.runs].reverse();
   const cardIds = visibleCards.map((card) => card.id);
   const archivedCards = (project.archived_cards || []).filter(
     (item) =>
       matchesSearch(item.title, item.tags || [], searchQuery, searchFields) &&
       filterTags(item.tags || []),
   );
-  const hiddenSelectedCount = project.cards.filter(
-    (card) => selected.includes(card.id) && !cardIds.includes(card.id),
-  ).length;
+  const visibleIds = new Set(cardIds);
+  const hiddenSelected = selected.filter((id) => !visibleIds.has(id));
+  const hiddenSelectedCount = hiddenSelected.length;
   const allCardsSelected = selectionState(cardIds, selected).all;
   return (
     <>
       <>
         <div className="board-toolbar-container">
           <div className="toolbar board-toolbar">
-            <div>
-              <h2>{t('workspace.creativeToolkit')}</h2>
-              <p className="muted">{t('workspace.variationDirection')}</p>
+            <div className="board-heading">
+              <h2>
+                {t('workspace.generationCards')} <span>{formatNumber(visibleCards.length)}</span>
+              </h2>
+              <button
+                type="button"
+                disabled={!presetCatalogReady}
+                onClick={newCard}
+                aria-label={t('workspace.addGenerationCard')}
+              >
+                <Plus size={16} aria-hidden="true" />
+                {t('workspace.addBoardCard')}
+              </button>
             </div>
             <div className="actions board-toolbar-actions">
               <ItemViewToggle view={view} onChange={setView} />
@@ -334,12 +346,12 @@ export function GenerationBoard({
             </div>
           </div>
           {hiddenSelectedCount > 0 && (
-            <p id="board-hidden-selection" className="muted board-hidden-selection" role="status">
-              {t('workspace.hiddenSelected', {
-                count: hiddenSelectedCount,
-                number: formatNumber(hiddenSelectedCount),
-              })}
-            </p>
+            <SelectionFeedback
+              id="board-hidden-selection"
+              selectedCount={selected.length}
+              hiddenCount={hiddenSelectedCount}
+              onClear={() => setSelected((current) => current.filter((id) => visibleIds.has(id)))}
+            />
           )}
         </div>
         {(searchQuery.trim() || !filterTags([])) &&
@@ -347,7 +359,6 @@ export function GenerationBoard({
           !archivedCards.length && <p className="muted">{t('workspace.search.noResults')}</p>}
         <div className={'card-grid' + (view === 'list' ? ' item-list' : '')}>
           {visibleCards.map((c, i) => {
-            const runs = [...project.runs].reverse();
             const cardRuns = runs.filter((run) => run.card_id === c.id);
             const latestRun = cardRuns[0];
             const latestGeneration = cardRuns.find((run) => run.origin !== 'upload');
@@ -483,115 +494,154 @@ export function GenerationBoard({
                   {view === 'cards' && providerBadge}
                 </div>
                 <div className="card-content">
-                  <div className="card-title">
-                    <div className="card-title-name">
-                      <span
-                        className={'card-status-dot status ' + (r?.status || 'ready')}
-                        role="img"
-                        aria-label={status}
-                        title={status}
-                      />
-                      <h3>
-                        {c.title}
-                        <SavedIndicators status={c.saved_status} />
-                      </h3>
-                    </div>
-                    <div className="card-title-actions">
-                      <button
-                        className="icon"
-                        aria-label={t('workspace.editCard', {title: c.title})}
-                        onClick={() => editCard(c)}
-                      >
-                        <Settings size={16} />
-                      </button>
-                      <CardOptions
-                        inherited={!!c.linked?.inherited}
-                        onUseAsReference={
-                          img &&
-                          project.assets.some(
-                            (asset) =>
-                              asset.id === img &&
-                              ['source', 'output', 'finished'].includes(asset.role),
-                          )
-                            ? () => onUseAsReference(img, c.id)
-                            : undefined
-                        }
-                        onDuplicate={presetCatalogReady ? () => duplicateCard(c) : undefined}
-                        onManage={() => setSavedEditing(c)}
-                        onSaveRevision={() => setSavedEditing(c)}
-                        canRevise={
-                          !!c.saved_source &&
-                          !c.saved_status?.archived &&
-                          !!(c.saved_status?.overridden || c.saved_status?.outdated)
-                        }
-                        title={c.title}
-                        hasParent={!!c.parent_id}
-                        busy={busy}
-                        onDelete={async () => {
-                          setBusy(true);
-                          try {
-                            if (project.variant?.mode === 'linked') {
-                              if (!c.linked?.inherited && project.linked_children) {
-                                if (!(await removeSourceCard(project, c, t, reviewCardRemoval)))
-                                  return;
-                              } else {
-                                await api(
-                                  '/projects/' + project.id + '/cards/batch-delete',
-                                  'POST',
-                                  {
-                                    card_ids: [c.id],
-                                    expected_version: project.linked_version,
-                                  },
-                                );
-                              }
-                            } else if (!(await removeSourceCard(project, c, t, reviewCardRemoval)))
-                              return;
-                            await refresh(project.id);
-                            setNotice(new InterfaceError('workspace.cardDeleted'));
-                          } finally {
-                            setBusy(false);
+                  <div className="board-card-heading">
+                    <div className="card-title">
+                      <div className="card-title-name">
+                        <span
+                          className={'card-status-dot status ' + (r?.status || 'ready')}
+                          role="img"
+                          aria-label={status}
+                          title={status}
+                        />
+                        <h3>
+                          {c.title}
+                          <SavedIndicators status={c.saved_status} />
+                        </h3>
+                      </div>
+                      <div className="card-title-actions">
+                        <button
+                          className="icon"
+                          aria-label={t('workspace.editCard', {title: c.title})}
+                          onClick={() => editCard(c)}
+                        >
+                          <Settings size={16} />
+                        </button>
+                        <CardOptions
+                          inherited={!!c.linked?.inherited}
+                          onUseAsReference={
+                            img &&
+                            project.assets.some(
+                              (asset) =>
+                                asset.id === img &&
+                                ['source', 'output', 'finished'].includes(asset.role),
+                            )
+                              ? () => onUseAsReference(img, c.id)
+                              : undefined
                           }
-                        }}
-                        onSave={async (include_connection, savedTitle) => {
-                          setBusy(true);
-                          try {
-                            if (project.variant?.mode === 'linked') {
-                              await api('/saved-cards/drafts', 'POST', {
-                                project_id: project.id,
-                                expected_version: project.linked_version,
-                                card_id: c.id,
-                                base_card_version: c.edit_version,
-                                card: cardContent(c),
-                                saved_title: savedTitle,
-                                include_connection,
-                              });
-                            } else {
-                              await api('/saved-cards', 'POST', {
-                                card_id: c.id,
-                                include_connection,
-                                ...(savedTitle !== c.title ? {title: savedTitle} : {}),
-                              });
+                          onDuplicate={presetCatalogReady ? () => duplicateCard(c) : undefined}
+                          onManage={() => setSavedEditing(c)}
+                          onSaveRevision={() => setSavedEditing(c)}
+                          canRevise={
+                            !!c.saved_source &&
+                            !c.saved_status?.archived &&
+                            !!(c.saved_status?.overridden || c.saved_status?.outdated)
+                          }
+                          title={c.title}
+                          hasParent={!!c.parent_id}
+                          busy={busy}
+                          onDelete={async () => {
+                            setBusy(true);
+                            try {
+                              if (project.variant?.mode === 'linked') {
+                                if (!c.linked?.inherited && project.linked_children) {
+                                  if (!(await removeSourceCard(project, c, t, reviewCardRemoval)))
+                                    return;
+                                } else {
+                                  await api(
+                                    '/projects/' + project.id + '/cards/batch-delete',
+                                    'POST',
+                                    {
+                                      card_ids: [c.id],
+                                      expected_version: project.linked_version,
+                                    },
+                                  );
+                                }
+                              } else if (
+                                !(await removeSourceCard(project, c, t, reviewCardRemoval))
+                              )
+                                return;
+                              await refresh(project.id);
+                              setNotice(new InterfaceError('workspace.cardDeleted'));
+                            } finally {
+                              setBusy(false);
                             }
-                            await refresh(project.id);
-                            setNotice(new InterfaceError('workspace.cardSaved'));
-                          } finally {
-                            setBusy(false);
-                          }
-                        }}
-                      />
+                          }}
+                          onSave={async (include_connection, savedTitle) => {
+                            setBusy(true);
+                            try {
+                              if (project.variant?.mode === 'linked') {
+                                await api('/saved-cards/drafts', 'POST', {
+                                  project_id: project.id,
+                                  expected_version: project.linked_version,
+                                  card_id: c.id,
+                                  base_card_version: c.edit_version,
+                                  card: cardContent(c),
+                                  saved_title: savedTitle,
+                                  include_connection,
+                                });
+                              } else {
+                                await api('/saved-cards', 'POST', {
+                                  card_id: c.id,
+                                  include_connection,
+                                  ...(savedTitle !== c.title ? {title: savedTitle} : {}),
+                                });
+                              }
+                              await refresh(project.id);
+                              setNotice(new InterfaceError('workspace.cardSaved'));
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                        />
+                      </div>
                     </div>
-                  </div>
-                  {view === 'list' && providerBadge}
-                  <ItemViewDetails view={view} name={c.title}>
+                    <div className="board-card-meta">
+                      <span className={'status ' + (r?.status || 'ready')}>{status}</span>
+                      {view === 'list' && providerBadge}
+                    </div>
+                  </div>{' '}
+                  {(c.tags || []).length > 0 && (
+                    <div className="card-tags">
+                      {c.tags?.map((tag) => (
+                        <span className="card-tag" key={tag}>
+                          {tag}
+                          {project.variant?.mode !== 'linked' && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              aria-label={t('workspace.removeTag', {tag, title: c.title})}
+                              onClick={() =>
+                                void act(async () => {
+                                  await api(
+                                    '/projects/' + project.id + '/cards/batch-tags',
+                                    'POST',
+                                    {
+                                      card_ids: [c.id],
+                                      tag,
+                                      action: 'remove',
+                                    },
+                                  );
+                                  await refresh(project.id);
+                                })
+                              }
+                            >
+                              <X size={12} />
+                            </button>
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <ItemViewDetails compact view={view} name={c.title}>
                     <CardReferenceStrip
                       cardId={c.id}
                       references={cardReferences}
                       busy={busy}
                       onRemoveReference={onRemoveReference}
-                      onUseReference={(asset) => onUseAsReference(asset.id, c.id)}
+                      onUseReference={(asset) => onUseAsReference(asset.asset_id ?? asset.id, c.id)}
                       onViewReference={(asset) =>
                         setViewing({
-                          id: asset.id,
+                          id: asset.asset_id ?? asset.id,
                           title: asset.name,
                           cardId: c.id,
                           projectId: project.id,
@@ -622,38 +672,6 @@ export function GenerationBoard({
                     )}
                     <PromptPreview prompt={previewPrompt(c)} />
 
-                    {(c.tags || []).length > 0 && (
-                      <div className="card-tags">
-                        {c.tags?.map((tag) => (
-                          <span className="card-tag" key={tag}>
-                            {tag}
-                            {project.variant?.mode !== 'linked' && (
-                              <button
-                                type="button"
-                                disabled={busy}
-                                aria-label={t('workspace.removeTag', {tag, title: c.title})}
-                                onClick={() =>
-                                  void act(async () => {
-                                    await api(
-                                      '/projects/' + project.id + '/cards/batch-tags',
-                                      'POST',
-                                      {
-                                        card_ids: [c.id],
-                                        tag,
-                                        action: 'remove',
-                                      },
-                                    );
-                                    await refresh(project.id);
-                                  })
-                                }
-                              >
-                                <X size={12} />
-                              </button>
-                            )}
-                          </span>
-                        ))}
-                      </div>
-                    )}
                     {c.parent_id && (
                       <div className="dependency">
                         {t('workspace.usesParent', {
@@ -662,8 +680,17 @@ export function GenerationBoard({
                       </div>
                     )}
 
+                    {r && r.message && !statusOnlyMessage && (
+                      <p className="run-message">
+                        {r.percent != null
+                          ? t('workspace.nodePercent', {
+                              message: r.message,
+                              percent: formatNumber(r.percent / 100, {style: 'percent'}),
+                            })
+                          : r.message}
+                      </p>
+                    )}
                     <div className="card-footer">
-                      <span className={'status ' + (r?.status || 'ready')}>{status}</span>
                       <GenerationControls
                         title={c.title}
                         runs={project.runs}
@@ -699,30 +726,11 @@ export function GenerationBoard({
                         }
                       />
                     </div>
-                    {r && r.message && !statusOnlyMessage && (
-                      <p className="run-message">
-                        {r.percent != null
-                          ? t('workspace.nodePercent', {
-                              message: r.message,
-                              percent: formatNumber(r.percent / 100, {style: 'percent'}),
-                            })
-                          : r.message}
-                      </p>
-                    )}
                   </ItemViewDetails>
                 </div>
               </article>
             );
           })}
-          <button className="add-card" disabled={!presetCatalogReady} onClick={newCard}>
-            <span>
-              <Plus size={26} />
-            </span>
-            <h3>{t('workspace.addGenerationCard')}</h3>
-            <p>
-              <Trans t={t} i18nKey="workspace.addCardDescription" components={{break: <br />}} />
-            </p>
-          </button>
         </div>
         <div className="tip">
           <WandSparkles size={20} />

@@ -433,6 +433,8 @@ it('refreshes cross-section tag search after renaming a tag in global image mana
   fireEvent.click(screen.getByRole('button', {name: 'Filter search results'}));
   fireEvent.click(await screen.findByLabelText('old'));
   fireEvent.click(screen.getByRole('button', {name: 'Filter search results'}));
+  expect(screen.getByRole('group', {name: 'Active filters'}).textContent).toContain('old');
+  expect(screen.getByRole('button', {name: 'Clear filters'})).toBeTruthy();
   fireEvent.click(screen.getByRole('button', {name: 'Searching names only; switch to tags'}));
   fireEvent.change(screen.getByRole('searchbox'), {target: {value: 'new'}});
   fireEvent.click(screen.getByRole('button', {name: 'Search all sections'}));
@@ -720,4 +722,38 @@ it('does not classify tagged images as untagged while the tag catalog is pending
   rejectCatalog(new Error('unavailable'));
   await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
   expect(screen.queryByRole('button', {name: 'Tagged image'})).toBeNull();
+});
+
+it('switches segmented match mode and resets advanced rules in WorkspaceTagFilter', () => {
+  function Harness() {
+    const [value, setValue] = React.useState(initialTagFilter);
+    return (
+      <WorkspaceTagFilter
+        tags={['Winter', 'Portrait']}
+        value={value}
+        onChange={setValue}
+        enabled
+        query=""
+        fields="name"
+        onAdvancedEnable={() => true}
+      />
+    );
+  }
+  render(<Harness />);
+  expect((screen.getByRole('radio', {name: 'All'}) as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(screen.getByRole('radio', {name: 'Any'}));
+  expect((screen.getByRole('radio', {name: 'Any'}) as HTMLInputElement).checked).toBe(true);
+
+  fireEvent.click(screen.getByRole('button', {name: 'Advanced'}));
+  const dialog = screen.getByRole('dialog', {name: 'Advanced'});
+  fireEvent.click(within(dialog).getByLabelText('Enable advanced search'));
+  fireEvent.change(within(dialog).getByLabelText('Tag'), {target: {value: 'winter'}});
+  expect(
+    (within(dialog).getByLabelText('Enable advanced search') as HTMLInputElement).checked,
+  ).toBe(true);
+  fireEvent.click(within(dialog).getByRole('button', {name: 'Reset rules'}));
+  expect(
+    (within(dialog).getByLabelText('Enable advanced search') as HTMLInputElement).checked,
+  ).toBe(false);
+  expect((within(dialog).getByLabelText('Tag') as HTMLSelectElement).value).toBe('');
 });

@@ -3,25 +3,30 @@ import {cleanup, fireEvent, render, screen} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
 import styles from '../styles/style.css?raw';
 import sidebarStyles from '../styles/character-sidebar.css?raw';
-import {SidebarSection} from './SidebarSection';
+import {SidebarSection, useSidebarSections} from './SidebarSection';
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   localStorage.clear();
 });
 
-function renderInstructions() {
-  render(
+function Instructions() {
+  const sections = useSidebarSections();
+  return (
     <SidebarSection
-      storageKey="instructions"
+      {...sections.instructions}
       title="Instructions"
       contentId="instructions"
       className="shared"
     >
       <textarea />
-    </SidebarSection>,
+    </SidebarSection>
   );
+}
+function renderInstructions() {
+  render(<Instructions />);
   return screen.getByRole('button');
 }
 
@@ -52,4 +57,37 @@ it('uses the heading font size for instructions', () => {
   expect(getComputedStyle(screen.getByText('Instructions')).fontSize).toBe(
     getComputedStyle(button).fontSize,
   );
+});
+it('bulk changes only the active viewport and survives a remount', () => {
+  const media = Object.assign(new EventTarget(), {matches: true});
+  vi.stubGlobal('matchMedia', () => media);
+  localStorage.setItem('character-forge:sidebar-sections', JSON.stringify({source: true}));
+  function Content() {
+    const sections = useSidebarSections();
+    return (
+      <>
+        <button onClick={sections.toggleAll}>
+          {sections.anyOpen ? 'Collapse all' : 'Expand all'}
+        </button>
+        <SidebarSection {...sections.source} title="Source" contentId="source">
+          Content
+        </SidebarSection>
+        <SidebarSection {...sections.instructions} title="Instructions" contentId="instructions">
+          Content
+        </SidebarSection>
+      </>
+    );
+  }
+  const view = render(<Content />);
+  fireEvent.click(screen.getByText('Collapse all'));
+  fireEvent.click(screen.getByText('Expand all'));
+  expect(screen.getByRole('button', {name: 'Source'}).getAttribute('aria-expanded')).toBe('true');
+  fireEvent.click(screen.getByText('Source'));
+  fireEvent.click(screen.getByText('Collapse all'));
+  view.unmount();
+  render(<Content />);
+  expect(screen.getByText('Expand all')).toBeTruthy();
+  expect(JSON.parse(localStorage.getItem('character-forge:sidebar-sections')!)).toEqual({
+    source: true,
+  });
 });

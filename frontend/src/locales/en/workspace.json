@@ -1,6 +1,7 @@
 {
   "workspace": {
     "tags": {
+      "toggle": "Tags",
       "manage": "Manage character tags",
       "edit": "Edit character tags",
       "for": "Edit character tags for {{name}}",
@@ -29,6 +30,7 @@
       "choose": "Choose marker",
       "save": "Save marker",
       "description": "{{color}} marker: {{shapes}}",
+      "markedName": "{{name}} ({{description}})",
       "help": "If another character already uses this shape, a smaller symbol will distinguish yours. Changing the color keeps the same symbols.",
       "shape": "Shape",
       "color": "Color",
@@ -47,9 +49,21 @@
       "rose": "Rose",
       "green": "Green"
     },
+    "selection": {
+      "status": "Bulk selection",
+      "selected_one": "{{number}} selected",
+      "selected_other": "{{number}} selected",
+      "hidden_one": "{{number}} hidden by filters",
+      "hidden_other": "{{number}} hidden by filters",
+      "clear": "Clear hidden selections"
+    },
     "bulkTrash": {
-      "select": "Select characters",
-      "stopSelecting": "Cancel selection",
+      "selectionStatus": "Character selection",
+      "selectedCount_one": "{{count}} selected",
+      "selectedCount_other": "{{count}} selected",
+      "hiddenCount_one": "{{count}} hidden by filters",
+      "hiddenCount_other": "{{count}} hidden by filters",
+      "clearHidden": "Clear hidden selections",
       "review_one": "Review {{count}} character",
       "review_other": "Review {{count}} characters",
       "selectCharacter": "Select {{name}}",
@@ -89,6 +103,9 @@
       "restoreCurrent": "Recover independently from current source"
     },
     "history": {
+      "cleared": "Cleared runs",
+      "filter": "Filter by run status",
+      "all": "All statuses",
       "clear": "Clear history",
       "showCleared": "Show cleared",
       "showCurrent": "Show history",
@@ -218,6 +235,9 @@
     "comfyui": "ComfyUI",
     "settings": "Settings",
     "characterLibrary": "CHARACTER LIBRARY",
+    "sidebarCustomize": "Character sidebar layout",
+    "expandAllSections": "Expand all",
+    "collapseAllSections": "Collapse all",
     "newCharacter": "New character",
     "collapseSidebar": "Collapse sidebar",
     "expandSidebar": "Expand sidebar",
@@ -445,10 +465,9 @@
     "assetGalleryCount": "Asset gallery {{number}}",
     "runHistory": "Run history",
     "runHistoryCount": "Run history {{number}}",
-    "creativeToolkit": "Your creative toolkit",
+    "addBoardCard": "Add card",
     "selectAllCards": "Select all",
     "deselectAllCards": "Deselect all",
-    "variationDirection": "Give each variation its own direction.",
     "runSelected": "Run selected ({{number}})",
     "hiddenSelected_one": "{{number}} selected card is hidden by the current search or filters.",
     "hiddenSelected_other": "{{number}} selected cards are hidden by the current search or filters.",
@@ -464,11 +483,8 @@
     "addGenerationCard": "Add a generation card",
     "newPose": "A new pose. A new expression.",
     "newPossibility": "A whole new possibility.",
-    "addCardDescription": "A new pose. A new expression.<break/>A whole new possibility.",
     "connectedWorkflow": "Build a connected workflow.",
     "connectedWorkflowHelp": "Set a card’s input to another card, then run all. Multiple results pause for your selection in the gallery.",
-    "characterReimagined": "Your character, reimagined",
-    "galleryHelp": "Select a result, refine it, or make a token.",
     "deleteGalleryImageConfirmation": "Permanently delete {{name}}? This cannot be undone.",
     "uploadArtwork": "Upload",
     "galleryWaiting": "Your gallery is waiting",
@@ -797,7 +813,6 @@
     "builtinPresetGroup": "Built-in presets",
     "customPresetGroup": "Custom presets",
     "library": {
-      "description": "Browse and manage your characters.",
       "viewAll": "View all",
       "search": "Search characters",
       "sort": "Sort by",

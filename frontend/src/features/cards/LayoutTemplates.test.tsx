@@ -226,6 +226,7 @@ describe('layout template manager', () => {
     render(<LayoutTemplates {...props} api={api} settingsContext={settingsContext} />);
     fireEvent.click(await screen.findByRole('button', {name: 'Configured layout (1 card)'}));
     await screen.findByText('Configured prompt');
+    expect(screen.getByText('portrait')).toBeVisible();
     fireEvent.click(screen.getByText('Card configuration'));
     expect(screen.getAllByText('quality')[0]).toBeInTheDocument();
     expect(screen.getByText('high')).toBeInTheDocument();

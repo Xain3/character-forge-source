@@ -81,9 +81,21 @@ def resolve(character_id: str, characters: Mapping[str, dict]) -> Resolved:
         'references': {key: {'owner': root_id, 'mode': 'local'} for key in references},
     }
     for owner, node in reversed(chain):
+        for patch in node.get('instruction_patches', []):
+            fields['instructions'] = patch['instructions']
+            provenance['fields']['instructions'] = {'owner': owner, 'mode': 'patch', 'patch_id': patch['id']}
         _apply_fields(fields, node.get('field_entries', {}), provenance['fields'], owner)
         _apply_items(cards, node.get('cards_layer', {}), owner, provenance['cards'])
-        _apply_items(references, node.get('references_layer', {}), owner, provenance['references'])
+        layer = node.get('references_layer', {})
+        _apply_items(references, layer, owner, provenance['references'])
+        # Assignments localized by detachment or preservation keep their workflow order.
+        positions = {key: references[key].pop('detached_position') for key in layer.get('local', {})
+                     if 'detached_position' in references[key]}
+        if positions:
+            order = [key for key in references if key not in positions]
+            for key, index in sorted(positions.items(), key=lambda pair: pair[1]):
+                order.insert(index, key)
+            references = {key: references[key] for key in order}
     return Resolved(fields, cards, references, provenance)
 
 

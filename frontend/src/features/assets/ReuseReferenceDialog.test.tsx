@@ -52,12 +52,9 @@ it('applies composition mappings per card and replaces a shared layout at capaci
   expect(screen.queryByRole('radio', {name: /Composition reference/})).toBeNull();
   expect(screen.getByText(/Every card must support composition/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('radio', {name: 'This card'}));
-  fireEvent.click(screen.getByRole('radio', {name: /Composition reference/}));
-  const unsupportedUnmapped = screen.getByRole('option', {name: 'unmapped'});
-  expect(unsupportedUnmapped).toHaveAttribute('aria-disabled', 'true');
-  expect(unsupportedUnmapped).toHaveAttribute('aria-selected', 'false');
-  expect(unsupportedUnmapped).toHaveAccessibleDescription(/Composition reference unsupported/);
+  expect(screen.queryByRole('radio', {name: /Composition reference/})).toBeNull();
   fireEvent.click(screen.getByRole('option', {name: 'mapped'}));
+  fireEvent.click(screen.getByRole('radio', {name: /Composition reference/}));
   expect(screen.getByRole('radio', {name: /Composition reference/})).toBeChecked();
   expect(screen.getByRole('option', {name: 'mapped'})).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByText(/Composition reference: 1\/1 · Replaces existing/)).toBeInTheDocument();
@@ -66,7 +63,7 @@ it('applies composition mappings per card and replaces a shared layout at capaci
   expect(onConfirm).toHaveBeenCalledWith('composition', 'mapped', []);
 });
 
-it('requires a new target when switching between disjoint workflow roles', () => {
+it('offers only roles mapped by the selected target', () => {
   const onConfirm = vi.fn();
   render(
     <ReuseReferenceDialog
@@ -87,22 +84,17 @@ it('requires a new target when switching between disjoint workflow roles', () =>
   );
   const search = screen.getByRole('combobox', {name: 'Target card'});
   expect(search).toHaveFocus();
-  const [hero, style] = screen.getAllByRole('option');
+  const [style, hero] = screen.getAllByRole('option');
   expect(hero).toHaveAttribute('aria-selected', 'true');
-  expect(style).toHaveAttribute('aria-disabled', 'true');
-  expect(style).toHaveAccessibleDescription(/Character reference unsupported/);
-  fireEvent.click(style);
-  expect(hero).toHaveAttribute('aria-selected', 'true');
-  expect(style).toHaveAttribute('aria-selected', 'false');
+  expect(screen.queryByRole('radio', {name: /Style reference/})).toBeNull();
   fireEvent.click(screen.getByRole('checkbox', {name: 'Archived (1)'}));
   expect(screen.getByRole('option', {name: 'Old portrait'})).toHaveAttribute(
     'aria-disabled',
     'true',
   );
-  fireEvent.click(screen.getByRole('radio', {name: /Style reference/}));
-  expect(hero).toHaveAttribute('aria-selected', 'false');
-  expect(style).toHaveAttribute('aria-disabled', 'false');
   fireEvent.click(style);
+  expect(screen.getByRole('radio', {name: /Style reference/})).toBeChecked();
+  expect(screen.queryByRole('radio', {name: /Character reference/})).toBeNull();
   expect(style).toHaveAttribute('aria-selected', 'true');
   const submit = screen.getByRole('button', {name: 'Use reference'});
   expect(submit).toBeEnabled();
@@ -112,46 +104,40 @@ it('requires a new target when switching between disjoint workflow roles', () =>
   expect(onConfirm).toHaveBeenCalledWith('style', 'style', []);
 });
 
-it('clears an incompatible target rather than changing roles implicitly', () => {
+it('prevents assigning the same image twice without blocking another target', () => {
   const onConfirm = vi.fn();
   render(
     <ReuseReferenceDialog
-      asset={{id: 'image', role: 'output', name: 'Image', path: 'image.png'}}
+      asset={{id: 'image', role: 'output', name: 'Portrait', path: 'image.png'}}
       cards={[
-        {id: 'style', title: 'Watercolor'},
-        {id: 'character', title: 'Hero'},
+        {id: 'one', title: 'Hero'},
+        {id: 'two', title: 'Pose'},
       ]}
-      defaultTargetCardId="character"
-      references={[]}
-      supportedRolesForCard={(id) => (id === 'style' ? ['style'] : ['character'])}
+      defaultTargetCardId="one"
+      references={[
+        {
+          id: 'link',
+          asset_id: 'image',
+          role: 'character',
+          card_id: 'one',
+          name: 'Portrait',
+          path: 'image.png',
+        },
+      ]}
+      supportedRolesForCard={() => ['character']}
       referenceLimitForCard={() => 3}
       totalLimit={5}
       onClose={vi.fn()}
       onConfirm={onConfirm}
     />,
   );
-
-  fireEvent.click(screen.getByRole('radio', {name: /Style reference/}));
-  expect(screen.queryByRole('option', {name: 'Hero'})).toHaveAttribute('aria-selected', 'false');
-  expect(screen.getByRole('option', {name: 'Hero'})).toHaveAttribute('aria-disabled', 'true');
-  expect(screen.getByRole('option', {name: 'Watercolor'})).toHaveAttribute(
-    'aria-disabled',
-    'false',
-  );
-  expect(screen.getByRole('button', {name: 'Use reference'})).toBeDisabled();
-
-  fireEvent.click(screen.getByRole('option', {name: 'Watercolor'}));
-  fireEvent.click(screen.getByRole('radio', {name: /Character reference/}));
-  expect(screen.queryByRole('option', {name: 'Watercolor'})).toHaveAttribute(
-    'aria-selected',
-    'false',
-  );
-  expect(screen.getByRole('option', {name: 'Hero'})).toHaveAttribute('aria-disabled', 'false');
-  expect(screen.getByRole('button', {name: 'Use reference'})).toBeDisabled();
-
-  fireEvent.click(screen.getByRole('option', {name: 'Hero'}));
-  fireEvent.click(screen.getByRole('button', {name: 'Use reference'}));
-  expect(onConfirm).toHaveBeenCalledWith('character', 'character', []);
+  expect(screen.getByText(/already assigned/)).toBeInTheDocument();
+  const submit = screen.getByRole('button', {name: 'Use reference'});
+  expect(submit).toBeDisabled();
+  fireEvent.click(screen.getByRole('option', {name: 'Pose'}));
+  expect(screen.getByText(/Portrait as Character reference for Pose/)).toBeInTheDocument();
+  fireEvent.click(submit);
+  expect(onConfirm).toHaveBeenCalledWith('character', 'two', []);
 });
 
 it('distinguishes full cards from unsupported cards and preserves explicit removal', () => {
@@ -519,7 +505,7 @@ it('counts the reused image toward capacity but never offers it for removal', ()
   expect(onConfirm).toHaveBeenCalledWith('style', null, ['source']);
 });
 
-it('skips the reused image when suggesting a card-specific removal', () => {
+it('does not suggest removing another image for a duplicate assignment', () => {
   const onConfirm = vi.fn();
   const asset = {id: 'one', role: 'character', name: 'One', path: 'one.png', card_id: 'A'};
   render(
@@ -535,9 +521,9 @@ it('skips the reused image when suggesting a card-specific removal', () => {
     />,
   );
   expect(screen.queryByRole('button', {name: /One/})).toBeNull();
-  expect(screen.getByRole('button', {name: /Two/})).toHaveAttribute('aria-pressed', 'true');
-  fireEvent.click(screen.getByRole('button', {name: 'Use reference'}));
-  expect(onConfirm).toHaveBeenCalledWith('character', 'A', ['two']);
+  expect(screen.queryByRole('button', {name: /Two/})).toBeNull();
+  expect(screen.getByRole('button', {name: 'Use reference'})).toBeDisabled();
+  expect(onConfirm).not.toHaveBeenCalled();
 });
 
 it.each(['unsupported', 'missing'])(

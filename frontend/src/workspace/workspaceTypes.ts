@@ -95,6 +95,7 @@ export type ProviderInfo = {
 };
 export type ProjectSummary = CharacterSummary;
 export type Asset = {
+  asset_id?: string;
   id: string;
   role: string;
   name: string;
@@ -127,6 +128,8 @@ export type ProjectField = 'description' | 'personality' | 'instructions';
 export type Project = CharacterNames & {
   id: string;
   linked_children?: number;
+  linked_dependents?: {id: string; name: string; marker?: Marker; trashed?: boolean}[];
+  linked_hidden?: Record<'cards' | 'references', {id: string; name: string | null}[]>;
   description?: string;
   personality?: string;
   marker?: Marker;
@@ -134,6 +137,8 @@ export type Project = CharacterNames & {
   cards: Card[];
   archived_cards?: Card[];
   assets: Asset[];
+  reference_order?: string[];
+  reference_links?: (Asset & {asset_id: string})[];
   runs: Run[];
   cleared_run_ids?: string[];
   variant?: {parent_id: string; mode: 'independent' | 'linked'; fields?: Record<string, unknown>};
