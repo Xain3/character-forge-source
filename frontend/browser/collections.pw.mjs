@@ -253,3 +253,33 @@ test('image tags dialogs, standalone image search, and asset usage fit across wi
   await expect(searchDialog.locator('.gallery input[type=checkbox]:checked')).toHaveCount(1);
   await button(searchDialog, 'Close image search').click();
 });
+
+test('model controls stay above the sticky actions while tabbing', async ({page}) => {
+  await button(page, 'Settings').click();
+  await button(page, 'Manage models').click();
+  const dialog = page.getByRole('dialog', {name: 'Manage models'});
+  await dialog.getByLabel('Search models').focus();
+  const footer = dialog.locator('.model-manager-actions');
+  const back = button(footer, 'Back to settings');
+  for (let step = 0; step < 100; step++) {
+    await page.keyboard.press('Tab');
+    if (await back.evaluate((el) => el === document.activeElement)) break;
+    const focused = dialog.locator(':focus');
+    await expect(focused).toBeInViewport({ratio: 1});
+    const box = await focused.boundingBox();
+    expect(box.y + box.height).toBeLessThanOrEqual((await footer.boundingBox()).y + 1);
+  }
+  await expect(back).toBeFocused();
+});
+
+test('opening image filters keeps search at the top of the toolbar', async ({page}) => {
+  await button(page, 'Open Selene').click();
+  await button(page, 'Search all images').click();
+  const dialog = page.getByRole('dialog', {name: 'Search all images'});
+  await expect(dialog.locator('.gallery article')).toHaveCount(12);
+  await dialog.locator('.image-tag-filter summary').click();
+  await expect(dialog.getByLabel(longTag)).toBeVisible();
+  const controls = await dialog.locator('.image-tag-controls').boundingBox();
+  const search = await dialog.locator('.image-tag-toolbar').boundingBox();
+  expect(search.y).toBeLessThanOrEqual(controls.y + 1);
+});

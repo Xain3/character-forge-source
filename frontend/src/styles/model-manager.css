@@ -1,3 +1,8 @@
+/* Leave room for the sticky actions when tabbing through model controls. */
+.modal:has(.model-manager) {
+  scroll-padding-bottom: 5.5rem;
+}
+
 .model-manager {
   display: grid;
   gap: 14px;
