@@ -136,6 +136,8 @@ when changing a collection or its shared controls.
 | Selection | Show the selected count and explain how many hidden items an operation includes or excludes. Offer to clear hidden selections while preserving visible ones. Confirm destructive actions against the actual affected set. |
 | Interaction | Keep keyboard focus visible, label icon buttons and pair status colors with text. Expanded content must leave actions reachable at the available container width. |
 
+The Generation Board and Character Library share selection feedback when filters hide selected items. Clearing hidden selections preserves visible selections. Board run and bulk actions include all selected cards until cleared.
+
 Selection scope varies by operation. Character trash review includes filtered
 selections. Gallery bulk actions include folder-hidden images and exclude
 search- or tag-filtered images. Clear history applies to all finished current

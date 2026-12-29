@@ -1,3 +1,4 @@
+import {SelectionFeedback} from '../../shared/SelectionFeedback';
 import {useCharacterTags} from './CharacterTags';
 import {BulkCharacterTrash} from './BulkCharacterTrash';
 import {CharacterNameFields} from './CharacterNameFields';
@@ -482,27 +483,14 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
             {onBulkTrashDone && bulkSelected.length > 0 && (
               <div className="actions">
                 {hiddenSelected.length > 0 && (
-                  <div
-                    className="library-hidden-selection"
-                    role="status"
-                    aria-label={t('workspace.bulkTrash.selectionStatus')}
-                  >
-                    <span>
-                      <strong>
-                        {t('workspace.bulkTrash.selectedCount', {count: bulkSelected.length})}
-                      </strong>
-                      {' · '}
-                      {t('workspace.bulkTrash.hiddenCount', {count: hiddenSelected.length})}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setBulkSelected((current) => current.filter((id) => shownIds.has(id)))
-                      }
-                    >
-                      {t('workspace.bulkTrash.clearHidden')}
-                    </button>
-                  </div>
+                  <SelectionFeedback
+                    label={t('workspace.bulkTrash.selectionStatus')}
+                    selectedCount={bulkSelected.length}
+                    hiddenCount={hiddenSelected.length}
+                    onClear={() =>
+                      setBulkSelected((current) => current.filter((id) => shownIds.has(id)))
+                    }
+                  />
                 )}
                 <button
                   type="button"

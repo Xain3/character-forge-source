@@ -34,7 +34,7 @@
   border-radius: 20px;
 }
 .board-toolbar-actions .select-all-cards { margin-right: auto; }
-.board-hidden-selection { margin: 0 0 12px; }
+#board-hidden-selection { margin: 0 0 12px; }
 .board-toolbar button { min-height: 38px; padding-inline: 12px; }
 @container (max-width: 650px) {
   .board-toolbar-actions {

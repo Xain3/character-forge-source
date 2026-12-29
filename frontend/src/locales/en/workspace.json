@@ -49,6 +49,14 @@
       "rose": "Rose",
       "green": "Green"
     },
+    "selection": {
+      "status": "Bulk selection",
+      "selected_one": "{{number}} selected",
+      "selected_other": "{{number}} selected",
+      "hidden_one": "{{number}} hidden by filters",
+      "hidden_other": "{{number}} hidden by filters",
+      "clear": "Clear hidden selections"
+    },
     "bulkTrash": {
       "selectionStatus": "Character selection",
       "selectedCount_one": "{{count}} selected",
