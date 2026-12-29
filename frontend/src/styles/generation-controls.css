@@ -46,3 +46,7 @@ button.generation-lightbox-close:not(:disabled):hover{background:var(--color-ima
 .prompt-disclosure{position:relative}
 button.prompt-preview{display:-webkit-box;width:100%;padding:0;border:0;border-radius:0;background:none;text-align:left;font-weight:400;cursor:help;white-space:pre-wrap}
 .prompt-full{position:fixed;z-index:1000;width:360px;max-width:calc(100vw - 16px);max-height:min(300px,calc(100vh - 16px));overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border:1px solid var(--color-border-emphasis);border-radius:7px;background:var(--color-surface-control);color:var(--color-text-primary);box-shadow:0 8px 24px var(--color-shadow);font-size:.85rem;line-height:1.6}
+
+.generation-dialog-overlay .modal { overflow-wrap: anywhere; }
+.generation-dialog-overlay .modal-heading h2 { min-width: 0; }
+.generation-dialog-overlay .modal-heading button { flex: none; }
