@@ -123,6 +123,8 @@ The code contains accessibility practices such as labels for icon buttons, `:foc
 
 Use the shared `CardPicker` for compact card choices rather than embedding board tiles and their actions. Rows and expandable slices share a main-image preview, title, provider and model or workflow, tags and contextual status. Search matches title, model and tags without changing layout. Small single selections with enough width and a fine hover pointer use a radio strip (Left/Right, then Enter); narrow, touch or larger selections use an inline combobox and listbox (Up/Down, then Enter). Multiple selection uses checkbox rows with optional accessories, keeping revision controls outside listbox options.
 
+Run history aligns status, title, timestamp and actions in columns. Narrow containers place status and time above the title and let expanded request snapshots use the full row. The count follows name and status filters. Clear history still applies to all finished runs after confirmation.
+
 **Card sets** uses the multiple-selection dialog for adding character or saved cards to a draft and applying a set to a character. Draft additions start empty; applying starts with every card in the inspected revision selected. Search preserves selections and saved revision choices. Only active cards are offered, without reference compatibility or archive filters.
 
 **Saved cards** uses the same dialog without switching workspace tabs. Character imports offer optional connection metadata for connected cards. Card set imports include set and revision controls; changing either resets the selection.
