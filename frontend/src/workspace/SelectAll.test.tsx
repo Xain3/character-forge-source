@@ -191,6 +191,7 @@ describe('select all cards', () => {
     const cards = ['Pose', 'Portrait'].map((title, index) => ({
       id: String(index),
       title,
+      tags: ['winter'],
       prompt: '',
       provider: 'openai',
       parameters: {},
@@ -230,7 +231,9 @@ describe('select all cards', () => {
     expect(
       (within(pose).getByRole('checkbox', {name: 'Select Pose'}) as HTMLInputElement).checked,
     ).toBe(true);
-    fireEvent.click(within(pose).getByText('Details for Pose'));
+    expect(within(pose).getByText('winter').closest('details')).toBeNull();
+    expect(pose.querySelector('.board-card-meta .status')?.textContent).toBeTruthy();
+    fireEvent.click(within(pose).getByLabelText('Details for Pose'));
     expect(within(pose).getByRole('button', {name: 'Generate'})).toBeTruthy();
     fireEvent.click(screen.getByRole('button', {name: 'Cards'}));
     expect(pose.querySelector('.card-art .provider-badge')?.textContent).toBe('OpenAI Images');
