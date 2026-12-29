@@ -3,6 +3,7 @@ import {useRef, useState} from 'react';
 import {Image as ImageIcon, Upload, Check, RefreshCw, Tag} from '../shared/icons';
 import {api, file} from '../shared/api';
 import {ItemViewDetails, ItemViewToggle, type ItemViewMode} from '../shared/ItemView';
+import {SelectionFeedback} from '../shared/SelectionFeedback';
 import {formatNumber, InterfaceError} from '../i18n/i18n';
 import {FolderBrowser} from '../features/projects/FolderBrowser';
 import {GenerationDetails, assetGenerationRun} from '../features/generation/GenerationDetails';
@@ -170,19 +171,23 @@ export function WorkspaceGallery({
                     />
                   </div>
                 </div>
-                {hidden.length > 0 && (
-                  <div className="gallery-hidden-selection" role="status">
-                    {included > 0 && (
-                      <span>{t('imageTags.hiddenSelected', {count: included})}</span>
-                    )}
-                    {excluded > 0 && (
-                      <span>{t('imageTags.filteredSelected', {count: excluded})}</span>
-                    )}
-                    <button type="button" onClick={() => toggleSelection(hidden)}>
-                      {t('imageTags.clearHiddenSelection')}
-                    </button>
-                  </div>
-                )}
+                <SelectionFeedback
+                  className="selection-feedback-surface gallery-hidden-selection"
+                  selectedCount={selectedAssetIds.length}
+                  hiddenCount={hidden.length}
+                  onClear={() => toggleSelection(hidden)}
+                  clearLabel={t('imageTags.clearHiddenSelection')}
+                  detail={
+                    <>
+                      {included > 0 && (
+                        <span>{t('imageTags.hiddenSelected', {count: included})}</span>
+                      )}
+                      {excluded > 0 && (
+                        <span>{t('imageTags.filteredSelected', {count: excluded})}</span>
+                      )}
+                    </>
+                  }
+                />
                 {bulkActions((ids) => afterBulkDelete(ids, reloadFolders))}
                 {!galleryAssets.length ? (
                   <div className="empty">
