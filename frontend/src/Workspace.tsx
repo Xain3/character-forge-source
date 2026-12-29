@@ -67,7 +67,8 @@ import './styles/preset-update.css';
 import {retainCards} from './features/cards/cardSelection';
 import type {TagRename, TagType} from './features/assets/ImageTags';
 import {caseFold} from './shared/caseFold';
-import type {Rule} from './features/assets/tagRules';
+import {ActiveFilterSummary} from './shared/ActiveFilterSummary';
+import {hasRule, type Rule} from './features/assets/tagRules';
 import './styles/image-tags.css';
 import {
   WorkspaceSearch,
@@ -1260,38 +1261,41 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 />
               </div>
               {activeTagFilter && !filterPanelOpen && (
-                <div
+                <ActiveFilterSummary
                   className="workspace-active-filters"
-                  role="group"
-                  aria-label={t('imageTags.activeFilters')}
-                >
-                  {tagFilter.selected.length > 0 && (
-                    <span>
-                      {formatList(tagFilter.selected, {
-                        type: tagFilter.mode === 'all' ? 'conjunction' : 'disjunction',
-                      })}
-                    </span>
-                  )}
-                  {tagFilter.untagged && (
-                    <span>
-                      {t(
-                        searchFields !== 'name' && searchQuery.trim()
-                          ? 'imageTags.noOtherTags'
-                          : 'imageTags.untagged',
-                      )}
-                    </span>
-                  )}
-                  {tagFilter.advanced && <span>{t('imageTags.advanced')}</span>}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTagFilter(initialTagFilter());
-                      setTagRenames([]);
-                    }}
-                  >
-                    {t('imageTags.clearFilters')}
-                  </button>
-                </div>
+                  label={t('imageTags.activeFilters')}
+                  clearLabel={t('imageTags.clearFilters')}
+                  items={[
+                    ...(tagFilter.selected.length > 0
+                      ? [
+                          formatList(
+                            tagFilter.selected.map(
+                              (selectedTag) =>
+                                catalogTags.find((tag) => caseFold(tag) === selectedTag) ||
+                                selectedTag,
+                            ),
+                            {type: tagFilter.mode === 'all' ? 'conjunction' : 'disjunction'},
+                          ),
+                        ]
+                      : []),
+                    ...(tagFilter.untagged
+                      ? [
+                          t(
+                            searchFields !== 'name' && searchQuery.trim()
+                              ? 'imageTags.noOtherTags'
+                              : 'imageTags.untagged',
+                          ),
+                        ]
+                      : []),
+                    ...(tagFilter.advanced && hasRule(tagFilter.expression)
+                      ? [t('imageTags.advanced')]
+                      : []),
+                  ]}
+                  onClear={() => {
+                    setTagFilter(initialTagFilter());
+                    setTagRenames([]);
+                  }}
+                />
               )}
               {searchAll && (
                 <div className="workspace-search-results" aria-live="polite">

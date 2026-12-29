@@ -723,3 +723,37 @@ it('does not classify tagged images as untagged while the tag catalog is pending
   await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
   expect(screen.queryByRole('button', {name: 'Tagged image'})).toBeNull();
 });
+
+it('switches segmented match mode and resets advanced rules in WorkspaceTagFilter', () => {
+  function Harness() {
+    const [value, setValue] = React.useState(initialTagFilter);
+    return (
+      <WorkspaceTagFilter
+        tags={['Winter', 'Portrait']}
+        value={value}
+        onChange={setValue}
+        enabled
+        query=""
+        fields="name"
+        onAdvancedEnable={() => true}
+      />
+    );
+  }
+  render(<Harness />);
+  expect((screen.getByRole('radio', {name: 'All'}) as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(screen.getByRole('radio', {name: 'Any'}));
+  expect((screen.getByRole('radio', {name: 'Any'}) as HTMLInputElement).checked).toBe(true);
+
+  fireEvent.click(screen.getByRole('button', {name: 'Advanced'}));
+  const dialog = screen.getByRole('dialog', {name: 'Advanced'});
+  fireEvent.click(within(dialog).getByLabelText('Enable advanced search'));
+  fireEvent.change(within(dialog).getByLabelText('Tag'), {target: {value: 'winter'}});
+  expect(
+    (within(dialog).getByLabelText('Enable advanced search') as HTMLInputElement).checked,
+  ).toBe(true);
+  fireEvent.click(within(dialog).getByRole('button', {name: 'Reset rules'}));
+  expect(
+    (within(dialog).getByLabelText('Enable advanced search') as HTMLInputElement).checked,
+  ).toBe(false);
+  expect((within(dialog).getByLabelText('Tag') as HTMLSelectElement).value).toBe('');
+});
