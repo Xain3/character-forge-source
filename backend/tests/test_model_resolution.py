@@ -13,6 +13,7 @@ from PIL import Image
 
 from app import model_catalog, model_resolution, providers
 from app.db import Base, engine
+from app.domain import PresetResetProposal
 from app.main import app
 from app.worker import tick
 
@@ -562,3 +563,41 @@ def test_wand_image_flag_requires_provider_support(client, monkeypatch):
     assert not info['prompt_capabilities']['image_input']
     response = client.post('/api/prompt-suggestion', json={'kind': 'image', 'prompt': '', 'image': _jpeg_b64()})
     assert response.status_code == 400
+
+
+@pytest.mark.parametrize('field', ['model', 'prompt', 'image', 'image[]'])
+def test_openai_reserves_request_fields_even_if_catalog_allows_them(client, monkeypatch, field):
+    catalog = model_catalog.get_catalog()['providers']['openai']
+    monkeypatch.setitem(catalog['custom_model_parameters'], field, {'type': 'string'})
+    project = _project(client)
+    card = _card(client, project, model_override='custom-image', parameters={field: 'writer'})
+    result = client.post(f'/api/projects/{project}/runs', json={'card_ids': [card]})
+    assert result.status_code == 400
+    assert 'reserved' in result.json()['detail'] and field in result.json()['detail']
+    assert not client.get(f'/api/projects/{project}').json()['runs']
+
+
+def test_retry_rejects_stored_model_override_before_image_adapter(monkeypatch):
+    monkeypatch.setenv('OPENAI_API_KEY', 'dummy')
+    monkeypatch.setattr(providers, 'openai', lambda *args, **kwargs: pytest.fail('unexpected call'))
+    # A previous catalog allowed a parameter that would replace the resolved edit model.
+    snapshot = {
+        'provider': 'openai', 'model': 'original-image',
+        'model_metadata': {'parameters': {'model': {'type': 'string'}}},
+        'card': {'provider': 'openai', 'parameters': {'model': 'writer'}},
+        'references': [{'role': 'source', 'path': 'source.png'}],
+    }
+    with pytest.raises(model_resolution.UnsupportedOperationError, match='reserved.*model'):
+        providers.generate(snapshot, lambda *_: None, lambda: False)
+
+
+def test_preset_reset_uses_registered_image_providers(monkeypatch):
+    spec = model_resolution.ProviderSpec(
+        id='acme', name='Acme', operations=frozenset({model_resolution.IMAGE_EDITING}),
+    )
+    monkeypatch.setitem(model_resolution._PROVIDERS, spec.id, spec)
+    proposal = {'setting': 'field:provider', 'reason': 'Change provider', 'action': 'replace'}
+    assert PresetResetProposal(**proposal, value=spec.id).value == spec.id
+    for invalid in ('custom_chat', 'unknown', None, [], {}):
+        with pytest.raises(ValueError, match='valid replacement provider'):
+            PresetResetProposal(**proposal, value=invalid)

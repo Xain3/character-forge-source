@@ -205,8 +205,10 @@ class PresetResetProposal(Strict):
                 raise ValueError('This setting cannot inherit that reset value.')
         else:
             if 'value' not in self.model_fields_set: raise ValueError('A replacement value is required.')
-            if self.setting == 'field:provider' and self.value not in ['openai', 'comfyui']:
-                raise ValueError('Choose a valid replacement provider.')
+            if self.setting == 'field:provider':
+                from .model_resolution import is_image_provider
+                if not isinstance(self.value, str) or not is_image_provider(self.value):
+                    raise ValueError('Choose a valid replacement provider.')
             if self.setting in {'field:title', 'field:prompt'} and (not isinstance(self.value, str) or not self.value.strip() or len(self.value) > (120 if self.setting == 'field:title' else 20000)):
                 raise ValueError('Enter valid replacement text.')
             if self.setting in {'field:model_override', 'field:workflow_id'} and self.value is not None and (not isinstance(self.value, str) or len(self.value) > 120):

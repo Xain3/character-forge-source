@@ -209,7 +209,7 @@ Wand requests, card generations, and image edits share one backend resolver (`ba
 - `image_generation` — card runs with no reference images (requires `text_to_image`).
 - `image_editing` — card runs with reference images and gallery revisions/edits (requires `image_editing` and respects `max_reference_images`, workflow reference role mappings, and app reference limits).
 
-Unsupported operations, unmapped workflow parameters/roles, and invalid model parameters fail before any provider call with an actionable explanation.
+Unsupported operations, unmapped workflow parameters/roles, and invalid model parameters fail before any provider call with an actionable explanation. OpenAI image requests reserve `model`, `prompt`, `image` and `image[]` for the resolved model, assembled prompt and reference files. Runs and retries reject these card parameters even when a custom catalog allows them.
 
 **Resolution precedence for hosted image providers (e.g. OpenAI):**
 

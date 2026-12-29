@@ -74,6 +74,7 @@ class ProviderSpec:
     text_adapter: Callable[..., Any] | None = None
     image_adapter: Callable[..., Any] | None = None
     reference_role_limits: dict[str, int] | None = None
+    reserved_image_parameters: frozenset[str] = frozenset()
 
 
 def validate_endpoint_url(
@@ -243,6 +244,7 @@ def _register_builtins() -> None:
             endpoint_resolver=_openai_endpoint,
             text_adapter=_builtin_chat_adapter,
             image_adapter=_builtin_openai_image_adapter,
+            reserved_image_parameters=frozenset({'model', 'prompt', 'image', 'image[]'}),
         )
     )
     register_provider(
@@ -544,6 +546,12 @@ def resolve_snapshot_target(
     validate_model_references(model_id, capabilities, len(references))
     if not references and not supports_image(capabilities, IMAGE_GENERATION):
         raise UnsupportedOperationError(f'Model {model_id!r} does not support text-to-image generation.')
+    # Stored snapshots can carry older parameter definitions even after a catalog change.
+    reserved = spec.reserved_image_parameters.intersection(params)
+    if reserved:
+        raise UnsupportedOperationError(
+            f'Remove reserved {spec.name} image parameters: ' + ', '.join(sorted(reserved))
+        )
     validate_parameters(provider_id, model_id, params, metadata.get('parameters', {}))
 
     endpoint, endpoint_reason = spec.endpoint_resolver(operation, {})

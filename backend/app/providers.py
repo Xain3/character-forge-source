@@ -94,7 +94,7 @@ def openai(snapshot, progress, cancelled, *, target: ResolvedTarget | None = Non
     key = target.credential if target and target.credential else os.getenv('OPENAI_API_KEY')
     if not key: raise ProviderError('OpenAI is not configured. Add OPENAI_API_KEY to the backend environment.')
     model_id = (target or resolve_snapshot_target(snapshot)).model_id
-    payload = {'model': model_id, 'prompt': snapshot['prompt'], **snapshot['card']['parameters']}
+    payload = {**snapshot['card']['parameters'], 'model': model_id, 'prompt': snapshot['prompt']}
     refs = snapshot['references']
     if refs:
         payload['prompt'] += '\n\nReference image order: ' + ', '.join(f"{i+1}: {r['role']}" for i, r in enumerate(refs))
