@@ -1,7 +1,9 @@
 import {MoveUpGlyph, MoveDownGlyph} from '../../shared/icons';
+import {ActiveFilterSummary} from '../../shared/ActiveFilterSummary';
 import React, {useState} from 'react';
 import {useTranslation} from 'react-i18next';
-import i18n from '../../i18n/i18n';
+import i18n, {formatNumber} from '../../i18n/i18n';
+import '../../styles/model-manager.css';
 
 type ManagedModel = {
   id: string;
@@ -13,6 +15,24 @@ type ManagedModel = {
   parameters: Record<string, {values?: unknown[]}>;
 };
 export type ModelPreference = {provider: string; model_id: string; active: boolean; alias: string};
+
+const capabilityLabels: Record<string, string> = {
+  text_to_image: 'modelManager.textToImage',
+  image_editing: 'modelManager.imageEditing',
+  transparency: 'modelManager.transparency',
+};
+
+function supportedCapabilities(model: ManagedModel): string[] {
+  const result: string[] = [];
+  if (model.capabilities.text_to_image === true) result.push('text_to_image');
+  if (model.capabilities.image_editing === true) result.push('image_editing');
+  if (
+    model.capabilities.transparent_background === true ||
+    model.parameters.background?.values?.includes('transparent') === true
+  )
+    result.push('transparency');
+  return result;
+}
 
 export function ModelManager({
   models,
@@ -32,6 +52,7 @@ export function ModelManager({
   const [query, setQuery] = useState('');
   const [capability, setCapability] = useState('all');
   const search = query.trim().toLowerCase();
+  const hasFilters = !!search || capability !== 'all';
   const filtered = draft.filter((model) => {
     const matches = [model.id, model.label, model.alias, 'OpenAI', 'OpenAI Images'].some((value) =>
       value.toLowerCase().includes(search),
@@ -46,6 +67,16 @@ export function ModelManager({
       );
     return true;
   });
+  const activeFilters = [
+    ...(query.trim() ? [t('modelManager.searchFilter', {query: query.trim()})] : []),
+    ...(capability !== 'all' && capabilityLabels[capability]
+      ? [t(capabilityLabels[capability])]
+      : []),
+  ];
+  function clearFilters() {
+    setQuery('');
+    setCapability('all');
+  }
   function update(id: string, patch: Partial<ManagedModel>) {
     setDraft((current) => current.map((model) => (model.id === id ? {...model, ...patch} : model)));
   }
@@ -63,6 +94,7 @@ export function ModelManager({
   }
   return (
     <form
+      className="model-manager"
       onSubmit={(event) => {
         event.preventDefault();
         onSave(
@@ -75,11 +107,24 @@ export function ModelManager({
         );
       }}
     >
-      <p className="muted">{t('modelManager.explanation')}</p>
-      <div className="two-col">
+      <div className="model-manager-intro">
+        <p className="muted">{t('modelManager.explanation')}</p>
+        <span
+          className="model-manager-count"
+          role="status"
+          aria-label={t('modelManager.results', {
+            count: filtered.length,
+            number: formatNumber(filtered.length),
+          })}
+        >
+          {formatNumber(filtered.length)}
+        </span>
+      </div>
+      <div className="two-col model-manager-filters">
         <label>
           {t('modelManager.search')}
           <input
+            type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={t('modelManager.searchPlaceholder')}
@@ -95,26 +140,52 @@ export function ModelManager({
           </select>
         </label>
       </div>
-      {!filtered.length && <p className="muted">{t('modelManager.noMatches')}</p>}
+      <ActiveFilterSummary
+        label={t('modelManager.activeFilters')}
+        items={activeFilters}
+        clearLabel={t('modelManager.clearFilters')}
+        onClear={clearFilters}
+      />
+      {!draft.length ? (
+        <div className="model-manager-empty">
+          <p className="muted">{t('modelManager.empty')}</p>
+        </div>
+      ) : !filtered.length ? (
+        <div className="model-manager-empty">
+          <p className="muted">{t('modelManager.noMatches')}</p>
+          {hasFilters && (
+            <button type="button" onClick={clearFilters}>
+              {t('modelManager.clearFilters')}
+            </button>
+          )}
+        </div>
+      ) : null}
       <div className="model-manager-list">
         {filtered.map((model, index) => {
+          const statusKey = !model.status
+            ? 'unknown'
+            : ['current', 'retiring', 'deprecated'].includes(model.status)
+              ? model.status
+              : 'unknown';
+          const statusText = !model.status
+            ? t('modelManager.status.unknown')
+            : ['current', 'retiring', 'deprecated'].includes(model.status)
+              ? t(`modelManager.status.${model.status}`)
+              : model.status;
+          const capabilities = supportedCapabilities(model);
           return (
             <section className="model-manager-row" key={model.id}>
               <div className="model-manager-heading">
-                <div>
-                  <strong>{model.alias || model.label}</strong>{' '}
-                  <span className="model-status">
-                    {!model.status
-                      ? t('modelManager.status.unknown')
-                      : ['current', 'retiring', 'deprecated'].includes(model.status)
-                        ? t(`modelManager.status.${model.status}`)
-                        : model.status}
-                  </span>
-                  <p className="muted">
+                <div className="model-manager-identity">
+                  <div className="model-manager-title-row">
+                    <strong>{model.alias || model.label}</strong>
+                    <span className={`model-status model-status-${statusKey}`}>{statusText}</span>
+                  </div>
+                  <p className="muted model-manager-provider">
                     {t('components.models.provider', {model: model.id, provider: 'OpenAI'})}
                   </p>
                 </div>
-                <div className="actions">
+                <div className="actions model-manager-order">
                   <button
                     type="button"
                     aria-label={t('modelManager.moveUp', {model: model.label})}
@@ -133,28 +204,54 @@ export function ModelManager({
                   </button>
                 </div>
               </div>
-              <label>
-                {t('modelManager.alias', {model: model.label})}
-                <input
-                  value={model.alias}
-                  maxLength={120}
-                  placeholder={model.label}
-                  onChange={(event) => update(model.id, {alias: event.target.value})}
-                />
-              </label>
-              <label className="model-active">
-                <input
-                  type="checkbox"
-                  checked={model.active}
-                  onChange={(event) => update(model.id, {active: event.target.checked})}
-                />{' '}
-                {t('modelManager.active')}
-              </label>
+              <div className="model-manager-row-controls">
+                <label className="model-active">
+                  <input
+                    type="checkbox"
+                    checked={model.active}
+                    onChange={(event) => update(model.id, {active: event.target.checked})}
+                  />
+                  {t('modelManager.active')}
+                </label>
+              </div>
+              <details className="model-manager-details">
+                <summary>{t('modelManager.configure')}</summary>
+                <div className="model-manager-config">
+                  {model.alias && model.alias !== model.label && (
+                    <p className="muted model-manager-original">
+                      {t('modelManager.originalName', {name: model.label})}
+                    </p>
+                  )}
+                  <label className="model-manager-alias">
+                    {t('modelManager.alias', {model: model.label})}
+                    <input
+                      value={model.alias}
+                      maxLength={120}
+                      placeholder={model.label}
+                      onChange={(event) => update(model.id, {alias: event.target.value})}
+                    />
+                  </label>
+                  <div className="model-manager-capabilities">
+                    <span className="model-manager-capabilities-heading">
+                      {t('modelManager.capabilities')}
+                    </span>
+                    {capabilities.length ? (
+                      <ul className="model-manager-capability-list">
+                        {capabilities.map((cap) => (
+                          <li key={cap}>{t(capabilityLabels[cap])}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="muted">{t('modelManager.noCapabilities')}</p>
+                    )}
+                  </div>
+                </div>
+              </details>
             </section>
           );
         })}
       </div>
-      <div className="form-actions">
+      <div className="form-actions model-manager-actions">
         <button type="button" className="secondary" disabled={busy} onClick={onBack}>
           {t('modelManager.back')}
         </button>
