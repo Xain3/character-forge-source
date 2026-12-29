@@ -174,6 +174,16 @@ The card reference list follows the same order as the generation snapshot, inclu
 
 For responsibility boundaries and integration guidance for concurrent work, see [frontend refactor integration](frontend-refactor-integration.md).
 
+## Model selection
+
+Studio settings groups the writing model and image defaults under **Models**. On narrow screens **Go to models** moves keyboard focus to the section. Defaults take effect on Save. Opening settings reads local configuration without calling a provider. The header has no global model picker.
+
+- The wand shows the provider and writing model above inspiration. Its selection lasts for one dialog. An incompatible image remains attached until the user removes it or changes models.
+- Card and saved-card editors place provider and override controls before advanced parameters. The generation board shows the effective destination, inheritance and any blocking conflict in text. The model manager retains aliases, ordering and visibility. Developer mode adds identifiers and per-operation availability details.
+- The edit dialog and gallery feedback form show the original destination and inputs. Incompatible edits require a compatible replacement and show parameter changes before submission. The replacement affects only the new revision.
+
+The responsive checks in [models.pw.mjs](../frontend/browser/models.pw.mjs) capture setup, wand, override and recovery states at 320, 390, 768 and 1366 CSS pixels with mocked data.
+
 ## Character profile and generation instructions
 
 The [workspace sidebar](../frontend/src/features/projects/CharacterProfile.tsx)
@@ -264,7 +274,7 @@ Preservation, recovery, folder and asset dialogs share [dialogFocus](../frontend
 - The three sections share the library heading typography, a 20px inset below the divider and 16px before the content. On desktop they start expanded. The browser remembers each section separately for desktop and mobile. Empty slots are compact upload rows. Attached images show thumbnails with replace and remove actions. The Additional references header shows the shared total including the source, even when collapsed. Replacement controls identify both the image role and filename.
 - Collapsed sections show the source thumbnail or an available upload action, additional thumbnails in role order, and the names of populated text fields. Blank or whitespace-only fields are omitted. The nested Character profile summary covers only Description and Personality.
 - Desktop uses an 88px header, a 272px sidebar and a flexible main region. At 1050px the sidebar narrows to 230px and the toolbar stacks.
-- At 720px the shell becomes vertical, the header puts the model selector on its own row, the generation grid becomes one column, and tabs scroll horizontally. All characters have the same mobile sidebar. Profile and instructions starts open, with Character profile collapsed. Both reference sections start closed unless the order is Reference images first, which also opens Source image. Mobile and coarse-pointer layouts place 44px replace and remove controls below each thumbnail. The home sidebar has additional feature-specific behavior in [home-sidebar.css](../frontend/src/styles/home-sidebar.css).
+- At 720px the shell becomes vertical, the generation grid becomes one column, and tabs scroll horizontally. All characters have the same mobile sidebar. Profile and instructions starts open, with Character profile collapsed. Both reference sections start closed unless the order is Reference images first, which also opens Source image. Mobile and coarse-pointer layouts place 44px replace and remove controls below each thumbnail. The home sidebar has additional feature-specific behavior in [home-sidebar.css](../frontend/src/styles/home-sidebar.css).
 - The current generation grid uses `repeat(auto-fit, minmax(min(100%, 300px), 1fr))` with a `clamp(20px, 2vw, 36px)` gap outside the mobile override. Gallery cards use an auto-fill grid with a 270px minimum. Feature-specific breakpoints also exist at 600px and 560px.
 - Main layout rules are in [style.css](../frontend/src/styles/style.css), with later card overrides in [generation-cards.css](../frontend/src/styles/generation-cards.css). These are observed breakpoints, not a centralized breakpoint scale.
 
