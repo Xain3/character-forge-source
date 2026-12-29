@@ -1,0 +1,141 @@
+import {useContext, useEffect, useState} from 'react';
+import {useTranslation} from 'react-i18next';
+import i18n, {interfaceError, formatList, formatNumber} from '../../i18n/i18n';
+import {api} from '../../shared/api';
+import {choiceKey, ModelContext} from '../../shared/modelChoices';
+import type {ModelChoice} from '../../workspace/workspaceTypes';
+
+type Destination = {provider: string; label: string | null; parameters: Record<string, unknown>};
+type Options = Destination & {
+  hidden?: boolean;
+  retiring?: boolean;
+  roles: string[];
+  reason: string | null;
+  choices: (Destination & {target: ModelChoice})[];
+};
+
+function parameterValue(value: unknown) {
+  if (typeof value === 'number') return formatNumber(value, {maximumFractionDigits: 12});
+  if (typeof value === 'string') return value;
+  return JSON.stringify(value) ?? '–';
+}
+
+export function useRevisionReview(run: string | undefined, requestOnly: boolean) {
+  const {t} = useTranslation(undefined, {i18n});
+  const {providers} = useContext(ModelContext);
+  const enabled = !!run && providers.some((p) => p.operations);
+  const [response, setResponse] = useState<{run: string; options?: Options; error?: string}>();
+  const [key, setKey] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  function reset() {
+    setKey('');
+    setResponse(undefined);
+  }
+  useEffect(() => {
+    if (!enabled || !run) return;
+    let current = true;
+    api('/runs/' + run + '/edit-options?request_only=' + requestOnly).then(
+      (options) => {
+        if (current) setResponse({run, options});
+      },
+      (error) => {
+        if (current) setResponse({run, error: interfaceError(error)});
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [run, requestOnly, enabled, attempt]);
+  const data = run === response?.run ? response : undefined;
+  const options = data?.options;
+  const selected = options?.choices.find((c) => choiceKey(c.target) === key);
+  const blocked = enabled && (!options || (!!options.reason && !selected));
+  const review = !enabled ? null : (
+    <div className="revision-model" aria-live="polite">
+      {data?.error ? (
+        <>
+          <p role="alert">{data.error}</p>
+          <button
+            type="button"
+            onClick={() => {
+              reset();
+              setAttempt((a) => a + 1);
+            }}
+          >
+            {t('components.assistance.retry')}
+          </button>
+        </>
+      ) : !options ? (
+        <p>{t('workspace.modelSelection.checking')}</p>
+      ) : (
+        <>
+          <strong>{[options.provider, options.label].filter(Boolean).join(' · ')}</strong>
+          {!options.reason && options.hidden && (
+            <p>{t('workspace.modelSelection.hiddenRevision')}</p>
+          )}
+          {!options.reason && options.retiring && <p>{t('workspace.modelSelection.retiring')}</p>}
+          {options.reason && (
+            <>
+              <p className="card-availability-warning">{options.reason}</p>
+              {options.choices.length ? (
+                <label>
+                  {t('workspace.modelSelection.replacement')}
+                  <select value={key} onChange={(e) => setKey(e.target.value)}>
+                    <option value="">{t('workspace.modelSelection.choose')}</option>
+                    {options.choices.map((c) => (
+                      <option key={choiceKey(c.target)} value={choiceKey(c.target)}>
+                        {c.provider} · {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <p>{t('workspace.modelSelection.noEdit')}</p>
+              )}
+            </>
+          )}
+          <p>
+            {t(
+              requestOnly ? 'workspace.modelSelection.source' : 'workspace.modelSelection.context',
+              {
+                roles: formatList(
+                  options.roles.map((role) =>
+                    t('workspace.modelSelection.roles.' + role.replace(/\d+$/, '')),
+                  ),
+                ),
+              },
+            )}
+          </p>
+          {selected && (
+            <>
+              <p>
+                {t('workspace.modelSelection.review', {
+                  model: [selected.provider, selected.label].join(' · '),
+                })}
+              </p>
+              <dl>
+                {Array.from(
+                  new Set([
+                    ...Object.keys(options.parameters),
+                    ...Object.keys(selected.parameters),
+                  ]),
+                )
+                  .filter((name) => options.parameters[name] !== selected.parameters[name])
+                  .map((name) => (
+                    <div key={name}>
+                      <dt>{name}</dt>
+                      <dd>
+                        {parameterValue(options.parameters[name])} →{' '}
+                        {parameterValue(selected.parameters[name])}
+                      </dd>
+                    </div>
+                  ))}
+              </dl>
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+  return {review, blocked, reset, replacement: selected?.target};
+}

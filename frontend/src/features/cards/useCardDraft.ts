@@ -34,7 +34,13 @@ export function useCardDraft({
       title: key,
       prompt: presets[key] || '',
     };
-    const provider = content.provider || (content.workflow_id ? 'comfyui' : 'openai'),
+    const provider =
+        content.provider ||
+        (content.workflow_id
+          ? 'comfyui'
+          : content.model_override
+            ? 'openai'
+            : settings.new_card_provider || 'openai'),
       model_override = content.model_override || null,
       workflow_id = content.workflow_id || null;
     const defaults =

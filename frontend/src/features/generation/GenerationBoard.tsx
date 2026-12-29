@@ -14,6 +14,7 @@ import {CardOptions} from '../cards/CardOptions';
 import {SavedIndicators} from '../cards/SavedCardEditor';
 import {cardContent} from '../cards/savedCards';
 import {CardReferenceStrip} from './CardReferenceStrip';
+import {CardDestination} from './CardDestination';
 import {GenerationControls, PromptPreview, VersionHistory} from './GenerationControls';
 import {PresetUpdate} from '../cards/PresetUpdate';
 import {ArchivedCards} from '../cards/ArchivedCards';
@@ -670,6 +671,7 @@ export function GenerationBoard({
                         refresh={refresh}
                       />
                     )}
+                    <CardDestination card={c} />
                     <PromptPreview prompt={previewPrompt(c)} />
 
                     {c.parent_id && (
@@ -692,6 +694,7 @@ export function GenerationBoard({
                     )}
                     <div className="card-footer">
                       <GenerationControls
+                        card={c}
                         title={c.title}
                         runs={project.runs}
                         imageId={img}
@@ -717,10 +720,10 @@ export function GenerationBoard({
                             'workspace.newSeriesQueued',
                           )
                         }
-                        onEdit={(runId, assetId, feedback) =>
+                        onEdit={(runId, assetId, feedback, replacement) =>
                           cardAction(
                             '/runs/' + runId + '/revise',
-                            {asset_id: assetId, feedback, request_only: true},
+                            {asset_id: assetId, feedback, request_only: true, replacement},
                             'workspace.imageEditQueued',
                           )
                         }

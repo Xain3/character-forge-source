@@ -5,6 +5,10 @@ import {PromptField} from '../../shared/PromptField';
 import {useTranslation} from 'react-i18next';
 import i18n, {formatDate, formatNumber, interfaceError} from '../../i18n/i18n';
 import {generationSeries, generationVersions} from './versions';
+import {useRevisionReview} from './RevisionReview';
+import {ModelContext} from '../../shared/modelChoices';
+import {CardDestination, useCardTarget} from './CardDestination';
+import type {Card, ModelChoice} from '../../workspace/workspaceTypes';
 import {GenerationDetails} from './GenerationDetails';
 import '../../styles/generation-controls.css';
 
@@ -29,7 +33,12 @@ type Props = {
   busy: boolean;
   onMainImage: (id: string) => Promise<void>;
   onGenerate: () => Promise<void>;
-  onEdit: (runId: string, assetId: string, feedback: string) => Promise<void>;
+  onEdit: (
+    runId: string,
+    assetId: string,
+    feedback: string,
+    replacement?: ModelChoice,
+  ) => Promise<void>;
 };
 
 function Thumbnail({id, title, onMissing}: {id: string; title: string; onMissing: () => void}) {
@@ -345,8 +354,10 @@ export function GenerationControls({
   imageUpload,
   onEdit,
   availability,
+  card,
   menuItem,
 }: Pick<Props, 'title' | 'runs' | 'imageId' | 'busy' | 'onEdit'> & {
+  card?: Card;
   menuItem?: boolean;
   onGenerate?: Props['onGenerate'];
   imageUpload?: {save: (file: File) => Promise<string>; refresh: () => Promise<void>};
@@ -382,17 +393,25 @@ export function GenerationControls({
   }
   const source = runs.find((run) => run.outputs.includes(imageId || ''));
   const snapshot = source?.snapshot as {model?: unknown; card?: {provider?: unknown}} | undefined;
+  const {editCard} = React.useContext(ModelContext);
+  const target = useCardTarget(card);
+  const revision = useRevisionReview(dialog === 'edit' ? source?.id : undefined, true);
   const sourceModelId = typeof snapshot?.model === 'string' ? snapshot.model : '';
   const sourceModel = availability?.models.find((model) => model.id === sourceModelId);
   const generateLabel = t(
     imageId ? 'components.generation.regenerate' : 'components.generation.generate',
   );
   async function submit() {
+    if (revision.blocked || (dialog === 'generate' && target?.conflict)) return;
     setError(null);
     setPending(true);
     try {
       if (dialog === 'generate' && onGenerate) await onGenerate();
-      else if (source && imageId) await onEdit(source.id, imageId, feedback.trim());
+      else if (source && imageId) {
+        if (revision.replacement)
+          await onEdit(source.id, imageId, feedback.trim(), revision.replacement);
+        else await onEdit(source.id, imageId, feedback.trim());
+      }
       close();
       setFeedback('');
     } catch (e) {
@@ -426,6 +445,7 @@ export function GenerationControls({
     setFeedback('');
     setUploadStatus(null);
     setUploadedImageId(undefined);
+    revision.reset();
     setDialog(next);
   }
   return (
@@ -483,6 +503,19 @@ export function GenerationControls({
               {dialog === 'generate' ? (
                 <>
                   <p>{t('components.generation.generateExplanation')}</p>
+                  {card && (
+                    <CardDestination
+                      card={card}
+                      change={
+                        editCard
+                          ? () => {
+                              close();
+                              editCard(card);
+                            }
+                          : undefined
+                      }
+                    />
+                  )}
                   {imageUpload && (
                     <div className="generation-image-upload">
                       <div className={currentImageUrl ? 'generation-preview' : undefined}>
@@ -573,16 +606,20 @@ export function GenerationControls({
                     src={'/api/assets/' + imageId + '/file'}
                     alt={t('components.generation.editSource', {title})}
                   />
-                  <p>
-                    {t(
-                      source?.origin === 'upload'
-                        ? 'components.generation.uploadedEditExplanation'
-                        : 'components.generation.editExplanation',
-                    )}
-                  </p>
+                  {!revision.review && (
+                    <p>
+                      {t(
+                        source?.origin === 'upload'
+                          ? 'components.generation.uploadedEditExplanation'
+                          : 'components.generation.editExplanation',
+                      )}
+                    </p>
+                  )}
                 </>
               )}
+              {dialog === 'edit' && revision.review}
               {dialog === 'edit' &&
+                !revision.review &&
                 snapshot?.card?.provider === 'openai' &&
                 sourceModelId &&
                 sourceModel?.active === false && (
@@ -593,6 +630,7 @@ export function GenerationControls({
                   </p>
                 )}
               {dialog === 'edit' &&
+                !revision.review &&
                 snapshot?.card?.provider === 'openai' &&
                 sourceModelId &&
                 availability?.modelsLoaded &&
@@ -602,6 +640,7 @@ export function GenerationControls({
                   </p>
                 )}
               {dialog === 'edit' &&
+                !revision.review &&
                 snapshot?.card?.provider === 'openai' &&
                 availability?.openaiConfigured === false && (
                   <p className="card-availability-warning">
@@ -648,7 +687,8 @@ export function GenerationControls({
                       busy ||
                       uploading ||
                       uploadStatus === 'refreshFailed' ||
-                      (dialog === 'edit' && (!source || !feedback.trim()))
+                      (dialog === 'generate' && !!target?.conflict) ||
+                      (dialog === 'edit' && (revision.blocked || !source || !feedback.trim()))
                     }
                   >
                     {t(

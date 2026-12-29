@@ -1233,9 +1233,7 @@ describe('character workspace', () => {
       const first = render(<App />);
       await screen.findByRole('heading', {name: title});
       await waitFor(() =>
-        expect((screen.getByLabelText('Default OpenAI model') as HTMLSelectElement).disabled).toBe(
-          false,
-        ),
+        expect(screen.getByRole('button', {name: 'Settings'})).not.toBeDisabled(),
       );
       fireEvent.click(screen.getByRole('button', {name: 'S Second'}));
       await screen.findByRole('heading', {name: 'Second'});
@@ -2311,7 +2309,7 @@ describe('character workspace', () => {
     render(<App />);
     expect((await screen.findByRole('alert')).textContent).toContain('Backend unavailable');
   });
-  it('edits the studio model from the top bar and supports per-card overrides', async () => {
+  it('edits the default in Studio settings and supports per-card overrides', async () => {
     let settings = {
       instructions: 'Preserve identity',
       comfyui_url: 'http://localhost:8188',
@@ -2406,23 +2404,7 @@ describe('character workspace', () => {
     );
     render(<App />);
     await screen.findByRole('heading', {name: 'Thalia'});
-    const shortcut = screen.getByRole('combobox', {
-      name: 'Default OpenAI model',
-    }) as HTMLSelectElement;
-    expect(Array.from(shortcut.options).map((option) => option.value)).not.toContain(
-      'gpt-image-1.5',
-    );
-    expect(Array.from(shortcut.options).map((option) => option.value)).toContain(
-      'gpt-image-2.6-flare',
-    );
-    expect(shortcut.selectedOptions[0].textContent).toContain('env-model');
-    fireEvent.change(shortcut, {target: {value: 'gpt-image-2.6-flare'}});
-    await waitFor(() => expect(shortcut.value).toBe('gpt-image-2.6-flare'));
-    expect(
-      requests.find((r) => r.url === '/api/settings' && r.method === 'PUT')?.body.openai_model,
-    ).toBe('gpt-image-2.6-flare');
-    fireEvent.change(shortcut, {target: {value: ''}});
-    await waitFor(() => expect(shortcut.value).toBe(''));
+    expect(screen.queryByLabelText('Default OpenAI model')).toBeNull();
     fireEvent.click(screen.getByRole('button', {name: 'Settings'}));
     const model = within(screen.getByRole('dialog', {name: 'Studio settings'})).getByLabelText(
       'Default OpenAI model',
@@ -2440,7 +2422,7 @@ describe('character workspace', () => {
     ).toBeTruthy();
     fireEvent.change(model, {target: {value: 'gpt-image-2.6-flare'}});
     fireEvent.click(screen.getByRole('button', {name: 'Close dialog'}));
-    expect(shortcut.selectedOptions[0].textContent).toContain('env-model');
+    expect(requests.some((r) => r.url === '/api/settings' && r.method === 'PUT')).toBe(false);
     fireEvent.click(screen.getByRole('button', {name: 'Settings'}));
     const reopenedModel = within(
       screen.getByRole('dialog', {name: 'Studio settings'}),
@@ -2448,7 +2430,7 @@ describe('character workspace', () => {
     expect(reopenedModel.value).toBe('env-model');
     fireEvent.change(reopenedModel, {target: {value: 'gpt-image-2.6-flare'}});
     fireEvent.click(screen.getByRole('button', {name: 'Save settings'}));
-    await waitFor(() => expect(shortcut.value).toBe('gpt-image-2.6-flare'));
+    await waitFor(() => expect(screen.queryByRole('dialog', {name: 'Studio settings'})).toBeNull());
     expect(
       requests.filter((r) => r.url === '/api/settings' && r.method === 'PUT').at(-1)?.body
         .openai_model,
@@ -2477,22 +2459,13 @@ describe('character workspace', () => {
     );
     expect(screen.queryByRole('button', {name: 'quality information'})).toBeNull();
     expect(screen.getByText('Advanced').closest('details')?.open).toBe(false);
-    expect(
-      (screen.getByLabelText('Generation backend override') as HTMLSelectElement).closest('details')
-        ?.open,
-    ).toBe(false);
-    fireEvent.click(screen.getByText('Advanced'));
-    const backendOverride = screen.getByLabelText(
-      'Generation backend override',
-    ) as HTMLSelectElement;
-    expect(backendOverride.value).toBe('');
-    expect(backendOverride.selectedOptions[0].textContent).toBe(
-      'Use model default (OpenAI Images)',
-    );
+    const backendOverride = screen.getByLabelText('Provider') as HTMLSelectElement;
+    expect(backendOverride.closest('details')).toBeNull();
+    expect(backendOverride.value).toBe('openai');
     fireEvent.change(backendOverride, {target: {value: 'comfyui'}});
     expect(screen.getByLabelText('Workflow')).toBeTruthy();
     expect(screen.queryByLabelText('n (integer)')).toBeNull();
-    fireEvent.change(backendOverride, {target: {value: ''}});
+    fireEvent.change(backendOverride, {target: {value: 'openai'}});
     expect(screen.queryByLabelText('Workflow')).toBeNull();
     expect(screen.getByLabelText('n (integer)')).toBeTruthy();
     const modelOverride = screen.getByLabelText('OpenAI model override') as HTMLSelectElement;
@@ -2666,13 +2639,10 @@ describe('character workspace', () => {
       }),
     );
     render(<App />);
-    const shortcut = (await screen.findByRole('combobox', {
-      name: 'Default OpenAI model',
-    })) as HTMLSelectElement;
-    await waitFor(() => expect(shortcut.disabled).toBe(false));
-    fireEvent.change(shortcut, {target: {value: 'gpt-image-2.6-flare'}});
+    fireEvent.click(await screen.findByRole('button', {name: 'Settings'}));
+    fireEvent.click(await screen.findByRole('button', {name: 'Save settings'}));
     expect((await screen.findByRole('alert')).textContent).toContain('Could not save model');
-    expect(shortcut.value).toBe('');
+    expect(screen.getByRole('dialog', {name: 'Studio settings'})).toBeTruthy();
   });
   it.each([
     ['', 'GPT Image 2.6 Sunburst'],
@@ -2710,12 +2680,9 @@ describe('character workspace', () => {
       }),
     );
     render(<App />);
-    const shortcut = (await screen.findByRole('combobox', {
-      name: 'Default OpenAI model',
-    })) as HTMLSelectElement;
-    await waitFor(() =>
-      expect(shortcut.selectedOptions[0].textContent).toBe(`OpenAI: ${expected} (default)`),
-    );
+    fireEvent.click(await screen.findByRole('button', {name: 'Settings'}));
+    const select = (await screen.findByLabelText('Default OpenAI model')) as HTMLSelectElement;
+    await waitFor(() => expect(select.selectedOptions[0].textContent).toBe(expected));
   });
   it('manages model order, visibility, aliases, and filters', async () => {
     const catalog = [
@@ -2777,13 +2744,8 @@ describe('character workspace', () => {
       }),
     );
     render(<App />);
-    const shortcut = (await screen.findByRole('combobox', {
-      name: 'Default OpenAI model',
-    })) as HTMLSelectElement;
-    await waitFor(() =>
-      expect(Array.from(shortcut.options).some((option) => option.value === 'flare')).toBe(true),
-    );
-    fireEvent.click(screen.getByRole('button', {name: 'Settings'}));
+    fireEvent.click(await screen.findByRole('button', {name: 'Settings'}));
+    await screen.findByLabelText('Default OpenAI model');
     fireEvent.click(screen.getByRole('button', {name: 'Manage models'}));
     expect(await screen.findByText('deprecated')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Search models'), {target: {value: 'legacy'}});
@@ -2808,14 +2770,7 @@ describe('character workspace', () => {
         alias: 'Old friend',
       }),
     );
-    await waitFor(() =>
-      expect(Array.from(shortcut.options).map((option) => option.value)).toEqual([
-        '',
-        'legacy',
-        'flare',
-      ]),
-    );
-    expect(shortcut.options[1].textContent).toContain('Old friend');
+    await screen.findByLabelText('Default OpenAI model');
     const defaultSelect = within(
       screen.getByRole('dialog', {name: 'Studio settings'}),
     ).getByLabelText('Default OpenAI model') as HTMLSelectElement;
@@ -2888,11 +2843,8 @@ describe('character workspace', () => {
       }),
     );
     render(<App />);
-    const shortcut = (await screen.findByRole('combobox', {
-      name: 'Default OpenAI model',
-    })) as HTMLSelectElement;
-    await waitFor(() => expect(shortcut.disabled).toBe(false));
-    fireEvent.click(screen.getByRole('button', {name: 'Settings'}));
+    fireEvent.click(await screen.findByRole('button', {name: 'Settings'}));
+    await screen.findByLabelText('Default OpenAI model');
     fireEvent.click(screen.getByRole('button', {name: 'Manage models'}));
     fireEvent.change(screen.getByLabelText('Friendly alias for Flare'), {
       target: {value: 'My model'},

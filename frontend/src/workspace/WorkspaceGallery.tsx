@@ -1,6 +1,7 @@
 import {useTranslation} from 'react-i18next';
 import {useRef, useState} from 'react';
-import {Image as ImageIcon, Upload, Check, RefreshCw, Tag} from '../shared/icons';
+import {GalleryRevision} from '../features/generation/GalleryRevision';
+import {Image as ImageIcon, Upload, Check, Tag} from '../shared/icons';
 import {api, file} from '../shared/api';
 import {ItemViewDetails, ItemViewToggle, type ItemViewMode} from '../shared/ItemView';
 import {SelectionFeedback} from '../shared/SelectionFeedback';
@@ -315,36 +316,24 @@ export function WorkspaceGallery({
                               })()}
                             </div>
                             {r && (
-                              <form
-                                className="revision"
-                                onSubmit={(e) => {
-                                  e.preventDefault();
-                                  const f = e.currentTarget;
-                                  const feedback = new FormData(f).get('feedback') as string;
-                                  void act(async () => {
+                              <GalleryRevision
+                                key={r.id}
+                                run={r.id}
+                                submit={async (feedback, replacement) => {
+                                  let saved = false;
+                                  await act(async () => {
                                     await api('/runs/' + r.id + '/revise', 'POST', {
                                       asset_id: a.id,
                                       feedback,
+                                      replacement,
                                     });
-                                    f.reset();
+                                    saved = true;
                                     setNotice(new InterfaceError('workspace.revisionQueued'));
                                     await refresh();
                                   });
+                                  return saved;
                                 }}
-                              >
-                                <input
-                                  name="feedback"
-                                  aria-label={t('workspace.revisionFeedback')}
-                                  placeholder={t('workspace.revisionPlaceholder')}
-                                  required
-                                />
-                                <button
-                                  title={t('workspace.generateRevision')}
-                                  aria-label={t('workspace.generateRevision')}
-                                >
-                                  <RefreshCw size={15} />
-                                </button>
-                              </form>
+                              />
                             )}
                             <div className="folder-item-action">
                               {membership(a)}

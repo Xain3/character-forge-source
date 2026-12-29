@@ -165,14 +165,15 @@ describe('card setting override summaries', () => {
     fireEvent.click(screen.getByText('Advanced'));
     fireEvent.change(screen.getByLabelText('OpenAI model override'), {target: {value: 'other'}});
     fireEvent.click(screen.getByText('Advanced'));
-    expect(within(advanced).getByText('1 override')).toHaveAttribute('title', 'Model: Other model');
+    expect(advanced.querySelector('.settings-override-badge')).toBeNull();
+    expect(screen.getByLabelText('OpenAI model override')).toHaveValue('other');
     expect(other.querySelector('.settings-override-badge')).toBeNull();
   });
 
-  it('summarizes the integration and its workflow and surfaces invalid JSON', async () => {
+  it('counts only additional parameters in Advanced and surfaces invalid JSON', async () => {
     await openCard();
     fireEvent.click(screen.getByText('Advanced'));
-    fireEvent.change(screen.getByLabelText('Generation backend override'), {
+    fireEvent.change(screen.getByLabelText('Provider'), {
       target: {value: 'comfyui'},
     });
     fireEvent.change(screen.getByLabelText('Workflow'), {target: {value: 'wf'}});
@@ -181,16 +182,13 @@ describe('card setting override summaries', () => {
     });
     fireEvent.click(screen.getByText('Advanced'));
     const advanced = screen.getByText('Advanced').closest('details')!;
-    expect(within(advanced).getByText('3 overrides')).toHaveAttribute(
-      'title',
-      'Backend: ComfyUI / Flux\nWorkflow: Workflow A\nseed: 42',
-    );
+    expect(within(advanced).getByText('1 override')).toHaveAttribute('title', 'seed: 42');
     fireEvent.click(screen.getByText('Advanced'));
     fireEvent.change(screen.getByLabelText('Additional parameters (JSON)'), {target: {value: '{'}});
     fireEvent.click(screen.getByText('Advanced'));
-    expect(within(advanced).getByText('3 overrides')).toHaveAttribute(
+    expect(within(advanced).getByText('1 override')).toHaveAttribute(
       'title',
-      'Backend: ComfyUI / Flux\nWorkflow: Workflow A\nInvalid parameter JSON',
+      'Invalid parameter JSON',
     );
   });
 

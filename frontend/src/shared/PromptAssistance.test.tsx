@@ -3,6 +3,7 @@ import React, {useState} from 'react';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {act, cleanup, fireEvent, render, screen, within} from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
+import {ModelContext, choiceKey} from './modelChoices';
 import {PromptAssistance} from './PromptAssistance';
 import {PromptAction, PromptField} from './PromptField';
 
@@ -38,6 +39,44 @@ afterEach(() => {
 const click = (name: string) => fireEvent.click(screen.getByRole('button', {name}));
 const actions = (field: string) =>
   within(screen.getByRole('group', {name: `Prompt actions for ${field}`}));
+
+it('keeps provider changes in the open draft and retries the same target', async () => {
+  const providers = ['openai', 'custom_chat'].map((id, index) => ({
+    id,
+    name: id,
+    configured: true,
+    prompt_model: index ? null : 'writer',
+    prompt_models: [{id: 'writer', label: 'Writer', image_input: false, availability_reason: null}],
+  }));
+  const first = {provider: 'custom_chat', model: 'writer'};
+  const next = {provider: 'openai', model: 'writer'};
+  render(
+    <ModelContext.Provider
+      value={{settings: {prompt_target: first}, providers, developerMode: false}}
+    >
+      <Fields />
+    </ModelContext.Provider>,
+  );
+  click('Generate prompt');
+  expect(screen.getByLabelText('Writing model')).toHaveValue(choiceKey(first));
+  fireEvent.change(screen.getByLabelText('Writing model'), {target: {value: choiceKey(next)}});
+  expect(request).not.toHaveBeenCalled();
+  request
+    .mockResolvedValueOnce(Response.json({prompt: 'First turn'}))
+    .mockResolvedValueOnce(Response.json({prompt: 'Next turn'}));
+  click('Surprise me');
+  await screen.findByDisplayValue('First turn');
+  click('Try again');
+  await screen.findByDisplayValue('Next turn');
+  expect(request.mock.calls.map(([, init]) => JSON.parse(init.body).target)).toEqual([next, next]);
+  fireEvent.change(screen.getByLabelText('Writing model'), {target: {value: choiceKey(first)}});
+  expect(screen.queryByRole('button', {name: 'Try again'})).toBeNull();
+  expect(screen.getByDisplayValue('Next turn')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Writing model'), {target: {value: choiceKey(next)}});
+  click('Cancel');
+  click('Generate prompt');
+  expect(screen.getByLabelText('Writing model')).toHaveValue(choiceKey(first));
+});
 
 it('keeps local history without backend assistance', () => {
   render(<PromptField label="Card" value="" onChange={vi.fn()} />);

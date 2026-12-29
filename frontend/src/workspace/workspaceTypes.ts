@@ -32,7 +32,11 @@ export type Card = SavedLink & {
   };
 };
 export type StartupPage = 'home' | 'last_opened' | 'last_edited';
+export type ModelChoice = {provider: string; model: string};
 export type StudioSettings = {
+  new_card_provider?: string;
+  comfyui_workflow?: string | null;
+  prompt_target?: ModelChoice | null;
   instructions: string;
   comfyui_url: string;
   openai_model: string | null;
@@ -88,6 +92,12 @@ export type ProviderInfo = {
   model?: string;
   default_model?: string | null;
   prompt_model?: string | null;
+  prompt_models?: {
+    id: string;
+    label: string;
+    image_input: boolean;
+    availability_reason: string | null;
+  }[];
   prompt_capabilities?: Record<string, unknown>;
   models?: ModelInfo[];
   custom_model_parameters?: ModelInfo['parameters'];
