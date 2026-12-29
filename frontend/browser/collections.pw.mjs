@@ -1,0 +1,128 @@
+import {preview} from 'vite';
+import {test as base, expect} from '@playwright/test';
+import {openStudio, longName} from './collections.mjs';
+
+async function fits(page, selector) {
+  const items = page.locator(selector);
+  await expect(items.first()).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const overflow = await items.evaluateAll((roots) => {
+    const failures = [];
+    if (document.documentElement.scrollWidth > innerWidth + 1) failures.push('page');
+    for (const root of roots) {
+      for (const el of [
+        root,
+        ...root.querySelectorAll(
+          'h2,h3,button,summary,.card-content,.card-tag,.run-message,.modal-heading',
+        ),
+      ]) {
+        if (!el.clientWidth || getComputedStyle(el).textOverflow === 'ellipsis') continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.left < -1 || rect.right > innerWidth + 1 || el.scrollWidth > el.clientWidth + 1)
+          failures.push(el.tagName + '.' + el.className + ' ' + el.textContent.slice(0, 35));
+      }
+    }
+    return failures;
+  });
+  expect(overflow, selector).toEqual([]);
+}
+const button = (page, name) => page.getByRole('button', {name, exact: typeof name === 'string'});
+const test = base.extend({
+  origin: [
+    async ({}, use) => {
+      const server = await preview({preview: {host: '127.0.0.1', port: 0}});
+      try {
+        await use('http://127.0.0.1:' + server.httpServer.address().port);
+      } finally {
+        await server.close();
+      }
+    },
+    {scope: 'worker'},
+  ],
+});
+test.beforeEach(async ({page, origin}) => openStudio(page, origin));
+
+test('library keeps visible selections when clearing hidden characters', async ({page}) => {
+  await button(page.getByRole('main'), 'View all').click();
+  const boxes = page.locator('.character-bulk-select input');
+  await expect(boxes).toHaveCount(12);
+  await fits(page, '.library-controls, .full-character-list .project-row');
+  await button(page, 'List').click();
+  await fits(page, '.full-character-list.list .project-row');
+  await page.getByLabel('Select Selene', {exact: true}).check();
+  await page.getByLabel('Select ' + longName, {exact: true}).check();
+  const search = page.getByLabel('Search characters');
+  await search.fill('Selene');
+  await expect(page.getByRole('status', {name: 'Character selection'})).toContainText(
+    '2 selected · 1 hidden',
+  );
+  await button(page, 'Clear hidden selections').click();
+  await expect(button(page, 'Review 1 character')).toBeEnabled();
+  await search.fill('missing');
+  await expect(boxes).toHaveCount(0);
+  await search.clear();
+  await expect(page.getByLabel('Select Selene', {exact: true})).toBeChecked();
+  await expect(page.getByLabel('Select ' + longName, {exact: true})).not.toBeChecked();
+});
+
+test('board and gallery keep names, images and expanded actions accessible', async ({page}) => {
+  await button(page, 'Open Selene').click();
+  await expect(page.locator('.generation-card')).toHaveCount(12);
+  await fits(page, '.board-toolbar-container, .generation-card');
+  const search = page.getByRole('searchbox', {name: 'Search workspace by name'});
+  const first = page.locator('.generation-card').first();
+  const originalWidth = (await first.boundingBox()).width;
+  await search.fill('Ranger 11');
+  await expect(page.locator('.generation-card')).toHaveCount(1);
+  expect((await first.boundingBox()).width).toBeLessThanOrEqual(originalWidth + 1);
+  await search.clear();
+  await expect(page.locator('.generation-card')).toHaveCount(12);
+  await page.locator('.generation-version').first().click();
+  await fits(page, '.version-history');
+  await page.keyboard.press('Escape');
+  await button(page, 'List').click();
+  await page.locator('.generation-card summary').first().click();
+  await fits(page, '.item-list .generation-card');
+  await button(page, /Asset gallery/).click();
+  await expect(page.locator('.project-gallery article')).toHaveCount(12);
+  await expect
+    .poll(() =>
+      page
+        .locator('.gallery-image img')
+        .evaluateAll((imgs) => new Set(imgs.map((img) => img.naturalWidth).filter(Boolean)).size),
+    )
+    .toBe(3);
+  await fits(page, '.gallery-toolbar, .project-gallery article');
+  await button(page, 'List').click();
+  await page.locator('.project-gallery .item-view-details summary').first().click();
+  await fits(page, '.project-gallery.item-list article');
+  await page.locator('.project-gallery input[type=checkbox]').first().check();
+  await search.fill('no matching image');
+  await expect(page.locator('.project-gallery article')).toHaveCount(0);
+  await button(page, 'Clear hidden selections').click();
+  await search.clear();
+  await expect(page.locator('.project-gallery article')).toHaveCount(12);
+  await expect(page.locator('.project-gallery input:checked')).toHaveCount(0);
+});
+
+test('saved cards, set configuration and filtered history reflow', async ({page}) => {
+  await button(page, 'Open Selene').click();
+  await button(page, 'Saved cards').click();
+  await expect(page.locator('.saved-library-card')).toHaveCount(12);
+  await page.locator('.library-prompt summary').first().click();
+  await fits(page, '.saved-library, .saved-library-card');
+  await button(page, 'Card sets').click();
+  await button(
+    page.getByRole('navigation', {name: 'Available card sets'}),
+    new RegExp(longName),
+  ).click();
+  await page.getByText('Card configuration', {exact: true}).first().click();
+  await fits(page, '.layout-inspect, .layout-configuration, .template-controls');
+  await button(page, /Run history/).click();
+  await expect(page.locator('.history article')).toHaveCount(12);
+  await fits(page, '.history-toolbar, .history article');
+  await page.getByLabel('Filter by run status').selectOption('failed');
+  await expect(page.locator('.history article')).toHaveCount(2);
+  await page.locator('.history summary').first().click();
+  await fits(page, '.history article, .history pre');
+});
