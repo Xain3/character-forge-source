@@ -283,3 +283,32 @@ test('opening image filters keeps search at the top of the toolbar', async ({pag
   const search = await dialog.locator('.image-tag-toolbar').boundingBox();
   expect(search.y).toBeLessThanOrEqual(controls.y + 1);
 });
+
+test('every Clear filters action resets image search and tags while preserving selection', async ({
+  page,
+}) => {
+  await button(page, 'Open Selene').click();
+  await button(page, 'Search all images').click();
+  const dialog = page.getByRole('dialog', {name: 'Search all images'});
+  const results = dialog.locator('.gallery article');
+  const search = dialog.getByRole('searchbox');
+  const selected = dialog.getByLabel('Select ' + longName + '.png');
+  await selected.check();
+  await dialog.locator('.image-tag-filter summary').click();
+
+  for (const scope of [
+    dialog.getByRole('group', {name: 'Active filters'}),
+    dialog.locator('.image-tag-filter'),
+    dialog.locator('.image-tag-empty'),
+  ]) {
+    await dialog.getByLabel(longTag).check();
+    await expect(results).toHaveCount(6);
+    await search.fill('no matching image');
+    await expect(results).toHaveCount(0);
+    await button(scope, 'Clear filters').click();
+    await expect(search).toHaveValue('');
+    await expect(dialog.getByLabel(longTag)).not.toBeChecked();
+    await expect(results).toHaveCount(12);
+    await expect(selected).toBeChecked();
+  }
+});

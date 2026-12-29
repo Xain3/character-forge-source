@@ -837,14 +837,14 @@ export function ImageTags({
     ...(advanced && hasRule(expr) ? [t('imageTags.advanced')] : []),
     ...(trash ? [t('imageTags.includeTrash')] : []),
   ];
-  function clearTagFilters(includeSearch = false) {
+  function clearFilters() {
     setFilter([]);
     setMode('all');
     setUntagged(false);
     setAdvanced(false);
     setExpr(rule('and'));
     setTrash(false);
-    if (includeSearch) setQuery('');
+    setQuery('');
   }
   const toggleSelection = (ids: string[]) => {
     if (!ids.length) return;
@@ -990,7 +990,7 @@ export function ImageTags({
                   {t('imageTags.advanced')}
                 </button>
                 {activeFilterItems.length > 0 && (
-                  <button type="button" className="secondary" onClick={() => clearTagFilters()}>
+                  <button type="button" className="secondary" onClick={clearFilters}>
                     {t('imageTags.clearFilters')}
                   </button>
                 )}
@@ -1033,7 +1033,7 @@ export function ImageTags({
         label={t('imageTags.activeFilters')}
         items={activeFilterItems}
         clearLabel={t('imageTags.clearFilters')}
-        onClear={() => clearTagFilters()}
+        onClear={clearFilters}
       />
       {!children && (
         <SelectionFeedback
@@ -1176,7 +1176,7 @@ export function ImageTags({
         <div className="image-tag-empty">
           <p className="muted">{t('imageTags.noResults')}</p>
           {(activeFilterItems.length > 0 || !!query.trim()) && (
-            <button type="button" onClick={() => clearTagFilters(true)}>
+            <button type="button" onClick={clearFilters}>
               {t('imageTags.clearFilters')}
             </button>
           )}
