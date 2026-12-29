@@ -37,6 +37,7 @@ it('filters and previews the selected saved revision, including its tags and ful
   };
   const view = render(<SavedCards {...props} />);
   await screen.findByText('Palace portrait');
+  expect(screen.getByRole('button', {name: 'Edit saved card'})).toBeVisible();
   fireEvent.change(screen.getByRole('combobox', {name: 'Saved revision'}), {target: {value: '1'}});
   view.rerender(
     <SavedCards {...props} searchQuery="winter" filterTags={(tags) => tags.includes('scout')} />,

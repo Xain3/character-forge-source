@@ -297,7 +297,7 @@
       "includeArchived": "Show archived cards",
       "archivedLabel": "Archived",
       "restoreSource": "Restore saved card",
-      "inspect": "Inspect and edit",
+      "inspect": "Edit saved card",
       "filter": "Filter saved cards",
       "deleteHelp": "Archive this saved card? Its history remains recoverable, and existing copies keep working.",
       "saved": "Saved-card changes saved",
