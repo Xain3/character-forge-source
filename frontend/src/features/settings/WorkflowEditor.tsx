@@ -4,6 +4,7 @@ import {Upload} from '../../shared/icons';
 import {InterfaceError, interfaceError} from '../../i18n/i18n';
 import {catalogKey, workflowRoleKeys} from '../../workspace/workspaceCatalog';
 import type {Workflow} from '../../workspace/workspaceTypes';
+import '../../styles/studio-settings.css';
 
 type WorkflowNode = {class_type: string; inputs: Record<string, unknown>};
 const isWorkflowNode = (node: unknown): node is WorkflowNode =>
