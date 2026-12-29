@@ -68,6 +68,7 @@
       "delete": "Delete card set",
       "saved": "Card set saved",
       "blank": "New blank draft",
+      "applyHelp": "How adding cards works",
       "applyExplanation": "Applying a card set adds copies of its cards and their internal connections to this character. Existing cards are not replaced; later changes to the set do not change applied cards.",
       "inspect": "Inspect card set",
       "revision": "Inspect revision",
