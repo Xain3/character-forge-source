@@ -154,6 +154,7 @@
     },
     "savedCards": {
       "heading": "Saved cards",
+      "fullPrompt": "Full prompt",
       "addFromCharacter": "Add from character",
       "addFromTemplate": "Add from card set",
       "createNew": "Create new",

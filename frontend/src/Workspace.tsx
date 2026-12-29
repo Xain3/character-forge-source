@@ -1333,6 +1333,40 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   statusLabel={statusLabel}
                 />
               )}
+              {!searchAll && tab === 'saved-cards' && activeTagFilter && !filterPanelOpen && (
+                <div
+                  className="saved-active-filters"
+                  role="group"
+                  aria-label={t('imageTags.activeFilters')}
+                >
+                  {tagFilter.selected.length > 0 && (
+                    <span>
+                      {formatList(tagFilter.selected, {
+                        type: tagFilter.mode === 'all' ? 'conjunction' : 'disjunction',
+                      })}
+                    </span>
+                  )}
+                  {tagFilter.untagged && (
+                    <span>
+                      {t(
+                        searchFields !== 'name' && searchQuery.trim()
+                          ? 'imageTags.noOtherTags'
+                          : 'imageTags.untagged',
+                      )}
+                    </span>
+                  )}
+                  {tagFilter.advanced && <span>{t('imageTags.advanced')}</span>}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTagFilter(initialTagFilter());
+                      setTagRenames([]);
+                    }}
+                  >
+                    {t('imageTags.clearFilters')}
+                  </button>
+                </div>
+              )}
               {!searchAll && tab === 'gallery' && (
                 <LazyViewBoundary onDismiss={() => setTab('board')}>
                   <WorkspaceGallery
