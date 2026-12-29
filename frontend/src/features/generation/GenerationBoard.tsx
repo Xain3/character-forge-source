@@ -1,3 +1,4 @@
+import {SelectionFeedback} from '../../shared/SelectionFeedback';
 import {previewPrompt} from '../cards/promptVariables';
 import type {ComponentProps, Dispatch, SetStateAction} from 'react';
 import {useState} from 'react';
@@ -123,9 +124,9 @@ export function GenerationBoard({
       matchesSearch(item.title, item.tags || [], searchQuery, searchFields) &&
       filterTags(item.tags || []),
   );
-  const hiddenSelectedCount = project.cards.filter(
-    (card) => selected.includes(card.id) && !cardIds.includes(card.id),
-  ).length;
+  const visibleIds = new Set(cardIds);
+  const hiddenSelected = selected.filter((id) => !visibleIds.has(id));
+  const hiddenSelectedCount = hiddenSelected.length;
   const allCardsSelected = selectionState(cardIds, selected).all;
   return (
     <>
@@ -345,12 +346,12 @@ export function GenerationBoard({
             </div>
           </div>
           {hiddenSelectedCount > 0 && (
-            <p id="board-hidden-selection" className="muted board-hidden-selection" role="status">
-              {t('workspace.hiddenSelected', {
-                count: hiddenSelectedCount,
-                number: formatNumber(hiddenSelectedCount),
-              })}
-            </p>
+            <SelectionFeedback
+              id="board-hidden-selection"
+              selectedCount={selected.length}
+              hiddenCount={hiddenSelectedCount}
+              onClear={() => setSelected((current) => current.filter((id) => visibleIds.has(id)))}
+            />
           )}
         </div>
         {(searchQuery.trim() || !filterTags([])) &&
