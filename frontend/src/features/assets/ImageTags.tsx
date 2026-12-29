@@ -1,7 +1,7 @@
 import {RadioChoices} from '../../shared/RadioChoices';
 import {useEffect, useId, useRef, useState, type ReactNode} from 'react';
 import {useTranslation} from 'react-i18next';
-import {formatNumber, InterfaceError, interfaceError} from '../../i18n/i18n';
+import {formatList, formatNumber, InterfaceError, interfaceError} from '../../i18n/i18n';
 import {caseFold} from '../../shared/caseFold';
 import {ChevronDown, Download, Layers, Tag as TagIcon, Trash2, X} from '../../shared/icons';
 import {BatchImageExportDialog} from './ImageExport';
@@ -253,7 +253,7 @@ function GalleryBulkActions({
   }
   return (
     <>
-      <div className="gallery-bulk-actions">
+      <div className="gallery-bulk-actions" hidden={!chosen.length && !error && !pending}>
         <div className="selected-run-actions">
           <button
             type="button"
@@ -1008,7 +1008,7 @@ export function ImageTags({
             </button>
           ))}
         </div>
-      ) : (
+      ) : children ? null : (
         <p className="image-tag-hint">{t('imageTags.selectHint')}</p>
       )}
       {children ? (
@@ -1016,20 +1016,34 @@ export function ImageTags({
           new Set(visible.map((asset) => asset.id)),
           selection,
           () => setSelected([]),
-          (asset) => (
-            <button
-              type="button"
-              className="icon image-tag-manage"
-              aria-label={t('imageTags.manageImage', {name: asset.name})}
-              title={t('imageTags.manageImage', {name: asset.name})}
-              onClick={() => {
-                setAssigned(committedTags[asset.id] ?? asset.image_tag_ids ?? []);
-                setEditingAsset(asset);
-              }}
-            >
-              <TagIcon size={18} aria-hidden="true" />
-            </button>
-          ),
+          (asset) => {
+            const names = tags
+              .filter((tag) =>
+                (committedTags[asset.id] ?? asset.image_tag_ids ?? []).includes(tag.id),
+              )
+              .map((tag) => tag.name);
+            return (
+              <>
+                {names.length > 0 && (
+                  <span className="gallery-tag-names">
+                    {formatList(names, {style: 'short', type: 'unit'})}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="icon image-tag-manage"
+                  aria-label={t('imageTags.manageImage', {name: asset.name})}
+                  title={t('imageTags.manageImage', {name: asset.name})}
+                  onClick={() => {
+                    setAssigned(committedTags[asset.id] ?? asset.image_tag_ids ?? []);
+                    setEditingAsset(asset);
+                  }}
+                >
+                  <TagIcon size={18} aria-hidden="true" />
+                </button>
+              </>
+            );
+          },
           (afterDelete) =>
             projectId && (
               <GalleryBulkActions

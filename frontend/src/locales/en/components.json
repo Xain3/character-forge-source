@@ -3,6 +3,7 @@
     "label": "Item view",
     "cards": "Cards",
     "list": "List",
+    "shortDetails": "Details",
     "details": "Details for {{name}}"
   },
   "components": {
@@ -68,6 +69,7 @@
       "delete": "Delete card set",
       "saved": "Card set saved",
       "blank": "New blank draft",
+      "applyHelp": "How adding cards works",
       "applyExplanation": "Applying a card set adds copies of its cards and their internal connections to this character. Existing cards are not replaced; later changes to the set do not change applied cards.",
       "inspect": "Inspect card set",
       "revision": "Inspect revision",
@@ -154,6 +156,7 @@
     },
     "savedCards": {
       "heading": "Saved cards",
+      "fullPrompt": "Full prompt",
       "addFromCharacter": "Add from character",
       "addFromTemplate": "Add from card set",
       "createNew": "Create new",
@@ -426,6 +429,8 @@
     "deselectAll": "Deselect all",
     "hiddenSelected_one": "{{count}} selected image is hidden by the current folder or filters. Bulk actions include it.",
     "hiddenSelected_other": "{{count}} selected images are hidden by the current folder or filters. Bulk actions include them.",
+    "filteredSelected_one": "{{count}} selected image is filtered out and excluded from bulk actions.",
+    "filteredSelected_other": "{{count}} selected images are filtered out and excluded from bulk actions.",
     "clearHiddenSelection": "Clear hidden selections",
     "tagSelected": "Tag selected",
     "bulkActions": "Selected image actions",

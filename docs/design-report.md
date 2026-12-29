@@ -123,6 +123,10 @@ The code contains accessibility practices such as labels for icon buttons, `:foc
 
 Use the shared `CardPicker` for compact card choices rather than embedding board tiles and their actions. Rows and expandable slices share a main-image preview, title, provider and model or workflow, tags and contextual status. Search matches title, model and tags without changing layout. Small single selections with enough width and a fine hover pointer use a radio strip (Left/Right, then Enter); narrow, touch or larger selections use an inline combobox and listbox (Up/Down, then Enter). Multiple selection uses checkbox rows with optional accessories, keeping revision controls outside listbox options.
 
+Saved cards and card sets share visible tags and expandable long prompts. The saved library uses a responsive grid with an archive toggle and shows revision controls for cards with multiple revisions. Card sets keep a scrollable set list beside the selected set on wide screens and above it on narrow screens. The selected revision controls the preview. Tags belong to the individual cards in a set.
+
+Run history aligns status, title, timestamp and actions in columns. Narrow containers place status and time above the title and let expanded request snapshots use the full row. The count follows name and status filters. Clear history still applies to all finished runs after confirmation.
+
 **Card sets** uses the multiple-selection dialog for adding character or saved cards to a draft and applying a set to a character. Draft additions start empty; applying starts with every card in the inspected revision selected. Search preserves selections and saved revision choices. Only active cards are offered, without reference compatibility or archive filters.
 
 **Saved cards** uses the same dialog without switching workspace tabs. Character imports offer optional connection metadata for connected cards. Card set imports include set and revision controls; changing either resets the selection.
@@ -191,8 +195,15 @@ summaries of affected or blocked characters.
 
 ## Bulk character trash
 
-The character library exposes selection controls alongside its search and view
-controls. A modal reviews selected characters, surviving linked boundaries,
+The character library pairs the result count with its heading. Search, folders,
+the expandable Tags panel, sort, the Grid/List switch and Trash share a wrapping
+toolbar. Active filters remain visible when Tags closes. Grid cards place the
+selection checkbox and marker in opposite corners and keep actions by the name.
+Full names appear below display names, followed by a localized list of tags.
+On narrow screens list rows move selection and actions below the identity.
+Selecting characters reveals a review action below the toolbar. When search, folders or tags hide selected characters, show the total and hidden counts alongside review. Clear hidden selections keeps visible selections intact. The collapsed
+rail uses an image search icon with a hover and keyboard focus label.
+A modal reviews selected characters, surviving linked boundaries,
 already-trashed descendants, and blockers before a confirmed operation. Folder
 deletion uses the same review when linked characters are affected.
 
@@ -228,7 +239,7 @@ Preservation, recovery, folder and asset dialogs share [dialogFocus](../frontend
 - The three sections share the library heading typography, a 20px inset below the divider and 16px before the content. On desktop they start expanded. The browser remembers each section separately for desktop and mobile. Empty slots are compact upload rows. Attached images show thumbnails with replace and remove actions. The Additional references header shows the shared total including the source, even when collapsed. Replacement controls identify both the image role and filename.
 - Collapsed sections show the source thumbnail or an available upload action, additional thumbnails in role order, and the names of populated text fields. Blank or whitespace-only fields are omitted. The nested Character profile summary covers only Description and Personality.
 - Desktop uses an 88px header, a 272px sidebar and a flexible main region. At 1050px the sidebar narrows to 230px and the toolbar stacks.
-- At 720px the shell becomes vertical, the header is 76px high, the generation grid becomes one column, and tabs scroll horizontally. All characters have the same mobile sidebar. Profile and instructions starts open, with Character profile collapsed. Both reference sections start closed unless the order is Reference images first, which also opens Source image. Mobile and coarse-pointer layouts place 44px replace and remove controls below each thumbnail. The home sidebar has additional feature-specific behavior in [home-sidebar.css](../frontend/src/styles/home-sidebar.css).
+- At 720px the shell becomes vertical, the header puts the model selector on its own row, the generation grid becomes one column, and tabs scroll horizontally. All characters have the same mobile sidebar. Profile and instructions starts open, with Character profile collapsed. Both reference sections start closed unless the order is Reference images first, which also opens Source image. Mobile and coarse-pointer layouts place 44px replace and remove controls below each thumbnail. The home sidebar has additional feature-specific behavior in [home-sidebar.css](../frontend/src/styles/home-sidebar.css).
 - The current generation grid uses `repeat(auto-fit, minmax(min(100%, 300px), 1fr))` with a `clamp(20px, 2vw, 36px)` gap outside the mobile override. Gallery cards use an auto-fill grid with a 270px minimum. Feature-specific breakpoints also exist at 600px and 560px.
 - Main layout rules are in [style.css](../frontend/src/styles/style.css), with later card overrides in [generation-cards.css](../frontend/src/styles/generation-cards.css). These are observed breakpoints, not a centralized breakpoint scale.
 
@@ -239,6 +250,12 @@ Interface strings use i18next via [i18n.ts](../frontend/src/i18n/i18n.ts) and th
 The semantic palette and shared theme tokens cover common styles; many values and dialog interactions remain distributed across global and feature styles/components. Any future extraction into shared primitives should preserve existing behavior and verify each feature's keyboard, focus and responsive states rather than assuming the same CSS class implies the same interaction.
 
 ## Image gallery organisation
+
+The workspace shows active tag filters and a clear action above results when the filter panel closes. This summary follows the filter across Generation Cards, Saved Cards, Asset Gallery and all-section search.
+
+The Asset Gallery tab counts outputs, finished images and standalone source uploads. The toolbar count reflects the active folder and search filters. It groups folder controls, view mode, selection, tag management and upload. Applied tag filters remain visible with a clear action after the filter panel closes. Bulk controls appear after selection. Folder-hidden selections participate in bulk actions, while search and tag filters exclude hidden images. The status message distinguishes these cases and lets users clear hidden selections. Compact gallery rows put expandable details beneath the thumbnail and title, with the full filename in the accessible disclosure label. Assigned tags appear between the folder and tag actions.
+
+The generation board groups the visible card count and creation action above view, tag, selection and run controls. Both views keep status and tags visible. Narrow list rows place tags and expandable controls below the thumbnail and title so generation actions use the full row.
 
 The generation board and character gallery offer cards and compact list views. List rows retain selection and primary item actions alongside a thumbnail and title; a details disclosure provides the remaining controls. Gallery selection checkboxes overlay the top-left of each image, matching generation cards. The gallery toolbar can select or deselect every image currently visible under its search, tag filters and folder view while preserving selections hidden by those filters. Each image also has a tag action that opens a dialog for changing its tags individually. The dialog remains open if an edit filters the image out; on close, focus returns to the image action when available or to the gallery workspace otherwise. Workspace search cycles between names, tags, and either. Its filter button opens a popover beneath the search bar, with tag controls available for tagged sections and cross-section searches. Advanced Boolean rules open in a dialog and can filter cross-section results. During tag search, “No other tags” excludes tags that do not match the query. The **Tags** action in each toolbar opens the shared **Manage tags** dialog. The gallery opens **Images**, and the generation board opens **Cards**. The Cards tab lists and removes tags on the current character’s generation cards. The gallery toolbar's split bulk-action button opens tagging by default; its menu offers downloads, deletion, and clearing the selection. Contextual bulk-tagging controls appear when images are selected. Cross-character image search remains available separately from the sidebar, with its own batch-tagging controls. Folder filtering and existing asset actions remain part of the gallery.
 

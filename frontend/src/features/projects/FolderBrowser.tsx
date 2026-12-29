@@ -24,11 +24,13 @@ type Props<T extends Item> = {
   onContentsChanged: () => Promise<void>;
   onViewChanged?: () => void;
   renderHeader?: (reload: () => Promise<void>, shownItems: T[]) => React.ReactNode;
+  inlineControls?: boolean;
   children: (
     items: T[],
     membership: (item: T) => React.ReactNode,
     view: string,
     reload: () => Promise<void>,
+    controls: React.ReactNode,
   ) => React.ReactNode;
 };
 
@@ -39,6 +41,7 @@ export function FolderBrowser<T extends Item>({
   onContentsChanged,
   onViewChanged,
   renderHeader,
+  inlineControls,
   children,
 }: Props<T>) {
   const {t} = useTranslation();
@@ -442,56 +445,59 @@ export function FolderBrowser<T extends Item>({
       : t(`workspace.folders.${dialog?.kind || 'create'}Title`, {
           name: dialog && 'folder' in dialog ? dialog.folder?.name : '',
         });
+  const controls = (
+    <div className="folder-browser" role="group" aria-label={t('workspace.folders.browser')}>
+      <select
+        ref={viewRef}
+        aria-label={t('workspace.folders.view')}
+        value={view}
+        disabled={!loaded || pending}
+        onChange={(event) => {
+          setView(event.target.value);
+          onViewChanged?.();
+        }}
+      >
+        <option value="all">{t('workspace.folders.all')}</option>
+        <option value="unfiled">{t('workspace.folders.unfiled')}</option>
+        {folders.map((f) => (
+          <option key={f.id} value={f.id}>
+            {f.name}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        disabled={!loaded || pending}
+        onClick={() => {
+          setName('');
+          open({kind: 'create'});
+        }}
+      >
+        {t('workspace.folders.create')}
+      </button>
+      {folder && (
+        <>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => {
+              setName(folder.name);
+              open({kind: 'rename', folder});
+            }}
+          >
+            {t('workspace.folders.rename')}
+          </button>
+          <button type="button" disabled={pending} onClick={() => void openDelete(folder)}>
+            {t('workspace.folders.delete')}
+          </button>
+        </>
+      )}
+    </div>
+  );
   return (
     <>
       {renderHeader?.(reload, shown)}
-      <div className="folder-browser" role="group" aria-label={t('workspace.folders.browser')}>
-        <select
-          ref={viewRef}
-          aria-label={t('workspace.folders.view')}
-          value={view}
-          disabled={!loaded || pending}
-          onChange={(event) => {
-            setView(event.target.value);
-            onViewChanged?.();
-          }}
-        >
-          <option value="all">{t('workspace.folders.all')}</option>
-          <option value="unfiled">{t('workspace.folders.unfiled')}</option>
-          {folders.map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.name}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          disabled={!loaded || pending}
-          onClick={() => {
-            setName('');
-            open({kind: 'create'});
-          }}
-        >
-          {t('workspace.folders.create')}
-        </button>
-        {folder && (
-          <>
-            <button
-              type="button"
-              disabled={pending}
-              onClick={() => {
-                setName(folder.name);
-                open({kind: 'rename', folder});
-              }}
-            >
-              {t('workspace.folders.rename')}
-            </button>
-            <button type="button" disabled={pending} onClick={() => void openDelete(folder)}>
-              {t('workspace.folders.delete')}
-            </button>
-          </>
-        )}
-      </div>
+      {!inlineControls && controls}
       {!loaded && !error && <p role="status">{t('workspace.folders.loading')}</p>}
       {!!error && !dialog && (
         <div role="alert" className="character-dialog-error">
@@ -519,6 +525,7 @@ export function FolderBrowser<T extends Item>({
         ),
         view,
         reload,
+        inlineControls && controls,
       )}
       {dialog && (
         <div

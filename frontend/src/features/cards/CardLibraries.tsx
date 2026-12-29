@@ -1,3 +1,4 @@
+import {LibraryCardPreview} from './LibraryCardPreview';
 import {VariableDialog} from './PromptVariables';
 import {variableLabels, type PromptValues} from './promptVariables';
 import React, {useEffect, useRef, useState} from 'react';
@@ -79,11 +80,21 @@ export function SavedCards({
     [revisions, setRevisions] = useState<Record<string, number>>({});
   const providerLabel = (provider: string) =>
     provider === 'openai' ? 'OpenAI Images' : provider === 'comfyui' ? 'ComfyUI' : provider;
-  const visibleSaved = saved.filter(
-    (item) =>
-      matchesSearch(item.card.title, item.card.tags || [], searchQuery, searchFields) &&
-      filterTags(item.card.tags || []),
-  );
+  const visibleSaved = saved
+    .map((item) => {
+      const version = item.revisions?.find((entry) => entry.revision === revisions[item.id]);
+      return {
+        item,
+        selected: version?.card ?? item.card,
+        revision: version?.revision ?? item.revision ?? 1,
+        connection: version ? version.connection_metadata : item.connection_metadata,
+      };
+    })
+    .filter(
+      ({selected}) =>
+        matchesSearch(selected.title, selected.tags || [], searchQuery, searchFields) &&
+        filterTags(selected.tags || []),
+    );
   async function load() {
     const items = (await api(
       includeArchived ? '/saved-cards?include_archived=true' : '/saved-cards',
@@ -154,11 +165,11 @@ export function SavedCards({
   const {rowRef, fullLabel, accessibleLabel, label} = useSavedCardAddLabel(
     project,
     projects,
-    visibleSaved[0]?.id,
+    visibleSaved[0]?.item.id,
     destinationMarker,
   );
   return (
-    <section className="template-controls">
+    <section className="template-controls saved-library">
       {pending && (
         <VariableDialog
           prompt={pending.prompt}
@@ -167,47 +178,64 @@ export function SavedCards({
           confirm={(values) => addCard(pending.id, pending.revision, values)}
         />
       )}
-      <div className="saved-library-actions">
-        <button
-          type="button"
-          aria-haspopup="dialog"
-          disabled={busy}
-          onClick={(event) => {
-            pickerOpener.current = event.currentTarget;
-            setSource({kind: 'character', project});
-          }}
-        >
-          {t('components.savedCards.addFromCharacter')}
-        </button>
-        <button
-          type="button"
-          aria-haspopup="dialog"
-          disabled={busy}
-          onClick={(event) => {
-            pickerOpener.current = event.currentTarget;
-            openTemplate();
-          }}
-        >
-          {t('components.savedCards.addFromTemplate')}
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() =>
-            setEditing({
-              id: 'new',
-              title: '',
-              prompt: '',
-              provider: 'openai',
-              parameters: defaults,
-              workflow_id: null,
-              parent_id: null,
-            })
-          }
-        >
-          <Plus size={16} />
-          {t('components.savedCards.createNew')}
-        </button>
+      <div className="card-library-toolbar">
+        <h2 aria-label={t('components.savedCards.heading')}>
+          {t('components.savedCards.heading')}{' '}
+          {loaded && (
+            <span className="card-library-count">{formatNumber(visibleSaved.length)}</span>
+          )}
+        </h2>
+        <label className="saved-library-archived">
+          <input
+            type="checkbox"
+            checked={includeArchived}
+            onChange={(e) => setIncludeArchived(e.target.checked)}
+          />
+          {t('components.savedHistory.includeArchived')}
+        </label>
+        <div className="saved-library-actions">
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            disabled={busy}
+            onClick={(event) => {
+              pickerOpener.current = event.currentTarget;
+              setSource({kind: 'character', project});
+            }}
+          >
+            {t('components.savedCards.addFromCharacter')}
+          </button>
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            disabled={busy}
+            onClick={(event) => {
+              pickerOpener.current = event.currentTarget;
+              openTemplate();
+            }}
+          >
+            {t('components.savedCards.addFromTemplate')}
+          </button>
+          <button
+            type="button"
+            className="primary"
+            disabled={busy}
+            onClick={() =>
+              setEditing({
+                id: 'new',
+                title: '',
+                prompt: '',
+                provider: 'openai',
+                parameters: defaults,
+                workflow_id: null,
+                parent_id: null,
+              })
+            }
+          >
+            <Plus size={16} aria-hidden="true" />
+            {t('components.savedCards.createNew')}
+          </button>
+        </div>
       </div>
       {source && (
         <CardSelectionDialog
@@ -257,7 +285,7 @@ export function SavedCards({
           )}
         </CardSelectionDialog>
       )}
-      {loaded && (searchQuery.trim() || saved.length > 0) && !visibleSaved.length && (
+      {loaded && saved.length > 0 && !visibleSaved.length && (
         <p className="muted">{t('workspace.search.noResults')}</p>
       )}
       {loaded &&
@@ -265,153 +293,140 @@ export function SavedCards({
           <p className="muted">{t('components.savedCards.empty')}</p>
         ) : (
           <div className="saved-card-list">
-            {visibleSaved.map((item, index) => (
-              <article className="model-manager-row saved-library-card" key={item.id}>
-                <div className="saved-library-heading">
-                  <h3>{item.card.title}</h3>
-                  <span className="saved-library-status">
-                    {item.archived
-                      ? t('components.savedHistory.archivedLabel')
-                      : t('components.savedHistory.revisionBadge', {
-                          number: formatNumber(item.revision || 1),
-                        })}
-                  </span>
-                </div>
-                <p className="muted">
-                  {item.connection_metadata
-                    ? t('components.savedCards.connection', {
-                        provider: providerLabel(item.card.provider),
-                        title: item.connection_metadata.parent_card.title,
-                      })
-                    : providerLabel(item.card.provider)}
-                </p>
-                <p>{item.card.prompt}</p>
-                <p className="muted">{t('components.savedHistory.historyHelp')}</p>
-                {!item.archived && (
-                  <PresetUpdate
-                    card={item.card}
-                    kind="saved"
-                    targetId={item.id}
-                    presets={presets}
-                    api={api}
-                    disabled={busy}
-                    onApplied={async () => {
-                      await load();
-                      await refresh();
-                    }}
-                  />
-                )}
-                <label>
-                  {t('components.savedHistory.revision')}
-                  <select
-                    value={revisions[item.id] || item.revision || 1}
-                    onChange={(e) =>
-                      setRevisions((values) => ({...values, [item.id]: Number(e.target.value)}))
-                    }
-                  >
-                    {[...(item.revisions || [{revision: 1, name: null}])].reverse().map((rev) => (
-                      <option key={rev.revision} value={rev.revision}>
-                        {rev.name ||
-                          t(
-                            rev.revision === (item.revision || 1)
-                              ? 'components.savedHistory.latestRevision'
-                              : 'components.layouts.revisionNumber',
-                            {number: formatNumber(rev.revision)},
-                          )}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <div className="actions" ref={index === 0 ? rowRef : undefined}>
-                  <button
-                    type="button"
-                    className="saved-card-add-button"
-                    aria-label={accessibleLabel}
-                    aria-description={describeMarker(destinationMarker)}
-                    title={fullLabel}
-                    disabled={busy || item.archived}
-                    onClick={() => {
-                      const revision = revisions[item.id] || item.revision || 1;
-                      const selected =
-                        item.revisions?.find((entry) => entry.revision === revision)?.card ??
-                        item.card;
-                      if (variableLabels([selected]).length)
-                        setPending({id: item.id, revision, prompt: selected.prompt});
-                      else
-                        addCard(
-                          item.id,
-                          revision === (item.revision || 1) && project.variant?.mode !== 'linked'
-                            ? undefined
-                            : revision,
-                        );
-                    }}
-                  >
-                    <CharacterMarker marker={destinationMarker} />
-                    <span className="saved-card-add-label">{label}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      const rev = revisions[item.id] || item.revision || 1;
-                      const selected =
-                        item.revisions?.find((version) => version.revision === rev)?.card ||
-                        item.card;
-                      setEditing({
-                        ...selected,
-                        id: item.id,
-                        parent_id: null,
-                        saved_source: {saved_card_id: item.id, revision: rev},
-                      });
-                    }}
-                  >
-                    {t('components.savedHistory.inspect')}
-                  </button>
-                  {item.archived ? (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        void act(async () => {
-                          await api('/saved-cards/' + item.id + '/restore', 'POST');
-                          await load();
-                          await refresh();
+            {visibleSaved.map(({item, selected, revision, connection}, index) => {
+              return (
+                <article className="model-manager-row saved-library-card" key={item.id}>
+                  <div className="saved-library-heading">
+                    <h3>{selected.title}</h3>
+                    <span className="saved-library-status">
+                      {item.archived
+                        ? t('components.savedHistory.archivedLabel')
+                        : t('components.savedHistory.revisionBadge', {
+                            number: formatNumber(revision),
+                          })}
+                    </span>
+                  </div>
+                  <p className="muted">
+                    {connection
+                      ? t('components.savedCards.connection', {
+                          provider: providerLabel(selected.provider),
+                          title: connection.parent_card.title,
                         })
-                      }
-                    >
-                      {t('components.savedHistory.restoreSource')}
-                    </button>
-                  ) : (
+                      : providerLabel(selected.provider)}
+                  </p>
+                  <LibraryCardPreview key={revision} card={selected} />
+                  {!item.archived && revision === item.revision && (
+                    <PresetUpdate
+                      card={item.card}
+                      kind="saved"
+                      targetId={item.id}
+                      presets={presets}
+                      api={api}
+                      disabled={busy}
+                      onApplied={async () => {
+                        await load();
+                        await refresh();
+                      }}
+                    />
+                  )}
+                  {(item.revisions?.length ?? 0) > 1 && (
+                    <label>
+                      {t('components.savedHistory.revision')}
+                      <select
+                        value={revision}
+                        onChange={(e) =>
+                          setRevisions((values) => ({...values, [item.id]: Number(e.target.value)}))
+                        }
+                      >
+                        {[...item.revisions].reverse().map((rev) => (
+                          <option key={rev.revision} value={rev.revision}>
+                            {rev.name ||
+                              t(
+                                rev.revision === (item.revision || 1)
+                                  ? 'components.savedHistory.latestRevision'
+                                  : 'components.layouts.revisionNumber',
+                                {number: formatNumber(rev.revision)},
+                              )}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <div className="actions" ref={index === 0 ? rowRef : undefined}>
                     <button
                       type="button"
-                      className="danger"
-                      disabled={busy}
+                      className="saved-card-add-button"
+                      aria-label={accessibleLabel}
+                      aria-description={describeMarker(destinationMarker)}
+                      title={fullLabel}
+                      disabled={busy || item.archived}
                       onClick={() => {
-                        if (window.confirm(t('components.savedCards.confirmDelete')))
-                          void act(async () => {
-                            await api('/saved-cards/' + item.id, 'DELETE');
-                            await load();
-                            await refresh();
-                            notify(new InterfaceError('components.savedCards.deleted'));
-                          });
+                        if (variableLabels([selected]).length)
+                          setPending({id: item.id, revision, prompt: selected.prompt});
+                        else
+                          addCard(
+                            item.id,
+                            revision === (item.revision || 1) && project.variant?.mode !== 'linked'
+                              ? undefined
+                              : revision,
+                          );
                       }}
                     >
-                      {t('components.savedCards.delete')}
+                      <CharacterMarker marker={destinationMarker} />
+                      <span className="saved-card-add-label">{label}</span>
                     </button>
-                  )}
-                </div>
-              </article>
-            ))}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setEditing({
+                          ...selected,
+                          id: item.id,
+                          parent_id: null,
+                          saved_source: {saved_card_id: item.id, revision},
+                        });
+                      }}
+                    >
+                      {t('components.savedHistory.inspect')}
+                    </button>
+                    {item.archived ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void act(async () => {
+                            await api('/saved-cards/' + item.id + '/restore', 'POST');
+                            await load();
+                            await refresh();
+                          })
+                        }
+                      >
+                        {t('components.savedHistory.restoreSource')}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="danger"
+                        disabled={busy}
+                        onClick={() => {
+                          if (window.confirm(t('components.savedCards.confirmDelete')))
+                            void act(async () => {
+                              await api('/saved-cards/' + item.id, 'DELETE');
+                              await load();
+                              await refresh();
+                              notify(new InterfaceError('components.savedCards.deleted'));
+                            });
+                        }}
+                      >
+                        {t('components.savedCards.delete')}
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
           </div>
         ))}
-      <label className="saved-library-archived">
-        <input
-          type="checkbox"
-          checked={includeArchived}
-          onChange={(e) => setIncludeArchived(e.target.checked)}
-        />
-        {t('components.savedHistory.includeArchived')}
-      </label>
       {editing && (
         <SavedCardEditor
           key={editing.id}

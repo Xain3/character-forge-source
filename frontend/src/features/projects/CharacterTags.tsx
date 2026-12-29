@@ -1,7 +1,8 @@
 import {useEffect, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
+import {Tag as TagIcon} from '../../shared/icons';
 import {api, ApiError} from '../../shared/api';
-import {formatNumber} from '../../i18n/i18n';
+import {formatList, formatNumber} from '../../i18n/i18n';
 import {trapDialogTab} from '../../shared/dialogFocus';
 
 type Tag = {id: string; name: string; members: string[]; trashed: number};
@@ -19,10 +20,11 @@ export function useCharacterTags(full: boolean, characters: Target[]) {
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
   const [selected, select] = useState<string[]>([]);
+  const [expanded, setExpanded] = useState(false);
   const [mode, setMode] = useState('all');
   const [target, open] = useState<Target | 'manage' | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
-  const manager = useRef<HTMLButtonElement>(null);
+  const filterToggle = useRef<HTMLButtonElement>(null);
   const ids = characters
     .map((c) => c.id)
     .sort()
@@ -53,68 +55,95 @@ export function useCharacterTags(full: boolean, characters: Target[]) {
   function close() {
     open(null);
     requestAnimationFrame(() =>
-      (trigger.current?.isConnected ? trigger.current : manager.current)?.focus(),
+      (trigger.current?.isConnected ? trigger.current : filterToggle.current)?.focus(),
     );
   }
   return {
     ready: !!data,
     edit,
-    labels: (id: string) =>
-      tags
-        .filter((tag) => tag.members.includes(id))
-        .map((tag) => (
-          <small className="muted" key={tag.id}>
-            {tag.name}
-          </small>
-        )),
+    labels: (id: string) => {
+      const names = tags.filter((tag) => tag.members.includes(id)).map((tag) => tag.name);
+      return names.length ? (
+        <small className="muted character-tag-list">
+          <TagIcon size={13} aria-hidden="true" />{' '}
+          {formatList(names, {style: 'short', type: 'unit'})}
+        </small>
+      ) : null;
+    },
     matches: (id: string) =>
       !full ||
       (mode === 'none'
         ? !tags.some((tag) => tag.members.includes(id))
         : !filters.length ||
           filters[mode === 'all' ? 'every' : 'some']((tag) => tag.members.includes(id))),
-    controls: (count: number) => (
+    toggle: (
+      <button
+        ref={filterToggle}
+        className="library-tags-toggle"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
+        <TagIcon size={16} aria-hidden="true" />
+        {t('workspace.tags.toggle')}
+      </button>
+    ),
+    controls: (
       <div className="character-tags">
-        <button ref={manager} disabled={!data} onClick={(e) => edit('manage', e.currentTarget)}>
-          {t('workspace.tags.manage')}
-        </button>
+        {expanded && (
+          <>
+            <button disabled={!data} onClick={(e) => edit('manage', e.currentTarget)}>
+              {t('workspace.tags.manage')}
+            </button>
+            {data && (
+              <>
+                <select
+                  aria-label={t('workspace.tags.match')}
+                  value={mode}
+                  onChange={(e) => {
+                    setMode(e.target.value);
+                    if (e.target.value === 'none') select([]);
+                  }}
+                >
+                  <option value="all">{t('workspace.tags.all')}</option>
+                  <option value="any">{t('workspace.tags.any')}</option>
+                  <option value="none">{t('workspace.tags.none')}</option>
+                </select>
+                {tags.map((tag) => (
+                  <button
+                    key={tag.id}
+                    aria-pressed={selected.includes(tag.id)}
+                    onClick={() => {
+                      if (mode === 'none') setMode('all');
+                      select(
+                        selected.includes(tag.id)
+                          ? selected.filter((id) => id !== tag.id)
+                          : [...selected, tag.id],
+                      );
+                    }}
+                  >
+                    {selected.includes(tag.id) && <span aria-hidden>✓</span>}
+                    {tag.name}
+                  </button>
+                ))}
+              </>
+            )}
+          </>
+        )}
         {failed && (
           <span role="alert">
             {t('workspace.tags.failed')}{' '}
             <button onClick={() => setReload((n) => n + 1)}>{t('workspace.retry')}</button>
           </span>
         )}
-        {data && (
+        {(mode === 'none' || filters.length > 0) && (
           <>
-            <select
-              aria-label={t('workspace.tags.match')}
-              value={mode}
-              onChange={(e) => {
-                setMode(e.target.value);
-                if (e.target.value === 'none') select([]);
-              }}
-            >
-              <option value="all">{t('workspace.tags.all')}</option>
-              <option value="any">{t('workspace.tags.any')}</option>
-              <option value="none">{t('workspace.tags.none')}</option>
-            </select>
-            {tags.map((tag) => (
-              <button
-                key={tag.id}
-                aria-pressed={selected.includes(tag.id)}
-                onClick={() => {
-                  if (mode === 'none') setMode('all');
-                  select(
-                    selected.includes(tag.id)
-                      ? selected.filter((id) => id !== tag.id)
-                      : [...selected, tag.id],
-                  );
-                }}
-              >
-                {selected.includes(tag.id) && <span aria-hidden>✓</span>}
-                {tag.name}
-              </button>
-            ))}
+            {!expanded && (
+              <span>
+                {mode === 'none'
+                  ? t('workspace.tags.none')
+                  : formatList(filters.map((tag) => tag.name))}
+              </span>
+            )}
             <button
               onClick={() => {
                 select([]);
@@ -123,9 +152,6 @@ export function useCharacterTags(full: boolean, characters: Target[]) {
             >
               {t('workspace.tags.clear')}
             </button>
-            <small role="status">
-              {t('workspace.tags.results', {number: formatNumber(count)})}
-            </small>
           </>
         )}
         {target && data && <TagDialog target={target} data={data} update={setData} close={close} />}

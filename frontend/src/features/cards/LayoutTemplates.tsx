@@ -1,10 +1,10 @@
+import {LibraryCardPreview} from './LibraryCardPreview';
 import React, {useEffect, useRef, useState} from 'react';
 import {
   Layers,
   Pencil,
   X,
   UserRound,
-  LayoutTemplate,
   ChevronDown,
   CloseGlyph,
   DragGlyph,
@@ -622,14 +622,20 @@ export function LayoutTemplates({
   );
   return (
     <section className="template-controls layout-manager">
-      <h2>{t('components.layouts.heading')}</h2>
-      <p className="muted">{t('components.layouts.explanation')}</p>
+      <div className="card-library-toolbar">
+        <h2 aria-label={t('components.layouts.heading')}>
+          {t('components.layouts.heading')}{' '}
+          <span className="card-library-count">{formatNumber(visibleTemplates.length)}</span>
+        </h2>{' '}
+        <button type="button" disabled={draftDisabled} onClick={() => begin([], '', null)}>
+          {t('components.layouts.blank')}
+        </button>
+      </div>
       <div className="layout-browser">
         <nav
           className={'layout-template-list' + (countPlacement === 'below' ? ' count-below' : '')}
           aria-label={t('components.layouts.list')}
         >
-          <h3>{t('components.layouts.list')}</h3>
           <input
             type="search"
             aria-label={t('components.layouts.filter')}
@@ -640,41 +646,43 @@ export function LayoutTemplates({
           {searchQuery.trim() && !visibleTemplates.length && (
             <p className="muted">{t('workspace.search.noResults')}</p>
           )}
-          {visibleTemplates.map((template) => (
-            <button
-              type="button"
-              className={chosen === template.id ? 'selected' : ''}
-              aria-description={
-                template.saved_card_changes
-                  ? t('components.savedHistory.aggregate', {
-                      count: template.saved_card_changes,
-                      number: formatNumber(template.saved_card_changes),
-                    })
-                  : undefined
-              }
-              aria-current={chosen === template.id ? 'true' : undefined}
-              aria-label={t('components.layouts.option', {
-                name: templateName(template),
-                count: template.card_count,
-                formattedCount: formatNumber(template.card_count),
-              })}
-              key={template.id}
-              onClick={() => {
-                if (chosen !== template.id && discard()) {
-                  setDraft(null);
-                  chooseTemplate(template.id);
+          <div className="layout-options">
+            {visibleTemplates.map((template) => (
+              <button
+                type="button"
+                className={chosen === template.id ? 'selected' : ''}
+                aria-description={
+                  template.saved_card_changes
+                    ? t('components.savedHistory.aggregate', {
+                        count: template.saved_card_changes,
+                        number: formatNumber(template.saved_card_changes),
+                      })
+                    : undefined
                 }
-              }}
-            >
-              <span className="layout-template-name">
-                {templateName(template)}
-                <SavedIndicators count={template.saved_card_changes} />
-              </span>
-              <span className="layout-template-count" aria-hidden="true">
-                {formatNumber(template.card_count)} <Layers size={15} />
-              </span>
-            </button>
-          ))}
+                aria-current={chosen === template.id ? 'true' : undefined}
+                aria-label={t('components.layouts.option', {
+                  name: templateName(template),
+                  count: template.card_count,
+                  formattedCount: formatNumber(template.card_count),
+                })}
+                key={template.id}
+                onClick={() => {
+                  if (chosen !== template.id && discard()) {
+                    setDraft(null);
+                    chooseTemplate(template.id);
+                  }
+                }}
+              >
+                <span className="layout-template-name">
+                  {templateName(template)}
+                  <SavedIndicators count={template.saved_card_changes} />
+                </span>
+                <span className="layout-template-count" aria-hidden="true">
+                  {formatNumber(template.card_count)} <Layers size={15} />
+                </span>
+              </button>
+            ))}
+          </div>
         </nav>
         <div
           className="layout-detail"
@@ -683,89 +691,74 @@ export function LayoutTemplates({
           }
         >
           <div className="layout-destinations">
-            <section className="layout-destination">
-              <h3>
-                <LayoutTemplate size={17} aria-hidden="true" />
-                {t('components.layouts.templateDestination')}
-              </h3>
-              {!draft && detail && viewed && (
-                <details
-                  ref={actionMenu}
-                  className="layout-action-menu"
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape') {
-                      e.currentTarget.removeAttribute('open');
-                      e.currentTarget.querySelector<HTMLElement>('summary')?.focus();
-                    }
-                  }}
-                >
-                  <summary
-                    aria-disabled={draftDisabled}
-                    onClick={(e) => {
-                      if (draftDisabled) e.preventDefault();
-                    }}
-                  >
-                    {t('components.layouts.addToTemplate')}{' '}
-                    <ChevronDown size={16} aria-hidden="true" />
-                  </summary>
-                  <div className="layout-action-menu-items">
-                    {(['saved', 'character', 'blank'] as const).map((kind) => (
-                      <button
-                        type="button"
-                        key={kind}
-                        disabled={busy}
-                        onClick={(e) => {
-                          e.currentTarget.closest('details')?.removeAttribute('open');
-                          if (
-                            begin(
-                              viewed,
-                              detail.name,
-                              detail.builtin ? null : detail.id,
-                              detail.builtin ? null : detail.revision,
-                              revision,
-                            )
-                          ) {
-                            if (kind === 'blank') setAddingBlank(true);
-                            else setPicker(kind);
-                          }
-                        }}
-                      >
-                        {t(
-                          kind === 'saved'
-                            ? 'components.layouts.addSavedToTemplate'
-                            : kind === 'character'
-                              ? 'components.layouts.addCharacterToTemplate'
-                              : 'components.layouts.addBlankToTemplate',
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                </details>
-              )}
-              <button type="button" disabled={draftDisabled} onClick={() => begin([], '', null)}>
-                {t('components.layouts.blank')}
-              </button>
-            </section>
-            <section className="layout-destination">
-              <h3>
-                <UserRound size={17} aria-hidden="true" />
-                {t('components.layouts.characterDestination')}
-              </h3>
-              <button
-                type="button"
-                className="primary"
-                disabled={draftDisabled || !selected || !viewed || viewed.length === 0}
-                onClick={() => {
-                  if (discard()) {
-                    setDraft(null);
-                    setPicker('template');
+            {!draft && detail && viewed && (
+              <details
+                ref={actionMenu}
+                className="layout-action-menu"
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.currentTarget.removeAttribute('open');
+                    e.currentTarget.querySelector<HTMLElement>('summary')?.focus();
                   }
                 }}
               >
-                {t('components.layouts.add')}
-              </button>
-              <p className="muted">{t('components.layouts.applyExplanation')}</p>
-            </section>
+                <summary
+                  aria-disabled={draftDisabled}
+                  onClick={(e) => {
+                    if (draftDisabled) e.preventDefault();
+                  }}
+                >
+                  {t('components.layouts.addToTemplate')}{' '}
+                  <ChevronDown size={16} aria-hidden="true" />
+                </summary>
+                <div className="layout-action-menu-items">
+                  {(['saved', 'character', 'blank'] as const).map((kind) => (
+                    <button
+                      type="button"
+                      key={kind}
+                      disabled={busy}
+                      onClick={(e) => {
+                        e.currentTarget.closest('details')?.removeAttribute('open');
+                        if (
+                          begin(
+                            viewed,
+                            detail.name,
+                            detail.builtin ? null : detail.id,
+                            detail.builtin ? null : detail.revision,
+                            revision,
+                          )
+                        ) {
+                          if (kind === 'blank') setAddingBlank(true);
+                          else setPicker(kind);
+                        }
+                      }}
+                    >
+                      {t(
+                        kind === 'saved'
+                          ? 'components.layouts.addSavedToTemplate'
+                          : kind === 'character'
+                            ? 'components.layouts.addCharacterToTemplate'
+                            : 'components.layouts.addBlankToTemplate',
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </details>
+            )}
+            <button
+              type="button"
+              className="primary"
+              disabled={draftDisabled || !selected || !viewed || viewed.length === 0}
+              onClick={() => {
+                if (discard()) {
+                  setDraft(null);
+                  setPicker('template');
+                }
+              }}
+            >
+              <UserRound size={16} aria-hidden="true" />
+              {t('components.layouts.add')}
+            </button>
             {selected && !selected.builtin && (
               <button
                 type="button"
@@ -788,6 +781,12 @@ export function LayoutTemplates({
               </button>
             )}
           </div>
+          {!draft && detail && (
+            <details className="layout-help">
+              <summary>{t('components.layouts.applyHelp')}</summary>
+              <p>{t('components.layouts.applyExplanation')}</p>
+            </details>
+          )}
           {picker === 'template' && viewed && revision !== null && (
             <CardSelectionDialog
               source={{kind: 'template', cards: viewed, destination: 'character'}}
@@ -822,7 +821,7 @@ export function LayoutTemplates({
             : detail && (
                 <section className="layout-inspect" aria-label={t('components.layouts.inspect')}>
                   <div className="layout-inspect-heading">
-                    <h3>{t('components.layouts.inspect')}</h3>
+                    <h3>{templateName(detail)}</h3>
                     <button
                       type="button"
                       className="icon layout-edit-button"
@@ -887,7 +886,7 @@ export function LayoutTemplates({
                             }}
                           />
                         )}
-                        <p>{card.prompt}</p>
+                        <LibraryCardPreview key={revision} card={card} />
                         <p className="muted">
                           {t('components.layouts.cardSummary', {
                             provider: card.provider,
@@ -922,18 +921,6 @@ export function LayoutTemplates({
                                     </div>
                                   ))}
                                 </dl>
-                              ) : (
-                                <p className="muted">{t('components.layouts.none')}</p>
-                              )}
-                            </section>
-                            <section>
-                              <h4>{t('components.layouts.tagsSummary')}</h4>
-                              {card.tags?.length ? (
-                                <ul>
-                                  {card.tags.map((tag, index) => (
-                                    <li key={`${tag}-${index}`}>{tag}</li>
-                                  ))}
-                                </ul>
                               ) : (
                                 <p className="muted">{t('components.layouts.none')}</p>
                               )}
