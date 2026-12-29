@@ -517,6 +517,85 @@ def test_no_implicit_openai_model_when_catalog_has_no_active_image(client, monke
     assert not client.get(f'/api/projects/{project}').json()['runs']
 
 
+def test_writing_choices_require_server_approval_and_keep_overrides_temporary(client, monkeypatch):
+    monkeypatch.setenv('OPENAI_API_KEY', 'openai-test')
+    monkeypatch.setenv('PROMPT_MODEL', 'primary')
+    monkeypatch.setenv('PROMPT_PROVIDER', 'openai')
+    monkeypatch.setenv('PROMPT_BASE_URL', 'http://localhost:9001/v1')
+    monkeypatch.setenv('PROMPT_API_KEY', 'local-test')
+    monkeypatch.setenv('PROMPT_ALLOW_IMAGES', 'true')
+    catalog = model_catalog.get_catalog()['providers']
+    monkeypatch.setitem(catalog, 'custom_chat', {'models': [
+        {'id': 'writer', 'label': 'Local', 'status': 'current', 'active': True,
+         'capabilities': {'text_output': True, 'image_input': False}, 'parameters': {}},
+        {'id': 'hidden', 'status': 'current', 'active': False,
+         'capabilities': {'text_output': True}, 'parameters': {}},
+    ]})
+    seen = []
+
+    async def send(self, request):
+        payload = json.loads(request.content)
+        assert 'target' not in json.loads(payload['messages'][-1]['content'])
+        seen.append((request.url.host, payload['model'], request.headers['authorization']))
+        return httpx.Response(200, json={'choices': [{'finish_reason': 'stop', 'message': {'content': 'OK'}}]})
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, 'handle_async_request', send)
+    inventory = {p['id']: p for p in client.get('/api/providers').json()}
+    assert inventory['custom_chat']['prompt_models'] == [
+        {'id': 'writer', 'label': 'Local', 'image_input': False, 'availability_reason': None}
+    ]
+    assert inventory['custom_chat']['operations']['text_output']['available']
+    assert 'local-test' not in str(inventory)
+    config = client.get('/api/settings').json()
+    config['prompt_target'] = {'provider': 'custom_chat', 'model': 'writer'}
+    assert client.put('/api/settings', json=config).status_code == 200
+    assert not seen
+    path = '/api/prompt-suggestion'
+    body = {'kind': 'image', 'prompt': ''}
+    for model in ['hidden', 'unknown']:
+        invalid = {'provider': 'custom_chat', 'model': model}
+        assert client.put('/api/settings', json={**config, 'prompt_target': invalid}).status_code == 400
+        assert client.post(path, json={**body, 'target': invalid}).status_code == 400
+    assert client.post(path, json={**body, 'image': _jpeg_b64()}).status_code == 400
+    assert not seen
+    assert client.post(path, json={**body, 'target': {'provider': 'openai', 'model': 'primary'}}).is_success
+    assert client.post(path, json=body).is_success
+    assert seen == [('api.openai.com', 'primary', 'Bearer openai-test'), ('localhost', 'writer', 'Bearer local-test')]
+    monkeypatch.delenv('OPENAI_API_KEY')
+    assert client.get('/api/frontend-config').json()['prompt_assistance']
+    monkeypatch.delenv('PROMPT_MODEL')
+    assert 'prompt_assistance' not in client.get('/api/frontend-config').json()
+    assert client.post(path, json={**body, 'target': config['prompt_target']}).status_code == 400
+    assert len(seen) == 2
+
+
+def test_new_card_provider_and_workflow_defaults_follow_studio_without_rewriting_cards(client):
+    def workflow(name):
+        return client.post('/api/workflows', json={
+            'name': name, 'graph': {'1': {'class_type': 'Text', 'inputs': {'text': ''}}},
+            'mappings': {'prompt': ['1', 'text']}, 'outputs': ['1'],
+        }).json()['id']
+
+    project = _project(client)
+    original = _card(client, project)
+    first, second = workflow('First'), workflow('Second')
+    config = client.get('/api/settings').json()
+    config.update(new_card_provider='comfyui', comfyui_workflow=first, comfyui_url='http://localhost:8188')
+    assert client.put('/api/settings', json=config).is_success
+    inherited = _card(client, project)
+    pinned = _card(client, project, provider='comfyui', workflow_id=first, parameters={})
+    config.update(new_card_provider='openai', comfyui_workflow=second)
+    assert client.put('/api/settings', json=config).is_success
+    response = client.post(f'/api/projects/{project}/runs', json={'card_ids': [original, inherited, pinned]})
+    assert response.status_code == 201
+    snapshots = {run['card_id']: run['snapshot'] for run in response.json()}
+    assert snapshots[original]['provider'] == 'openai'
+    assert snapshots[inherited]['workflow']['id'] == second
+    assert snapshots[inherited]['card']['workflow_id'] is None
+    assert snapshots[pinned]['workflow']['id'] == first
+    assert client.put('/api/settings', json={**config, 'comfyui_workflow': 'missing'}).status_code == 400
+
+
 def test_revision_respects_provider_source_limit(client, monkeypatch):
     calls = []
 
@@ -542,6 +621,46 @@ def test_revision_respects_provider_source_limit(client, monkeypatch):
     assert response.status_code == 400
     assert 'source' in response.text
     assert not tick()
+    assert calls == [model_resolution.IMAGE_GENERATION]
+
+    monkeypatch.setenv('OPENAI_API_KEY', 'mock-only')
+    config = client.get('/api/settings').json()
+    config['comfyui_url'] = 'http://127.0.0.1:8188'
+    assert client.put('/api/settings', json=config).is_success
+    workflow = client.post('/api/workflows', json={
+        'name': 'Local edit',
+        'graph': {'1': {'class_type': 'Text', 'inputs': {'text': ''}},
+                  '2': {'class_type': 'LoadImage', 'inputs': {'image': ''}}},
+        'mappings': {'prompt': ['1', 'text'], 'source': ['2', 'image']}, 'outputs': ['1'],
+    }).json()['id']
+    path = f"/api/runs/{run['id']}"
+    review = client.get(path + '/edit-options?request_only=true').json()
+    assert 'source' in review['reason']
+    assert review['roles'] == ['source']
+    replacement = next(c for c in review['choices'] if c['target']['provider'] == 'openai')
+    edit = {'asset_id': run['selected'], 'feedback': 'More red', 'request_only': True}
+    invalid = {'provider': 'openai', 'model': 'unapproved'}
+    assert client.post(path + '/revise', json={**edit, 'replacement': invalid}).status_code == 400
+    revised = client.post(path + '/revise', json={**edit, 'replacement': replacement['target']})
+    assert revised.status_code == 201, revised.text
+    result = revised.json()
+    assert result['revision_of'] == run['id'] and result['series_id'] == run['series_id']
+    assert result['snapshot']['provider'] == 'openai'
+    assert result['snapshot']['model'] == replacement['target']['model']
+    assert result['snapshot']['card']['parameters'] == replacement['parameters']
+    assert result['snapshot']['prompt'] == 'More red'
+    assert 'mock-only' not in revised.text
+    local = next(c for c in review['choices'] if c['target']['provider'] == 'comfyui')
+    assert local['target']['model'] == workflow
+    switched = client.post(path + '/revise', json={**edit, 'replacement': local['target']})
+    assert switched.status_code == 201, switched.text
+    snap = switched.json()['snapshot']
+    assert snap['workflow']['id'] == workflow
+    assert snap['model'] is None and 'model_metadata' not in snap
+    assert snap['card']['parameters'] == {} and snap['card']['workflow_id'] == workflow
+    current = client.get(f'/api/projects/{project}').json()
+    assert current['cards'][0]['provider'] == spec.id
+    assert next(r for r in current['runs'] if r['id'] == run['id'])['snapshot'] == run['snapshot']
     assert calls == [model_resolution.IMAGE_GENERATION]
 
 

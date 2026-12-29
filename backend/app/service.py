@@ -44,7 +44,8 @@ def effective_openai_default(s):
 def settings(s):
     import os
     row = s.get(Record, 'settings')
-    defaults = {'instructions': DEFAULT_INSTRUCTIONS, 'comfyui_url': os.getenv('COMFYUI_URL', 'http://127.0.0.1:8188'), 'openai_model': None, 'open_character_on_startup': True, 'startup_page': None, 'default_export_format': 'original', 'template_count_placement': 'right', 'sidebar_order': 'hybrid'}
+    defaults = {'new_card_provider': 'openai', 'comfyui_workflow': None, 'prompt_target': None,
+                'instructions': DEFAULT_INSTRUCTIONS, 'comfyui_url': os.getenv('COMFYUI_URL', 'http://127.0.0.1:8188'), 'openai_model': None, 'open_character_on_startup': True, 'startup_page': None, 'default_export_format': 'original', 'template_count_placement': 'right', 'sidebar_order': 'hybrid'}
     config = {**defaults, **deepcopy(row.body)} if row else defaults
     try:
         validate_endpoint_url(config['comfyui_url'], allow_non_loopback_http=True)
@@ -114,7 +115,7 @@ class SnapshotInputs:
         return self.default_models[provider_id]
 
 
-def snapshot(s, card, source=None, feedback='', linked_view=None, *, inputs=None):
+def snapshot(s, card, source=None, feedback='', linked_view=None, *, inputs=None, allow_missing_workflow=False):
     if inputs is None:
         project = get(s, card.project_id, 'project')
         inputs = SnapshotInputs(s, project, linked_view, [] if linked_view else records(s, 'asset', project.id))
@@ -124,9 +125,14 @@ def snapshot(s, card, source=None, feedback='', linked_view=None, *, inputs=None
     reference_items = inputs.references
     config = inputs.config
     card_body = linked_view.resolved.cards[card.id] if linked_view is not None else card.body
-    workflow_id = card_body.get('workflow_id')
+    workflow_id = None
+    if uses_workflows(card_body['provider']):
+        workflow_id = card_body.get('workflow_id') or config.get('comfyui_workflow')
     if workflow_id and workflow_id not in inputs.workflows:
-        inputs.workflows[workflow_id] = get(s, workflow_id, 'workflow')
+        if allow_missing_workflow and not s.get(Record, workflow_id):
+            workflow_id = None
+        else:
+            inputs.workflows[workflow_id] = get(s, workflow_id, 'workflow')
     character_limit = effective_limit(config['reference_limits']['character'], provider_limits(s, card_body).get('character'))
     scoped_overrides = {
         asset.get('role')

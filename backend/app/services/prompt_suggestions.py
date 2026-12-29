@@ -1,58 +1,19 @@
 """Stateless prompt suggestions, independent of image generation and saved projects."""
 import base64
-from dataclasses import dataclass, field
 from functools import cache
 from io import BytesIO
 import json
 from pathlib import Path
 
-import httpx
 from PIL import Image
 
 from ..domain import PromptSuggestionIn, PromptSuggestionOut
 from ..model_resolution import (
-    ResolutionError,
     ResolvedTarget,
-    TEXT_OUTPUT,
-    TEXT_WITH_IMAGE_INPUT,
     UnsupportedOperationError,
     get_provider,
-    resolve_prompt_target,
 )
 from ..providers import ProviderError
-
-
-@dataclass(frozen=True)
-class PromptConfig:
-    endpoint: httpx.URL | None
-    model: str
-    key: str = field(repr=False)
-    effort: str
-    images: bool
-    provider_id: str = 'openai'
-    target: ResolvedTarget | None = field(default=None, repr=False)
-
-
-def configuration() -> PromptConfig | None:
-    try:
-        target = resolve_prompt_target(TEXT_OUTPUT, require_credentials=True)
-    except ResolutionError:
-        return None
-    try:
-        resolve_prompt_target(TEXT_WITH_IMAGE_INPUT, require_credentials=True)
-    except ResolutionError:
-        images = False
-    else:
-        images = True
-    return PromptConfig(
-        endpoint=target.endpoint,
-        model=target.model_id or '',
-        key=target.credential or '',
-        effort=target.options.get('reasoning_effort', ''),
-        images=images,
-        provider_id=target.provider_id,
-        target=target,
-    )
 
 
 @cache
@@ -100,34 +61,11 @@ def system_instruction(body: PromptSuggestionIn) -> str:
     return assembly['separator'].join(parts[key] for key in assembly['order'] if key in parts)
 
 
-async def suggest(config: PromptConfig | ResolvedTarget, body: PromptSuggestionIn) -> PromptSuggestionOut:
-    operation = TEXT_WITH_IMAGE_INPUT if body.image is not None else TEXT_OUTPUT
-    if isinstance(config, ResolvedTarget):
-        target = config
-        if operation == TEXT_WITH_IMAGE_INPUT and not target.capabilities.get('image_input', False):
-            raise UnsupportedOperationError('Image inspiration is disabled for this model.')
-    elif config.target is not None:
-        target = config.target
-        if target.operation != operation:
-            target = resolve_prompt_target(operation, provider_id=target.provider_id, model_id=target.model_id)
-    else:
-        if operation == TEXT_WITH_IMAGE_INPUT and not config.images:
-            raise UnsupportedOperationError('Image inspiration is disabled for this model.')
-        target = ResolvedTarget(
-            provider_id=config.provider_id,
-            operation=operation,
-            model_id=config.model,
-            workflow=None,
-            capabilities={'text_output': True, 'image_input': config.images},
-            parameters={},
-            model_metadata=None,
-            source='explicit',
-            endpoint=config.endpoint,
-            credential=config.key,
-            options={'reasoning_effort': config.effort, 'allow_images': config.images},
-        )
+async def suggest(target: ResolvedTarget, body: PromptSuggestionIn) -> PromptSuggestionOut:
+    if body.image is not None and not target.capabilities.get('image_input', False):
+        raise UnsupportedOperationError('Image inspiration is disabled for this model.')
 
-    excluded = {'kind', 'operation', 'image'}
+    excluded = {'kind', 'operation', 'image', 'target'}
     if not body.references:
         excluded.add('references')
     user_text = body.model_dump_json(exclude=excluded)

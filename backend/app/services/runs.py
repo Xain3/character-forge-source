@@ -1,12 +1,12 @@
 """Run submission, selection, cancellation, and revision operations."""
-from copy import deepcopy
 
 from fastapi import HTTPException
 
 from ..db import Record, records, run_states, serialize
 from ..domain import project_prompt
-from ..service import get, snapshot, submit, validate_submission
-from .linked_support import resolve_project_card
+from ..model_resolution import provider_inventory
+from ..service import get, submit, validate_submission, settings
+from .revision_models import revision_snapshot, replace_revision_target
 
 def ensure_event_project(session_factory, project_id):
     with session_factory() as s:
@@ -112,15 +112,14 @@ def revise(session_factory, data_dir, mark_edited, id: str, body):
         a = get(s, body.asset_id, 'asset')
         if a.body['role'] != 'output' or not (data_dir / 'assets' / a.body['path']).is_file():
             raise ValueError('This image is no longer available.')
-        if original.body.get('origin') == 'upload':
-            card, view = resolve_project_card(s, original.project_id, original.body['card_id'])
-            snap = snapshot(s, card, linked_view=view)
-        else:
-            snap = deepcopy(original.body['snapshot'])
-        source = {'id':a.id,'role':'source','path':a.body['path']}
-        snap['references']=[source] if body.request_only else [source] + [r for r in snap['references'] if r['role']!='source']
+        source = {'id': a.id, 'role': 'source', 'path': a.body['path']}
+        snap = revision_snapshot(s, original, source, body.request_only)
         snap['feedback']=body.feedback
         snap['prompt']=body.feedback if body.request_only else project_prompt(snap['instructions'],snap['project'],snap['card']['prompt'],body.feedback)
+        if body.replacement:
+            config = settings(s)
+            replace_revision_target(s, snap, body.replacement, config=config,
+                                    inventory=provider_inventory(s, studio_settings=config))
         validate_submission(snap)
         main = s.get(Record, 'card-preview-' + original.body['card_id'])
         if main: s.delete(main)

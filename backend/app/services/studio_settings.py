@@ -3,7 +3,7 @@ from ..db import Record
 from ..model_catalog import get_catalog
 from ..model_resolution import (
     image_candidate, image_model, validate_endpoint_url, is_hidden_model,
-    model_preferences, provider_inventory,
+    model_preferences, provider_inventory, resolve_writing_choice, TEXT_OUTPUT,
 )
 from ..service import settings
 
@@ -20,6 +20,13 @@ def save_settings(session_factory, body):
         if body.openai_model and is_hidden_model(s, 'openai', body.openai_model):
             raise ValueError('Activate this model in Manage models before selecting it as the studio default.')
         row = s.get(Record, 'settings')
+        previous = row.body if row else {}
+        if body.prompt_target and body.prompt_target.model_dump() != previous.get('prompt_target'):
+            resolve_writing_choice(s, TEXT_OUTPUT, body.prompt_target.model_dump())
+        if body.comfyui_workflow and body.comfyui_workflow != previous.get('comfyui_workflow'):
+            workflow = s.get(Record, body.comfyui_workflow)
+            if not workflow or workflow.kind != 'workflow':
+                raise ValueError('Choose an imported workflow.')
         if row: row.body = body.model_dump()
         else: s.add(Record(id='settings', kind='settings', body=body.model_dump()))
     with session_factory() as s:

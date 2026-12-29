@@ -31,7 +31,13 @@ class PromptReference(Strict):
     text: str = Field(min_length=1, max_length=20000)
 
 
+class ModelChoice(Strict):
+    provider: str = Field(min_length=1, max_length=120)
+    model: str = Field(min_length=1, max_length=256)
+
+
 class PromptSuggestionIn(Strict):
+    target: ModelChoice | None = None
     prompt: str = Field(max_length=20000)
     instructions: str = Field(default='', max_length=2000)
     kind: Literal['image', 'edit', 'shared', 'description', 'personality']
@@ -563,6 +569,7 @@ class RunIn(Strict):
     pipeline: bool = False
     missing_only: bool = False
 class RevisionIn(Strict):
+    replacement: ModelChoice | None = None
     asset_id: str
     feedback: str = Field(min_length=1)
     request_only: bool = False
@@ -578,6 +585,9 @@ class WorkflowIn(Strict):
     mappings: dict = Field(default_factory=dict)
     outputs: list[str] = Field(min_length=1)
 class SettingsIn(Strict):
+    prompt_target: ModelChoice | None = None
+    new_card_provider: Literal['openai', 'comfyui'] = 'openai'
+    comfyui_workflow: str | None = Field(default=None, min_length=1, max_length=120)
     instructions: str
     comfyui_url: str = 'http://127.0.0.1:8188'
     openai_model: str | None = Field(default=None, max_length=120)

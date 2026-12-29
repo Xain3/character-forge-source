@@ -5,7 +5,7 @@ from fastapi import APIRouter
 from fastapi.responses import FileResponse
 
 from ..domain import HistoryVisibilityIn, RevisionIn, RunIn
-from ..services import runs
+from ..services import runs, revision_models
 
 
 def create_router(session_factory, data_dir, mark_edited):
@@ -34,6 +34,10 @@ def create_router(session_factory, data_dir, mark_edited):
     @router.post('/api/runs/{id}/select/{asset_id}')
     def select(id: str, asset_id: str):
         return runs.select(session_factory(), data_dir(), mark_edited(), id, asset_id)
+
+    @router.get('/api/runs/{id}/edit-options')
+    def edit_options(id: str, request_only: bool = False):
+        return revision_models.edit_options(session_factory(), id, request_only)
 
     @router.post('/api/runs/{id}/revise', status_code=201)
     def revise(id: str, body: RevisionIn):
