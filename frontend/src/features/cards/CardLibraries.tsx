@@ -2,7 +2,7 @@ import {LibraryCardPreview} from './LibraryCardPreview';
 import {VariableDialog} from './PromptVariables';
 import {variableLabels, type PromptValues} from './promptVariables';
 import React, {useEffect, useRef, useState} from 'react';
-import {Plus} from '../../shared/icons';
+import {Plus, Tag} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
 import i18n, {formatNumber, InterfaceError} from '../../i18n/i18n';
 import {SavedCardEditor} from './SavedCardEditor';
@@ -29,6 +29,8 @@ type LibrarySource =
 type Project = CardProject & {name?: string; display_name?: string | null};
 type SavedCard = SavedDetail;
 type Props = {
+  openTags?: () => void;
+  savedTagVersion?: number;
   searchQuery?: string;
   searchFields?: WorkspaceSearchFields;
   filterTags?: (tags: string[]) => boolean;
@@ -47,6 +49,8 @@ type Props = {
 };
 
 export function SavedCards({
+  openTags,
+  savedTagVersion,
   searchQuery = '',
   searchFields = 'name',
   filterTags = () => true,
@@ -108,7 +112,7 @@ export function SavedCards({
   actRef.current = act;
   useEffect(() => {
     void actRef.current(() => loadRef.current());
-  }, [includeArchived]);
+  }, [includeArchived, savedTagVersion]);
   function openTemplate(id = 'basic', available?: Template[]) {
     void act(async () => {
       const templates = available ?? ((await api('/card-templates')) as Template[]);
@@ -185,14 +189,29 @@ export function SavedCards({
             <span className="card-library-count">{formatNumber(visibleSaved.length)}</span>
           )}
         </h2>
-        <label className="saved-library-archived">
-          <input
-            type="checkbox"
-            checked={includeArchived}
-            onChange={(e) => setIncludeArchived(e.target.checked)}
-          />
-          {t('components.savedHistory.includeArchived')}
-        </label>
+        <div className="saved-library-options">
+          <label className="saved-library-archived">
+            <input
+              type="checkbox"
+              checked={includeArchived}
+              onChange={(e) => setIncludeArchived(e.target.checked)}
+            />
+            {t('components.savedHistory.includeArchived')}
+          </label>
+          {openTags && (
+            <button
+              type="button"
+              className="secondary"
+              aria-label={t('manageTags.title')}
+              aria-haspopup="dialog"
+              disabled={busy}
+              onClick={openTags}
+            >
+              <Tag size={16} aria-hidden="true" />
+              {t('manageTags.short')}
+            </button>
+          )}
+        </div>
         <div className="saved-library-actions">
           <button
             type="button"

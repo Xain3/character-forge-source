@@ -211,6 +211,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   const [tagFilter, setTagFilter] = useState(initialTagFilter);
   const [tagRenames, setTagRenames] = useState<TagRename[]>([]);
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
+  const [savedTagVersion, setSavedTagVersion] = useState(0);
   const [manageTags, setManageTags] = useState<{projectId: string; tab: TagType} | null>(null);
   const [searchAll, setSearchAll] = useState(false);
   const [initialTemplateId, setInitialTemplateId] = useState<string | undefined>();
@@ -1456,6 +1457,10 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   <ManageTagsDialog
                     request={api}
                     initialTab={manageTags.tab}
+                    onSavedChanged={async () => {
+                      setSavedTagVersion((version) => version + 1);
+                      if (getActiveProject() === project.id) await refresh(project.id);
+                    }}
                     onClose={() => setManageTags(null)}
                     onImagesChanged={async (rename) => {
                       reconcileImageTagRename(rename);
@@ -1526,6 +1531,8 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
           {project && !searchAll && tab === 'saved-cards' && (
             <LazyViewBoundary onDismiss={() => setTab('board')}>
               <SavedCards
+                openTags={() => setManageTags({projectId: project.id, tab: 'saved'})}
+                savedTagVersion={savedTagVersion}
                 key={project.id}
                 searchQuery={searchQuery}
                 searchFields={searchFields}

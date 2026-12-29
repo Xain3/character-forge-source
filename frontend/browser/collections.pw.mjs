@@ -312,3 +312,69 @@ test('every Clear filters action resets image search and tags while preserving s
     await expect(selected).toBeChecked();
   }
 });
+
+test('saved tag removal refreshes the library and preserves board tags and earlier revisions', async ({
+  page,
+}) => {
+  const entry = {tag: longTag, expected_revisions: {one: 1}};
+  const card = {title: 'Winter scout', tags: [longTag], prompt: 'At the gate', provider: 'openai'};
+  const updated = {...card, tags: []};
+  await page.route('**/api/saved-card-tags', (route) => route.fulfill({json: [entry]}));
+  await page.route('**/api/saved-cards', (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: 'one',
+          card,
+          revision: 1,
+          revisions: [{revision: 1, card}],
+        },
+      ],
+    }),
+  );
+  await button(page, 'Open Selene').click();
+  await button(page, 'Saved cards').click();
+  const library = page.locator('.saved-library');
+  const first = library.locator('.saved-library-card').first();
+  await expect(first.getByText(longTag)).toBeVisible();
+  const trigger = button(library, 'Manage tags');
+  await trigger.click();
+  const dialog = page.getByRole('dialog', {name: 'Manage tags'});
+  await expect(dialog.getByRole('tab', {name: 'Saved cards'})).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(dialog.getByText(longTag + ' (1)')).toBeVisible();
+  await fits(page, '.image-tag-dialog, .manage-tag-tabs, .manage-tag-row');
+  await page.route('**/api/saved-card-tags/remove', (route) => route.fulfill({json: []}));
+  await page.route('**/api/saved-cards', (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: 'one',
+          card: updated,
+          revision: 2,
+          revisions: [
+            {revision: 1, card},
+            {revision: 2, card: updated},
+          ],
+        },
+      ],
+    }),
+  );
+  const removal = page.waitForRequest('**/api/saved-card-tags/remove');
+  page.once('dialog', (confirmation) => confirmation.accept());
+  await button(dialog, 'Remove').click();
+  expect((await removal).postDataJSON()).toEqual(entry);
+  await expect(dialog.getByText('No tags on active saved cards.')).toBeVisible();
+  await dialog.getByRole('tab', {name: 'Cards', exact: true}).click();
+  await expect(
+    dialog.getByRole('tabpanel', {name: 'Cards', exact: true}).getByText(longTag + ' (6)'),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await expect(first.getByText('Winter scout')).toBeVisible();
+  await expect(first.getByText(longTag)).toHaveCount(0);
+  await first.locator('select').selectOption('1');
+  await expect(first.getByText(longTag)).toBeVisible();
+});
