@@ -1427,3 +1427,44 @@ it('retains staged tags for retry and discards them on cancel', async () => {
   edit();
   expect(screen.queryByRole('checkbox', {name: 'healer'})).toBeNull();
 });
+
+it('reports and clears only selections hidden by search or folder changes', () => {
+  const characters = [
+    {id: 'a', name: 'Alpha'},
+    {id: 'b', name: 'Beta'},
+    {id: 'c', name: 'Gamma'},
+  ];
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ok: true, json: async () => ({tags: []})}));
+  const props = {
+    full: true,
+    characters,
+    busy: false,
+    onAction: vi.fn(),
+    onOpen: vi.fn(),
+    loadTrash: vi.fn(),
+    onRestore: vi.fn(),
+    onBulkTrashDone: vi.fn(),
+  };
+  const {rerender} = render(<CharacterLibrary {...props} />);
+  fireEvent.click(screen.getByRole('button', {name: 'Select characters'}));
+  for (const name of ['Alpha', 'Beta', 'Gamma']) {
+    fireEvent.click(screen.getByRole('checkbox', {name: 'Select ' + name}));
+  }
+  fireEvent.change(screen.getByLabelText('Search characters'), {target: {value: 'Alpha'}});
+  expect(screen.getByRole('status').textContent).toContain('3 selected · 2 hidden by filters');
+  fireEvent.click(screen.getByRole('button', {name: 'Clear hidden selections'}));
+  expect(screen.getByRole('button', {name: 'Review 1 character'})).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Search characters'), {target: {value: ''}});
+  expect((screen.getByRole('checkbox', {name: 'Select Alpha'}) as HTMLInputElement).checked).toBe(
+    true,
+  );
+  expect((screen.getByRole('checkbox', {name: 'Select Beta'}) as HTMLInputElement).checked).toBe(
+    false,
+  );
+  rerender(<CharacterLibrary {...props} characters={characters.slice(1)} folderFiltered />);
+  expect(screen.getByRole('status').textContent).toContain('1 hidden by filters');
+  fireEvent.click(screen.getByRole('button', {name: 'Clear hidden selections'}));
+  expect(
+    (screen.getByRole('button', {name: 'Review 0 characters'}) as HTMLButtonElement).disabled,
+  ).toBe(true);
+});

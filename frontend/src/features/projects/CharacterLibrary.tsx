@@ -277,6 +277,8 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
         character,
         label: full ? characterName(character) : compactCharacterName(character, allCharacters),
       }));
+    const shownIds = new Set(shown.map(({character}) => character.id));
+    const hiddenSelected = bulkSelected.filter((id) => !shownIds.has(id));
     function renderVariantBranch(character: CharacterSummary, seen: Set<string>): React.ReactNode {
       if (seen.has(character.id)) return null;
       const visited = new Set(seen).add(character.id);
@@ -467,6 +469,26 @@ export const CharacterLibrary = React.forwardRef<CharacterLibraryHandle, Props>(
               </div>
             </div>
             {tags.controls(shown.length)}
+            {bulkSelecting && hiddenSelected.length > 0 && (
+              <div className="library-hidden-selection" role="status">
+                <span>
+                  <strong>
+                    {t('workspace.bulkTrash.selectedCount', {count: bulkSelected.length})}
+                  </strong>
+                  {' · '}
+                  {t('workspace.bulkTrash.hiddenCount', {count: hiddenSelected.length})}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setBulkSelected((current) => current.filter((id) => shownIds.has(id)))
+                  }
+                >
+                  {t('workspace.bulkTrash.clearHidden')}
+                </button>
+              </div>
+            )}
+
             {characters.some((character) => character.variant) && (
               <details className="variant-families">
                 <summary>{t('workspace.variant.families')}</summary>

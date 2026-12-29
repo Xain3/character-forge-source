@@ -49,6 +49,11 @@
       "green": "Green"
     },
     "bulkTrash": {
+      "selectedCount_one": "{{count}} selected",
+      "selectedCount_other": "{{count}} selected",
+      "hiddenCount_one": "{{count}} hidden by filters",
+      "hiddenCount_other": "{{count}} hidden by filters",
+      "clearHidden": "Clear hidden selections",
       "select": "Select characters",
       "stopSelecting": "Cancel selection",
       "review_one": "Review {{count}} character",

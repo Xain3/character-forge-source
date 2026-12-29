@@ -48,3 +48,14 @@
 .character-tags fieldset{border:0;min-width:0;padding:0}
 .character-tags label{display:flex;align-items:center;gap:8px;margin-block:8px}
 .character-tags input[type=checkbox]{width:auto}
+
+.library-hidden-selection {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 12px 0;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.library-hidden-selection button { max-width: 100%; }
