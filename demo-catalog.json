@@ -1,0 +1,1 @@
+{"version":1,"providers":{"openai":{"models":[{"id":"writer","label":"Writer","status":"current","active":true,"capabilities":{"text_output":true}}]},"comfyui":{"models":[]}}}
