@@ -433,6 +433,8 @@ it('refreshes cross-section tag search after renaming a tag in global image mana
   fireEvent.click(screen.getByRole('button', {name: 'Filter search results'}));
   fireEvent.click(await screen.findByLabelText('old'));
   fireEvent.click(screen.getByRole('button', {name: 'Filter search results'}));
+  expect(screen.getByRole('group', {name: 'Active filters'}).textContent).toContain('old');
+  expect(screen.getByRole('button', {name: 'Clear filters'})).toBeTruthy();
   fireEvent.click(screen.getByRole('button', {name: 'Searching names only; switch to tags'}));
   fireEvent.change(screen.getByRole('searchbox'), {target: {value: 'new'}});
   fireEvent.click(screen.getByRole('button', {name: 'Search all sections'}));

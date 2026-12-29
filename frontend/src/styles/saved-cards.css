@@ -41,14 +41,3 @@
   .saved-library-heading { flex-direction:column; gap:4px }
   .saved-library-status { max-width:100% }
 }
-
-.saved-active-filters {
-  display:flex;
-  align-items:center;
-  flex-wrap:wrap;
-  gap:10px;
-  min-width:0;
-  margin-top:12px;
-  overflow-wrap:anywhere;
-  color:var(--color-text-secondary);
-}

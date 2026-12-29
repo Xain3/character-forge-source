@@ -1259,6 +1259,40 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   }}
                 />
               </div>
+              {activeTagFilter && !filterPanelOpen && (
+                <div
+                  className="workspace-active-filters"
+                  role="group"
+                  aria-label={t('imageTags.activeFilters')}
+                >
+                  {tagFilter.selected.length > 0 && (
+                    <span>
+                      {formatList(tagFilter.selected, {
+                        type: tagFilter.mode === 'all' ? 'conjunction' : 'disjunction',
+                      })}
+                    </span>
+                  )}
+                  {tagFilter.untagged && (
+                    <span>
+                      {t(
+                        searchFields !== 'name' && searchQuery.trim()
+                          ? 'imageTags.noOtherTags'
+                          : 'imageTags.untagged',
+                      )}
+                    </span>
+                  )}
+                  {tagFilter.advanced && <span>{t('imageTags.advanced')}</span>}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTagFilter(initialTagFilter());
+                      setTagRenames([]);
+                    }}
+                  >
+                    {t('imageTags.clearFilters')}
+                  </button>
+                </div>
+              )}
               {searchAll && (
                 <div className="workspace-search-results" aria-live="polite">
                   {!searchQuery.trim() && !activeTagFilter ? (
@@ -1349,76 +1383,8 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   statusLabel={statusLabel}
                 />
               )}
-              {!searchAll && tab === 'saved-cards' && activeTagFilter && !filterPanelOpen && (
-                <div
-                  className="saved-active-filters"
-                  role="group"
-                  aria-label={t('imageTags.activeFilters')}
-                >
-                  {tagFilter.selected.length > 0 && (
-                    <span>
-                      {formatList(tagFilter.selected, {
-                        type: tagFilter.mode === 'all' ? 'conjunction' : 'disjunction',
-                      })}
-                    </span>
-                  )}
-                  {tagFilter.untagged && (
-                    <span>
-                      {t(
-                        searchFields !== 'name' && searchQuery.trim()
-                          ? 'imageTags.noOtherTags'
-                          : 'imageTags.untagged',
-                      )}
-                    </span>
-                  )}
-                  {tagFilter.advanced && <span>{t('imageTags.advanced')}</span>}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTagFilter(initialTagFilter());
-                      setTagRenames([]);
-                    }}
-                  >
-                    {t('imageTags.clearFilters')}
-                  </button>
-                </div>
-              )}
               {!searchAll && tab === 'gallery' && (
                 <LazyViewBoundary onDismiss={() => setTab('board')}>
-                  {activeTagFilter && !filterPanelOpen && (
-                    <div
-                      className="gallery-active-filters"
-                      role="group"
-                      aria-label={t('imageTags.activeFilters')}
-                    >
-                      {tagFilter.selected.length > 0 && (
-                        <span>
-                          {formatList(tagFilter.selected, {
-                            type: tagFilter.mode === 'all' ? 'conjunction' : 'disjunction',
-                          })}
-                        </span>
-                      )}
-                      {tagFilter.untagged && (
-                        <span>
-                          {t(
-                            searchFields !== 'name' && searchQuery.trim()
-                              ? 'imageTags.noOtherTags'
-                              : 'imageTags.untagged',
-                          )}
-                        </span>
-                      )}
-                      {tagFilter.advanced && <span>{t('imageTags.advanced')}</span>}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTagFilter(initialTagFilter());
-                          setTagRenames([]);
-                        }}
-                      >
-                        {t('imageTags.clearFilters')}
-                      </button>
-                    </div>
-                  )}
                   <WorkspaceGallery
                     project={project}
                     galleryAssets={galleryAssets}

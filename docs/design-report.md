@@ -201,7 +201,7 @@ toolbar. Active filters remain visible when Tags closes. Grid cards place the
 selection checkbox and marker in opposite corners and keep actions by the name.
 Full names appear below display names, followed by a localized list of tags.
 On narrow screens list rows move selection and actions below the identity.
-Selecting characters reveals a review action below the toolbar. The collapsed
+Selecting characters reveals a review action below the toolbar. When search, folders or tags hide selected characters, show the total and hidden counts alongside review. Clear hidden selections keeps visible selections intact. The collapsed
 rail uses an image search icon with a hover and keyboard focus label.
 A modal reviews selected characters, surviving linked boundaries,
 already-trashed descendants, and blockers before a confirmed operation. Folder
@@ -250,6 +250,8 @@ Interface strings use i18next via [i18n.ts](../frontend/src/i18n/i18n.ts) and th
 The semantic palette and shared theme tokens cover common styles; many values and dialog interactions remain distributed across global and feature styles/components. Any future extraction into shared primitives should preserve existing behavior and verify each feature's keyboard, focus and responsive states rather than assuming the same CSS class implies the same interaction.
 
 ## Image gallery organisation
+
+The workspace shows active tag filters and a clear action above results when the filter panel closes. This summary follows the filter across Generation Cards, Saved Cards, Asset Gallery and all-section search.
 
 The Asset Gallery tab counts outputs, finished images and standalone source uploads. The toolbar count reflects the active folder and search filters. It groups folder controls, view mode, selection, tag management and upload. Applied tag filters remain visible with a clear action after the filter panel closes. Bulk controls appear after selection. Folder-hidden selections participate in bulk actions, while search and tag filters exclude hidden images. The status message distinguishes these cases and lets users clear hidden selections. Compact gallery rows put expandable details beneath the thumbnail and title, with the full filename in the accessible disclosure label. Assigned tags appear between the folder and tag actions.
 

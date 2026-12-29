@@ -9,7 +9,7 @@
 }
 .gallery-toolbar,
 .gallery-scope,
-.gallery-active-filters,
+.workspace-active-filters,
 .gallery-hidden-selection {
   display:flex;
   align-items:center;
@@ -17,7 +17,7 @@
   gap:10px;
   min-width:0;
 }
-.gallery-active-filters {
+.workspace-active-filters {
   margin-top:12px;
   overflow-wrap:anywhere;
   color:var(--color-text-secondary);
