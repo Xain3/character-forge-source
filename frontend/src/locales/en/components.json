@@ -3,6 +3,7 @@
     "label": "Item view",
     "cards": "Cards",
     "list": "List",
+    "shortDetails": "Details",
     "details": "Details for {{name}}"
   },
   "components": {
@@ -426,6 +427,8 @@
     "deselectAll": "Deselect all",
     "hiddenSelected_one": "{{count}} selected image is hidden by the current folder or filters. Bulk actions include it.",
     "hiddenSelected_other": "{{count}} selected images are hidden by the current folder or filters. Bulk actions include them.",
+    "filteredSelected_one": "{{count}} selected image is filtered out and excluded from bulk actions.",
+    "filteredSelected_other": "{{count}} selected images are filtered out and excluded from bulk actions.",
     "clearHiddenSelection": "Clear hidden selections",
     "tagSelected": "Tag selected",
     "bulkActions": "Selected image actions",
