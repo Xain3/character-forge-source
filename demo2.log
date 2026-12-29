@@ -1,0 +1,54 @@
+INFO:     Started server process [66753]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:18071 (Press CTRL+C to quit)
+INFO:     127.0.0.1:47652 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47652 - "GET /assets/index-BmhZBPso.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47666 - "GET /assets/react-vendor-CoUVuKab.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47682 - "GET /assets/i18n-vendor-Cj9Eezlr.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47692 - "GET /assets/icons-vendor-CDzabuOL.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47668 - "GET /assets/index-tFgG0vs8.css HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47652 - "GET /api/frontend-config HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47652 - "GET /favicon.svg HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47652 - "GET /api/presets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47666 - "GET /api/primitive-presets?include_archived=true HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47666 - "GET /api/workflows HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47666 - "GET /api/settings HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47666 - "GET /api/providers HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47666 - "GET /api/projects HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47666 - "GET /assets/StudioSettingsForm-C4IKjA28.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:46636 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:46636 - "GET /assets/index-BmhZBPso.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:46652 - "GET /assets/index-tFgG0vs8.css HTTP/1.1" 200 OK
+INFO:     127.0.0.1:46670 - "GET /assets/react-vendor-CoUVuKab.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:46664 - "GET /assets/i18n-vendor-Cj9Eezlr.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:46684 - "GET /assets/icons-vendor-CDzabuOL.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:46636 - "GET /api/frontend-config HTTP/1.1" 200 OK
+INFO:     127.0.0.1:46636 - "GET /favicon.svg HTTP/1.1" 200 OK
+INFO:     127.0.0.1:46670 - "GET /api/primitive-presets?include_archived=true HTTP/1.1" 200 OK
+INFO:     127.0.0.1:46636 - "GET /api/presets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:46636 - "GET /api/workflows HTTP/1.1" 200 OK
+INFO:     127.0.0.1:46636 - "GET /api/settings HTTP/1.1" 200 OK
+INFO:     127.0.0.1:46636 - "GET /api/providers HTTP/1.1" 200 OK
+INFO:     127.0.0.1:46636 - "GET /api/projects HTTP/1.1" 200 OK
+INFO:     127.0.0.1:46636 - "GET /assets/StudioSettingsForm-C4IKjA28.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47406 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47406 - "GET /assets/index-BmhZBPso.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47418 - "GET /assets/index-tFgG0vs8.css HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47434 - "GET /assets/i18n-vendor-Cj9Eezlr.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47424 - "GET /assets/react-vendor-CoUVuKab.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47440 - "GET /assets/icons-vendor-CDzabuOL.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47424 - "GET /api/frontend-config HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47424 - "GET /favicon.svg HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47406 - "GET /api/primitive-presets?include_archived=true HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47424 - "GET /api/presets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47424 - "GET /api/workflows HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47424 - "GET /api/settings HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47424 - "GET /api/providers HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47424 - "GET /api/projects HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47424 - "GET /assets/StudioSettingsForm-C4IKjA28.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47424 - "PUT /api/settings HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [66753]

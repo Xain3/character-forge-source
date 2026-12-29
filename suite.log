@@ -1,0 +1,224 @@
+........................................................................ [ 12%]
+........................................................................ [ 24%]
+........................................................................ [ 37%]
+........................................................................ [ 49%]
+........................................................................ [ 62%]
+..........FFFFFFFFF..................................................... [ 74%]
+........................................................................ [ 86%]
+........................................................................ [ 99%]
+....                                                                     [100%]
+=================================== FAILURES ===================================
+__ test_model_capabilities_on_new_references_only[upload-capabilities0-True] ___
+
+studio = (<starlette.testclient.TestClient object at 0x78a68f3c6300>, sessionmaker(class_='Session', bind=Engine(sqlite:////tmp...oflush=True, expire_on_commit=False), PosixPath('/tmp/pytest-of-xain/pytest-1/test_model_capabilities_on_new0/assets'))
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x78a68f3c6a20>
+capabilities = {}, allowed = True, operation = 'upload'
+
+    @pytest.mark.parametrize('capabilities, allowed', [
+        ({}, True), ({'image_editing': False}, False), ({'max_reference_images': 1}, False),
+    ])
+    @pytest.mark.parametrize('operation', ['upload', 'reuse'])
+    def test_model_capabilities_on_new_references_only(studio, monkeypatch, capabilities, allowed, operation):
+        from app import service
+        client, _, files = studio
+        root = new_project(client)
+        source = upload(client, root, 'source')
+        client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait', 'model_override': 'custom'}).raise_for_status()
+        linked = child(client, root, 'Child')
+>       monkeypatch.setattr(service, 'model_metadata', lambda provider, model: {'capabilities': capabilities})
+E       AttributeError: <module 'app.service' from '/tmp/forge-review171/backend/app/service.py'> has no attribute 'model_metadata'
+
+tests/test_reference_replacement.py:52: AttributeError
+__ test_model_capabilities_on_new_references_only[upload-capabilities1-False] __
+
+studio = (<starlette.testclient.TestClient object at 0x78a68f3c7260>, sessionmaker(class_='Session', bind=Engine(sqlite:////tmp...oflush=True, expire_on_commit=False), PosixPath('/tmp/pytest-of-xain/pytest-1/test_model_capabilities_on_new1/assets'))
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x78a68f3c5ac0>
+capabilities = {'image_editing': False}, allowed = False, operation = 'upload'
+
+    @pytest.mark.parametrize('capabilities, allowed', [
+        ({}, True), ({'image_editing': False}, False), ({'max_reference_images': 1}, False),
+    ])
+    @pytest.mark.parametrize('operation', ['upload', 'reuse'])
+    def test_model_capabilities_on_new_references_only(studio, monkeypatch, capabilities, allowed, operation):
+        from app import service
+        client, _, files = studio
+        root = new_project(client)
+        source = upload(client, root, 'source')
+        client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait', 'model_override': 'custom'}).raise_for_status()
+        linked = child(client, root, 'Child')
+>       monkeypatch.setattr(service, 'model_metadata', lambda provider, model: {'capabilities': capabilities})
+E       AttributeError: <module 'app.service' from '/tmp/forge-review171/backend/app/service.py'> has no attribute 'model_metadata'
+
+tests/test_reference_replacement.py:52: AttributeError
+__ test_model_capabilities_on_new_references_only[upload-capabilities2-False] __
+
+studio = (<starlette.testclient.TestClient object at 0x78a68ca005c0>, sessionmaker(class_='Session', bind=Engine(sqlite:////tmp...oflush=True, expire_on_commit=False), PosixPath('/tmp/pytest-of-xain/pytest-1/test_model_capabilities_on_new2/assets'))
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x78a68ca01580>
+capabilities = {'max_reference_images': 1}, allowed = False
+operation = 'upload'
+
+    @pytest.mark.parametrize('capabilities, allowed', [
+        ({}, True), ({'image_editing': False}, False), ({'max_reference_images': 1}, False),
+    ])
+    @pytest.mark.parametrize('operation', ['upload', 'reuse'])
+    def test_model_capabilities_on_new_references_only(studio, monkeypatch, capabilities, allowed, operation):
+        from app import service
+        client, _, files = studio
+        root = new_project(client)
+        source = upload(client, root, 'source')
+        client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait', 'model_override': 'custom'}).raise_for_status()
+        linked = child(client, root, 'Child')
+>       monkeypatch.setattr(service, 'model_metadata', lambda provider, model: {'capabilities': capabilities})
+E       AttributeError: <module 'app.service' from '/tmp/forge-review171/backend/app/service.py'> has no attribute 'model_metadata'
+
+tests/test_reference_replacement.py:52: AttributeError
+___ test_model_capabilities_on_new_references_only[reuse-capabilities0-True] ___
+
+studio = (<starlette.testclient.TestClient object at 0x78a68c90b1d0>, sessionmaker(class_='Session', bind=Engine(sqlite:////tmp...oflush=True, expire_on_commit=False), PosixPath('/tmp/pytest-of-xain/pytest-1/test_model_capabilities_on_new3/assets'))
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x78a68c90b770>
+capabilities = {}, allowed = True, operation = 'reuse'
+
+    @pytest.mark.parametrize('capabilities, allowed', [
+        ({}, True), ({'image_editing': False}, False), ({'max_reference_images': 1}, False),
+    ])
+    @pytest.mark.parametrize('operation', ['upload', 'reuse'])
+    def test_model_capabilities_on_new_references_only(studio, monkeypatch, capabilities, allowed, operation):
+        from app import service
+        client, _, files = studio
+        root = new_project(client)
+        source = upload(client, root, 'source')
+        client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait', 'model_override': 'custom'}).raise_for_status()
+        linked = child(client, root, 'Child')
+>       monkeypatch.setattr(service, 'model_metadata', lambda provider, model: {'capabilities': capabilities})
+E       AttributeError: <module 'app.service' from '/tmp/forge-review171/backend/app/service.py'> has no attribute 'model_metadata'
+
+tests/test_reference_replacement.py:52: AttributeError
+__ test_model_capabilities_on_new_references_only[reuse-capabilities1-False] ___
+
+studio = (<starlette.testclient.TestClient object at 0x78a68c8dacf0>, sessionmaker(class_='Session', bind=Engine(sqlite:////tmp...oflush=True, expire_on_commit=False), PosixPath('/tmp/pytest-of-xain/pytest-1/test_model_capabilities_on_new4/assets'))
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x78a68c8d9940>
+capabilities = {'image_editing': False}, allowed = False, operation = 'reuse'
+
+    @pytest.mark.parametrize('capabilities, allowed', [
+        ({}, True), ({'image_editing': False}, False), ({'max_reference_images': 1}, False),
+    ])
+    @pytest.mark.parametrize('operation', ['upload', 'reuse'])
+    def test_model_capabilities_on_new_references_only(studio, monkeypatch, capabilities, allowed, operation):
+        from app import service
+        client, _, files = studio
+        root = new_project(client)
+        source = upload(client, root, 'source')
+        client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait', 'model_override': 'custom'}).raise_for_status()
+        linked = child(client, root, 'Child')
+>       monkeypatch.setattr(service, 'model_metadata', lambda provider, model: {'capabilities': capabilities})
+E       AttributeError: <module 'app.service' from '/tmp/forge-review171/backend/app/service.py'> has no attribute 'model_metadata'
+
+tests/test_reference_replacement.py:52: AttributeError
+__ test_model_capabilities_on_new_references_only[reuse-capabilities2-False] ___
+
+studio = (<starlette.testclient.TestClient object at 0x78a68f3b7080>, sessionmaker(class_='Session', bind=Engine(sqlite:////tmp...oflush=True, expire_on_commit=False), PosixPath('/tmp/pytest-of-xain/pytest-1/test_model_capabilities_on_new5/assets'))
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x78a68f3b5400>
+capabilities = {'max_reference_images': 1}, allowed = False, operation = 'reuse'
+
+    @pytest.mark.parametrize('capabilities, allowed', [
+        ({}, True), ({'image_editing': False}, False), ({'max_reference_images': 1}, False),
+    ])
+    @pytest.mark.parametrize('operation', ['upload', 'reuse'])
+    def test_model_capabilities_on_new_references_only(studio, monkeypatch, capabilities, allowed, operation):
+        from app import service
+        client, _, files = studio
+        root = new_project(client)
+        source = upload(client, root, 'source')
+        client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait', 'model_override': 'custom'}).raise_for_status()
+        linked = child(client, root, 'Child')
+>       monkeypatch.setattr(service, 'model_metadata', lambda provider, model: {'capabilities': capabilities})
+E       AttributeError: <module 'app.service' from '/tmp/forge-review171/backend/app/service.py'> has no attribute 'model_metadata'
+
+tests/test_reference_replacement.py:52: AttributeError
+_____________ test_replacement_rechecks_source_model_after_review ______________
+
+studio = (<starlette.testclient.TestClient object at 0x78a68cdca5a0>, sessionmaker(class_='Session', bind=Engine(sqlite:////tmp...oflush=True, expire_on_commit=False), PosixPath('/tmp/pytest-of-xain/pytest-1/test_replacement_rechecks_sour0/assets'))
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x78a68cdcb320>
+
+    def test_replacement_rechecks_source_model_after_review(studio, monkeypatch):
+        from app import service
+        client, _, files = studio
+        root = new_project(client)
+        source = upload(client, root, 'source')
+        client.post(f'/api/projects/{root}/cards', json={'title': 'Portrait'}).raise_for_status()
+        path = f'/api/projects/{root}/references/{source}/replacement'
+        preview = client.get(path).json()
+        before = set(files.iterdir())
+>       monkeypatch.setattr(service, 'model_metadata', lambda *_: {'capabilities': {'image_editing': False}})
+E       AttributeError: <module 'app.service' from '/tmp/forge-review171/backend/app/service.py'> has no attribute 'model_metadata'
+
+tests/test_reference_replacement.py:75: AttributeError
+_ test_replacement_checks_newly_visible_reference_in_linked_child[capabilities0] _
+
+studio = (<starlette.testclient.TestClient object at 0x78a68cdcaff0>, sessionmaker(class_='Session', bind=Engine(sqlite:////tmp...oflush=True, expire_on_commit=False), PosixPath('/tmp/pytest-of-xain/pytest-1/test_replacement_checks_newly_0/assets'))
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x78a68cdca330>
+capabilities = {'image_editing': False}
+
+    @pytest.mark.parametrize('capabilities', [{'image_editing': False}, {'max_reference_images': 0}])
+    def test_replacement_checks_newly_visible_reference_in_linked_child(studio, monkeypatch, capabilities):
+        from app import service
+        client, _, files = studio
+        root = new_project(client)
+        source = upload(client, root, 'source')
+        linked = child(client, root, 'Child')
+        path = f'/api/projects/{linked}'
+        state = client.get(path + '/linked-state').json()
+        client.post(path + '/linked-items/references/visibility', json={
+            'origin_id': source, 'hidden': True, 'expected_version': state['version'],
+        }).raise_for_status()
+        state = client.get(path + '/linked-state').json()
+        client.post(path + '/linked-cards', json={
+            'title': 'Portrait', 'model_override': 'custom', 'expected_version': state['version'],
+        }).raise_for_status()
+>       monkeypatch.setattr(service, 'model_metadata', lambda provider, model: {'capabilities': capabilities})
+E       AttributeError: <module 'app.service' from '/tmp/forge-review171/backend/app/service.py'> has no attribute 'model_metadata'
+
+tests/test_reference_replacement.py:99: AttributeError
+_ test_replacement_checks_newly_visible_reference_in_linked_child[capabilities1] _
+
+studio = (<starlette.testclient.TestClient object at 0x78a68caac800>, sessionmaker(class_='Session', bind=Engine(sqlite:////tmp...oflush=True, expire_on_commit=False), PosixPath('/tmp/pytest-of-xain/pytest-1/test_replacement_checks_newly_1/assets'))
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x78a68caac4a0>
+capabilities = {'max_reference_images': 0}
+
+    @pytest.mark.parametrize('capabilities', [{'image_editing': False}, {'max_reference_images': 0}])
+    def test_replacement_checks_newly_visible_reference_in_linked_child(studio, monkeypatch, capabilities):
+        from app import service
+        client, _, files = studio
+        root = new_project(client)
+        source = upload(client, root, 'source')
+        linked = child(client, root, 'Child')
+        path = f'/api/projects/{linked}'
+        state = client.get(path + '/linked-state').json()
+        client.post(path + '/linked-items/references/visibility', json={
+            'origin_id': source, 'hidden': True, 'expected_version': state['version'],
+        }).raise_for_status()
+        state = client.get(path + '/linked-state').json()
+        client.post(path + '/linked-cards', json={
+            'title': 'Portrait', 'model_override': 'custom', 'expected_version': state['version'],
+        }).raise_for_status()
+>       monkeypatch.setattr(service, 'model_metadata', lambda provider, model: {'capabilities': capabilities})
+E       AttributeError: <module 'app.service' from '/tmp/forge-review171/backend/app/service.py'> has no attribute 'model_metadata'
+
+tests/test_reference_replacement.py:99: AttributeError
+=============================== warnings summary ===============================
+../../../home/xain/programming/character-forge-source/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /home/xain/programming/character-forge-source/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_reference_replacement.py::test_model_capabilities_on_new_references_only[upload-capabilities0-True]
+FAILED tests/test_reference_replacement.py::test_model_capabilities_on_new_references_only[upload-capabilities1-False]
+FAILED tests/test_reference_replacement.py::test_model_capabilities_on_new_references_only[upload-capabilities2-False]
+FAILED tests/test_reference_replacement.py::test_model_capabilities_on_new_references_only[reuse-capabilities0-True]
+FAILED tests/test_reference_replacement.py::test_model_capabilities_on_new_references_only[reuse-capabilities1-False]
+FAILED tests/test_reference_replacement.py::test_model_capabilities_on_new_references_only[reuse-capabilities2-False]
+FAILED tests/test_reference_replacement.py::test_replacement_rechecks_source_model_after_review
+FAILED tests/test_reference_replacement.py::test_replacement_checks_newly_visible_reference_in_linked_child[capabilities0]
+FAILED tests/test_reference_replacement.py::test_replacement_checks_newly_visible_reference_in_linked_child[capabilities1]
+9 failed, 571 passed, 1 warning in 128.16s (0:02:08)

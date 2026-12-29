@@ -1,0 +1,46 @@
+npm notice run character-forge@0.1.0 test
+npm notice run vitest run src/app.test.tsx src/workspace/WorkspaceI18n.test.tsx src/features/assets
+
+[1m[30m[46m RUN [49m[39m[22m [36mv4.1.12 [39m[90m/tmp/forge-review171/frontend[39m
+
+ [32m✓[39m src/features/assets/referenceCapacity.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/features/assets/imageExport.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 43[2mms[22m[39m
+ [32m✓[39m src/features/assets/ImageViewer.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[33m 346[2mms[22m[39m
+ [32m✓[39m src/features/assets/ImageExport.test.tsx [2m([22m[2m11 tests[22m[2m)[22m[33m 836[2mms[22m[39m
+ [32m✓[39m src/features/assets/ReuseReferenceDialog.test.tsx [2m([22m[2m19 tests[22m[2m)[22m[33m 986[2mms[22m[39m
+[90mstderr[2m | src/workspace/WorkspaceI18n.test.tsx[2m > [22m[2mworkspace interface localization[2m > [22m[2mdoes not replace a newer catalog response with an older one
+[22m[39mCould not load application configuration. InterfaceError: Invalid application configuration.
+    at configuredDeveloperMode [90m(/tmp/forge-review171/frontend/[39msrc/shared/api.ts:35:11[90m)[39m
+    at refreshDeveloperMode [90m(/tmp/forge-review171/frontend/[39msrc/Workspace.tsx:385:20[90m)[39m {
+  key: [32m'languageSettings.invalidConfig'[39m,
+  values: {}
+}
+
+ [32m✓[39m src/features/assets/ImageTags.test.tsx [2m([22m[2m21 tests[22m[2m)[22m[33m 1167[2mms[22m[39m
+ [32m✓[39m src/features/assets/AssetUsage.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 929[2mms[22m[39m
+     [33m[2m✓[22m[39m keeps result selection separate from the usage badge in the gallery [33m 742[2mms[22m[39m
+ [32m✓[39m src/workspace/WorkspaceI18n.test.tsx [2m([22m[2m21 tests[22m[2m)[22m[33m 3992[2mms[22m[39m
+     [33m[2m✓[22m[39m waits for the preset catalog before creating a card [33m 375[2mms[22m[39m
+     [33m[2m✓[22m[39m opens preset management from settings and protects a draft when closing [33m 774[2mms[22m[39m
+     [33m[2m✓[22m[39m retranslates invalid parameter and workflow JSON errors without leaking parser diagnostics [33m 478[2mms[22m[39m
+     [33m[2m✓[22m[39m translates token tools and accessible previews without changing export settings [33m 510[2mms[22m[39m
+ [32m✓[39m src/app.test.tsx [2m([22m[2m44 tests[22m[2m)[22m[33m 10280[2mms[22m[39m
+     [33m[2m✓[22m[39m shows the sample-character toggle only in developer mode and refreshes the library after seeding [33m 632[2mms[22m[39m
+     [33m[2m✓[22m[39m does not reuse opening history when developer samples are removed and reseeded [33m 305[2mms[22m[39m
+     [33m[2m✓[22m[39m checks a sample layout draft before removing the active character [33m 678[2mms[22m[39m
+     [33m[2m✓[22m[39m groups the original gallery download with its export options [33m 480[2mms[22m[39m
+     [33m[2m✓[22m[39m saves and restores the template card count position [33m 394[2mms[22m[39m
+     [33m[2m✓[22m[39m opens and persists export settings for a card from the download menu [33m 747[2mms[22m[39m
+     [33m[2m✓[22m[39m navigates home and respects the saved startup preference [33m 471[2mms[22m[39m
+     [33m[2m✓[22m[39m saves and applies card templates [33m 354[2mms[22m[39m
+     [33m[2m✓[22m[39m saves individual cards with an explicit connection choice and adds them unconnected [33m 403[2mms[22m[39m
+     [33m[2m✓[22m[39m adds selected template cards and creates a saved card from scratch [33m 423[2mms[22m[39m
+     [33m[2m✓[22m[39m edits the studio model from the top bar and supports per-card overrides [33m 654[2mms[22m[39m
+     [33m[2m✓[22m[39m offers explained reference image slots and preserves upload behavior and limits [33m 480[2mms[22m[39m
+     [33m[2m✓[22m[39m manages model order, visibility, aliases, and filters [33m 448[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m9 passed[39m[22m[90m (9)[39m
+[2m      Tests [22m [1m[32m146 passed[39m[22m[90m (146)[39m
+[2m   Start at [22m 19:43:31
+[2m   Duration [22m 11.82s[2m (transform 2.78s, setup 0ms, import 4.67s, tests 18.58s, environment 3.66s)[22m
+
