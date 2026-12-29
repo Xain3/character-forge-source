@@ -411,3 +411,30 @@ def test_apply_selected_cards_from_historical_revision(studio):
     child = client.post(apply,json={'revision':1,'card_ids':['child']}).json()
     assert child[0]['parent_id'] is None
     assert client.post(apply,json={'revision':1,'card_ids':['bad']}).status_code == 400
+
+
+def test_saved_tag_removal_is_revision_scoped_and_atomic(studio):
+    client, _, _ = studio
+    project = new_project(client)
+    source = new_card(client, project, tags=['Winter', 'portrait'])
+    first = save(client, source)
+    second = save(client, new_card(client, project, tags=['winter']))
+    archived = save(client, new_card(client, project, tags=['winter']))
+    client.delete('/api/saved-cards/' + archived['id'])
+    url = '/api/saved-card-tags'
+    tags = {entry['tag'].casefold(): entry for entry in client.get(url).json()}
+    winter = tags['winter']
+    assert winter['expected_revisions'] == {first['id']: 1, second['id']: 1}
+    stale = {**winter, 'expected_revisions': {first['id']: 1, second['id']: 2}}
+    assert client.post(url + '/remove', json=stale).status_code == 409
+    assert client.post(url + '/remove', json={**winter, 'extra': 1}).status_code == 422
+    result = client.post(url + '/remove', json=winter)
+    assert result.json() == [{'tag': 'portrait', 'expected_revisions': {first['id']: 2}}]
+    assert client.post(url + '/remove', json=winter).status_code == 409
+    latest = client.get('/api/saved-cards/' + first['id']).json()
+    assert latest['card']['tags'] == ['portrait']
+    assert latest['revisions'][0]['card']['tags'] == ['Winter', 'portrait']
+    assert copy(client, project, source)['tags'] == ['Winter', 'portrait']
+    assert client.get('/api/saved-cards/' + archived['id']).json()['revision'] == 1
+    added = client.post(f"/api/projects/{project}/saved-cards/{first['id']}", json={'revision': 2})
+    assert copy(client, project, added.json()['id'])['tags'] == ['portrait']

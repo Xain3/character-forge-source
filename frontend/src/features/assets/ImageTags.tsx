@@ -1,3 +1,4 @@
+import {type CardTagScope, CardTagManager, SavedTagManager} from '../cards/CardTagManager';
 import {RadioChoices} from '../../shared/RadioChoices';
 import {ActiveFilterSummary} from '../../shared/ActiveFilterSummary';
 import {SelectionFeedback} from '../../shared/SelectionFeedback';
@@ -389,7 +390,7 @@ function GalleryBulkActions({
     </>
   );
 }
-export type TagType = 'images' | 'cards';
+export type TagType = 'images' | 'cards' | 'saved';
 export type TagRename = {oldName: string; newName: string; oldId?: string; newId?: string};
 
 export function ManageTagsDialog({
@@ -398,21 +399,23 @@ export function ManageTagsDialog({
   onClose,
   onImagesChanged,
   cardScope,
+  onSavedChanged,
 }: {
   request: Request;
   initialTab: TagType;
   onClose: () => void;
   onImagesChanged: (rename?: TagRename) => Promise<void>;
-  cardScope?: {
-    id: string;
-    cards: {id: string; tags?: string[]}[];
-    onChanged: () => Promise<void>;
-  };
+  onSavedChanged?: () => Promise<void>;
+  cardScope?: CardTagScope;
 }) {
   const {t} = useTranslation();
   const id = useId();
   const [activeTab, setActiveTab] = useState(initialTab);
-  const tabs: TagType[] = cardScope ? ['cards', 'images'] : ['images'];
+  const tabs: TagType[] = onSavedChanged
+    ? ['cards', 'saved', 'images']
+    : cardScope
+      ? ['cards', 'images']
+      : ['images'];
   return (
     <TagDialog title={t('manageTags.title')} onClose={onClose}>
       <div className="tabs manage-tag-tabs" role="tablist" aria-label={t('manageTags.types')}>
@@ -454,7 +457,10 @@ export function ManageTagsDialog({
           hidden={tab !== activeTab}
           tabIndex={0}
         >
-          {tab === 'images' ? (
+          {tab === 'saved' ? (
+            activeTab === tab &&
+            onSavedChanged && <SavedTagManager request={request} onChanged={onSavedChanged} />
+          ) : tab === 'images' ? (
             <ImageTagManager request={request} onChanged={onImagesChanged} />
           ) : (
             cardScope && <CardTagManager request={request} scope={cardScope} />
@@ -462,75 +468,6 @@ export function ManageTagsDialog({
         </div>
       ))}
     </TagDialog>
-  );
-}
-
-function CardTagManager({
-  request,
-  scope,
-}: {
-  request: Request;
-  scope: NonNullable<Parameters<typeof ManageTagsDialog>[0]['cardScope']>;
-}) {
-  const {t} = useTranslation();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const tags = new Map<string, {name: string; cardIds: Set<string>}>();
-  for (const card of scope.cards) {
-    for (const name of card.tags ?? []) {
-      const key = caseFold(name);
-      const entry = tags.get(key) ?? {name, cardIds: new Set<string>()};
-      entry.cardIds.add(card.id);
-      tags.set(key, entry);
-    }
-  }
-
-  async function remove(button: HTMLButtonElement, name: string, cardIds: Set<string>) {
-    if (!window.confirm(t('manageTags.removeCardsConfirm', {name, count: cardIds.size}))) return;
-    button.closest<HTMLElement>('[role="tabpanel"]')?.focus();
-    setBusy(true);
-    setError(null);
-    try {
-      await request('/projects/' + scope.id + '/cards/batch-tags', 'POST', {
-        card_ids: [...cardIds],
-        tag: name,
-        action: 'remove',
-      });
-      await scope.onChanged();
-    } catch (error) {
-      setError(error);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <>
-      {error != null && <p role="alert">{interfaceError(error)}</p>}
-      {tags.size === 0 ? (
-        <p className="muted">{t('manageTags.noCardTags')}</p>
-      ) : (
-        <ul className="manage-tag-list">
-          {[...tags].map(([key, {name, cardIds}]) => (
-            <li key={key} className="manage-tag-row">
-              <span className="manage-tag-name">
-                {name} ({formatNumber(cardIds.size)})
-              </span>
-              <div className="manage-tag-actions">
-                <button
-                  type="button"
-                  className="secondary manage-tag-delete"
-                  disabled={busy}
-                  onClick={(event) => void remove(event.currentTarget, name, cardIds)}
-                >
-                  {t('imageTags.remove')}
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </>
   );
 }
 

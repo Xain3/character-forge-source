@@ -327,6 +327,7 @@
 }
 
 .manage-tag-tabs {
+  flex-wrap: wrap;
   margin-bottom: 16px;
   padding-inline: 4px;
 }

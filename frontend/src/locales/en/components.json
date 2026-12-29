@@ -410,6 +410,11 @@
     "types": "Tag types",
     "images": "Images",
     "cards": "Cards",
+    "saved": "Saved cards",
+    "savedScope": "Tags on the latest revision of each unarchived saved card across all characters.",
+    "noSavedTags": "No tags on active saved cards.",
+    "removeSavedConfirm_one": "Remove {{name}} from {{count}} saved card? This creates a new revision and keeps existing board copies unchanged.",
+    "removeSavedConfirm_other": "Remove {{name}} from {{count}} saved cards? This creates a new revision for each and keeps existing board copies unchanged.",
     "noCardTags": "No tags on this character’s generation cards.",
     "removeCardsConfirm_one": "Remove {{name}} from {{count}} card?",
     "removeCardsConfirm_other": "Remove {{name}} from {{count}} cards?"
