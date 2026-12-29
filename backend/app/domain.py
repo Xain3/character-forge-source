@@ -1,5 +1,5 @@
 from copy import deepcopy
-from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator, StrictBool
+from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator, StrictBool, StrictInt
 from typing import Literal, Any
 from .image_export import ExportSettings
 from .prompt_variables import values_for
@@ -522,6 +522,10 @@ class ClearPreviewIn(Strict):
     output_ids: list[str] = Field(min_length=1)
 class MainImageIn(Strict):
     asset_id: str
+class SavedTagRemovalIn(Strict):
+    tag: str = Field(min_length=1, max_length=40)
+    expected_revisions: dict[str, StrictInt] = Field(min_length=1)
+
 class BatchTagIn(BatchCardsIn):
     tag: str
     action: Literal['add', 'remove'] = 'add'

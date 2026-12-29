@@ -1,11 +1,19 @@
 """HTTP endpoints for saved cards."""
 from fastapi import APIRouter, Body
-from ..domain import SavedCardIn, BatchSaveCardsIn, BatchSaveReviewIn, BatchTemplateIn, SavedDraftIn, SavedRevisionIn, SavedRestoreIn, SavedAddIn
+from ..domain import SavedTagRemovalIn, SavedCardIn, BatchSaveCardsIn, BatchSaveReviewIn, BatchTemplateIn, SavedDraftIn, SavedRevisionIn, SavedRestoreIn, SavedAddIn
 from ..services import saved_library
 
 
 def create_router(dependencies):
     router = APIRouter()
+
+    @router.get('/api/saved-card-tags')
+    def saved_card_tags():
+        return saved_library.saved_card_tags(dependencies())
+
+    @router.post('/api/saved-card-tags/remove')
+    def remove_saved_card_tag(body: SavedTagRemovalIn):
+        return saved_library.remove_saved_card_tag(dependencies(), body)
 
     @router.get('/api/saved-cards')
     def saved_cards(include_archived: bool = False):

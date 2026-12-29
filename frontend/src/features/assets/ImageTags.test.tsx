@@ -753,3 +753,33 @@ it('reports and clears hidden selections and active filters in standalone image 
   fireEvent.click(screen.getByRole('button', {name: 'Clear filters'}));
   expect(screen.getByText('One')).toBeTruthy();
 });
+
+it('keeps saved tags visible when removal is cancelled or the library has changed', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  const onSavedChanged = vi.fn(async () => {});
+  const request = vi.fn(async (path: string) => {
+    if (path === '/saved-card-tags') return [{tag: 'Winter', expected_revisions: {one: 2, two: 3}}];
+    if (path === '/image-tags') return [];
+    throw new Error('Saved cards changed.');
+  });
+  render(
+    <ManageTagsDialog
+      request={request}
+      initialTab="saved"
+      onClose={() => {}}
+      onImagesChanged={async () => {}}
+      onSavedChanged={onSavedChanged}
+      cardScope={{id: 'project', cards: [], onChanged: async () => {}}}
+    />,
+  );
+  const remove = await screen.findByRole('button', {name: 'Remove'});
+  fireEvent.click(remove);
+  expect(confirm).toHaveBeenCalledWith(
+    'Remove Winter from 2 saved cards? This creates a new revision for each and keeps existing board copies unchanged.',
+  );
+  expect(request.mock.calls.some(([path]) => path.endsWith('/remove'))).toBe(false);
+  fireEvent.click(remove);
+  expect((await screen.findByRole('alert')).textContent).toContain('Saved cards changed.');
+  expect(screen.getByText('Winter (2)')).toBeTruthy();
+  expect(onSavedChanged).not.toHaveBeenCalled();
+});

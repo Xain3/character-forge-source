@@ -6,10 +6,44 @@ from fastapi import Body, HTTPException
 from .. import saved_cards as library, linked_persistence
 from ..db import Record, records, serialize
 from ..prompt_variables import values_for
-from ..domain import SavedCardIn, BatchSaveCardsIn, BatchSaveReviewIn, BatchTemplateIn, SavedDraftIn, SavedRevisionIn, SavedRestoreIn, SavedAddIn, CardIn, validate_graph
+from ..domain import SavedTagRemovalIn, SavedCardIn, BatchSaveCardsIn, BatchSaveReviewIn, BatchTemplateIn, SavedDraftIn, SavedRevisionIn, SavedRestoreIn, SavedAddIn, CardIn, validate_graph
 from ..service import get
 from .dependencies import EditDependencies
 from . import card_support, linked_support, preset_sources
+
+def _tag_catalog(cards):
+    tags = {}
+    for saved in cards:
+        if saved.body.get('archived_at'):
+            continue
+        history = saved.body.get('revisions')
+        revision = history[-1]['revision'] if history else 1
+        for tag in saved.body['card'].get('tags', []):
+            entry = tags.setdefault(tag.casefold(), {'tag': tag, 'expected_revisions': {}})
+            entry['expected_revisions'][saved.id] = revision
+    return tags
+
+
+def saved_card_tags(deps: EditDependencies):
+    with deps.session_factory() as s:
+        return list(_tag_catalog(records(s, 'saved_card')).values())
+
+
+def remove_saved_card_tag(deps: EditDependencies, body: SavedTagRemovalIn):
+    with deps.session_factory.begin() as s:
+        s.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        cards = list(records(s, 'saved_card'))
+        key = body.tag.casefold()
+        entry = _tag_catalog(cards).get(key)
+        if not entry or entry['expected_revisions'] != body.expected_revisions:
+            raise HTTPException(409, 'Saved cards changed. Reopen Manage tags and try again.')
+        for saved in cards:
+            if saved.id in body.expected_revisions:
+                card = saved.body['card']
+                tags = [tag for tag in card['tags'] if tag.casefold() != key]
+                library.append(saved, {**card, 'tags': tags}, saved.body.get('connection_metadata'))
+        return list(_tag_catalog(cards).values())
+
 
 def saved_cards(deps: EditDependencies, include_archived: bool = False):
     with deps.session_factory() as s:
