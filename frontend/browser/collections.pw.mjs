@@ -253,4 +253,3 @@ test('image tags dialogs, standalone image search, and asset usage fit across wi
   await expect(searchDialog.locator('.gallery input[type=checkbox]:checked')).toHaveCount(1);
   await button(searchDialog, 'Close image search').click();
 });
-
