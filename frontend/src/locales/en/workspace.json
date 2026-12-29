@@ -50,6 +50,12 @@
       "green": "Green"
     },
     "bulkTrash": {
+      "selectionStatus": "Character selection",
+      "selectedCount_one": "{{count}} selected",
+      "selectedCount_other": "{{count}} selected",
+      "hiddenCount_one": "{{count}} hidden by filters",
+      "hiddenCount_other": "{{count}} hidden by filters",
+      "clearHidden": "Clear hidden selections",
       "review_one": "Review {{count}} character",
       "review_other": "Review {{count}} characters",
       "selectCharacter": "Select {{name}}",
