@@ -237,8 +237,23 @@ it('removes case-fold-equivalent card tags in one confirmed request and refreshe
     tag: 'Straße',
     action: 'remove',
   });
+
   await waitFor(() => expect(screen.queryByText('Straße (2)')).toBeNull());
   expect(screen.getByText('other (2)')).toBeTruthy();
+});
+
+it('shows card tag management before image tag management', async () => {
+  render(
+    <ManageTagsDialog
+      request={vi.fn(async () => [])}
+      initialTab="images"
+      onClose={() => {}}
+      onImagesChanged={async () => {}}
+      cardScope={{id: 'project', cards: [], onChanged: async () => {}}}
+    />,
+  );
+  await screen.findByRole('tab', {name: 'Images'});
+  expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Cards', 'Images']);
 });
 
 it('leaves card tags unchanged when removal is cancelled or rejected', async () => {
@@ -697,5 +712,44 @@ it('retains a selected filter when its image tag is merged, and clears it on del
     ).getByRole('button', {name: 'Delete'}),
   );
   await waitFor(() => expect(screen.queryByLabelText('beta')).toBeNull());
+  expect(screen.getByText('One')).toBeTruthy();
+});
+
+it('reports and clears hidden selections and active filters in standalone image search', async () => {
+  const tags = [
+    {id: 'p', name: 'portrait', count: 1},
+    {id: 'f', name: 'favorite', count: 1},
+  ];
+  const assets = [
+    {id: 'one', name: 'One', project_id: 'p', role: 'output', image_tag_ids: ['p']},
+    {id: 'two', name: 'Two', project_id: 'p', role: 'output', image_tag_ids: ['f']},
+  ];
+  const request = vi.fn(async (path: string) => (path === '/image-tags' ? tags : assets));
+  render(<ImageTags request={request} projectId="p" />);
+  await screen.findByText('One');
+  expect(screen.getByRole('status', {name: '2 images shown'}).textContent).toBe('2');
+
+  fireEvent.click(screen.getByLabelText('Select One'));
+  fireEvent.click(screen.getByLabelText('Select Two'));
+  fireEvent.click(screen.getByText('Filter images', {selector: 'summary'}));
+  fireEvent.click(screen.getByLabelText('portrait'));
+  expect(screen.getByRole('status', {name: '1 image shown'}).textContent).toBe('1');
+
+  const feedback = screen.getByRole('status', {name: 'Bulk selection'});
+  expect(feedback.textContent).toContain('2 images selected');
+  expect(feedback.textContent).toContain('1 selected image is filtered out');
+  fireEvent.click(within(feedback).getByRole('button', {name: 'Clear hidden selections'}));
+  expect(screen.queryByRole('status', {name: 'Bulk selection'})).toBeNull();
+
+  const summary = screen.getByRole('group', {name: 'Active filters'});
+  expect(summary.textContent).toContain('portrait');
+  fireEvent.click(within(summary).getByRole('button', {name: 'Clear filters'}));
+  expect(screen.getByRole('status', {name: '2 images shown'}).textContent).toBe('2');
+  expect((screen.getByLabelText('Select One') as HTMLInputElement).checked).toBe(true);
+  expect((screen.getByLabelText('Select Two') as HTMLInputElement).checked).toBe(false);
+
+  fireEvent.change(screen.getByLabelText('Search images by name'), {target: {value: 'missing'}});
+  expect(screen.getByText('No images match these filters.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', {name: 'Clear filters'}));
   expect(screen.getByText('One')).toBeTruthy();
 });

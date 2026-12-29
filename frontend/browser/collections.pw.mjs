@@ -1,6 +1,6 @@
 import {preview} from 'vite';
 import {test as base, expect} from '@playwright/test';
-import {openStudio, longName} from './collections.mjs';
+import {openStudio, longName, longTag} from './collections.mjs';
 
 async function fits(page, selector) {
   const items = page.locator(selector);
@@ -138,4 +138,177 @@ test('saved cards, set configuration and filtered history reflow', async ({page}
   await expect(page.locator('.history article')).toHaveCount(2);
   await page.locator('.history summary').first().click();
   await fits(page, '.history article, .history pre');
+});
+
+test('model manager wraps long names, filters capabilities, and discloses configuration', async ({
+  page,
+}) => {
+  await button(page, 'Settings').click();
+  await button(page, 'Manage models').click();
+  const dialog = page.getByRole('dialog', {name: 'Manage models'});
+  await expect(dialog.locator('.model-manager-row')).toHaveCount(12);
+  await fits(page, '.modal.wide, .model-manager-row, .model-manager-actions');
+  await dialog.locator('.model-manager-details summary').first().click();
+  await expect(dialog.getByLabel('Friendly alias for ' + longName)).toBeVisible();
+  await fits(page, '.model-manager-row');
+  await dialog.getByLabel('Filter by capability').selectOption('transparency');
+  await expect(dialog.locator('.model-manager-row')).toHaveCount(4);
+  await expect(dialog.getByRole('group', {name: 'Active filters'})).toContainText(
+    'Transparent background',
+  );
+  await fits(page, '.active-filter-summary');
+  await dialog.getByLabel('Search models').fill('missing-model');
+  await expect(dialog.getByText('No models match your search.')).toBeVisible();
+  await fits(page, '.model-manager-empty');
+  await dialog.getByRole('group', {name: 'Active filters'}).getByRole('button', {name: 'Clear filters'}).click();
+  await expect(dialog.locator('.model-manager-row')).toHaveCount(12);
+  await button(dialog, 'Close dialog').click();
+});
+
+test('card filters, advanced boolean rules, and active filter summaries stay responsive', async ({
+  page,
+}) => {
+  await button(page, 'Open Selene').click();
+  await button(page, 'Filter search results').click();
+  const panel = page.locator('#workspace-filter-panel');
+  await expect(panel).toBeVisible();
+  await fits(page, '#workspace-filter-panel');
+  await panel.getByText('Any', {exact: true}).click();
+  await expect(panel.getByRole('radio', {name: 'Any'})).toBeChecked();
+  await panel.getByLabel(longTag).check();
+  await button(panel, 'Advanced').click();
+  const advanced = page.getByRole('dialog', {name: 'Advanced'});
+  await expect(advanced).toBeVisible();
+  await advanced.getByLabel('Enable advanced search').check();
+  await button(advanced, 'Add rule').click();
+  await advanced.getByLabel('Operation').nth(2).selectOption('not');
+  await fits(page, '.image-tag-dialog, .tag-rule-editor');
+  await button(advanced, 'Reset rules').click();
+  await page.keyboard.press('Escape');
+  await expect(advanced).toBeHidden();
+  await expect(panel).toBeVisible();
+  await button(page, 'Filter search results').click();
+  const summary = page.getByRole('group', {name: 'Active filters'});
+  await expect(summary).toContainText(longTag);
+  await fits(page, '.workspace-active-filters');
+  await button(summary, 'Clear filters').click();
+  await expect(page.locator('.generation-card')).toHaveCount(12);
+});
+
+test('image tags dialogs, standalone image search, and asset usage fit across widths', async ({
+  page,
+}) => {
+  await button(page, 'Open Selene').click();
+  await button(page, 'Manage tags').click();
+  const manage = page.getByRole('dialog', {name: 'Manage tags'});
+  await expect(manage).toBeVisible();
+  await fits(page, '.image-tag-dialog, .manage-tag-row');
+  await manage.getByRole('tab', {name: 'Images'}).click();
+  await expect(
+    manage.getByRole('tabpanel', {name: 'Images'}).getByText(longTag + ' (6)'),
+  ).toBeVisible();
+  await fits(page, '.image-tag-dialog, .manage-tag-row');
+  await page.keyboard.press('Escape');
+  await expect(manage).toBeHidden();
+
+  await button(page, /Asset gallery/).click();
+  const firstArticle = page.locator('.project-gallery article').first();
+  await firstArticle.getByRole('button', {name: 'Manage tags for ' + longName + '.png'}).click();
+  const singleTag = page.getByRole('dialog', {name: 'Manage tags for ' + longName + '.png'});
+  await expect(singleTag).toBeVisible();
+  await fits(page, '.image-tag-dialog, .image-tag-choices');
+  await page.keyboard.press('Escape');
+
+  const usageTrigger = firstArticle.getByRole('button', {
+    name: 'Show cards using ' + longName + '.png as input; 6 in their latest generation',
+  });
+  await usageTrigger.click();
+  const usageDialog = page.getByRole('dialog', {
+    name: 'Cards using ' + longName + '.png as input',
+  });
+  await expect(usageDialog).toBeVisible();
+  await expect(usageDialog.locator('.asset-usage-item')).toHaveCount(6);
+  await fits(page, '.asset-usage-dialog, .asset-usage-item');
+  await page.keyboard.press('Escape');
+  await expect(usageTrigger).toBeFocused();
+
+  await button(page, 'Search all images').click();
+  const searchDialog = page.getByRole('dialog', {name: 'Search all images'});
+  await expect(searchDialog.locator('.gallery article')).toHaveCount(12);
+  await fits(
+    page,
+    '.image-search-modal, .image-search-modal .image-tag-controls, .image-search-modal .gallery article',
+  );
+  await searchDialog.getByLabel('Select ' + longName + '.png').check();
+  await searchDialog.getByLabel('Select ' + longName + ' portrait.png').check();
+  await searchDialog.locator('.image-tag-filter summary').click();
+  await searchDialog.getByLabel(longTag).check();
+  await expect(searchDialog.getByRole('status', {name: 'Bulk selection'})).toContainText(
+    '2 images selected',
+  );
+  await fits(page, '.image-tag-hidden-selection, .image-tag-active');
+  await button(searchDialog, 'Clear hidden selections').click();
+  await button(searchDialog.getByRole('group', {name: 'Active filters'}), 'Clear filters').click();
+  await expect(searchDialog.locator('.gallery article')).toHaveCount(12);
+  await expect(searchDialog.locator('.gallery input[type=checkbox]:checked')).toHaveCount(1);
+  await button(searchDialog, 'Close image search').click();
+});
+
+test('model controls stay above the sticky actions while tabbing', async ({page}) => {
+  await button(page, 'Settings').click();
+  await button(page, 'Manage models').click();
+  const dialog = page.getByRole('dialog', {name: 'Manage models'});
+  await dialog.getByLabel('Search models').focus();
+  const footer = dialog.locator('.model-manager-actions');
+  const back = button(footer, 'Back to settings');
+  for (let step = 0; step < 100; step++) {
+    await page.keyboard.press('Tab');
+    if (await back.evaluate((el) => el === document.activeElement)) break;
+    const focused = dialog.locator(':focus');
+    await expect(focused).toBeInViewport({ratio: 1});
+    const box = await focused.boundingBox();
+    expect(box.y + box.height).toBeLessThanOrEqual((await footer.boundingBox()).y + 1);
+  }
+  await expect(back).toBeFocused();
+});
+
+test('opening image filters keeps search at the top of the toolbar', async ({page}) => {
+  await button(page, 'Open Selene').click();
+  await button(page, 'Search all images').click();
+  const dialog = page.getByRole('dialog', {name: 'Search all images'});
+  await expect(dialog.locator('.gallery article')).toHaveCount(12);
+  await dialog.locator('.image-tag-filter summary').click();
+  await expect(dialog.getByLabel(longTag)).toBeVisible();
+  const controls = await dialog.locator('.image-tag-controls').boundingBox();
+  const search = await dialog.locator('.image-tag-toolbar').boundingBox();
+  expect(search.y).toBeLessThanOrEqual(controls.y + 1);
+});
+
+test('every Clear filters action resets image search and tags while preserving selection', async ({
+  page,
+}) => {
+  await button(page, 'Open Selene').click();
+  await button(page, 'Search all images').click();
+  const dialog = page.getByRole('dialog', {name: 'Search all images'});
+  const results = dialog.locator('.gallery article');
+  const search = dialog.getByRole('searchbox');
+  const selected = dialog.getByLabel('Select ' + longName + '.png');
+  await selected.check();
+  await dialog.locator('.image-tag-filter summary').click();
+
+  for (const scope of [
+    dialog.getByRole('group', {name: 'Active filters'}),
+    dialog.locator('.image-tag-filter'),
+    dialog.locator('.image-tag-empty'),
+  ]) {
+    await dialog.getByLabel(longTag).check();
+    await expect(results).toHaveCount(6);
+    await search.fill('no matching image');
+    await expect(results).toHaveCount(0);
+    await button(scope, 'Clear filters').click();
+    await expect(search).toHaveValue('');
+    await expect(dialog.getByLabel(longTag)).not.toBeChecked();
+    await expect(results).toHaveCount(12);
+    await expect(selected).toBeChecked();
+  }
 });

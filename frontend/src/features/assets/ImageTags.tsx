@@ -1,4 +1,6 @@
 import {RadioChoices} from '../../shared/RadioChoices';
+import {ActiveFilterSummary} from '../../shared/ActiveFilterSummary';
+import {SelectionFeedback} from '../../shared/SelectionFeedback';
 import {useEffect, useId, useRef, useState, type ReactNode} from 'react';
 import {useTranslation} from 'react-i18next';
 import {formatList, formatNumber, InterfaceError, interfaceError} from '../../i18n/i18n';
@@ -17,7 +19,7 @@ import {matchesSearch, type WorkspaceSearchFields} from '../../workspace/Workspa
 import '../../styles/selected-card-actions.css';
 import '../../styles/menu.css';
 import '../../styles/image-tags.css';
-import {rule, matches, type Rule} from './tagRules';
+import {rule, hasRule, matches, type Rule} from './tagRules';
 export {rule, hasRule, matches} from './tagRules';
 export type {Rule} from './tagRules';
 export type Tag = {id: string; name: string; count: number};
@@ -82,18 +84,18 @@ function ImageTagEditor({
         <fieldset className="image-tag-choices" disabled={pending}>
           <legend>{t('imageTags.tag')}</legend>
           {tags.map((tag) => (
-            <label key={tag.id}>
+            <label key={tag.id} className="inline image-tag-choice">
               <input
                 type="checkbox"
                 checked={assigned.includes(tag.id)}
                 onChange={(event) => void toggle(tag.id, event.target.checked)}
               />
-              {tag.name}
+              <span>{tag.name}</span>
             </label>
           ))}
         </fieldset>
       ) : (
-        <p>{t('imageTags.noTags')}</p>
+        <p className="muted">{t('imageTags.noTags')}</p>
       )}
       {error != null && <p role="alert">{interfaceError(error)}</p>}
     </TagDialog>
@@ -410,7 +412,7 @@ export function ManageTagsDialog({
   const {t} = useTranslation();
   const id = useId();
   const [activeTab, setActiveTab] = useState(initialTab);
-  const tabs: TagType[] = cardScope ? ['images', 'cards'] : ['images'];
+  const tabs: TagType[] = cardScope ? ['cards', 'images'] : ['images'];
   return (
     <TagDialog title={t('manageTags.title')} onClose={onClose}>
       <div className="tabs manage-tag-tabs" role="tablist" aria-label={t('manageTags.types')}>
@@ -508,17 +510,22 @@ function CardTagManager({
       {tags.size === 0 ? (
         <p className="muted">{t('manageTags.noCardTags')}</p>
       ) : (
-        <ul>
+        <ul className="manage-tag-list">
           {[...tags].map(([key, {name, cardIds}]) => (
-            <li key={key}>
-              {name} ({formatNumber(cardIds.size)}){' '}
-              <button
-                type="button"
-                disabled={busy}
-                onClick={(event) => void remove(event.currentTarget, name, cardIds)}
-              >
-                {t('imageTags.remove')}
-              </button>
+            <li key={key} className="manage-tag-row">
+              <span className="manage-tag-name">
+                {name} ({formatNumber(cardIds.size)})
+              </span>
+              <div className="manage-tag-actions">
+                <button
+                  type="button"
+                  className="secondary manage-tag-delete"
+                  disabled={busy}
+                  onClick={(event) => void remove(event.currentTarget, name, cardIds)}
+                >
+                  {t('imageTags.remove')}
+                </button>
+              </div>
             </li>
           ))}
         </ul>
@@ -575,6 +582,7 @@ function ImageTagManager({
     <>
       {error != null && <p role="alert">{interfaceError(error)}</p>}
       <form
+        className="manage-tag-create"
         onSubmit={(e) => {
           e.preventDefault();
           void act(async () => {
@@ -587,50 +595,67 @@ function ImageTagManager({
           {t('imageTags.newTag')}
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} required />
         </label>
-        <button disabled={busy}>{t('imageTags.create')}</button>
+        <button className="primary" disabled={busy}>
+          {t('imageTags.create')}
+        </button>
       </form>
-      <ul>
-        {tags.map((x) => (
-          <li key={x.id}>
-            {x.name} ({formatNumber(x.count)}){' '}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                const n = window.prompt(t('imageTags.renamePrompt'), x.name);
-                if (!n?.trim()) return;
-                const other = tags.find(
-                  (y) => y.id !== x.id && caseFold(y.name) === caseFold(n.trim()),
-                );
-                if (other && !window.confirm(t('imageTags.mergeConfirm', {name: other.name})))
-                  return;
-                void act(() => request('/image-tags/' + x.id, 'PATCH', {name: n, merge: !!other}), {
-                  oldName: x.name,
-                  newName: other?.name ?? n.trim().toLowerCase(),
-                  oldId: x.id,
-                  newId: other?.id ?? x.id,
-                });
-              }}
-            >
-              {t('imageTags.rename')}
-            </button>{' '}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                if (window.confirm(t('imageTags.deleteConfirm', {name: x.name, count: x.count})))
-                  void act(() => request('/image-tags/' + x.id, 'DELETE'), {
-                    oldName: x.name,
-                    newName: '',
-                    oldId: x.id,
-                  });
-              }}
-            >
-              {t('imageTags.delete')}
-            </button>
-          </li>
-        ))}
-      </ul>
+      {!busy && tags.length === 0 ? (
+        <p className="muted">{t('imageTags.noTags')}</p>
+      ) : (
+        <ul className="manage-tag-list">
+          {tags.map((x) => (
+            <li key={x.id} className="manage-tag-row">
+              <span className="manage-tag-name">
+                {x.name} ({formatNumber(x.count)})
+              </span>
+              <div className="manage-tag-actions">
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => {
+                    const n = window.prompt(t('imageTags.renamePrompt'), x.name);
+                    if (!n?.trim()) return;
+                    const other = tags.find(
+                      (y) => y.id !== x.id && caseFold(y.name) === caseFold(n.trim()),
+                    );
+                    if (other && !window.confirm(t('imageTags.mergeConfirm', {name: other.name})))
+                      return;
+                    void act(
+                      () => request('/image-tags/' + x.id, 'PATCH', {name: n, merge: !!other}),
+                      {
+                        oldName: x.name,
+                        newName: other?.name ?? n.trim().toLowerCase(),
+                        oldId: x.id,
+                        newId: other?.id ?? x.id,
+                      },
+                    );
+                  }}
+                >
+                  {t('imageTags.rename')}
+                </button>
+                <button
+                  type="button"
+                  className="secondary manage-tag-delete"
+                  disabled={busy}
+                  onClick={() => {
+                    if (
+                      window.confirm(t('imageTags.deleteConfirm', {name: x.name, count: x.count}))
+                    )
+                      void act(() => request('/image-tags/' + x.id, 'DELETE'), {
+                        oldName: x.name,
+                        newName: '',
+                        oldId: x.id,
+                      });
+                  }}
+                >
+                  {t('imageTags.delete')}
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
     </>
   );
 }
@@ -771,7 +796,8 @@ export function ImageTags({
       setBusy(false);
     }
   }
-  const visible = (projectAssets ?? assets).filter((a) => {
+  const allAssets = projectAssets ?? assets;
+  const visible = allAssets.filter((a) => {
     const ids = a.image_tag_ids || [];
     return (
       matchesSearch(
@@ -793,7 +819,33 @@ export function ImageTags({
       (!advanced || matches(expr, ids))
     );
   });
+  const visibleIdSet = new Set(visible.map((asset) => asset.id));
   const chosen = visible.filter((a) => selected.includes(a.id));
+  const hiddenSelectedIds = selected.filter((id) => !visibleIdSet.has(id));
+  const selectedTagNames = filter
+    .map((id) => tags.find((item) => item.id === id)?.name)
+    .filter((value): value is string => Boolean(value));
+  const activeFilterItems = [
+    ...(selectedTagNames.length > 0
+      ? [
+          formatList(selectedTagNames, {
+            type: mode === 'all' ? 'conjunction' : 'disjunction',
+          }),
+        ]
+      : []),
+    ...(untagged ? [t('imageTags.untagged')] : []),
+    ...(advanced && hasRule(expr) ? [t('imageTags.advanced')] : []),
+    ...(trash ? [t('imageTags.includeTrash')] : []),
+  ];
+  function clearFilters() {
+    setFilter([]);
+    setMode('all');
+    setUntagged(false);
+    setAdvanced(false);
+    setExpr(rule('and'));
+    setTrash(false);
+    setQuery('');
+  }
   const toggleSelection = (ids: string[]) => {
     if (!ids.length) return;
     setSelected((current) =>
@@ -849,10 +901,22 @@ export function ImageTags({
               {t('imageTags.search')}
               <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
             </label>
+            {!children && (
+              <span
+                className="gallery-count image-tag-results-count"
+                role="status"
+                aria-label={t('imageTags.results', {
+                  count: visible.length,
+                  number: formatNumber(visible.length),
+                })}
+              >
+                {formatNumber(visible.length)}
+              </span>
+            )}
           </div>
         )}
         {!workspaceFilter && (
-          <button type="button" onClick={() => setDialog('manage')}>
+          <button type="button" className="secondary" onClick={() => setDialog('manage')}>
             {t('manageTags.title')}
           </button>
         )}
@@ -874,22 +938,22 @@ export function ImageTags({
             <summary>{t('imageTags.filter')}</summary>
             <fieldset aria-label={t('imageTags.filter')}>
               {!projectId && (
-                <label>
+                <label className="inline image-tag-filter-option">
                   <input
                     type="checkbox"
                     checked={trash}
                     onChange={(e) => setTrash(e.target.checked)}
                   />
-                  {t('imageTags.includeTrash')}
+                  <span>{t('imageTags.includeTrash')}</span>
                 </label>
               )}
-              <label>
+              <label className="inline image-tag-filter-option">
                 <input
                   type="checkbox"
                   checked={untagged}
                   onChange={(e) => setUntagged(e.target.checked)}
                 />
-                {t('imageTags.untagged')}
+                <span>{t('imageTags.untagged')}</span>
               </label>
               <RadioChoices
                 legend={t('imageTags.match')}
@@ -901,53 +965,96 @@ export function ImageTags({
                   {value: 'any', label: t('imageTags.matchAny')},
                 ]}
               />
-              <div>
-                {tags.map((x) => (
-                  <label key={x.id}>
-                    <input
-                      type="checkbox"
-                      checked={filter.includes(x.id)}
-                      onChange={(e) =>
-                        setFilter(
-                          e.target.checked ? [...filter, x.id] : filter.filter((y) => y !== x.id),
-                        )
-                      }
-                    />
-                    {x.name}{' '}
-                  </label>
-                ))}
+              {tags.length > 0 ? (
+                <div className="image-tag-filter-tags">
+                  {tags.map((x) => (
+                    <label key={x.id} className="inline image-tag-filter-option">
+                      <input
+                        type="checkbox"
+                        checked={filter.includes(x.id)}
+                        onChange={(e) =>
+                          setFilter(
+                            e.target.checked ? [...filter, x.id] : filter.filter((y) => y !== x.id),
+                          )
+                        }
+                      />
+                      <span>{x.name}</span>
+                    </label>
+                  ))}
+                </div>
+              ) : (
+                <p className="muted image-tag-filter-empty">{t('imageTags.noTags')}</p>
+              )}
+              <div className="image-tag-filter-actions">
+                <button type="button" onClick={() => setDialog('advanced')}>
+                  {t('imageTags.advanced')}
+                </button>
+                {activeFilterItems.length > 0 && (
+                  <button type="button" className="secondary" onClick={clearFilters}>
+                    {t('imageTags.clearFilters')}
+                  </button>
+                )}
               </div>
-              <button type="button" onClick={() => setDialog('advanced')}>
-                {t('imageTags.advanced')}
-              </button>
             </fieldset>
           </details>
         )}
         {dialog === 'advanced' && (
           <TagDialog title={t('imageTags.advanced')} onClose={() => setDialog(null)}>
-            <label>
+            <label className="inline workspace-advanced-toggle">
               <input
                 type="checkbox"
                 checked={advanced}
                 onChange={(e) => setAdvanced(e.target.checked)}
               />
-              {t('imageTags.enableAdvanced')}
+              <span>{t('imageTags.enableAdvanced')}</span>
             </label>
             <Editor value={expr} set={setExpr} tags={tags} />
+            {(advanced || hasRule(expr)) && (
+              <div className="form-actions">
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={(event) => {
+                    event.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus();
+                    setAdvanced(false);
+                    setExpr(rule('and'));
+                  }}
+                >
+                  {t('imageTags.resetRules')}
+                </button>
+              </div>
+            )}
           </TagDialog>
         )}
       </div>
       {error != null && dialog !== 'manage' && <p role="alert">{interfaceError(error)}</p>}
-      {(filter.length > 0 || untagged || advanced || trash) && (
-        <p className="image-tag-active">
-          {t('imageTags.activeFilters')}:{' '}
-          {filter
-            .map((id) => tags.find((item) => item.id === id)?.name)
-            .filter(Boolean)
-            .join(', ')}{' '}
-          {untagged && t('imageTags.untagged')} {advanced && t('imageTags.advanced')}{' '}
-          {trash && t('imageTags.includeTrash')}
-        </p>
+      <ActiveFilterSummary
+        className="image-tag-active"
+        label={t('imageTags.activeFilters')}
+        items={activeFilterItems}
+        clearLabel={t('imageTags.clearFilters')}
+        onClear={clearFilters}
+      />
+      {!children && (
+        <SelectionFeedback
+          className="selection-feedback-surface image-tag-hidden-selection"
+          selectedCount={selected.length}
+          hiddenCount={hiddenSelectedIds.length}
+          onClear={() => setSelected((ids) => ids.filter((id) => visibleIdSet.has(id)))}
+          clearLabel={t('imageTags.clearHiddenSelection')}
+          detail={
+            <>
+              <strong>
+                {t('imageTags.selected', {
+                  count: selected.length,
+                  number: formatNumber(selected.length),
+                })}
+              </strong>
+              {' · '}
+              <span>{t('imageTags.filteredSelected', {count: hiddenSelectedIds.length})}</span>
+            </>
+          }
+        />
       )}
       {chosen.length > 0 ? (
         <div className="image-tag-batch" role="group" aria-label={t('imageTags.batch')}>
@@ -1063,31 +1170,44 @@ export function ImageTags({
           selectionState,
           selected,
         )
+      ) : !allAssets.length ? (
+        <p className="muted image-tag-empty">{t('imageTags.noImages')}</p>
+      ) : !visible.length ? (
+        <div className="image-tag-empty">
+          <p className="muted">{t('imageTags.noResults')}</p>
+          {(activeFilterItems.length > 0 || !!query.trim()) && (
+            <button type="button" onClick={clearFilters}>
+              {t('imageTags.clearFilters')}
+            </button>
+          )}
+        </div>
       ) : (
         <div className="gallery">
-          {visible.map((a) => (
-            <article key={a.id}>
-              <div className="gallery-image">
-                <img src={'/api/image-tags/assets/' + a.id + '/file'} alt={a.name} />
-                {selection(a.id, a.name)}
-              </div>
-              <div className="gallery-info">
-                <h3>{a.name}</h3>
-                {!projectId && (
-                  <p>
-                    {a.project_name} — {t('imageTags.role.' + a.role)}
-                    {a.trashed ? ' (' + t('imageTags.trashed') + ')' : ''}
+          {visible.map((a) => {
+            const tagNames = tags.filter((x) => a.image_tag_ids?.includes(x.id)).map((x) => x.name);
+            return (
+              <article key={a.id}>
+                <div className="gallery-image">
+                  <img src={'/api/image-tags/assets/' + a.id + '/file'} alt={a.name} />
+                  {selection(a.id, a.name)}
+                </div>
+                <div className="gallery-info">
+                  <h3>{a.name}</h3>
+                  {!projectId && (
+                    <p className="muted image-tag-meta">
+                      {a.project_name} — {t('imageTags.role.' + a.role)}
+                      {a.trashed ? ' (' + t('imageTags.trashed') + ')' : ''}
+                    </p>
+                  )}
+                  <p className="image-tag-card-tags">
+                    {tagNames.length
+                      ? formatList(tagNames, {style: 'short', type: 'unit'})
+                      : t('imageTags.noTags')}
                   </p>
-                )}
-                <p>
-                  {tags
-                    .filter((x) => a.image_tag_ids?.includes(x.id))
-                    .map((x) => x.name)
-                    .join(', ') || t('imageTags.noTags')}
-                </p>
-              </div>
-            </article>
-          ))}
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
     </section>

@@ -1,0 +1,39 @@
+.token-layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 25px;
+}
+
+.token-preview {
+  width: 100%;
+  height: auto;
+  background: repeating-conic-gradient(#29323d 0% 25%, #39424d 0% 50%) 50%/20px 20px;
+  border-radius: 8px;
+}
+
+.token-layout input[type='range'] {
+  width: 100%;
+  accent-color: var(--color-accent);
+  display: block;
+  margin: 10px 0;
+}
+
+.token-layout input[type='color'] {
+  height: 40px;
+  padding: 4px;
+}
+
+.token-layout form label {
+  font-size: .8rem;
+}
+
+@media (max-width: 720px) {
+  .token-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .token-preview {
+    max-width: 260px;
+    margin: auto;
+  }
+}

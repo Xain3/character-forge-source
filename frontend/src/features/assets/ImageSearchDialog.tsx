@@ -1,9 +1,11 @@
 import {useEffect, useRef, type ReactNode} from 'react';
 import {useTranslation} from 'react-i18next';
+import {X} from '../../shared/icons';
+import {trapDialogTab} from '../../shared/dialogFocus';
 
 export function ImageSearchDialog({children, onClose}: {children: ReactNode; onClose: () => void}) {
   const {t} = useTranslation();
-  const dialog = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
@@ -12,31 +14,14 @@ export function ImageSearchDialog({children, onClose}: {children: ReactNode; onC
     node?.querySelector<HTMLElement>('button')?.focus();
     const keydown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (document.querySelector('.image-tag-dialog-overlay')) return;
         event.preventDefault();
         close.current();
         return;
       }
       if (event.key !== 'Tab' || !node) return;
-      const items = Array.from(
-        node.querySelectorAll<HTMLElement>(
-          'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [href], [tabindex]:not([tabindex="-1"])',
-        ),
-      ).filter((item) => !item.closest('details:not([open])') || item.tagName === 'SUMMARY');
-      if (!items.length) {
-        event.preventDefault();
-        node.focus();
-        return;
-      }
-      if (!node.contains(document.activeElement)) {
-        event.preventDefault();
-        (event.shiftKey ? items[items.length - 1] : items[0]).focus();
-      } else if (event.shiftKey && document.activeElement === items[0]) {
-        event.preventDefault();
-        items[items.length - 1].focus();
-      } else if (!event.shiftKey && document.activeElement === items[items.length - 1]) {
-        event.preventDefault();
-        items[0].focus();
-      }
+      if (document.querySelector('.image-tag-dialog-overlay')) return;
+      trapDialogTab(event, node);
     };
     document.addEventListener('keydown', keydown);
     return () => {
@@ -46,19 +31,32 @@ export function ImageSearchDialog({children, onClose}: {children: ReactNode; onC
   }, []);
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('imageTags.open')}
       className="overlay"
-      ref={dialog}
-      tabIndex={-1}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
     >
-      <div className="modal wide">
-        <button type="button" onClick={onClose}>
-          {t('imageTags.close')}
-        </button>
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('imageTags.open')}
+        className="modal wide image-search-modal"
+        ref={dialog}
+        tabIndex={-1}
+      >
+        <div className="modal-heading">
+          <h2>{t('imageTags.title')}</h2>
+          <button
+            type="button"
+            className="icon"
+            aria-label={t('imageTags.close')}
+            onClick={onClose}
+          >
+            <X size={18} />
+          </button>
+        </div>
         {children}
-      </div>
+      </section>
     </div>
   );
 }

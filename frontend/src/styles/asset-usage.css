@@ -1,8 +1,188 @@
-.asset-usage-panel{display:grid;gap:6px;margin-bottom:10px;padding:8px 10px;border:1px solid var(--color-border-control);border-radius:7px}
-.asset-usage-line{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.8rem}
-.asset-usage-reference{font-size:.75rem;color:var(--color-text-muted)}
-.asset-usage-badge{display:inline-flex;align-items:center;gap:5px;border:1px solid transparent;border-radius:6px;padding:5px 7px;color:var(--color-text-muted);font-size:.75rem}
-.asset-use-result{margin-bottom:10px}
-button.asset-usage-badge{background:transparent;border-color:var(--color-border-control);color:var(--color-text-primary)}
-.asset-usage-overlay{z-index:150}.asset-usage-dialog h3{font-size:.9rem}.asset-usage-dialog ul{padding-left:22px;overflow-wrap:anywhere}.asset-usage-dialog li{margin:8px 0}.asset-usage-dialog details{margin-top:20px}.asset-usage-dialog summary{cursor:pointer}
-.gallery .gallery-info .actions>button{font-size:.875rem}
+.asset-usage-panel {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border-control);
+  border-radius: 7px;
+  min-width: 0;
+}
+
+.asset-usage-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: .8rem;
+  min-width: 0;
+}
+
+.asset-usage-line > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.asset-usage-reference {
+  font-size: .75rem;
+  color: var(--color-text-muted);
+}
+
+.asset-usage-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 5px 8px;
+  color: var(--color-text-muted);
+  font-size: .75rem;
+}
+
+.asset-use-result {
+  margin-bottom: 10px;
+}
+
+.asset-use-result button {
+  max-width: 100%;
+}
+
+button.asset-usage-badge {
+  background: transparent;
+  border-color: var(--color-border-control);
+  color: var(--color-text-primary);
+  min-height: 36px;
+  min-width: 44px;
+}
+
+.asset-usage-overlay {
+  z-index: 150;
+}
+
+.asset-usage-dialog {
+  width: min(560px, 100%);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.asset-usage-section-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.asset-usage-dialog h3 {
+  font-size: .92rem;
+  margin: 0;
+}
+
+.asset-usage-count {
+  padding: 2px 8px;
+  border-radius: 20px;
+  background: var(--color-surface-control);
+  color: var(--color-text-secondary);
+  font-size: .75rem;
+}
+
+.asset-usage-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: min(40vh, 280px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.asset-usage-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-button);
+  background: var(--color-card);
+  min-width: 0;
+}
+
+.asset-usage-card-title {
+  flex: 1 1 180px;
+  min-width: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.asset-usage-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  color: var(--color-text-muted);
+  font-size: .78rem;
+  min-width: 0;
+}
+
+.asset-usage-meta .status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: .76rem;
+  font-weight: 600;
+}
+
+.asset-usage-meta .status::before {
+  content: '';
+  flex: 0 0 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.asset-usage-meta .status.queued {
+  color: var(--color-info);
+}
+
+.asset-usage-previous {
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.asset-usage-previous > summary {
+  cursor: pointer;
+  font-size: .86rem;
+  font-weight: 600;
+  padding: 4px 0;
+  margin-bottom: 10px;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.asset-usage-previous > summary:hover {
+  color: var(--color-accent);
+}
+
+.gallery .gallery-info .actions > button {
+  font-size: .875rem;
+}
+
+@media (max-width: 540px) {
+  .asset-use-result button {
+    width: 100%;
+  }
+
+  .asset-usage-item {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .asset-usage-card-title {
+    flex-basis: auto;
+    width: 100%;
+  }
+}

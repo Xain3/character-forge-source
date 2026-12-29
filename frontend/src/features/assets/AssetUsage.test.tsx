@@ -264,4 +264,52 @@ describe('asset usage', () => {
       ).toBeTruthy(),
     );
   });
+
+  it('shows run status, version, and timestamp metadata for latest and previous usages', () => {
+    const timedRuns = [
+      {
+        id: 'prev-run',
+        card_id: 'one',
+        snapshot: ref('image'),
+        outputs: ['a'],
+        selected: 'a',
+        status: 'failed',
+        created: '2026-01-10T12:30:00Z',
+      },
+      {
+        id: 'curr-run',
+        card_id: 'one',
+        snapshot: ref('image'),
+        outputs: ['b'],
+        selected: 'b',
+        status: 'completed',
+        created: '2026-01-11T15:45:00Z',
+      },
+    ];
+    const usage = assetUsages([cards[0]], timedRuns, 'input').get('image')!;
+    render(
+      <AssetUsage
+        name="LongUnbrokenAssetFileNameWithoutAnySpaces.png"
+        kind="input"
+        usage={usage}
+        versions={
+          new Map([
+            ['prev-run', 1],
+            ['curr-run', 2],
+          ])
+        }
+        series={new Map()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button'));
+    const dialog = screen.getByRole('dialog');
+    const latestList = dialog.querySelector('ul.asset-usage-list') as HTMLElement;
+    expect(within(latestList).getByText('Portrait')).toBeTruthy();
+    expect(within(latestList).getByText('completed')).toBeTruthy();
+    expect(within(latestList).getByText('v2')).toBeTruthy();
+    fireEvent.click(within(dialog).getByText('Previous generations (1)'));
+    const details = within(dialog).getByText('Previous generations (1)').closest('details')!;
+    expect(within(details).getByText('failed')).toBeTruthy();
+    expect(within(details).getByText('v1')).toBeTruthy();
+  });
 });

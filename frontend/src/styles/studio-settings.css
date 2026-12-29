@@ -1,3 +1,28 @@
+.modal.developer-tools {
+ width: min(540px, 100%);
+}
+
+.workflow-row {
+ display: flex;
+ justify-content: space-between;
+ align-items: center;
+ margin: 15px 0;
+ font-size: .85rem;
+}
+
+.output-nodes {
+ max-height: 180px;
+ overflow: auto;
+ border: 1px solid var(--color-border-control);
+ padding: 12px;
+}
+
+.output-nodes label {
+ display: flex;
+ gap: 9px;
+ align-items: center;
+}
+
 .modal.studio-settings {
  width: min(920px, 100%);
  max-height: min(90vh, calc(100vh - 24px));

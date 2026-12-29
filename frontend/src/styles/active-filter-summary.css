@@ -1,0 +1,47 @@
+.active-filter-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-card);
+  background: var(--color-card);
+  color: var(--color-text-secondary);
+  font-size: .85rem;
+  overflow-wrap: anywhere;
+}
+
+.active-filter-label {
+  color: var(--color-text-muted);
+  font-weight: 600;
+  font-size: .78rem;
+}
+
+.active-filter-items {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 160px;
+}
+
+.active-filter-chip {
+  max-width: 100%;
+  min-width: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--color-border-control);
+  border-radius: 999px;
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.active-filter-clear {
+  flex: none;
+  max-width: 100%;
+  padding: 6px 10px;
+  font-size: .8rem;
+}
