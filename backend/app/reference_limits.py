@@ -1,10 +1,12 @@
 """Application reference policy and provider constraints."""
+from collections import Counter
 import json
 from functools import lru_cache
 from pathlib import Path
 from typing import get_args
 from .db import Record
 from .domain import ReferenceRole
+from .model_resolution import IMAGE_EDITING, supports_image, UnsupportedOperationError, get_provider, is_image_provider, uses_workflows
 
 ROLES = get_args(ReferenceRole)
 SINGLETON_ROLES = tuple(role for role in ROLES if role != 'character')
@@ -32,10 +34,28 @@ def total_reference_limit():
     return get_reference_limits()['total']
 
 
+def validate_reference_roles(spec, references):
+    # Revisions and parent outputs add sources after the card's reference checks.
+    if spec.reference_role_limits is None:
+        return
+    counts = Counter(ref['role'].rstrip('0123456789') for ref in references)
+    for role, maximum in spec.reference_role_limits.items():
+        if counts[role] > maximum:
+            raise UnsupportedOperationError(
+                f'{spec.name} supports at most {maximum} {role} references.'
+            )
+
+
 def provider_limits(s, card):
-    if card.get('provider') == 'openai':
+    provider_id = card.get('provider')
+    if not provider_id or not is_image_provider(provider_id):
+        return {}
+    if not uses_workflows(provider_id):
+        spec = get_provider(provider_id)
+        if spec.reference_role_limits is not None:
+            return dict(spec.reference_role_limits)
         return {'character': 3, **dict.fromkeys(SINGLETON_ROLES, 1)}
-    if card.get('provider') != 'comfyui' or not card.get('workflow_id'):
+    if not card.get('workflow_id'):
         return {}
     workflow = s.get(Record, card['workflow_id'])
     mappings = workflow.body.get('mappings', {}) if workflow and workflow.kind == 'workflow' else {}
@@ -58,8 +78,8 @@ def replaces_shared(role, character_limit):
 
 
 def validate_model_references(model_id, capabilities, count):
-    if count and not capabilities.get('image_editing', True):
-        raise ValueError(f'Model {model_id!r} does not support image editing.')
+    if count and not supports_image(capabilities, IMAGE_EDITING):
+        raise UnsupportedOperationError(f'Model {model_id!r} does not support image editing.')
     maximum = capabilities.get('max_reference_images')
     if maximum is not None and count > maximum:
-        raise ValueError(f'Model {model_id!r} supports at most {maximum} reference images.')
+        raise UnsupportedOperationError(f'Model {model_id!r} supports at most {maximum} reference images.')

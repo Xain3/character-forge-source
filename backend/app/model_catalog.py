@@ -39,7 +39,7 @@ def get_catalog():
             capabilities = model.get('capabilities', {})
             if not isinstance(capabilities, dict) or not isinstance(model.get('parameters', {}), dict):
                 raise RuntimeError(f'Model {model["id"]!r} must define capabilities and parameters objects.')
-            for flag in ('text_to_image', 'image_editing'):
+            for flag in ('text_output', 'image_input', 'text_to_image', 'image_editing'):
                 if flag in capabilities and type(capabilities[flag]) is not bool:
                     raise RuntimeError(f'Model {model["id"]!r} capability {flag!r} must be a boolean.')
             max_references = capabilities.get('max_reference_images')
@@ -62,24 +62,18 @@ def get_catalog():
     return catalog
 
 
+def catalog_provider(provider_id):
+    return get_catalog()['providers'].get(provider_id) or {
+        'models': [],
+        'custom_model_parameters': {},
+    }
+
+
 def catalog_model(provider_id, model_id):
     return next(
-        (model for model in get_catalog()['providers'][provider_id]['models'] if model['id'] == model_id),
+        (model for model in catalog_provider(provider_id).get('models', []) if model['id'] == model_id),
         None,
     )
-
-
-def is_hidden_model(provider_id, model_id):
-    model = catalog_model(provider_id, model_id)
-    return model is not None and not model['active']
-
-
-def default_openai_model():
-    provider = get_catalog()['providers']['openai']
-    env_model = os.getenv('OPENAI_IMAGE_MODEL')
-    if env_model and not is_hidden_model('openai', env_model):
-        return env_model
-    return provider.get('default_model') or 'gpt-image-2.6-sunburst'
 
 
 def _validate_parameter_definitions(provider_id, model_id, definitions, path):
@@ -148,8 +142,7 @@ def _matches_definition(kind, value, definition):
 
 
 def model_details(provider_id, model_id):
-    provider = get_catalog()['providers'][provider_id]
-    return next((model for model in provider['models'] if model['id'] == model_id), None)
+    return catalog_model(provider_id, model_id)
 
 
 def model_metadata(provider_id, model_id):
@@ -166,7 +159,7 @@ def model_metadata(provider_id, model_id):
 
 
 def parameter_definitions(provider_id, model_id):
-    provider = get_catalog()['providers'][provider_id]
+    provider = catalog_provider(provider_id)
     model = model_details(provider_id, model_id)
     if model is not None:
         return model.get('parameters', {})

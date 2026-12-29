@@ -134,10 +134,11 @@ export function StudioSettingsForm({
             <label>
               {t('workspace.defaultOpenaiModel')}
               <select
-                required
+                required={!!defaultModel}
                 value={settingsDraft.openai_model || defaultModel}
                 onChange={(e) => setSettingsDraft({...settingsDraft, openai_model: e.target.value})}
               >
+                {!defaultModel && <option value="">{t('workspace.noOpenaiDefault')}</option>}
                 {catalogModels
                   .filter((model) => model.active !== false)
                   .map((model) => (

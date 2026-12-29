@@ -2,6 +2,13 @@
 from fastapi import APIRouter, HTTPException
 
 from ..domain import ModelPreferencesIn, PromptSuggestionIn, PromptSuggestionOut, SettingsIn
+from ..model_resolution import (
+    ProviderUnavailableError,
+    TEXT_OUTPUT,
+    TEXT_WITH_IMAGE_INPUT,
+    UnsupportedOperationError,
+    resolve_prompt_target,
+)
 from ..providers import ProviderError
 from ..services import prompt_suggestions, studio_settings
 
@@ -23,11 +30,17 @@ def create_router(session_factory):
 
     @router.post('/api/prompt-suggestion')
     async def prompt_suggestion(body: PromptSuggestionIn) -> PromptSuggestionOut:
-        config = prompt_suggestions.configuration()
-        if not config:
-            raise HTTPException(503, 'Prompt assistance is not configured.')
+        operation = TEXT_WITH_IMAGE_INPUT if body.image is not None else TEXT_OUTPUT
         try:
-            return await prompt_suggestions.suggest(config, body)
+            target = resolve_prompt_target(operation, require_credentials=True)
+        except ProviderUnavailableError as exc:
+            raise HTTPException(503, str(exc)) from None
+        except UnsupportedOperationError as exc:
+            raise HTTPException(400, str(exc)) from None
+        try:
+            return await prompt_suggestions.suggest(target, body)
+        except UnsupportedOperationError as exc:
+            raise HTTPException(400, str(exc)) from None
         except ProviderError as exc:
             raise HTTPException(502, str(exc)) from None
 

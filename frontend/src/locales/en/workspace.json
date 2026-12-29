@@ -228,6 +228,7 @@
     "templateCountRight": "Right of name",
     "templateCountBelow": "Below name",
     "originalExportFormat": "Original format",
+    "noOpenaiDefault": "No default OpenAI model",
     "openaiDefault": "OpenAI: {{model}} (default)",
     "openaiModel": "OpenAI: {{model}}",
     "openaiImages": "OpenAI Images",

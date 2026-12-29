@@ -6,19 +6,23 @@ from .. import saved_cards as library, builtin_presets
 from ..db import Record, records
 from ..prompt_variables import values_for
 from ..domain import CardIn, TemplateApplyIn, validate_graph
-from ..service import get, settings, effective_openai_default
 from ..model_catalog import parameter_definitions
+from ..model_resolution import resolve_image_model, uses_workflows
+from ..service import get, settings
 from .preset_sources import validate_preset_source
 
 def basic_template_cards(s):
     result = []
+    studio_config = settings(s)
     for item in builtin_presets.items():
         revision = item['revisions'][-1]
         preset = revision['preset']
         provider = preset.get('provider') or ('comfyui' if preset.get('workflow_id') else 'openai')
-        if provider == 'openai':
-            model = preset.get('model_override') or settings(s)['openai_model'] or effective_openai_default(s)
-            defaults = {key: deepcopy(definition['default']) for key, definition in parameter_definitions('openai', model).items() if 'default' in definition}
+        if not uses_workflows(provider):
+            model, _ = resolve_image_model(
+                s, provider, preset.get('model_override'), studio_settings=studio_config
+            )
+            defaults = {key: deepcopy(definition['default']) for key, definition in parameter_definitions(provider, model).items() if 'default' in definition}
         else: defaults = {}
         data = {'title': preset['title'], 'prompt': preset['prompt'], 'provider': provider,
                 'model_override': preset.get('model_override'), 'workflow_id': preset.get('workflow_id'),

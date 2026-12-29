@@ -6,7 +6,18 @@ from .reference_links import with_links
 from .db import Session, Record, records, serialize, pending_runs, run_states
 from .prompt_variables import render
 from .domain import project_prompt, DEFAULT_INSTRUCTIONS, validate_graph
-from .model_catalog import get_catalog, model_metadata
+from .model_catalog import get_catalog
+from .model_resolution import (
+    effective_default_model,
+    image_model as model_metadata,
+    validate_endpoint_url,
+    ProviderUnavailableError,
+    is_hidden_model,
+    managed_models,
+    model_preferences,
+    resolve_image_model,
+    uses_workflows,
+)
 from .providers import validate
 from .reference_limits import ROLES, effective_limit, get_reference_limits, provider_limits, replaces_shared, total_reference_limit, validate_model_references
 
@@ -27,49 +38,18 @@ def mark_project_edited(s, id):
     project = get(s, id, 'project')
     project.body = {**project.body, 'last_edited_at': datetime.now(timezone.utc).isoformat()}
 
-def model_preferences(s):
-    row = s.get(Record, 'model_preferences')
-    return deepcopy(row.body['models']) if row else []
-
-def managed_models(s, provider_id):
-    catalog = get_catalog()['providers'][provider_id]
-    preferences = [item for item in model_preferences(s) if item['provider'] == provider_id]
-    by_id = {model['id']: deepcopy(model) for model in catalog['models']}
-    ordered_ids = [item['model_id'] for item in preferences if item['model_id'] in by_id]
-    ordered_ids += [model['id'] for model in catalog['models'] if model['id'] not in ordered_ids]
-    overrides = {item['model_id']: item for item in preferences}
-    result = []
-    for model_id in ordered_ids:
-        model = by_id[model_id]
-        preference = overrides.get(model_id)
-        model['alias'] = preference['alias'] if preference else ''
-        if preference:
-            model['active'] = preference['active']
-        result.append(model)
-    return result
-
-def is_hidden_model(s, provider_id, model_id):
-    return any(model['id'] == model_id and not model['active'] for model in managed_models(s, provider_id))
-
 def effective_openai_default(s):
-    import os
-    env_model = os.getenv('OPENAI_IMAGE_MODEL')
-    if env_model and not is_hidden_model(s, 'openai', env_model):
-        return env_model
-    models = managed_models(s, 'openai')
-    configured = get_catalog()['providers']['openai'].get('default_model')
-    if configured and not is_hidden_model(s, 'openai', configured):
-        return configured
-    active = next((model['id'] for model in models if model['active']), None)
-    if not active:
-        raise ValueError('At least one OpenAI model must be active.')
-    return active
+    return effective_default_model(s, 'openai')
 
 def settings(s):
     import os
     row = s.get(Record, 'settings')
     defaults = {'instructions': DEFAULT_INSTRUCTIONS, 'comfyui_url': os.getenv('COMFYUI_URL', 'http://127.0.0.1:8188'), 'openai_model': None, 'open_character_on_startup': True, 'startup_page': None, 'default_export_format': 'original', 'template_count_placement': 'right', 'sidebar_order': 'hybrid'}
     config = {**defaults, **deepcopy(row.body)} if row else defaults
+    try:
+        validate_endpoint_url(config['comfyui_url'], allow_non_loopback_http=True)
+    except ProviderUnavailableError:
+        config['comfyui_url'] = ''
     limits = get_reference_limits()
     config['reference_limits'] = {role: limits[role] for role in ROLES}
     config['total_reference_limit'] = limits['total']
@@ -85,21 +65,25 @@ def validate_added_reference(s, result, added_id):
     added = result.references.get(added_id)
     if not added or added['role'] not in ROLES:
         return
-    default_model = None
+    studio_config = None
     for card_id, refs, provider in effective_references(s, result):
         if card_id is None or added_id not in refs[added['role']]:
             continue
         card = result.cards[card_id]
-        if card['provider'] != 'openai':
+        provider_id = card['provider']
+        if uses_workflows(provider_id):
             if not provider.get(added['role']):
                 raise ValueError('This card workflow does not support that reference role.')
             continue
-        model = card.get('model_override')
-        if not model:
-            if not default_model:
-                default_model = settings(s)['openai_model'] or effective_openai_default(s)
-            model = default_model
-        capabilities = model_metadata('openai', model).get('capabilities', {})
+        if studio_config is None:
+            studio_config = settings(s)
+        model, _ = resolve_image_model(
+            s,
+            provider_id,
+            card.get('model_override'),
+            studio_settings=studio_config,
+        )
+        capabilities = model_metadata(provider_id, model).get('capabilities', {})
         validate_model_references(model, capabilities, sum(map(len, refs.values())))
 
 
@@ -112,18 +96,22 @@ class SnapshotInputs:
         self.references = list(linked_view.resolved.references.items()) if linked_view else [
             (a.id, a.body) for a in with_links(s, project.id, assets) if a.body.get('role') in ROLES
         ]
-        self.default_model = self.config['openai_model']
+        self.default_models = {}
         self.workflows = {}
         self.metadata = {}
 
     def model(self, s, card):
-        if card['provider'] != 'openai':
+        provider_id = card['provider']
+        if uses_workflows(provider_id):
             return None
         if card.get('model_override'):
             return card['model_override']
-        if not self.default_model:
-            self.default_model = effective_openai_default(s)
-        return self.default_model
+        if provider_id not in self.default_models:
+            resolved_model, _ = resolve_image_model(
+                s, provider_id, None, studio_settings=self.config
+            )
+            self.default_models[provider_id] = resolved_model
+        return self.default_models[provider_id]
 
 
 def snapshot(s, card, source=None, feedback='', linked_view=None, *, inputs=None):
@@ -166,19 +154,23 @@ def snapshot(s, card, source=None, feedback='', linked_view=None, *, inputs=None
     project_body = deepcopy(project.body)
     if linked_view is not None:
         project_body.update(linked_view.resolved.fields)
+    provider_id = card_body['provider']
     wf = deepcopy(serialize(inputs.workflows[workflow_id])) if workflow_id else None
     model = inputs.model(s, card_body)
     resolved_card = {**deepcopy(card_body), 'prompt': render(card_body)}
-    snap = {'model': model, 'card': resolved_card, 'project': project_body, 'instructions': config['instructions'],
+    snap = {'provider': provider_id, 'model': model, 'card': resolved_card, 'project': project_body, 'instructions': config['instructions'],
             'prompt': project_prompt(config['instructions'], project_body, resolved_card['prompt'], feedback),
-            'references': refs, 'workflow': wf, 'comfyui_url': config['comfyui_url'], 'feedback': feedback}
+            'references': refs, 'workflow': wf, 'feedback': feedback}
+    if uses_workflows(provider_id):
+        snap['comfyui_url'] = config['comfyui_url']
     if linked_view is not None:
         snap['cards'] = deepcopy(linked_view.resolved.cards)
         snap['inheritance_version'] = linked_view.version
     if model:
-        if model not in inputs.metadata:
-            inputs.metadata[model] = model_metadata('openai', model)
-        snap['model_metadata'] = deepcopy(inputs.metadata[model])
+        meta_key = (provider_id, model)
+        if meta_key not in inputs.metadata:
+            inputs.metadata[meta_key] = model_metadata(provider_id, model)
+        snap['model_metadata'] = deepcopy(inputs.metadata[meta_key])
     return snap
 
 def validate_submission(snapshot):
