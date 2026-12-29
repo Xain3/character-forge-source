@@ -71,6 +71,19 @@ test('board and gallery keep names, images and expanded actions accessible', asy
   await fits(page, '.board-toolbar-container, .generation-card');
   const search = page.getByRole('searchbox', {name: 'Search workspace by name'});
   const first = page.locator('.generation-card').first();
+  await page.getByLabel('Select ' + longName, {exact: true}).check();
+  await page.locator('.generation-card input[type=checkbox]').nth(1).check();
+  await search.fill('Ranger 11');
+  await page.locator('.generation-card input[type=checkbox]').first().check();
+  await expect(page.getByRole('status', {name: 'Bulk selection'})).toContainText(
+    '3 selected · 2 hidden by filters',
+  );
+  await fits(page, '#board-hidden-selection');
+  await button(page, 'Clear hidden selections').click();
+  await expect(button(page, 'Run selected (1)')).toBeEnabled();
+  await search.clear();
+  await expect(page.locator('.generation-card input[type=checkbox]:checked')).toHaveCount(1);
+  await page.locator('.generation-card input[type=checkbox]:checked').uncheck();
   const originalWidth = (await first.boundingBox()).width;
   await search.fill('Ranger 11');
   await expect(page.locator('.generation-card')).toHaveCount(1);
