@@ -119,6 +119,28 @@ These are CSS/HTML patterns, not necessarily independently exported React compon
 
 The code contains accessibility practices such as labels for icon buttons, `:focus-visible` styles and dialog roles. Focus management, Escape handling and keyboard behavior are implemented per feature—for example in [ImageViewer.tsx](../frontend/src/features/assets/ImageViewer.tsx) and [GenerationDetails.tsx](../frontend/src/features/generation/GenerationDetails.tsx)—so the common visual dialog shell alone does not guarantee identical behavior everywhere.
 
+### Collection design conventions
+
+Apply these conventions to libraries, galleries, boards, sets and histories.
+Use the [browser verification matrix](../AGENTS.md#collection-ui-verification)
+when changing a collection or its shared controls.
+
+| Area | Design decision |
+| --- | --- |
+| Heading | Pair the collection name with the visible result count. Keep the primary action, such as Add card, within reach above the results. A tab badge may show the full total. |
+| Toolbar | Group search, folder, filters, sort and view controls according to the available actions. Keep common tasks visible and put advanced rules and management behind a disclosure. Let groups wrap before they crowd the first item. |
+| Filters | Show active criteria and a clear action when the panel closes. Carry the summary across tabs where the filter applies. Distinguish an empty collection from zero matches and offer the appropriate next action. |
+| Grid | Keep a single item at a normal column width. Give artwork a stable frame, preserve its aspect ratio and reserve room for selection and version controls. Align primary actions across uneven card heights. |
+| List | Keep the thumbnail, name, status and relevant tags available for scanning. On narrow screens give secondary actions and expanded details a full row. Preserve selections and unfinished edits when switching views. |
+| Text and dialogs | Let titles, tags, filenames and provider messages break inside long strings. Keep close controls reachable. If a compact control abbreviates a name, retain its full accessible label and expose the full name nearby. |
+| Selection | Show the selected count and explain how many hidden items an operation includes or excludes. Offer to clear hidden selections while preserving visible ones. Confirm destructive actions against the actual affected set. |
+| Interaction | Keep keyboard focus visible, label icon buttons and pair status colors with text. Expanded content must leave actions reachable at the available container width. |
+
+Selection scope varies by operation. Character trash review includes filtered
+selections. Gallery bulk actions include folder-hidden images and exclude
+search- or tag-filtered images. Clear history applies to all finished current
+runs, so its confirmation gives the affected count even when filters are active.
+
 ### Card selection in dialogs
 
 Use the shared `CardPicker` for compact card choices rather than embedding board tiles and their actions. Rows and expandable slices share a main-image preview, title, provider and model or workflow, tags and contextual status. Search matches title, model and tags without changing layout. Small single selections with enough width and a fine hover pointer use a radio strip (Left/Right, then Enter); narrow, touch or larger selections use an inline combobox and listbox (Up/Down, then Enter). Multiple selection uses checkbox rows with optional accessories, keeping revision controls outside listbox options.
