@@ -3,6 +3,7 @@
     "label": "Item view",
     "cards": "Cards",
     "list": "List",
+    "shortDetails": "Details",
     "details": "Details for {{name}}"
   },
   "components": {

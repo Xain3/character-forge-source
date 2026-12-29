@@ -26,10 +26,12 @@ export function ItemViewToggle({
 export function ItemViewDetails({
   view,
   name,
+  compact = false,
   children,
 }: {
   view: ItemViewMode;
   name: string;
+  compact?: boolean;
   children: ReactNode;
 }) {
   const {t} = useTranslation();
@@ -37,7 +39,9 @@ export function ItemViewDetails({
   const cards = view === 'cards';
   return (
     <details className="item-view-details" open={cards}>
-      <summary hidden={cards}>{t('itemView.details', {name})}</summary>
+      <summary hidden={cards} aria-label={compact ? t('itemView.details', {name}) : undefined}>
+        {compact ? t('itemView.shortDetails') : t('itemView.details', {name})}
+      </summary>
       {children}
     </details>
   );
