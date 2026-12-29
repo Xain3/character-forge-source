@@ -36,7 +36,7 @@ function Thumbnail({id, title, onMissing}: {id: string; title: string; onMissing
   return <img src={'/api/assets/' + id + '/file'} alt={title} onError={onMissing} />;
 }
 
-function RunTimestamp({created}: {created?: string}) {
+export function RunTimestamp({created}: {created?: string}) {
   const {t} = useTranslation(undefined, {i18n});
   if (!created)
     return (

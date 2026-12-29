@@ -95,6 +95,9 @@
       "restoreCurrent": "Recover independently from current source"
     },
     "history": {
+      "cleared": "Cleared runs",
+      "filter": "Filter by run status",
+      "all": "All statuses",
       "clear": "Clear history",
       "showCleared": "Show cleared",
       "showCurrent": "Show history",

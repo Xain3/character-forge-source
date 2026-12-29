@@ -125,6 +125,8 @@ Use the shared `CardPicker` for compact card choices rather than embedding board
 
 Saved cards and card sets share visible tags and expandable long prompts. The saved library uses a responsive grid with an archive toggle and shows revision controls for cards with multiple revisions. Card sets keep a scrollable set list beside the selected set on wide screens and above it on narrow screens. The selected revision controls the preview. Tags belong to the individual cards in a set.
 
+Run history aligns status, title, timestamp and actions in columns. Narrow containers place status and time above the title and let expanded request snapshots use the full row. The count follows name and status filters. Clear history still applies to all finished runs after confirmation.
+
 **Card sets** uses the multiple-selection dialog for adding character or saved cards to a draft and applying a set to a character. Draft additions start empty; applying starts with every card in the inspected revision selected. Search preserves selections and saved revision choices. Only active cards are offered, without reference compatibility or archive filters.
 
 **Saved cards** uses the same dialog without switching workspace tabs. Character imports offer optional connection metadata for connected cards. Card set imports include set and revision controls; changing either resets the selection.
