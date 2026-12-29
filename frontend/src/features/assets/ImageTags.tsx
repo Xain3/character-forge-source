@@ -412,7 +412,7 @@ export function ManageTagsDialog({
   const {t} = useTranslation();
   const id = useId();
   const [activeTab, setActiveTab] = useState(initialTab);
-  const tabs: TagType[] = cardScope ? ['images', 'cards'] : ['images'];
+  const tabs: TagType[] = cardScope ? ['cards', 'images'] : ['images'];
   return (
     <TagDialog title={t('manageTags.title')} onClose={onClose}>
       <div className="tabs manage-tag-tabs" role="tablist" aria-label={t('manageTags.types')}>

@@ -237,8 +237,23 @@ it('removes case-fold-equivalent card tags in one confirmed request and refreshe
     tag: 'Straße',
     action: 'remove',
   });
+
   await waitFor(() => expect(screen.queryByText('Straße (2)')).toBeNull());
   expect(screen.getByText('other (2)')).toBeTruthy();
+});
+
+it('shows card tag management before image tag management', async () => {
+  render(
+    <ManageTagsDialog
+      request={vi.fn(async () => [])}
+      initialTab="images"
+      onClose={() => {}}
+      onImagesChanged={async () => {}}
+      cardScope={{id: 'project', cards: [], onChanged: async () => {}}}
+    />,
+  );
+  await screen.findByRole('tab', {name: 'Images'});
+  expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Cards', 'Images']);
 });
 
 it('leaves card tags unchanged when removal is cancelled or rejected', async () => {
