@@ -5,7 +5,13 @@ import {api} from '../../shared/api';
 import {choiceKey, ModelContext} from '../../shared/modelChoices';
 import type {ModelChoice} from '../../workspace/workspaceTypes';
 
-type Destination = {provider: string; label: string | null; parameters: Record<string, unknown>};
+export type RevisionSelection = {review_version: string; replacement?: ModelChoice};
+type Destination = {
+  review_version: string | null;
+  provider: string;
+  label: string | null;
+  parameters: Record<string, unknown>;
+};
 type Options = Destination & {
   hidden?: boolean;
   retiring?: boolean;
@@ -31,6 +37,10 @@ export function useRevisionReview(run: string | undefined, requestOnly: boolean)
     setKey('');
     setResponse(undefined);
   }
+  function refreshReview() {
+    reset();
+    setAttempt((a) => a + 1);
+  }
   useEffect(() => {
     if (!enabled || !run) return;
     let current = true;
@@ -49,19 +59,15 @@ export function useRevisionReview(run: string | undefined, requestOnly: boolean)
   const data = run === response?.run ? response : undefined;
   const options = data?.options;
   const selected = options?.choices.find((c) => choiceKey(c.target) === key);
-  const blocked = enabled && (!options || (!!options.reason && !selected));
+  const version = options?.reason ? selected?.review_version : options?.review_version;
+  const selection = version ? {review_version: version, replacement: selected?.target} : undefined;
+  const blocked = enabled && !selection;
   const review = !enabled ? null : (
     <div className="revision-model" aria-live="polite">
       {data?.error ? (
         <>
           <p role="alert">{data.error}</p>
-          <button
-            type="button"
-            onClick={() => {
-              reset();
-              setAttempt((a) => a + 1);
-            }}
-          >
+          <button type="button" onClick={refreshReview}>
             {t('components.assistance.retry')}
           </button>
         </>
@@ -137,5 +143,5 @@ export function useRevisionReview(run: string | undefined, requestOnly: boolean)
       )}
     </div>
   );
-  return {review, blocked, reset, replacement: selected?.target};
+  return {review, blocked, reset, refreshReview, selection};
 }

@@ -72,6 +72,7 @@ test('set up models, switch a draft, override a card and review a replacement', 
         provider: provider.name,
         label: 'Portrait editor',
         target: {provider: 'openai', model: 'edit'},
+        review_version: 'a'.repeat(64),
         parameters: {size: 'auto'},
       },
     ],
@@ -158,11 +159,24 @@ test('set up models, switch a draft, override a card and review a replacement', 
   await expect(replacement).toHaveValue('');
   await replacement.selectOption({index: 1});
   await dialog.getByLabel('Edit instructions', {exact: true}).fill('Make the cloak blue');
+  const stale = 'The edit destination or inputs changed. Review the edit again.';
+  await page.route('**/api/runs/r0/revise', (route) =>
+    route.fulfill({status: 409, json: {detail: stale}}), {times: 1});
   const sent = page.waitForRequest('**/api/runs/r0/revise');
   await button(dialog, 'Apply edit').click();
   expect((await sent).postDataJSON()).toEqual({
     asset_id: 'a0', feedback: 'Make the cloak blue', request_only: true, replacement: review.choices[0].target,
+    review_version: review.choices[0].review_version,
   });
+  await expect(dialog.getByRole('alert')).toHaveText(stale);
+  await expect(replacement).toHaveValue('');
+  await expect(button(dialog, 'Apply edit')).toBeDisabled();
+  await expect(dialog.getByLabel('Edit instructions', {exact: true})).toHaveValue('Make the cloak blue');
+  await check('review-again', dialog);
+  await replacement.selectOption({index: 1});
+  await button(dialog, 'Apply edit').click();
+  await expect(dialog).toHaveCount(0);
+  expect(calls.filter((url) => url.endsWith('/revise'))).toHaveLength(2);
 });
 
 for (const configured of [false, true]) {

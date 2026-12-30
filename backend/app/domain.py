@@ -569,6 +569,7 @@ class RunIn(Strict):
     pipeline: bool = False
     missing_only: bool = False
 class RevisionIn(Strict):
+    review_version: str | None = Field(default=None, pattern='^[0-9a-f]{64}$')
     replacement: ModelChoice | None = None
     asset_id: str
     feedback: str = Field(min_length=1)

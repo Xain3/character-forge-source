@@ -319,13 +319,13 @@ export function WorkspaceGallery({
                               <GalleryRevision
                                 key={r.id}
                                 run={r.id}
-                                submit={async (feedback, replacement) => {
+                                submit={async (feedback, selection) => {
                                   let saved = false;
                                   await act(async () => {
                                     await api('/runs/' + r.id + '/revise', 'POST', {
                                       asset_id: a.id,
                                       feedback,
-                                      replacement,
+                                      ...selection,
                                     });
                                     saved = true;
                                     setNotice(new InterfaceError('workspace.revisionQueued'));

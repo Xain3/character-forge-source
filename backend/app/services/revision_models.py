@@ -1,10 +1,12 @@
 """Resolve and preview one revision without changing its source or contacting a provider."""
 from copy import deepcopy
+from hashlib import sha256
+import json
 
 from ..db import serialize
-from ..domain import ModelChoice
+from ..domain import ModelChoice, project_prompt
 from ..model_resolution import (
-    image_model, provider_inventory, resolve_snapshot_target, uses_workflows,
+    get_provider, image_model, provider_inventory, resolve_snapshot_target, uses_workflows,
 )
 from ..service import get, settings, snapshot, validate_submission
 from .linked_support import resolve_project_card
@@ -13,7 +15,7 @@ from .linked_support import resolve_project_card
 def revision_snapshot(s, original, source, request_only):
     if original.body.get('origin') == 'upload':
         card, view = resolve_project_card(s, original.project_id, original.body['card_id'])
-        snap = snapshot(s, card, linked_view=view, allow_missing_workflow=True)
+        snap = snapshot(s, card, linked_view=view, allow_missing_target=True)
     else:
         snap = deepcopy(original.body['snapshot'])
     refs = [] if request_only else [r for r in snap['references'] if r['role'] != 'source']
@@ -48,12 +50,29 @@ def replace_revision_target(s, snap, choice, *, config, inventory):
             key: deepcopy(field['default']) for key, field in selected.get('parameters', {}).items()
             if 'default' in field
         }
-    resolve_snapshot_target(snap, require_credentials=True)
 
 
-def validate_edit(snap):
+def review_version(run_id, snap, request_only):
+    """Bind the preview to the effective destination and inputs, excluding new feedback."""
+    card = snap['card']
+    context = None if request_only else project_prompt(snap['instructions'], snap['project'], card['prompt'])
+    # The source is a placeholder at preview time. revise checks output membership separately.
+    reviewed = {
+        'run': run_id, 'context': context, 'references': snap['references'][1:],
+        'provider': snap.get('provider') or card['provider'], 'model': snap.get('model'),
+        'metadata': snap.get('model_metadata'), 'parameters': card.get('parameters', {}),
+        'workflow': snap.get('workflow'), 'comfyui_url': snap.get('comfyui_url'),
+    }
+    return sha256(json.dumps(reviewed, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def validate_edit(original, snap, *, require_credentials=True):
+    # Only historical generated runs may use the legacy snapshot model fallback.
+    if original.body.get('origin') == 'upload' and not snap.get('model') and get_provider(snap['provider']).requires_model_id:
+        raise ValueError('No active image model for this card. Choose a replacement.')
     validate_submission(snap)
-    resolve_snapshot_target(snap, require_credentials=True)
+    if require_credentials:
+        resolve_snapshot_target(snap, require_credentials=True)
 
 
 def edit_options(session_factory, run_id, request_only):
@@ -72,7 +91,7 @@ def edit_options(session_factory, run_id, request_only):
         current_model = next((m for m in (current or {}).get('models', []) if m['id'] == model), {})
         reason = None
         try:
-            validate_edit(snap)
+            validate_edit(original, snap)
         except ValueError as exc:
             reason = str(exc)
         result = {
@@ -83,6 +102,7 @@ def edit_options(session_factory, run_id, request_only):
             'roles': [r['role'] for r in snap['references']],
             'parameters': snap['card'].get('parameters', {}),
             'reason': reason,
+            'review_version': review_version(run_id, snap, request_only) if not reason else None,
             'choices': [],
         }
         if not reason:
@@ -97,11 +117,12 @@ def edit_options(session_factory, run_id, request_only):
                 candidate = {**snap, 'card': dict(snap['card'])}
                 try:
                     replace_revision_target(s, candidate, choice, config=config, inventory=inventory)
-                    validate_submission(candidate)
+                    validate_edit(original, candidate)
                 except ValueError:
                     continue
                 result['choices'].append({
                     'target': choice.model_dump(),
+                    'review_version': review_version(run_id, candidate, request_only),
                     'provider': provider['name'],
                     'label': entry.get('alias') or entry.get('label') or entry['id'],
                     'parameters': candidate['card']['parameters'],

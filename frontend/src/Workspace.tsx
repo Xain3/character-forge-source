@@ -1619,10 +1619,10 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                       imageId={viewing.id}
                       busy={busy}
                       availability={savedCardSettings}
-                      onEdit={(runId, assetId, feedback, replacement) =>
+                      onEdit={(runId, assetId, feedback, selection) =>
                         cardAction(
                           '/runs/' + runId + '/revise',
-                          {asset_id: assetId, feedback, request_only: true, replacement},
+                          {asset_id: assetId, feedback, request_only: true, ...selection},
                           'workspace.imageEditQueued',
                         )
                       }

@@ -1,20 +1,19 @@
 import {useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {RefreshCw} from '../../shared/icons';
-import type {ModelChoice} from '../../workspace/workspaceTypes';
-import {useRevisionReview} from './RevisionReview';
+import {type RevisionSelection, useRevisionReview} from './RevisionReview';
 
 export function GalleryRevision({
   run,
   submit,
 }: {
   run: string;
-  submit: (feedback: string, replacement?: ModelChoice) => Promise<boolean>;
+  submit: (feedback: string, selection?: RevisionSelection) => Promise<boolean>;
 }) {
   const {t} = useTranslation();
   const [feedback, setFeedback] = useState('');
   const [pending, setPending] = useState(false);
-  const {review, blocked, reset, replacement} = useRevisionReview(
+  const {review, blocked, reset, refreshReview, selection} = useRevisionReview(
     feedback ? run : undefined,
     false,
   );
@@ -27,10 +26,10 @@ export function GalleryRevision({
           if (blocked || pending || !feedback.trim()) return;
           setPending(true);
           try {
-            if (await submit(feedback, replacement)) {
+            if (await submit(feedback, selection)) {
               setFeedback('');
               reset();
-            }
+            } else if (selection) refreshReview();
           } finally {
             setPending(false);
           }

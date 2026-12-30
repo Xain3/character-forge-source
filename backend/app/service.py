@@ -12,6 +12,7 @@ from .model_resolution import (
     image_model as model_metadata,
     validate_endpoint_url,
     ProviderUnavailableError,
+    ResolutionError,
     is_hidden_model,
     managed_models,
     model_preferences,
@@ -115,7 +116,7 @@ class SnapshotInputs:
         return self.default_models[provider_id]
 
 
-def snapshot(s, card, source=None, feedback='', linked_view=None, *, inputs=None, allow_missing_workflow=False):
+def snapshot(s, card, source=None, feedback='', linked_view=None, *, inputs=None, allow_missing_target=False):
     if inputs is None:
         project = get(s, card.project_id, 'project')
         inputs = SnapshotInputs(s, project, linked_view, [] if linked_view else records(s, 'asset', project.id))
@@ -129,7 +130,7 @@ def snapshot(s, card, source=None, feedback='', linked_view=None, *, inputs=None
     if uses_workflows(card_body['provider']):
         workflow_id = card_body.get('workflow_id') or config.get('comfyui_workflow')
     if workflow_id and workflow_id not in inputs.workflows:
-        if allow_missing_workflow and not s.get(Record, workflow_id):
+        if allow_missing_target and not s.get(Record, workflow_id):
             workflow_id = None
         else:
             inputs.workflows[workflow_id] = get(s, workflow_id, 'workflow')
@@ -162,7 +163,13 @@ def snapshot(s, card, source=None, feedback='', linked_view=None, *, inputs=None
         project_body.update(linked_view.resolved.fields)
     provider_id = card_body['provider']
     wf = deepcopy(serialize(inputs.workflows[workflow_id])) if workflow_id else None
-    model = inputs.model(s, card_body)
+    try:
+        model = inputs.model(s, card_body)
+    except ResolutionError:
+        if not allow_missing_target:
+            raise
+        # An upload can still be edited with a replacement provider.
+        model = None
     resolved_card = {**deepcopy(card_body), 'prompt': render(card_body)}
     snap = {'provider': provider_id, 'model': model, 'card': resolved_card, 'project': project_body, 'instructions': config['instructions'],
             'prompt': project_prompt(config['instructions'], project_body, resolved_card['prompt'], feedback),

@@ -5,8 +5,8 @@ from fastapi import HTTPException
 from ..db import Record, records, run_states, serialize
 from ..domain import project_prompt
 from ..model_resolution import provider_inventory
-from ..service import get, submit, validate_submission, settings
-from .revision_models import revision_snapshot, replace_revision_target
+from ..service import get, submit, settings
+from .revision_models import revision_snapshot, replace_revision_target, review_version, validate_edit
 
 def ensure_event_project(session_factory, project_id):
     with session_factory() as s:
@@ -120,7 +120,9 @@ def revise(session_factory, data_dir, mark_edited, id: str, body):
             config = settings(s)
             replace_revision_target(s, snap, body.replacement, config=config,
                                     inventory=provider_inventory(s, studio_settings=config))
-        validate_submission(snap)
+        if body.review_version and body.review_version != review_version(id, snap, body.request_only):
+            raise HTTPException(409, 'The edit destination or inputs changed. Review the edit again.')
+        validate_edit(original, snap, require_credentials=bool(body.review_version or body.replacement))
         main = s.get(Record, 'card-preview-' + original.body['card_id'])
         if main: s.delete(main)
         cleared = s.get(Record, 'cleared-preview-' + original.body['card_id'])

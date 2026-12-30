@@ -23,8 +23,8 @@ def create_card(deps: EditDependencies, id: str, body: CardIn):
         data = body.model_dump(); preset_sources.validate_preset_source(s, data.get('preset_source'))
         if 'provider' not in body.model_fields_set and not body.model_override:
             data['provider'] = 'comfyui' if body.workflow_id else settings(s).get('new_card_provider', 'openai')
-            if data['provider'] == 'comfyui' and 'parameters' not in body.model_fields_set:
-                data['parameters'] = {}
+        if data['provider'] == 'comfyui' and 'parameters' not in body.model_fields_set:
+            data['parameters'] = {}
         r = Record(id=uuid4().hex,kind='card',project_id=id,body=data)
         validate_graph([serialize(c) for c in records(s,'card',id)] + [{'id': r.id, **r.body}]); deps.mark_edited(s, id); s.add(r); s.flush()
         linked_support.validate_linked_descendants(s, id)

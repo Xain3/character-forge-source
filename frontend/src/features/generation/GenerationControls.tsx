@@ -5,10 +5,10 @@ import {PromptField} from '../../shared/PromptField';
 import {useTranslation} from 'react-i18next';
 import i18n, {formatDate, formatNumber, interfaceError} from '../../i18n/i18n';
 import {generationSeries, generationVersions} from './versions';
-import {useRevisionReview} from './RevisionReview';
+import {type RevisionSelection, useRevisionReview} from './RevisionReview';
 import {ModelContext} from '../../shared/modelChoices';
 import {CardDestination, useCardTarget} from './CardDestination';
-import type {Card, ModelChoice} from '../../workspace/workspaceTypes';
+import type {Card} from '../../workspace/workspaceTypes';
 import {GenerationDetails} from './GenerationDetails';
 import '../../styles/generation-controls.css';
 
@@ -37,7 +37,7 @@ type Props = {
     runId: string,
     assetId: string,
     feedback: string,
-    replacement?: ModelChoice,
+    selection?: RevisionSelection,
   ) => Promise<void>;
 };
 
@@ -408,13 +408,14 @@ export function GenerationControls({
     try {
       if (dialog === 'generate' && onGenerate) await onGenerate();
       else if (source && imageId) {
-        if (revision.replacement)
-          await onEdit(source.id, imageId, feedback.trim(), revision.replacement);
+        if (revision.selection)
+          await onEdit(source.id, imageId, feedback.trim(), revision.selection);
         else await onEdit(source.id, imageId, feedback.trim());
       }
       close();
       setFeedback('');
     } catch (e) {
+      if (revision.selection) revision.refreshReview();
       setError({value: e});
     } finally {
       setPending(false);
