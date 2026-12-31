@@ -1,6 +1,7 @@
 .git
 .env*
 !.env.example
+**/*-sa-key.json
 .venv
 **/node_modules
 frontend/dist
