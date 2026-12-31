@@ -117,7 +117,9 @@ make test ARGS="backend/tests/test_studio.py frontend/src/shared/SizeControl.tes
 make test ARGS='--backend --pytest-args "-k name_fragment -x"'
 ```
 
-CI selects frontend and backend checks by changed paths. Shared changes select both; Markdown and `docs/` changes alone skip automatic CI. Draft PRs run only frontend formatting, lint and type-checking and backend Ruff where applicable. Marking a PR ready for review, updating a ready PR, or pushing to `main` runs the full affected suites, including test shards and startup checks.
+CI selects frontend and backend checks by changed paths on PRs. Shared changes select both. Markdown and `docs/` changes alone skip application checks. Draft PRs run frontend formatting, lint and type-checking and backend Ruff where applicable. Ready PRs run the affected suites. Pushes to `main` that trigger application checks run both suites.
+
+Dependabot PRs limited to one ecosystem's dependency files run that ecosystem's tests and audit, skip formatting and Ruff, and keep the production frontend startup check on ready PRs. Python-only updates build the frontend assets with Vite for that check. Workflow changes retain both suites. The Security workflow scans Git history on every PR.
 
 To run both full suites on a draft, select **Actions > Checks > Run workflow** and choose the PR branch. Manual runs ignore path filters and draft status.
 

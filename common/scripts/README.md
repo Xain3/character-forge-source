@@ -28,7 +28,15 @@ fresh full clone and the command in the workflow. When upgrading Gitleaks,
 verify the Linux x64 archive against the upstream release checksum and
 update both the version and digest. Review the pip-audit version separately.
 
-[Dependabot](../../.github/dependabot.yml) checks weekly for GitHub Actions,
-uv and npm updates. It groups action updates and batches minor and patch
-updates separately by package manager. Major Python and npm updates stay
-individual. Security update PRs are independent of this weekly schedule.
+[Dependabot](../../.github/dependabot.yml) checks each Monday with a limit of
+two open routine PRs per ecosystem. It groups action updates and batches minor
+and patch updates separately for uv and npm. Major Python and npm releases
+become eligible individually after 30 days. Security updates keep their own
+groups and bypass the routine schedule, cooldown and PR limit.
+
+On Dependabot PRs limited to `frontend/package.json` or its lockfile, CI skips
+the Python audit and frontend formatting. On Dependabot PRs limited to
+`pyproject.toml` or `uv.lock`, CI skips the npm audit, Ruff and frontend test
+suites. Ready Python dependency PRs still build assets with Vite and check
+that FastAPI serves the production frontend in Chrome. Mixed changes and
+workflow updates use normal path selection and both audits.
