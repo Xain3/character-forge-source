@@ -11,20 +11,20 @@ It is free to run and modify privately, including inside a commercial studio.
 
 - **Selling artwork** is allowed. You can deliver commissions or sell tokens and portraits without paying Character Forge royalties. Check the rights in your references and the terms of your models and providers first.
 - **Sharing the application** requires separate written permission outside the license's limited exceptions. This includes distributing a renamed build, publishing a standalone fork or offering a hosted generator or API, even for free.
-- **Commercial licensing** is available by arrangement. [Open a licensing inquiry](https://github.com/Xain3/character-forge-source/issues/new) with a brief description of the intended use. Keep confidential details out of public issues.
+- **Commercial licensing** is available by arrangement. [Email Andrea Pandolfo](mailto:andrea.pandolfo@gmail.com) for private inquiries or [ask a general licensing question publicly](https://github.com/Xain3/character-forge-source/issues/new?template=licensing.yml).
 
 The linked license governs. Repository hosting terms may separately allow on-platform forks.
 
-### Product reference
+## Product reference
 
 [TurnSheet](https://turnsheet.ai/) is a reference for character views and poses.
-Character Forge is independent and unaffiliated with TurnSheet. This license grants no rights to TurnSheet's code, artwork, branding or private prompts.
+Character Forge is independent and unaffiliated with TurnSheet. Nothing here grants rights to TurnSheet's code, artwork, branding or private prompts.
 
 ## Contributing
 
-Fork the repository to prepare a pull request. Read the [Contributor License Agreement](CLA.md) and post the acceptance statement in section 5 for each pull request before merge. Each contributor keeps ownership and grants the project owner the right to relicense their work, including in paid, closed-source editions.
+Fork the [official repository](https://github.com/Xain3/character-forge-source) to prepare a pull request. Each contributor must accept the [Contributor License Agreement](CLA.md) for each pull request, publicly or by [private email](mailto:andrea.pandolfo@gmail.com) as described in section 5. Contributors keep ownership and grant the project owner the right to relicense their work, including in paid, closed-source editions.
 
-List third-party materials, their sources and licenses, and disclose material AI-generated portions. Use original or properly licensed examples and test images. Check employer or client permissions before submitting.
+Follow the [contribution checklist](CONTRIBUTING.md) for third-party materials, AI disclosures and employer or client permissions.
 
 ## Commit messages
 
@@ -42,18 +42,12 @@ make worktree-setup
 ```
 
 This creates the checkout’s own `.venv` and `frontend/node_modules`; it does not
-reuse or replace environments in another checkout. Then start the application:
+reuse or replace environments in another checkout. Choose one command to
+start the API and generation worker together:
 
 ```bash
 make start        # Use the existing frontend build
 make start-build  # Build the frontend, including when dependencies were just installed
-```
-
-After installing dependencies, start the API and generation worker together from one terminal:
-
-```bash
-make start        # Use the existing frontend build
-make start-build  # Install frontend dependencies and build first
 ```
 
 Both commands migrate the database, wait for the API to become ready, then launch the worker. Logs appear in the same terminal. Ctrl+C or SIGTERM stops both processes; if either exits unexpectedly, the launcher stops the other and returns an error. Stop any separately running API and worker before using these commands. Starting the worker processes any queued runs, which may incur provider charges.
@@ -484,15 +478,6 @@ make test ARGS='--backend --pytest-args "-x"'
 Runner-specific arguments are quoted strings split and forwarded to pytest or vitest; single flags such as `-x` work too. Files are grouped by extension: `.py` goes to pytest and frontend files go to vitest. Source files map to their matching tests.
 
 Provider generation is mocked in backend tests. Live OpenAI/ComfyUI smoke tests require credentials/a running server and are intentionally deferred.
-
-## Version control
-
-This directory is a standalone Git repository. If remote creation is unavailable to the connected GitHub integration, create a private repository named `character-forge`, then run:
-
-```bash
-git remote add origin https://github.com/YOUR_ACCOUNT/character-forge.git
-git push -u origin main
-```
 
 ## Current boundaries
 

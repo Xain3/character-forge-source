@@ -14,7 +14,7 @@ This agreement gives you no additional rights in the rest of Character Forge.
 ## 1. What you submit
 
 Your Contribution consists of the original material you intentionally submit
-for inclusion in the pull request where you accept this agreement, including
+for inclusion in the pull request identified in your acceptance, including
 your later revisions in that same request. It can include code, documentation,
 tests, artwork, workflows and prompts. It excludes other people's work, existing
 project material, ordinary discussion, bug reports and material clearly marked
@@ -64,28 +64,32 @@ waived. This agreement does not authorize use of your name to imply endorsement.
 The Owner may reject or remove any submission. You owe no maintenance or
 support. Except for the statements above, you provide your Contribution as is,
 without warranties to the extent permitted by law. Mandatory legal rights
-remain unaffected.
+remain unaffected. If a provision is unenforceable, the remaining provisions
+continue to the extent allowed by law.
 
 ## 5. How to accept
 
-Read the version on the target branch. Each contributor must post the
-following statement in their own pull request description or comment from
-their own account. Replace the bracketed fields. Use the date in YYYY-MM-DD
-format. For an entity, include its legal name and your role.
+Read the version on the target branch. Each contributor must accept separately
+for each pull request. To sign publicly, post the following statement from
+your own account in the pull request description or a comment. Replace the
+bracketed fields and use YYYY-MM-DD for the date. If signing for an entity,
+include its legal name and your role and use an account the Owner can verify
+with the entity or follow the private procedure below.
 
 > I, [full name], acting [for myself or for entity name as role], agree to
 > the Character Forge Contributor License Agreement version 1.0 for my
 > contributions to this pull request, including my later revisions here.
 > I intend this statement as my electronic signature. Signed [date].
 
-Your acceptance takes effect when posted. The version you accept continues
-to govern that submission. Changes to the agreement require fresh acceptance.
-The Owner may also accept a separately signed copy identifying the repository,
-pull request, version, signer, capacity and date. If you prefer to sign
-privately, ask the maintainer to arrange a private channel first. Do not
-post personal contact details or identity documents in a public issue.
+To sign privately, email a signed copy identifying the repository, pull
+request, version, signer, capacity and date to the Owner at
+[andrea.pandolfo@gmail.com](mailto:andrea.pandolfo@gmail.com). For an entity,
+use an organizational email address or arrange verification with the Owner.
+Keep contact details, identity documents and proof of authority out of
+public issues and pull requests.
 
-**Before merging**, maintainers should verify acceptance for each contributor
-and relevant rights holder, review disclosed material, and retain the signed
-statements, links, agreement revision and merged commit identifier. A commit
-sign-off or opening a pull request alone does not count as acceptance.
+Public acceptance takes effect when you post the completed statement.
+Private acceptance takes effect when the Owner confirms receipt and acceptance
+in writing. Opening a pull request, leaving template text unchanged or signing
+off a commit alone does not count. The version you accept continues to govern
+that submission. Changes to the agreement require fresh acceptance.
