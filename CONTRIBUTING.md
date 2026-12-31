@@ -14,7 +14,9 @@
 
 ## Signing
 
-Each contributor signs once per pull request, including later revisions to it.
+Bug reports, feature requests and discussions alone need no signature.
+The project owner is exempt for their own work. Each external contributor
+signs once per pull request, including later revisions to it.
 Follow [CLA section 5](CLA.md#5-how-to-accept) for public or private acceptance.
 Send private submissions to [Andrea Pandolfo](mailto:andrea.pandolfo@gmail.com).
 Keep personal details and evidence of authority out of public discussions.

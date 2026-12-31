@@ -1,28 +1,25 @@
 # Character Forge
 
+[![Community License 1.0](https://img.shields.io/badge/license-Community%201.0-blue)](LICENSE.md)
+
 A local FastAPI + React studio for tabletop character variations, expressions, equipment, portraits, tokens, and 2D miniature artwork. Supports OpenAI Images and imported ComfyUI API workflows, including Flux. No credentials are shipped or required to start the application.
 
 The app is currently usable but is not optimised for mobile. Mobile responsiveness and usability will be improved in a later follow-up; see [issue #27](https://github.com/Xain3/character-forge-source/issues/27).
 
 ## License and commercial use
 
-Character Forge is source-available under the [Character Forge Community License 1.0](LICENSE.md).
-It is free to run and modify privately, including inside a commercial studio.
+Character Forge is source-available and free to run and modify privately for personal use or inside a commercial studio. The [Community License 1.0](LICENSE.md) governs these permissions.
 
 - **Selling artwork** is allowed. You can deliver commissions or sell tokens and portraits without paying Character Forge royalties. Check the rights in your references and the terms of your models and providers first.
 - **Sharing the application** requires separate written permission outside the license's limited exceptions. This includes distributing a renamed build, publishing a standalone fork or offering a hosted generator or API, even for free.
 - **Commercial licensing** is available by arrangement. [Email Andrea Pandolfo](mailto:andrea.pandolfo@gmail.com) for private inquiries or [ask a general licensing question publicly](https://github.com/Xain3/character-forge-source/issues/new?template=licensing.yml).
 
-The linked license governs. Repository hosting terms may separately allow on-platform forks.
-
-## Product reference
-
-[TurnSheet](https://turnsheet.ai/) is a reference for character views and poses.
-Character Forge is independent and unaffiliated with TurnSheet. Nothing here grants rights to TurnSheet's code, artwork, branding or private prompts.
-
 ## Contributing
 
-Fork the [official repository](https://github.com/Xain3/character-forge-source) to prepare a pull request. Each contributor must accept the [Contributor License Agreement](CLA.md) for each pull request, publicly or by [private email](mailto:andrea.pandolfo@gmail.com) as described in section 5. Contributors keep ownership and grant the project owner the right to relicense their work, including in paid, closed-source editions.
+Bug reports, feature requests and discussions are welcome without paperwork.
+To propose a change, fork the [official repository](https://github.com/Xain3/character-forge-source).
+External contributors sign the [Contributor License Agreement](CLA.md) once per pull request, publicly or by [private email](mailto:andrea.pandolfo@gmail.com).
+You keep ownership and allow the project owner to relicense your contribution, including in paid, closed-source editions.
 
 Follow the [contribution checklist](CONTRIBUTING.md) for third-party materials, AI disclosures and employer or client permissions.
 
@@ -501,3 +498,7 @@ Saving a library revision from a card set draft takes effect immediately, even i
 is later discarded. Concurrent revision or character-card changes are rejected while the editor
 keeps the draft available. History and provenance use the existing JSON records; no database schema
 migration is required.
+
+## Acknowledgments
+
+Thanks to [TurnSheet](https://turnsheet.ai/) for inspiring Character Forge's approach to character views and poses. The projects are independent and unaffiliated.

@@ -17,7 +17,8 @@ Routine short completions, formatting and spelling fixes alone are exempt. -->
 
 ## Contributor agreement
 
-<!-- Each contributor must read CLA.md section 5 on the target branch.
+<!-- The project owner can remove this section for their own work.
+Each external contributor must read CLA.md section 5 on the target branch.
 To sign publicly, replace the bracketed fields below and use YYYY-MM-DD.
 To sign privately, delete the statement and email andrea.pandolfo@gmail.com.
 Never post private documents here. An unedited template is not acceptance. -->

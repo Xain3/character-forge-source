@@ -13,6 +13,10 @@ This agreement gives you no additional rights in the rest of Character Forge.
 
 ## 1. What you submit
 
+This agreement applies to external contributions. The Owner does not sign
+for the Owner's own work. Bug reports, feature requests and discussions alone
+do not require acceptance.
+
 Your Contribution consists of the original material you intentionally submit
 for inclusion in the pull request identified in your acceptance, including
 your later revisions in that same request. It can include code, documentation,
