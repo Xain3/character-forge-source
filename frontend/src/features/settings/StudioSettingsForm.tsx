@@ -1,4 +1,7 @@
+import {useContext, useRef} from 'react';
+import {ModelContext} from '../../shared/modelChoices';
 import {useTranslation} from 'react-i18next';
+import {WritingModelSelect} from '../../shared/WritingModelSelect';
 import {Plus} from '../../shared/icons';
 import {PromptField} from '../../shared/PromptField';
 import {LanguageSettings} from './LanguageSettings';
@@ -40,6 +43,8 @@ export function StudioSettingsForm({
   onValidateWorkflow,
 }: Props) {
   const {t} = useTranslation();
+  const {developerMode} = useContext(ModelContext);
+  const models = useRef<HTMLHeadingElement>(null);
   return (
     <form
       onSubmit={(e) => {
@@ -47,6 +52,16 @@ export function StudioSettingsForm({
         onSave();
       }}
     >
+      <button
+        type="button"
+        className="studio-model-jump secondary"
+        onClick={() => {
+          models.current?.focus();
+          models.current?.scrollIntoView({block: 'start'});
+        }}
+      >
+        {t('workspace.modelSelection.jump')}
+      </button>
       <div className="studio-settings-grid">
         <div className="studio-settings-column">
           <LanguageSettings onError={setError} />
@@ -129,7 +144,29 @@ export function StudioSettingsForm({
           </section>
         </div>
         <div className="studio-settings-column">
-          <section className="settings-info">
+          <section className="settings-info studio-models">
+            <h3 ref={models} tabIndex={-1}>
+              {t('workspace.modelSelection.models')}
+            </h3>
+            <p className="muted">{t('workspace.modelSelection.status')}</p>
+            <WritingModelSelect
+              providers={providers}
+              value={settingsDraft.prompt_target}
+              onChange={(prompt_target) => setSettingsDraft({...settingsDraft, prompt_target})}
+            />
+            <label>
+              {t('workspace.modelSelection.newProvider')}
+              <select
+                value={settingsDraft.new_card_provider || 'openai'}
+                onChange={(e) =>
+                  setSettingsDraft({...settingsDraft, new_card_provider: e.target.value})
+                }
+              >
+                <option value="openai">{t('workspace.openaiImages')}</option>
+                <option value="comfyui">{t('workspace.comfyui')}</option>
+              </select>
+            </label>
+            <p className="muted">{t('workspace.modelSelection.newOnly')}</p>
             <strong>{t('workspace.openaiImages')}</strong>
             <label>
               {t('workspace.defaultOpenaiModel')}
@@ -148,6 +185,14 @@ export function StudioSettingsForm({
                   ))}
               </select>
             </label>
+            {settingsDraft.openai_model && (
+              <button
+                type="button"
+                onClick={() => setSettingsDraft({...settingsDraft, openai_model: null})}
+              >
+                {t('workspace.modelSelection.reset')}
+              </button>
+            )}
             <p>{t('workspace.defaultModelHelp')}</p>
             <p>
               {t(
@@ -165,6 +210,29 @@ export function StudioSettingsForm({
             >
               {t('workspace.manageModels')}
             </button>
+            {developerMode && (
+              <details>
+                <summary>{t('workspace.modelSelection.diagnostics')}</summary>
+                {providers.map((provider) => (
+                  <div key={provider.id}>
+                    <strong>{provider.name}</strong> <code>{provider.id}</code>
+                    <ul>
+                      {Object.entries(provider.operations || {}).map(([operation, status]) => (
+                        <li key={operation}>
+                          <code>{operation}</code> ·{' '}
+                          {status.reason ||
+                            t(
+                              status.available
+                                ? 'workspace.modelSelection.available'
+                                : 'workspace.modelSelection.unavailable',
+                            )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </details>
+            )}
           </section>
           <section className="settings-info">
             <h3>{t('components.primitivePresets.heading')}</h3>
@@ -182,6 +250,33 @@ export function StudioSettingsForm({
                 onChange={(e) => setSettingsDraft({...settingsDraft, comfyui_url: e.target.value})}
               />
             </label>
+            <label>
+              {t('workspace.modelSelection.workflow')}
+              <select
+                value={settingsDraft.comfyui_workflow || ''}
+                onChange={(e) =>
+                  setSettingsDraft({...settingsDraft, comfyui_workflow: e.target.value || null})
+                }
+              >
+                <option value="">{t('workspace.modelSelection.perCard')}</option>
+                {settingsDraft.comfyui_workflow &&
+                  !workflows.some((w) => w.id === settingsDraft.comfyui_workflow) && (
+                    <option disabled value={settingsDraft.comfyui_workflow}>
+                      {t('workspace.modelSelection.missing', {
+                        model: settingsDraft.comfyui_workflow,
+                      })}
+                    </option>
+                  )}
+                {workflows.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {(!settingsDraft.comfyui_url || !workflows.length) && (
+              <p className="muted">{t('workspace.modelSelection.workflowSetup')}</p>
+            )}
             {workflows.map((w) => (
               <div className="workflow-row" key={w.id}>
                 <span>{w.name}</span>

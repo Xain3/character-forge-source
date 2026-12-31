@@ -55,9 +55,13 @@ def provider_limits(s, card):
         if spec.reference_role_limits is not None:
             return dict(spec.reference_role_limits)
         return {'character': 3, **dict.fromkeys(SINGLETON_ROLES, 1)}
-    if not card.get('workflow_id'):
+    workflow_id = card.get('workflow_id')
+    if not workflow_id:
+        settings = s.get(Record, 'settings')
+        workflow_id = settings.body.get('comfyui_workflow') if settings else None
+    if not workflow_id:
         return {}
-    workflow = s.get(Record, card['workflow_id'])
+    workflow = s.get(Record, workflow_id)
     mappings = workflow.body.get('mappings', {}) if workflow and workflow.kind == 'workflow' else {}
     slots = 0
     for index in range(1, 4):

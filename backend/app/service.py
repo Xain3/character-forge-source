@@ -12,6 +12,7 @@ from .model_resolution import (
     image_model as model_metadata,
     validate_endpoint_url,
     ProviderUnavailableError,
+    ResolutionError,
     is_hidden_model,
     managed_models,
     model_preferences,
@@ -44,7 +45,8 @@ def effective_openai_default(s):
 def settings(s):
     import os
     row = s.get(Record, 'settings')
-    defaults = {'instructions': DEFAULT_INSTRUCTIONS, 'comfyui_url': os.getenv('COMFYUI_URL', 'http://127.0.0.1:8188'), 'openai_model': None, 'open_character_on_startup': True, 'startup_page': None, 'default_export_format': 'original', 'template_count_placement': 'right', 'sidebar_order': 'hybrid'}
+    defaults = {'new_card_provider': 'openai', 'comfyui_workflow': None, 'prompt_target': None,
+                'instructions': DEFAULT_INSTRUCTIONS, 'comfyui_url': os.getenv('COMFYUI_URL', 'http://127.0.0.1:8188'), 'openai_model': None, 'open_character_on_startup': True, 'startup_page': None, 'default_export_format': 'original', 'template_count_placement': 'right', 'sidebar_order': 'hybrid'}
     config = {**defaults, **deepcopy(row.body)} if row else defaults
     try:
         validate_endpoint_url(config['comfyui_url'], allow_non_loopback_http=True)
@@ -114,7 +116,7 @@ class SnapshotInputs:
         return self.default_models[provider_id]
 
 
-def snapshot(s, card, source=None, feedback='', linked_view=None, *, inputs=None):
+def snapshot(s, card, source=None, feedback='', linked_view=None, *, inputs=None, allow_missing_target=False):
     if inputs is None:
         project = get(s, card.project_id, 'project')
         inputs = SnapshotInputs(s, project, linked_view, [] if linked_view else records(s, 'asset', project.id))
@@ -124,9 +126,14 @@ def snapshot(s, card, source=None, feedback='', linked_view=None, *, inputs=None
     reference_items = inputs.references
     config = inputs.config
     card_body = linked_view.resolved.cards[card.id] if linked_view is not None else card.body
-    workflow_id = card_body.get('workflow_id')
+    workflow_id = None
+    if uses_workflows(card_body['provider']):
+        workflow_id = card_body.get('workflow_id') or config.get('comfyui_workflow')
     if workflow_id and workflow_id not in inputs.workflows:
-        inputs.workflows[workflow_id] = get(s, workflow_id, 'workflow')
+        if allow_missing_target and not s.get(Record, workflow_id):
+            workflow_id = None
+        else:
+            inputs.workflows[workflow_id] = get(s, workflow_id, 'workflow')
     character_limit = effective_limit(config['reference_limits']['character'], provider_limits(s, card_body).get('character'))
     scoped_overrides = {
         asset.get('role')
@@ -156,7 +163,13 @@ def snapshot(s, card, source=None, feedback='', linked_view=None, *, inputs=None
         project_body.update(linked_view.resolved.fields)
     provider_id = card_body['provider']
     wf = deepcopy(serialize(inputs.workflows[workflow_id])) if workflow_id else None
-    model = inputs.model(s, card_body)
+    try:
+        model = inputs.model(s, card_body)
+    except ResolutionError:
+        if not allow_missing_target:
+            raise
+        # An upload can still be edited with a replacement provider.
+        model = None
     resolved_card = {**deepcopy(card_body), 'prompt': render(card_body)}
     snap = {'provider': provider_id, 'model': model, 'card': resolved_card, 'project': project_body, 'instructions': config['instructions'],
             'prompt': project_prompt(config['instructions'], project_body, resolved_card['prompt'], feedback),

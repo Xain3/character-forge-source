@@ -466,6 +466,57 @@ def resolve_prompt_target(
     )
 
 
+def approved_prompt_models(s, provider_id):
+    """Preserve server opt-in. Extra choices must explicitly declare text output."""
+    default = os.getenv('PROMPT_MODEL', '').strip()
+    if not default:
+        return {}
+    models = {}
+    if provider_id == configured_prompt_provider_id():
+        models[default] = model_metadata(provider_id, default)
+    managed = {m['id']: m for m in managed_models(s, provider_id)}
+    for entry in catalog_provider(provider_id)['models']:
+        model = managed.get(entry['id'], entry)
+        if not model.get('active', True):
+            models.pop(model['id'], None)
+        elif model.get('capabilities', {}).get('text_output'):
+            models[model['id']] = model
+    return models
+
+
+def resolve_writing_choice(s, operation, choice):
+    if not choice:
+        target = resolve_prompt_target(operation)
+        if target.model_id not in approved_prompt_models(s, target.provider_id):
+            raise UnsupportedOperationError('The default writing model is hidden. Choose another writing model.')
+        return target
+    provider, model = choice['provider'], choice['model']
+    if model not in approved_prompt_models(s, provider):
+        raise UnsupportedOperationError('Writing model unavailable. Choose a configured writing model.')
+    return resolve_prompt_target(operation, provider_id=provider, model_id=model)
+
+
+def prompt_choices(s, spec):
+    if TEXT_OUTPUT not in spec.operations:
+        return []
+    choices = []
+    for model_id, metadata in approved_prompt_models(s, spec.id).items():
+        reason = None
+        images = False
+        try:
+            target = resolve_prompt_target(TEXT_OUTPUT, provider_id=spec.id, model_id=model_id)
+            images = TEXT_WITH_IMAGE_INPUT in spec.operations and target.capabilities['image_input']
+        except ResolutionError as exc:
+            reason = str(exc)
+        choices.append({
+            'id': model_id,
+            'label': metadata.get('alias') or metadata.get('label') or model_id,
+            'image_input': images,
+            'availability_reason': reason,
+        })
+    return choices
+
+
 def workflow_capabilities(workflow):
     from .reference_limits import WORKFLOW_REFERENCE_ROLES
 
@@ -624,8 +675,8 @@ def _operation_status(
     *,
     configured: bool,
     config_reason: str | None,
-    prompt_provider_id: str,
     prompt_model: str,
+    writing=(),
     models=(),
 ) -> dict[str, Any]:
     if operation not in spec.operations:
@@ -634,15 +685,13 @@ def _operation_status(
     if operation in TEXT_OPERATIONS:
         if not prompt_model:
             return {'available': False, 'reason': 'Set PROMPT_MODEL to enable prompt assistance.'}
-        if prompt_provider_id != spec.id:
-            return {
-                'available': False,
-                'reason': f'Prompt assistance is currently routed to {prompt_provider_id}.',
-            }
-        try:
-            resolve_prompt_target(operation, provider_id=spec.id, model_id=prompt_model)
-        except ResolutionError as exc:
-            return {'available': False, 'reason': str(exc)}
+        if not writing:
+            return {'available': False, 'reason': 'No active writing model for this provider.'}
+        available = [choice for choice in writing if not choice['availability_reason']]
+        if not available:
+            return {'available': False, 'reason': writing[0]['availability_reason']}
+        if operation == TEXT_WITH_IMAGE_INPUT and not any(choice['image_input'] for choice in available):
+            return {'available': False, 'reason': 'Image inspiration is disabled for these models.'}
         return {'available': True, 'reason': None}
 
     if spec.uses_workflows:
@@ -715,7 +764,6 @@ def provider_inventory(s, *, studio_settings: dict[str, Any]) -> list[dict[str, 
                     op,
                     configured=configured,
                     config_reason=config_reason,
-                    prompt_provider_id=prompt_provider_id,
                     prompt_model=prompt_model,
                     models=workflow_models,
                 )
@@ -766,13 +814,14 @@ def provider_inventory(s, *, studio_settings: dict[str, Any]) -> list[dict[str, 
                         'availability_reason': None,
                     })
 
+        writing = prompt_choices(s, spec)
         operations = {
             op: _operation_status(
                 spec,
                 op,
                 configured=configured,
                 config_reason=config_reason,
-                prompt_provider_id=prompt_provider_id,
+                writing=writing,
                 prompt_model=prompt_model,
                 models=models,
             )
@@ -787,6 +836,7 @@ def provider_inventory(s, *, studio_settings: dict[str, Any]) -> list[dict[str, 
             'availability_reason': None if configured else config_reason,
             'operations': operations,
             'models': models,
+            'prompt_models': writing,
         }
         if spec.operations & IMAGE_OPERATIONS:
             entry['model'] = selected_model
@@ -800,7 +850,9 @@ def provider_inventory(s, *, studio_settings: dict[str, Any]) -> list[dict[str, 
             entry['prompt_capabilities'] = _normalize_text_capabilities(
                 meta, os.getenv('PROMPT_ALLOW_IMAGES', '').lower() in ('true', '1')
             )
-            entry['prompt_capabilities']['image_input'] = operations[TEXT_WITH_IMAGE_INPUT]['available']
+            entry['prompt_capabilities']['image_input'] = any(
+                choice['id'] == prompt_model and choice['image_input'] for choice in writing
+            )
             if not spec.operations & IMAGE_OPERATIONS:
                 models.append({
                     'id': prompt_model,

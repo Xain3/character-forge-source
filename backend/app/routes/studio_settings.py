@@ -7,9 +7,10 @@ from ..model_resolution import (
     TEXT_OUTPUT,
     TEXT_WITH_IMAGE_INPUT,
     UnsupportedOperationError,
-    resolve_prompt_target,
+    resolve_writing_choice,
 )
 from ..providers import ProviderError
+from ..service import settings
 from ..services import prompt_suggestions, studio_settings
 
 
@@ -32,7 +33,10 @@ def create_router(session_factory):
     async def prompt_suggestion(body: PromptSuggestionIn) -> PromptSuggestionOut:
         operation = TEXT_WITH_IMAGE_INPUT if body.image is not None else TEXT_OUTPUT
         try:
-            target = resolve_prompt_target(operation, require_credentials=True)
+            session = session_factory()
+            with session() as s:
+                choice = body.target.model_dump() if body.target else settings(s).get('prompt_target')
+                target = resolve_writing_choice(s, operation, choice)
         except ProviderUnavailableError as exc:
             raise HTTPException(503, str(exc)) from None
         except UnsupportedOperationError as exc:

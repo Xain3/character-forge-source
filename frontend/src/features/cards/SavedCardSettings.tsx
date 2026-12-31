@@ -6,6 +6,7 @@ import i18n from '../../i18n/i18n';
 import {SizeControl, supportsSize} from '../../shared/SizeControl';
 import {CardExportOptionsDialog} from '../assets/ImageExport';
 import {defaultExportOptions, type ImageExportOptions} from '../assets/imageExport';
+import {CardModelChoices} from './CardModelChoices';
 import {CardModelInfo} from './CardModelInfo';
 import {CardAvailabilityNotice} from './CardAvailabilityNotice';
 import type {SavedCopy} from './savedCards';
@@ -32,6 +33,8 @@ export type CardSettingsContext = {
     parameters: Record<string, ParameterDefinition>;
   }[];
   defaultModel: string;
+  defaultWorkflow?: string | null;
+  newCardProvider?: string;
   workflows: {id: string; name: string}[];
   customParameters?: Record<string, ParameterDefinition>;
   exportDefaults?: ImageExportOptions;
@@ -117,6 +120,7 @@ export function SavedCardSettings({
         : serializeTags(tags, templateDraft ? ',' : ', ');
     });
   }, [draft.tags, templateDraft]);
+  const workflowId = draft.workflow_id || context?.defaultWorkflow;
   const modelId = draft.model_override || context?.defaultModel || '';
   const model = context?.models.find((item) => item.id === modelId);
   const schema = model?.parameters || context?.customParameters || {};
@@ -172,6 +176,18 @@ export function SavedCardSettings({
     <>
       <section className="card-settings-group" aria-label={t('workspace.cardGenerationSettings')}>
         <h3>{t('workspace.cardGenerationSettings')}</h3>
+        <CardModelChoices
+          card={draft}
+          context={context}
+          disabled={templateDraft && !parametersValid}
+          onProvider={switchProvider}
+          onModel={(model_override) => {
+            const next = defaults(model_override || context?.defaultModel || '');
+            change({model_override, parameters: next});
+            setParametersText(JSON.stringify(next, null, 2));
+          }}
+          onWorkflow={(workflow_id) => change({workflow_id})}
+        />
         {draft.provider === 'openai' && (
           <CardModelInfo
             model={model}
@@ -186,9 +202,7 @@ export function SavedCardSettings({
           modelsLoaded={context?.modelsLoaded ?? !!context}
           openaiConfigured={context?.openaiConfigured}
           missingWorkflow={
-            !!context &&
-            !!draft.workflow_id &&
-            !context.workflows.some((item) => item.id === draft.workflow_id)
+            !!context && !!workflowId && !context.workflows.some((item) => item.id === workflowId)
           }
         />
         {!templateDraft && (
@@ -342,27 +356,6 @@ export function SavedCardSettings({
             </details>
           )}
         </fieldset>
-        {draft.provider === 'comfyui' && (
-          <label>
-            {t('workspace.workflow')}
-            <select
-              required
-              value={draft.workflow_id || ''}
-              onChange={(e) => change({workflow_id: e.target.value || null})}
-            >
-              <option value="">{t('workspace.chooseImportedWorkflow')}</option>
-              {draft.workflow_id &&
-                !context?.workflows.some((item) => item.id === draft.workflow_id) && (
-                  <option value={draft.workflow_id}>{draft.workflow_id}</option>
-                )}
-              {context?.workflows.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
         <details
           className="advanced-settings"
           onInvalidCapture={(e) => {
@@ -370,45 +363,6 @@ export function SavedCardSettings({
           }}
         >
           <summary>{t('workspace.advanced')}</summary>
-          <label>
-            {t('components.layouts.provider')}
-            <select
-              value={draft.provider}
-              disabled={templateDraft && !parametersValid}
-              onChange={(e) => switchProvider(e.target.value)}
-            >
-              <option value="openai">OpenAI Images</option>
-              <option value="comfyui">ComfyUI</option>
-            </select>
-          </label>
-          {draft.provider === 'openai' && (
-            <label>
-              {t('workspace.openaiModelOverride')}
-              <select
-                value={draft.model_override || ''}
-                disabled={templateDraft && !parametersValid}
-                onChange={(e) => {
-                  const model_override = e.target.value || null,
-                    next = defaults(model_override || context?.defaultModel || '');
-                  change({model_override, parameters: next});
-                  setParametersText(JSON.stringify(next, null, 2));
-                }}
-              >
-                <option value="">{t('components.layouts.defaultModel')}</option>
-                {draft.model_override &&
-                  !context?.models.some((item) => item.id === draft.model_override) && (
-                    <option value={draft.model_override}>{draft.model_override}</option>
-                  )}
-                {context?.models
-                  .filter((item) => item.active !== false || item.id === draft.model_override)
-                  .map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.alias || item.label}
-                    </option>
-                  ))}
-              </select>
-            </label>
-          )}
           <label>
             {t('workspace.additionalParameters')}
             <textarea

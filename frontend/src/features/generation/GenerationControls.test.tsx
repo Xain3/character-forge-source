@@ -371,7 +371,7 @@ describe('card version controls', () => {
     fireEvent.click(screen.getByRole('button', {name: 'Edit image'}));
     expect(
       screen.getByText(/This image was generated with Old model, which is now inactive/),
-    ).toHaveTextContent('generate a new image');
+    ).toHaveTextContent('Editing it will still try to use that model');
     expect(screen.getByText(/OpenAI is not configured/)).toBeTruthy();
   });
   it('does not claim an unknown historical model is unavailable', () => {

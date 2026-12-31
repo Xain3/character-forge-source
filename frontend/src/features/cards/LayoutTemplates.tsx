@@ -1010,8 +1010,9 @@ export function LayoutTemplates({
             id: newId(),
             title: '',
             prompt: '',
-            provider: 'openai',
-            parameters: openaiDefaults?.(null) || {},
+            provider: settingsContext?.newCardProvider || 'openai',
+            parameters:
+              settingsContext?.newCardProvider === 'comfyui' ? {} : openaiDefaults?.(null) || {},
             workflow_id: null,
             parent_id: null,
             model_override: null,

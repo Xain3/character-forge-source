@@ -5,6 +5,7 @@ import {formatList, formatNumber} from '../../i18n/i18n';
 import {Info, Trash2} from '../../shared/icons';
 import {PromptField} from '../../shared/PromptField';
 import {SizeControl, supportsSize} from '../../shared/SizeControl';
+import {CardModelChoices} from './CardModelChoices';
 import {CardModelInfo} from './CardModelInfo';
 import {CardAvailabilityNotice} from './CardAvailabilityNotice';
 import {
@@ -91,14 +92,10 @@ export function CardEditor({
   const selectedModel = models.find(
     (model) => model.id === (card?.model_override?.trim() || settings.openai_model || defaultModel),
   );
-  const modelDefaultBackend =
-    selectedModel && openaiProvider ? 'openai' : card?.provider || 'openai';
-  const modelDefaultBackendName =
-    providers.find((provider) => provider.id === modelDefaultBackend)?.name ||
-    t('workspace.openaiImages');
+  const workflowId = card?.workflow_id || settings.comfyui_workflow;
   const selectedWorkflow = providers
     .find((p) => p.id === 'comfyui')
-    ?.workflows?.find((workflow) => workflow.id === card?.workflow_id);
+    ?.workflows?.find((workflow) => workflow.id === workflowId);
   function presetLabel(value: string) {
     const key = catalogKey(presetKeys, value);
     return key ? t(key) : value;
@@ -155,27 +152,6 @@ export function CardEditor({
           .map(([name]) => `${name}: ${parameterEnumLabel(name, cardParameterValues[name])}`)
       : [];
   const advancedOverrides: string[] = [];
-  if (card && card.provider !== modelDefaultBackend)
-    advancedOverrides.push(
-      t('workspace.overrideBackend', {
-        value: providers.find((provider) => provider.id === card.provider)?.name || card.provider,
-      }),
-    );
-  if (card?.provider === 'openai' && card.model_override?.trim())
-    advancedOverrides.push(
-      t('workspace.overrideModel', {
-        value: selectedModel?.alias || selectedModel?.label || card.model_override,
-      }),
-    );
-  if (card?.provider === 'comfyui' && card.workflow_id)
-    advancedOverrides.push(
-      t('workspace.overrideWorkflow', {
-        value:
-          selectedWorkflow?.label ||
-          workflows.find((workflow) => workflow.id === card.workflow_id)?.name ||
-          card.workflow_id,
-      }),
-    );
   try {
     const parsed: unknown = JSON.parse(params);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
@@ -298,6 +274,24 @@ export function CardEditor({
       </div>
       <section className="card-settings-group" aria-labelledby="card-generation-settings-heading">
         <h3 id="card-generation-settings-heading">{t('workspace.cardGenerationSettings')}</h3>
+        <CardModelChoices
+          card={card}
+          context={{
+            models,
+            defaultModel: settings.openai_model || defaultModel,
+            workflows,
+            defaultWorkflow: settings.comfyui_workflow,
+          }}
+          onProvider={setCardProvider}
+          onModel={(model_override) => {
+            const parameters = openaiParameterDefaults(
+              model_override || settings.openai_model || defaultModel,
+            );
+            setCard({...card, model_override, parameters});
+            setParams(JSON.stringify(parameters, null, 2));
+          }}
+          onWorkflow={(workflow_id) => setCard({...card, workflow_id})}
+        />
         {card.provider === 'openai' ? (
           <CardModelInfo model={selectedModel} override={!!card.model_override?.trim()} />
         ) : (
@@ -330,7 +324,7 @@ export function CardEditor({
           modelsLoaded={!!openaiProvider}
           openaiConfigured={openaiProvider?.configured}
           missingWorkflow={
-            !!card.workflow_id && !workflows.some((workflow) => workflow.id === card.workflow_id)
+            !!workflowId && !workflows.some((workflow) => workflow.id === workflowId)
           }
         />
         <PromptField
@@ -490,26 +484,6 @@ export function CardEditor({
             </div>
           </details>
         )}
-        {card.provider === 'comfyui' && (
-          <label>
-            {t('workspace.workflow')}
-            <select
-              required
-              value={card.workflow_id || ''}
-              onChange={(e) => setCard({...card, workflow_id: e.target.value})}
-            >
-              <option value="">{t('workspace.chooseImportedWorkflow')}</option>
-              {card.workflow_id && !workflows.some((w) => w.id === card.workflow_id) && (
-                <option value={card.workflow_id}>{card.workflow_id}</option>
-              )}
-              {workflows.map((w) => (
-                <option value={w.id} key={w.id}>
-                  {w.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
         <details
           className="advanced-settings"
           onInvalidCapture={(e) => {
@@ -519,67 +493,6 @@ export function CardEditor({
           <summary>
             {t('workspace.advanced')} {overrideBadge(advancedOverrides)}
           </summary>
-          <label>
-            {t('workspace.backendOverride')}
-            <select
-              aria-label={t('workspace.backendOverride')}
-              value={card.provider === modelDefaultBackend ? '' : card.provider}
-              onChange={(e) => setCardProvider(e.target.value || modelDefaultBackend)}
-            >
-              <option value="">
-                {t('workspace.useModelDefault', {backend: modelDefaultBackendName})}
-              </option>
-              {modelDefaultBackend !== 'openai' && (
-                <option value="openai">
-                  {t('workspace.openaiBackendOverride', {
-                    credential: openaiProvider?.configured ? '' : t('workspace.keyNeeded'),
-                  })}
-                </option>
-              )}
-              {modelDefaultBackend !== 'comfyui' && (
-                <option value="comfyui">{t('workspace.comfyuiBackendOverride')}</option>
-              )}
-            </select>
-          </label>
-          {card.provider === 'openai' && (
-            <label>
-              {t('workspace.openaiModelOverride')}
-              <select
-                aria-label={t('workspace.openaiModelOverride')}
-                value={card.model_override || ''}
-                onChange={(e) => {
-                  const model_override = e.target.value || null;
-                  const modelId = model_override || settings.openai_model || defaultModel;
-                  const parameters = openaiParameterDefaults(modelId);
-                  setCard({...card, model_override, parameters});
-                  setParams(JSON.stringify(parameters, null, 2));
-                }}
-              >
-                <option value="">
-                  {t('workspace.useStudioDefault', {
-                    model:
-                      models.find((model) => model.id === settings.openai_model)?.alias ||
-                      models.find((model) => model.id === settings.openai_model)?.label ||
-                      settings.openai_model ||
-                      defaultModel,
-                  })}
-                </option>
-                {models
-                  .filter(
-                    (model) =>
-                      model.active !== false ||
-                      model.id === card.model_override ||
-                      model.id === settings.openai_model ||
-                      model.id === defaultModel,
-                  )
-                  .map((model) => (
-                    <option key={model.id} value={model.id}>
-                      {model.alias || model.label}
-                    </option>
-                  ))}
-              </select>
-            </label>
-          )}
           <label>
             {t('workspace.additionalParameters')}
             <textarea

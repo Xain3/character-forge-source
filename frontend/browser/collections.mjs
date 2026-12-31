@@ -80,7 +80,7 @@ const folders = (items) =>
     name: i ? 'Portraits' : longName,
     item_ids: items.filter((_, index) => index % 2 === i).map((item) => item.id),
   }));
-export async function openStudio(page, origin) {
+export async function openStudio(page, origin, overrides = {}) {
   const data = {
     '/frontend-config': {frontend_language: 'en', developer_mode: false},
     '/settings': {open_character_on_startup: false},
@@ -112,6 +112,7 @@ export async function openStudio(page, origin) {
     '/card-templates': sets,
     '/card-templates/one': {...sets[0], revision: 1, cards, revisions: [{revision: 1, cards}]},
   };
+  Object.assign(data, overrides);
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();

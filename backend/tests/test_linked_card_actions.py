@@ -1,3 +1,5 @@
+import pytest
+
 from test_project_lifecycle import new_project
 from test_project_lifecycle import studio as studio
 from app.domain import CardIn
@@ -17,6 +19,38 @@ def family(client, session):
         child = create(s, root, 'Child').id
         grandchild = create(s, child, 'Grandchild').id
     return root, child, grandchild, source
+
+
+@pytest.mark.parametrize('fields', [
+    pytest.param({}, id='studio-provider'),
+    pytest.param({'provider': 'comfyui'}, id='explicit-provider'),
+    pytest.param({'provider': 'comfyui', 'parameters': {'seed': 42}}, id='explicit-parameters'),
+])
+def test_linked_card_creation_uses_comfyui_defaults_through_submission(studio, fields):
+    client, session, _ = studio
+    _, child, _, _ = family(client, session)
+    workflow = client.post('/api/workflows', json={
+        'name': 'Local', 'graph': {'1': {'class_type': 'Text', 'inputs': {'text': '', 'seed': 1}}},
+        'mappings': {'prompt': ['1', 'text'], 'param:seed': ['1', 'seed']}, 'outputs': ['1'],
+    }).json()['id']
+    config = client.get('/api/settings').json()
+    config.update(new_card_provider='comfyui', comfyui_workflow=workflow, comfyui_url='http://localhost:8188')
+    assert client.put('/api/settings', json=config).is_success
+
+    project = f'/api/projects/{child}'
+    version = client.get(project).json()['linked_version']
+    created = client.post(f'{project}/linked-cards', json={
+        'title': 'Portrait', 'prompt': 'Ink wash', 'expected_version': version, **fields,
+    })
+    assert created.status_code == 201, created.text
+    card = created.json()
+    assert 'expected_version' not in card
+    run = client.post(f'{project}/runs', json={'card_ids': [card['id']]})
+    assert run.status_code == 201, run.text
+    snapshot = run.json()[0]['snapshot']
+    assert snapshot['provider'] == card['provider'] == 'comfyui'
+    assert snapshot['workflow']['id'] == workflow
+    assert snapshot['card']['parameters'] == card['parameters'] == fields.get('parameters', {})
 
 
 def test_linked_saved_draft_apply_and_revision(request):

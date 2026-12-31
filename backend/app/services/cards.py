@@ -20,7 +20,7 @@ def create_card(deps: EditDependencies, id: str, body: CardIn):
         project = get(s,id,'project')
         if linked_persistence._state(project) is not None:
             raise HTTPException(409, 'Use the linked card endpoint for this character.')
-        data = body.model_dump(); preset_sources.validate_preset_source(s, data.get('preset_source'))
+        data = card_support.new_card_data(s, body)
         r = Record(id=uuid4().hex,kind='card',project_id=id,body=data)
         validate_graph([serialize(c) for c in records(s,'card',id)] + [{'id': r.id, **r.body}]); deps.mark_edited(s, id); s.add(r); s.flush()
         linked_support.validate_linked_descendants(s, id)
@@ -333,5 +333,3 @@ def batch_edit_export_options(deps: EditDependencies, id: str, body: BatchExport
         if changed:
             deps.mark_edited(s, id)
     return {'ok': True}
-
-

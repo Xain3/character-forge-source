@@ -68,9 +68,11 @@ export function useReferenceActions({
   function targetCard(card: Card) {
     const provider = providers.find((item) => item.id === card.provider);
     return cardPickerItem(
-      card,
+      card.provider === 'comfyui' && !card.workflow_id
+        ? {...card, workflow_id: settings.comfyui_workflow || null}
+        : card,
       workflows,
-      settings.openai_model || provider?.model || provider?.default_model || undefined,
+      settings.openai_model || provider?.default_model || provider?.model || undefined,
       project ?? undefined,
     );
   }
