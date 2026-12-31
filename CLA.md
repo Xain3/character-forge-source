@@ -2,6 +2,21 @@
 
 Version 1.0
 
+## TL;DR for contributors
+
+| Your question | Short answer |
+| --- | --- |
+| Do I need to sign? | Everyone except the owner signs when submitting work for inclusion. Bug reports, ideas and discussions alone need no signature. |
+| Can I still use my work elsewhere? | Yes. You keep ownership of your original work and can reuse, share or sell it. |
+| What can the project owner do? | Change your work, share it and let others use it under different rules, including in paid products whose source code stays private. |
+| Can I take that permission back? | No. It lasts indefinitely and can pass to a future project owner. |
+| Will I get paid or credited? | The owner owes no payment or share of sales. The owner may leave out your name where the law allows. |
+| What am I responsible for? | Review your work, get any permissions you need and identify outside material and substantial AI-generated work. You owe no ongoing support. |
+| How often do I sign? | [Once per pull request](#5-how-to-accept), publicly or privately. Later edits to the same request are covered. |
+
+The full agreement below governs. If you control patents needed to use your
+contribution, [section 2](#2-rights-you-grant) explains what permission you give.
+
 This agreement is between you (the individual or entity identified in your
 acceptance) and Andrea Pandolfo, the owner of
 [Character Forge](https://github.com/Xain3/character-forge-source) (the Owner).

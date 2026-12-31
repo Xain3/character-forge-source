@@ -1,5 +1,23 @@
 # Contributing to Character Forge
 
+## TL;DR for contributors
+
+**Reporting a bug or suggesting a feature?** Open an issue. No signature needed.
+
+**Submitting a change?** A pull request is how you ask us to include your work.
+
+1. **Check permissions.** Get approval where needed and list anything you
+   borrowed, where it came from and what rules apply.
+2. **Review and test.** Explain what changed, what you checked and what you
+   couldn't verify.
+3. **Mention substantial [AI help](#ai-use-and-disclosure).** Even a fully
+   AI-generated change is welcome. Briefly say what AI produced and flag
+   any limits on reusing it.
+4. **[Sign once per pull request](CLA.md#5-how-to-accept).** Each external
+   contributor can sign publicly or by private email. You keep your work
+   and let the project owner reuse it, including in paid products.
+   [See what you're agreeing to](CLA.md#tldr-for-contributors).
+
 ## Before opening a pull request
 
 - Check that you can grant the rights in the [CLA](CLA.md). Obtain any
