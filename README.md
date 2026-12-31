@@ -4,6 +4,28 @@ A local FastAPI + React studio for tabletop character variations, expressions, e
 
 The app is currently usable but is not optimised for mobile. Mobile responsiveness and usability will be improved in a later follow-up; see [issue #27](https://github.com/Xain3/character-forge-source/issues/27).
 
+## License and commercial use
+
+Character Forge is source-available under the [Character Forge Community License 1.0](LICENSE.md).
+It is free to run and modify privately, including inside a commercial studio.
+
+- **Selling artwork** is allowed. You can deliver commissions or sell tokens and portraits without paying Character Forge royalties. Check the rights in your references and the terms of your models and providers first.
+- **Sharing the application** requires separate written permission outside the license's limited exceptions. This includes distributing a renamed build, publishing a standalone fork or offering a hosted generator or API, even for free.
+- **Commercial licensing** is available by arrangement. [Open a licensing inquiry](https://github.com/Xain3/character-forge-source/issues/new) with a brief description of the intended use. Keep confidential details out of public issues.
+
+The linked license governs. Repository hosting terms may separately allow on-platform forks.
+
+### Product reference
+
+[TurnSheet](https://turnsheet.ai/) is a reference for character views and poses.
+Character Forge is independent and unaffiliated with TurnSheet. This license grants no rights to TurnSheet's code, artwork, branding or private prompts.
+
+## Contributing
+
+Fork the repository to prepare a pull request. Read the [Contributor License Agreement](CLA.md) and post the acceptance statement in section 5 for each pull request before merge. Each contributor keeps ownership and grants the project owner the right to relicense their work, including in paid, closed-source editions.
+
+List third-party materials, their sources and licenses, and disclose material AI-generated portions. Use original or properly licensed examples and test images. Check employer or client permissions before submitting.
+
 ## Commit messages
 
 Use [Conventional Commits](https://www.conventionalcommits.org/) for commit subjects: `type(scope): description`, with an optional scope. Common types include `feat`, `fix`, `docs`, `test`, `refactor`, `build`, `ci`, and `chore`. Describe breaking changes with `!` after the type or scope and explain them in the commit body or a `BREAKING CHANGE:` footer. For example: `feat(models): add model aliases`.
