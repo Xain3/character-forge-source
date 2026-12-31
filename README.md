@@ -1,8 +1,32 @@
 # Character Forge
 
+[![Community License 1.0](https://img.shields.io/badge/license-Community%201.0-blue)](LICENSE.md)
+
 A local FastAPI + React studio for tabletop character variations, expressions, equipment, portraits, tokens, and 2D miniature artwork. Supports OpenAI Images and imported ComfyUI API workflows, including Flux. No credentials are shipped or required to start the application.
 
 The app is currently usable but is not optimised for mobile. Mobile responsiveness and usability will be improved in a later follow-up; see [issue #27](https://github.com/Xain3/character-forge-source/issues/27).
+
+## License and commercial use
+
+Character Forge is source-available and free to run and modify privately for personal use or inside a commercial studio. The [Community License 1.0](LICENSE.md) governs these permissions.
+
+- **Selling artwork** is allowed. You can deliver commissions or sell tokens and portraits without paying Character Forge royalties. Check the rights in your references and the terms of your models and providers first.
+- **Sharing the application** requires separate written permission outside the license's limited exceptions. This includes distributing a renamed build, publishing a standalone fork or offering a hosted generator or API, even for free.
+- **Commercial licensing** is available by arrangement. [Email Andrea Pandolfo](mailto:andrea.pandolfo@gmail.com) for private inquiries or [ask a general licensing question publicly](https://github.com/Xain3/character-forge-source/issues/new?template=licensing.yml).
+
+## Contributing
+
+Most of Character Forge was built with AI assistance. We welcome everything from
+small AI-assisted edits to entire features written by coding agents. Review what
+you submit and briefly [describe what AI contributed](CONTRIBUTING.md#ai-use-and-disclosure)
+in your pull request.
+
+Bug reports, feature requests and discussions are welcome without paperwork.
+To propose a change, fork the [official repository](https://github.com/Xain3/character-forge-source).
+External contributors sign the [Contributor License Agreement](CLA.md) once per pull request, publicly or by [private email](mailto:andrea.pandolfo@gmail.com).
+You keep ownership and allow the project owner to relicense your contribution, including in paid, closed-source editions.
+
+Follow the [contribution checklist](CONTRIBUTING.md) for third-party materials, AI disclosures and employer or client permissions.
 
 ## Commit messages
 
@@ -20,18 +44,12 @@ make worktree-setup
 ```
 
 This creates the checkout’s own `.venv` and `frontend/node_modules`; it does not
-reuse or replace environments in another checkout. Then start the application:
+reuse or replace environments in another checkout. Choose one command to
+start the API and generation worker together:
 
 ```bash
 make start        # Use the existing frontend build
 make start-build  # Build the frontend, including when dependencies were just installed
-```
-
-After installing dependencies, start the API and generation worker together from one terminal:
-
-```bash
-make start        # Use the existing frontend build
-make start-build  # Install frontend dependencies and build first
 ```
 
 Both commands migrate the database, wait for the API to become ready, then launch the worker. Logs appear in the same terminal. Ctrl+C or SIGTERM stops both processes; if either exits unexpectedly, the launcher stops the other and returns an error. Stop any separately running API and worker before using these commands. Starting the worker processes any queued runs, which may incur provider charges.
@@ -463,15 +481,6 @@ Runner-specific arguments are quoted strings split and forwarded to pytest or vi
 
 Provider generation is mocked in backend tests. Live OpenAI/ComfyUI smoke tests require credentials/a running server and are intentionally deferred.
 
-## Version control
-
-This directory is a standalone Git repository. If remote creation is unavailable to the connected GitHub integration, create a private repository named `character-forge`, then run:
-
-```bash
-git remote add origin https://github.com/YOUR_ACCOUNT/character-forge.git
-git push -u origin main
-```
-
 ## Current boundaries
 
 Single-user local use; one active generation job; 2D output only; manual Foundry import. Google/Nano Banana, 3D meshes, public hosting, authentication, billing, a ComfyUI node editor, and full image painting are outside this release.
@@ -494,3 +503,7 @@ Saving a library revision from a card set draft takes effect immediately, even i
 is later discarded. Concurrent revision or character-card changes are rejected while the editor
 keeps the draft available. History and provenance use the existing JSON records; no database schema
 migration is required.
+
+## Acknowledgments
+
+Thanks to [TurnSheet](https://turnsheet.ai/) for inspiring Character Forge's approach to character views and poses. The projects are independent and unaffiliated.
