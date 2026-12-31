@@ -255,12 +255,12 @@ export function ReuseReferenceDialog({
   const roles = referenceRoles.map((value) => ({
     value,
     title: roleTitles[value],
-    help: t(
-      referenceHelpKeys[value],
+    help:
       value === 'character'
-        ? {count: characterLimit === Infinity ? '∞' : characterLimit}
-        : undefined,
-    ),
+        ? t(referenceHelpKeys[value], {
+            count: characterLimit === Infinity ? '∞' : characterLimit,
+          })
+        : t(referenceHelpKeys[value]),
     limit: roleLimit(value),
   }));
   const roleTitle = roleTitles[role];
