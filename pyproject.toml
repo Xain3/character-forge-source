@@ -1,6 +1,8 @@
 [project]
 name = "character-forge"
 version = "0.1.0"
+license = "LicenseRef-Character-Forge-Community-1.0"
+license-files = ["LICENSE.md"]
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115,<1",
@@ -11,7 +13,7 @@ dependencies = [
     "python-multipart>=0.0.20",
     "python-dotenv>=1,<2",
     "httpx>=0.28,<1",
-    "pillow>=11,<13",
+    "pillow>=13.0.0,<14",
     "websockets>=14,<17",
 ]
 
