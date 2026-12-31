@@ -23,41 +23,19 @@ jobs:
     outputs:
       frontend: ${{ steps.paths.outputs.frontend }}
       backend: ${{ steps.paths.outputs.backend }}
+      dependency: ${{ steps.paths.outputs.dependency }}
     steps:
-      - uses: actions/checkout@v4
-        if: github.event_name != 'workflow_dispatch'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
           sparse-checkout: .github
       - id: paths
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          frontend=false
-          backend=false
-          # Manual runs and pushes without a reachable previous tip check both suites.
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            frontend=true
-            backend=true
-          else
-            if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-              BASE=$(git merge-base "$BASE" "$HEAD_SHA")
-            fi
-            git diff --no-renames --name-only -z "$BASE" "$HEAD_SHA" > "$RUNNER_TEMP/paths"
-            while IFS= read -r -d '' path; do
-              case "$path" in
-                docs/*|*.md) continue ;;
-                frontend/*|common/scripts/test_frontend_startup.sh) frontend=true ;;
-                # FastAPI mounts the production frontend here.
-                backend/app/main.py) frontend=true; backend=true ;;
-                backend/*|common/scripts/test_startup.sh) backend=true ;;
-                *) frontend=true; backend=true ;;
-              esac
-            done < "$RUNNER_TEMP/paths"
-          fi
-          echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
-          echo "backend=$backend" >> "$GITHUB_OUTPUT"
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash .github/scripts/check-paths.sh
 
   frontend-tests:
     needs: changes
@@ -69,8 +47,10 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: npm
@@ -82,13 +62,15 @@ jobs:
 
   frontend-checks:
     needs: changes
-    if: needs.changes.outputs.frontend == 'true'
+    if: needs.changes.outputs.frontend == 'true' || (needs.changes.outputs.dependency == 'python' && github.event.pull_request.draft != true)
     # Playwright 1.58.2 provides Chromium headless shell for Ubuntu 24.04.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: npm
@@ -96,34 +78,40 @@ jobs:
       - run: npm ci --no-audit --no-fund
         working-directory: frontend
       - run: npm run format:check
+        if: needs.changes.outputs.dependency == 'none'
         working-directory: frontend
       - run: npm run lint
+        if: needs.changes.outputs.frontend == 'true'
         working-directory: frontend
       - if: github.event.pull_request.draft == true
         run: npm exec -- tsc --noEmit
         working-directory: frontend
-      - if: github.event.pull_request.draft != true
+      - if: github.event.pull_request.draft != true && needs.changes.outputs.frontend == 'true'
         run: npm run build
         working-directory: frontend
+      - name: Build assets for the FastAPI startup smoke test
+        if: needs.changes.outputs.dependency == 'python'
+        run: npm exec -- vite build
+        working-directory: frontend
       - name: Check responsive collections in Chromium
-        if: github.event.pull_request.draft != true
+        if: github.event.pull_request.draft != true && needs.changes.outputs.frontend == 'true'
         working-directory: frontend
         run: |
           npx playwright install --with-deps chromium --only-shell
           npm run test:responsive
       - name: Save browser failure screenshots and traces
-        if: failure() && github.event.pull_request.draft != true
-        uses: actions/upload-artifact@v4
+        if: failure() && github.event.pull_request.draft != true && needs.changes.outputs.frontend == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: responsive-failures
           path: frontend/test-results/
           if-no-files-found: ignore
           retention-days: 7
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         if: github.event.pull_request.draft != true
         with:
           python-version: '3.12'
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: github.event.pull_request.draft != true
       - run: uv sync --locked
         if: github.event.pull_request.draft != true
@@ -141,23 +129,27 @@ jobs:
       matrix:
         shard: [1, 2]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --locked
       - run: uv run python -m pytest -q -p ci_shard --ci-shard=${{ matrix.shard }}/2
         working-directory: backend
 
   backend-lint:
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    if: needs.changes.outputs.backend == 'true' && needs.changes.outputs.dependency != 'python'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/ruff-action@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/ruff-action@278981a28ce3188b1e39527901f38254bf3aac89 # v4.1.0
         with:
           args: check .
 
@@ -167,11 +159,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --locked
       - name: Start API and worker
         run: make test-startup

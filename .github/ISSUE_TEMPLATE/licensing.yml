@@ -1,0 +1,18 @@
+name: Licensing question
+description: Ask a general question about using or distributing Character Forge.
+title: "[Licensing] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue is public.** Leave out contact details, client names,
+        private agreements and confidential project information.
+        For private inquiries or CLA signatures, email
+        [Andrea Pandolfo](mailto:andrea.pandolfo@gmail.com).
+  - type: textarea
+    id: question
+    attributes:
+      label: What would you like to clarify?
+      description: Describe the intended use in general terms.
+    validations:
+      required: true

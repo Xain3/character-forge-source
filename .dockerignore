@@ -1,6 +1,7 @@
 .git
 .env*
 !.env.example
+**/*-sa-key.json
 .venv
 **/node_modules
 frontend/dist
@@ -9,5 +10,12 @@ data
 **/.pytest_cache
 *.pyc
 *.db
+**/*.db
+**/*.db-*
+**/*.sqlite
+**/*.sqlite-*
+**/*.sqlite3
+**/*.sqlite3-*
+**/*.log
 .playwright-mcp
 .tmp/
