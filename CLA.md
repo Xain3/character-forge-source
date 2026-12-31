@@ -55,9 +55,13 @@ waived. This agreement does not authorize use of your name to imply endorsement.
   holds relevant rights, obtain permission covering these grants or arrange
   for that rights holder to accept separately before merge.
 - Identify outside material in the pull request, including its source,
-  license and required notices. Disclose material AI-generated portions and
-  applicable tool restrictions. Grant only rights you control. The Owner
-  must evaluate separately licensed material before inclusion.
+  license and required notices. The Owner must evaluate separately licensed
+  material before inclusion.
+- You may use AI tools for any part or all of your submission. Briefly
+  describe any substantial AI-generated material in the pull request and
+  disclose any tool restrictions that affect its use or redistribution.
+  You remain responsible for reviewing the submission and grant only
+  rights you control.
 - Do not submit confidential information, private reference images without
   permission, or material obtained in violation of another service's terms.
   To your knowledge, the submission violates no third-party rights.

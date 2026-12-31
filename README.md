@@ -16,6 +16,11 @@ Character Forge is source-available and free to run and modify privately for per
 
 ## Contributing
 
+Most of Character Forge was built with AI assistance. We welcome everything from
+small AI-assisted edits to entire features written by coding agents. Review what
+you submit and briefly [describe what AI contributed](CONTRIBUTING.md#ai-use-and-disclosure)
+in your pull request.
+
 Bug reports, feature requests and discussions are welcome without paperwork.
 To propose a change, fork the [official repository](https://github.com/Xain3/character-forge-source).
 External contributors sign the [Contributor License Agreement](CLA.md) once per pull request, publicly or by [private email](mailto:andrea.pandolfo@gmail.com).

@@ -6,14 +6,19 @@
 
 <!-- List checks run and any gaps. -->
 
+## AI disclosure
+
+<!-- AI assistance is welcome, including fully generated changes.
+Briefly describe substantial AI-generated work and any restrictions on reuse.
+Example: An AI agent wrote the export feature and tests. I reviewed both.
+Remove this section if there is nothing to disclose. Brainstorming, routine
+autocomplete, formatting and spelling fixes alone are exempt. -->
+
 ## Contribution checklist
 
 - [ ] I have the necessary rights, including any employer or client permissions.
 - [ ] I listed third-party materials, sources, licenses and notices, or used none.
-- [ ] I disclosed material AI-generated work and tool restrictions, or used none.
-
-<!-- Include generated functions, tests, substantial text, prompts and artwork.
-Routine short completions, formatting and spelling fixes alone are exempt. -->
+- [ ] I reviewed the changes and disclosed any substantial AI-generated work and applicable restrictions.
 
 ## Contributor agreement
 

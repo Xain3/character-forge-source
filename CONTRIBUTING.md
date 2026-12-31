@@ -6,11 +6,32 @@
   necessary employer, client or co-author permissions before submitting.
 - List third-party code, examples, images, prompts and other materials with
   their sources, licenses and required notices. Use only material you can share.
-- Identify material AI-generated work and any tool restrictions. Examples
-  include generated functions, tests, documentation passages, prompts and
-  artwork, even if you edited them. Routine autocomplete of a few tokens,
-  formatting and spelling corrections alone do not need disclosure.
 - Describe what changed and which [checks](README.md#checks) you ran.
+
+## AI use and disclosure
+
+Use any AI tool you like, including agents that write an entire change.
+There is no minimum amount you need to write by hand. We review all
+contributions for correctness, clarity and fit with the project.
+
+**Tell us what AI contributed.** One sentence in the pull request is usually
+enough. This applies to everyone, including the project owner. Mention
+substantial AI-generated code, tests, documentation, prompts or artwork,
+even if you edited the result. Include any tool restrictions that affect
+how the project can use or redistribute the work.
+
+> An AI agent wrote the token export feature and its tests. I reviewed the
+> changes and checked PNG and WebP exports locally.
+
+Brainstorming, routine autocomplete, formatting and spelling fixes alone
+need no disclosure. Naming the tool is optional. We don't need chat logs,
+prompts, model versions or a percentage estimate.
+
+**You are responsible for the submission.** Review the final changes, run
+relevant checks and tell us what you couldn't verify. Be ready to explain
+the behavior and respond to feedback. Only share material you have permission
+to use, both with the AI tool and in the pull request. Keep credentials,
+private images and confidential information out of tool inputs and disclosures.
 
 ## Signing
 
