@@ -16,7 +16,7 @@ type ProjectLimits = Partial<Record<ReferenceRole, number | null>>;
 
 export function referencePolicy(
   cards: Pick<Card, 'id' | 'provider' | 'workflow_id' | 'model_override'>[],
-  settings: Pick<StudioSettings, 'reference_limits' | 'openai_model'>,
+  settings: Pick<StudioSettings, 'reference_limits' | 'openai_model' | 'comfyui_workflow'>,
   providers: ProviderInfo[],
   workflows: Workflow[],
 ) {
@@ -26,7 +26,7 @@ export function referencePolicy(
     const card = byId.get(id);
     if (card?.provider !== 'openai') return;
     const modelId =
-      card.model_override || settings.openai_model || openai?.model || openai?.default_model;
+      card.model_override || settings.openai_model || openai?.default_model || openai?.model;
     return openai?.models?.find((model) => model.id === modelId)?.capabilities;
   }
   function totalLimitForCard(id: string) {
@@ -37,7 +37,9 @@ export function referencePolicy(
     const card = byId.get(id);
     let limit = 0;
     if (card?.provider === 'comfyui') {
-      const mappings = workflows.find((workflow) => workflow.id === card.workflow_id)?.mappings;
+      const mappings = workflows.find(
+        (workflow) => workflow.id === (card.workflow_id || settings.comfyui_workflow),
+      )?.mappings;
       if (role === 'character') {
         for (const slot of ['character1', 'character2', 'character3']) {
           if (!mappings?.[slot]?.length) break;

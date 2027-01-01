@@ -1,3 +1,4 @@
+import {ModelContext} from '../../shared/modelChoices';
 import {MoveUpGlyph, MoveDownGlyph} from '../../shared/icons';
 import {ActiveFilterSummary} from '../../shared/ActiveFilterSummary';
 import React, {useState} from 'react';
@@ -46,6 +47,7 @@ export function ModelManager({
   onBack: () => void;
 }) {
   const {t} = useTranslation(undefined, {i18n});
+  const {developerMode} = React.useContext(ModelContext);
   const [draft, setDraft] = useState(
     models.map((model) => ({...model, active: model.active !== false, alias: model.alias || ''})),
   );
@@ -182,7 +184,9 @@ export function ModelManager({
                     <span className={`model-status model-status-${statusKey}`}>{statusText}</span>
                   </div>
                   <p className="muted model-manager-provider">
-                    {t('components.models.provider', {model: model.id, provider: 'OpenAI'})}
+                    {developerMode
+                      ? t('components.models.provider', {model: model.id, provider: 'OpenAI'})
+                      : t('workspace.openaiImages')}
                   </p>
                 </div>
                 <div className="actions model-manager-order">

@@ -265,8 +265,7 @@ def create_linked_card(deps: GalleryDependencies, id: str, body: LinkedCardCreat
                 raise linked_persistence.LinkedConflict('Linked character changed. Reload and try again.')
             _, mapping = linked_persistence.project_cards(s, id, view)
             origins = {projected: origin for origin, projected in mapping.items()}
-            data = body.model_dump(exclude={'expected_version'})
-            preset_sources.validate_preset_source(s, data.get('preset_source'))
+            data = card_support.new_card_data(s, body)
             parent = data.get('parent_id')
             if parent is not None:
                 if parent not in origins:

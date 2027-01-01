@@ -3,9 +3,20 @@ from datetime import datetime, timezone
 from .. import saved_cards as library, linked_persistence
 from ..db import Record, records, serialize
 from ..domain import CardIn, validate_graph
-from ..service import get
+from ..service import get, settings
 from .linked_support import require_no_linked_dependents, require_unlinked_card_operation, validate_linked_descendants
-from .preset_sources import retain_preset_source
+from .preset_sources import retain_preset_source, validate_preset_source
+
+
+def new_card_data(s, body: CardIn):
+    data = body.model_dump(include=set(CardIn.model_fields))
+    validate_preset_source(s, data.get('preset_source'))
+    if 'provider' not in body.model_fields_set and not body.model_override:
+        data['provider'] = 'comfyui' if body.workflow_id else settings(s).get('new_card_provider', 'openai')
+    if data['provider'] == 'comfyui' and 'parameters' not in body.model_fields_set:
+        data['parameters'] = {}
+    return data
+
 
 def archive_card(s, card):
     require_no_linked_dependents(s, card.project_id, card.id, 'card')

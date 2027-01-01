@@ -1,6 +1,8 @@
+import {cardsToGenerate, cardTarget} from './features/generation/cardTarget';
+import {ModelContext} from './shared/modelChoices';
 import {PromptWorkspace} from './shared/PromptInspiration';
 import {ImageSearchDialog} from './features/assets/ImageSearchDialog';
-import {lazy, useEffect, useRef, useState} from 'react';
+import {lazy, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {formatNumber, formatList, interfaceError, InterfaceError} from './i18n/i18n';
 import {Trans, useTranslation} from 'react-i18next';
 import {
@@ -206,6 +208,16 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     [selected, setSelected] = useState<string[]>([]),
     [finishing, setFinishing] = useState<Asset | null>(null),
     [providers, setProviders] = useState<ProviderInfo[]>([]);
+  const modalClose = useRef<HTMLButtonElement>(null);
+  const modelDialog = modal === 'settings' || modal === 'models' || modal === 'card';
+  useLayoutEffect(() => {
+    if (!modelDialog) return;
+    const trigger = document.activeElement;
+    modalClose.current?.focus();
+    return () => {
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
+    };
+  }, [modelDialog]);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFields, setSearchFields] = useState<WorkspaceSearchFields>('name');
   const [tagFilter, setTagFilter] = useState(initialTagFilter);
@@ -502,6 +514,15 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   async function run(ids: string[], pipeline = false, missingOnly = false) {
     if (!project) return;
     await saveBeforeNavigation();
+    for (const entry of cardsToGenerate(project, ids, pipeline, missingOnly)) {
+      const target = cardTarget(entry, settings, providers, referencesForCard(entry.id), pipeline);
+      if (target.conflict)
+        throw new InterfaceError('workspace.modelSelection.runConflict', {
+          title: entry.title,
+          model: target.name,
+          reason: t(target.conflict),
+        });
+    }
     const runs: Run[] = await api('/projects/' + project.id + '/runs', 'POST', {
       card_ids: ids,
       pipeline,
@@ -580,8 +601,9 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   const models = Array.from(
     new Map([...catalogModels, ...configuredModels].map((model) => [model.id, model])).values(),
   );
-  const activeModels = models.filter((model) => model.active !== false);
   const savedCardSettings = {
+    defaultWorkflow: settings.comfyui_workflow,
+    newCardProvider: settings.new_card_provider,
     models,
     defaultModel: settings.openai_model || defaultModel,
     workflows,
@@ -590,7 +612,6 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     modelsLoaded: !!openaiProvider,
     openaiConfigured: openaiProvider?.configured,
   };
-  const defaultModelInfo = models.find((model) => model.id === defaultModel);
   function statusLabel(value: string) {
     const key = catalogKey(statusKeys, value);
     return key ? t(key) : value;
@@ -741,7 +762,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
     statusLabel,
     t,
   });
-  return (
+  const content = (
     <PromptWorkspace project={project}>
       <header className={developerMode ? 'developer-active' : undefined}>
         <a
@@ -784,35 +805,6 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
               </button>
             </div>
           )}
-          <select
-            className="model-shortcut"
-            aria-label={t('workspace.defaultOpenaiModel')}
-            value={settings.openai_model || ''}
-            disabled={busy}
-            onChange={(e) => {
-              const openai_model = e.target.value || null;
-              void act(async () => {
-                const saved: StudioSettings = await api('/settings', 'PUT', {
-                  ...settingsPayload(settings),
-                  openai_model,
-                });
-                setSettings(saved);
-              });
-            }}
-          >
-            <option value="">
-              {defaultModel
-                ? t('workspace.openaiDefault', {
-                    model: defaultModelInfo?.alias || defaultModelInfo?.label || defaultModel,
-                  })
-                : t('workspace.noOpenaiDefault')}
-            </option>
-            {activeModels.map((model) => (
-              <option key={model.id} value={model.id}>
-                {t('workspace.openaiModel', {model: model.alias || model.label})}
-              </option>
-            ))}
-          </select>
           <ThemeModeButton onError={() => setError(new InterfaceError('themeSettings.failed'))} />
           <button
             className="icon"
@@ -1627,10 +1619,10 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                       imageId={viewing.id}
                       busy={busy}
                       availability={savedCardSettings}
-                      onEdit={(runId, assetId, feedback) =>
+                      onEdit={(runId, assetId, feedback, selection) =>
                         cardAction(
                           '/runs/' + runId + '/revise',
-                          {asset_id: assetId, feedback, request_only: true},
+                          {asset_id: assetId, feedback, request_only: true, ...selection},
                           'workspace.imageEditQueued',
                         )
                       }
@@ -1691,6 +1683,18 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
             }
             role="dialog"
             aria-modal="true"
+            onKeyDown={(event) => {
+              if (
+                modelDialog &&
+                !busy &&
+                event.key === 'Escape' &&
+                !event.defaultPrevented &&
+                (event.target as Element).closest('dialog,[role="dialog"]') === event.currentTarget
+              ) {
+                event.stopPropagation();
+                setModal(null);
+              }
+            }}
             aria-label={t(
               modal === 'project'
                 ? 'workspace.createACharacter'
@@ -1726,6 +1730,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 )}
               </h2>
               <button
+                ref={modalClose}
                 className="icon"
                 aria-label={t('workspace.closeDialog')}
                 onClick={() => {
@@ -1927,6 +1932,8 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                         settingsPayload(settingsDraft),
                       );
                       setSettings(saved);
+                      if (settings.comfyui_url !== saved.comfyui_url)
+                        setProviders(await api('/providers'));
                       setModal(null);
                       setNotice(new InterfaceError('workspace.studioSettingsSaved'));
                     })
@@ -1953,6 +1960,7 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                   void act(async () => {
                     await api('/workflows', 'POST', body);
                     setWorkflows(await api('/workflows'));
+                    setProviders(await api('/providers'));
                     setModal('settings');
                   })
                 }
@@ -2056,5 +2064,18 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
         />
       )}
     </PromptWorkspace>
+  );
+  return (
+    <ModelContext.Provider
+      value={{
+        settings,
+        providers,
+        developerMode,
+        referencesForCard,
+        editCard: (card) => openCardDraft('edit', card),
+      }}
+    >
+      {content}
+    </ModelContext.Provider>
   );
 }

@@ -17,7 +17,9 @@ def basic_template_cards(s):
     for item in builtin_presets.items():
         revision = item['revisions'][-1]
         preset = revision['preset']
-        provider = preset.get('provider') or ('comfyui' if preset.get('workflow_id') else 'openai')
+        provider = preset.get('provider') or ('comfyui' if preset.get('workflow_id') else
+                                             'openai' if preset.get('model_override') else
+                                             studio_config.get('new_card_provider', 'openai'))
         if not uses_workflows(provider):
             model, _ = resolve_image_model(
                 s, provider, preset.get('model_override'), studio_settings=studio_config
@@ -141,5 +143,3 @@ def prepare_draft_character_cards(s, cards, ids):
             saved = Record(kind='saved_card', body={'card': library.content(card), 'connection_metadata': None})
             s.add(saved); s.flush()
             card['saved_source'] = {'saved_card_id': saved.id, 'revision': 1}
-
-

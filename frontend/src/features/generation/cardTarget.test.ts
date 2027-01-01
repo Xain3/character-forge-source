@@ -1,0 +1,121 @@
+import {expect, it} from 'vitest';
+import {cardsToGenerate, cardTarget} from './cardTarget';
+import {referencePolicy} from '../assets/referenceCapacity';
+import type {Card, ProviderInfo} from '../../workspace/workspaceTypes';
+
+const card: Card = {
+  id: 'child',
+  title: 'Portrait',
+  provider: 'openai',
+  prompt: 'Winter',
+  parameters: {},
+  parent_id: 'parent',
+  workflow_id: null,
+};
+const image = {id: 'image', role: 'style', name: 'Style', path: 'image.png'};
+const provider: ProviderInfo = {
+  id: 'openai',
+  name: 'OpenAI',
+  configured: true,
+  operations: {},
+  default_model: 'base',
+  model: 'previous',
+  models: [
+    {
+      id: 'base',
+      label: 'Portrait',
+      catalogued: true,
+      parameters: {},
+      capabilities: {image_editing: false},
+    },
+    {
+      id: 'previous',
+      label: 'Editor',
+      alias: 'Favorite',
+      active: false,
+      catalogued: true,
+      parameters: {},
+      capabilities: {image_editing: true, max_reference_images: 1},
+    },
+  ],
+};
+
+it('uses the reset default for both reference capacity and generation', () => {
+  const settings = {openai_model: null};
+  expect(
+    referencePolicy([card], settings, [provider], []).supportedReferenceRolesForCard(card.id),
+  ).toEqual([]);
+  expect(cardTarget(card, settings, [provider], []).conflict).toBeUndefined();
+  expect(cardTarget(card, settings, [provider], [image]).conflict).toBe(
+    'workspace.modelSelection.incompatible',
+  );
+  expect(cardTarget(card, settings, [provider], [], true).conflict).toBe(
+    'workspace.modelSelection.incompatible',
+  );
+});
+
+it('preserves explicit hidden models, enforces input totals and blocks unavailable providers', () => {
+  const override = {...card, model_override: 'previous'};
+  expect(cardTarget(override, {}, [provider], [image])).toMatchObject({
+    name: 'OpenAI · Favorite',
+    hidden: true,
+    conflict: undefined,
+  });
+  expect(cardTarget(override, {}, [provider], [image], true).conflict).toBe(
+    'workspace.modelSelection.incompatible',
+  );
+  expect(cardTarget(override, {}, [{...provider, configured: false}], []).conflict).toBe(
+    'workspace.modelSelection.configure',
+  );
+  expect(cardTarget({...override, provider: 'removed'}, {}, [provider], []).conflict).toBe(
+    'workspace.modelSelection.replace',
+  );
+});
+
+it('requires all and only the mapped roles and never replaces an unavailable workflow', () => {
+  const local = {...card, provider: 'comfyui'};
+  const settings = {comfyui_workflow: 'edit'};
+  const workflows = [
+    {
+      id: 'comfyui',
+      name: 'ComfyUI',
+      configured: true,
+      operations: {},
+      workflows: [
+        {
+          id: 'edit',
+          label: 'Local',
+          catalogued: true,
+          parameters: {},
+          capabilities: {reference_roles: ['source', 'style'], image_editing: true},
+        },
+      ],
+    },
+  ];
+  expect(cardTarget(local, settings, workflows, [image], true).conflict).toBeUndefined();
+  expect(cardTarget(local, settings, workflows, [image]).conflict).toBe(
+    'workspace.modelSelection.mappings',
+  );
+  expect(
+    cardTarget({...local, workflow_id: 'removed'}, settings, workflows, [image], true).conflict,
+  ).toBe('workspace.modelSelection.replace');
+});
+
+it('stops pipeline checks at a reused output and includes ancestors if that output was deleted', () => {
+  const parent = {...card, id: 'parent', parent_id: 'root'};
+  const root = {...card, id: 'root', parent_id: null};
+  const run = {
+    id: 'r',
+    card_id: 'parent',
+    title: 'Result',
+    status: 'completed',
+    message: '',
+    outputs: [image.id],
+    selected: image.id,
+    snapshot: {},
+  };
+  const project = {cards: [root, parent, card], runs: [run], assets: [image]};
+  expect(cardsToGenerate(project, [card.id], true, true)).toEqual([card]);
+  expect(cardsToGenerate({...project, assets: []}, [card.id], true, true)).toEqual(project.cards);
+  expect(cardsToGenerate(project, [card.id], true, false)).toEqual(project.cards);
+});

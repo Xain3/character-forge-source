@@ -244,8 +244,8 @@ export function SavedCards({
                 id: 'new',
                 title: '',
                 prompt: '',
-                provider: 'openai',
-                parameters: defaults,
+                provider: settingsContext?.newCardProvider || 'openai',
+                parameters: settingsContext?.newCardProvider === 'comfyui' ? {} : defaults,
                 workflow_id: null,
                 parent_id: null,
               })
