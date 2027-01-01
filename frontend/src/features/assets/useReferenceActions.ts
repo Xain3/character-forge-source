@@ -1,3 +1,4 @@
+import {imageDefault} from '../../shared/modelChoices';
 import {useEffect, useMemo, useState} from 'react';
 import {InterfaceError} from '../../i18n/i18n';
 import {projectReferences, referenceImage} from './projectReferences';
@@ -72,7 +73,7 @@ export function useReferenceActions({
         ? {...card, workflow_id: settings.comfyui_workflow || null}
         : card,
       workflows,
-      settings.openai_model || provider?.default_model || provider?.model || undefined,
+      imageDefault(provider, settings),
       project ?? undefined,
     );
   }

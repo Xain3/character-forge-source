@@ -48,11 +48,20 @@ export function CardModelChoices({
             onChange={(e) => onProvider(e.target.value)}
           >
             <option value="openai">{t('workspace.openaiImages')}</option>
+            {providers.some((p) => p.id === 'google') && (
+              <option value="google">{t('workspace.googleImages')}</option>
+            )}
             <option value="comfyui">{t('workspace.comfyui')}</option>
           </select>
         </label>
         <label>
-          {t(workflow ? 'workspace.workflow' : 'workspace.openaiModelOverride')}
+          {t(
+            workflow
+              ? 'workspace.workflow'
+              : card.provider === 'google'
+                ? 'workspace.googleOverride'
+                : 'workspace.openaiModelOverride',
+          )}
           <select
             value={current || ''}
             required={workflow && !fallback}
@@ -79,6 +88,12 @@ export function CardModelChoices({
           </select>
         </label>
       </div>
+      {card.provider === 'google' && !target?.configured && (
+        <p className="card-availability-warning">{t('workspace.googleSetup')}</p>
+      )}
+      {card.provider === 'google' && !selected && (
+        <p className="card-availability-warning">{t('workspace.modelSelection.replace')}</p>
+      )}
       {selected?.status === 'retiring' && (
         <p className="card-availability-warning">{t('workspace.modelSelection.retiring')}</p>
       )}

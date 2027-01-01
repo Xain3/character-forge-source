@@ -2,7 +2,7 @@
 
 [![Community License 1.0](https://img.shields.io/badge/license-Community%201.0-blue)](LICENSE.md)
 
-A local FastAPI + React studio for tabletop character variations, expressions, equipment, portraits, tokens, and 2D miniature artwork. Supports OpenAI Images and imported ComfyUI API workflows, including Flux. No credentials are shipped or required to start the application.
+A local FastAPI + React studio for tabletop character variations, expressions, equipment, portraits, tokens, and 2D miniature artwork. Supports OpenAI Images, Google Gemini and Nano Banana, and imported ComfyUI API workflows, including Flux. No credentials are shipped or required to start the application.
 
 The app is currently usable but is not optimised for mobile. Mobile responsiveness and usability will be improved in a later follow-up; see [issue #27](https://github.com/Xain3/character-forge-source/issues/27).
 
@@ -210,7 +210,7 @@ not yet implemented.
 
 Configure `OPENAI_API_KEY` in the backend environment or an ignored `.env.local` in the repository root. Never put keys in frontend code, chat, commits, or browser forms. See `.env.example` for the supported variables.
 
-Use **Studio settings → Models** to choose a writing model, the provider for new cards, the default OpenAI image model and a default imported ComfyUI workflow. Save to apply these settings across projects. **Follow server default** returns OpenAI to `OPENAI_IMAGE_MODEL` or the catalog fallback. **Choose on each card** clears the workflow default. Changing the new-card provider leaves existing cards and presets with their own providers intact.
+Use **Studio settings → Models** to choose a writing model, the provider for new cards, default OpenAI and Google image models and a default imported ComfyUI workflow. Save to apply these settings across projects. **Follow server default** returns OpenAI to `OPENAI_IMAGE_MODEL` or the catalog fallback. **Choose on each card** clears the workflow default. Changing the new-card provider leaves existing cards and presets with their own providers intact.
 
 Card and saved-card settings show the provider and let you select an override or return to its Studio default. Before generating, check the destination on the card. Adding references requires image editing support. If the destination cannot accept all the inputs, change the card settings or adjust the references before submitting.
 
@@ -237,7 +237,7 @@ Unsupported operations, unmapped workflow parameters/roles, and invalid model pa
 
 1. **Stored run snapshot** — queued runs, worker execution, retries, and edits without a replacement reuse the snapshot’s recorded `provider`, `model`, `model_metadata`, and `workflow`. Changing a default later does not alter existing runs.
 2. **Card override** (`model_override`) — explicit per-card model ID. Preserved even if the model is later disabled or deprecated.
-3. **Studio preference** (`openai_model` in Studio settings) — used when active; ignored if hidden in Manage models.
+3. **Studio preference** (`openai_model` or `google_model` in Studio settings) — used when active; ignored if hidden in Manage models.
 4. **Environment setting** (`OPENAI_IMAGE_MODEL`) — used when active; skipped if hidden in Manage models.
 5. **Catalog default** (`default_model` in `model_catalog.json`) — used when active.
 6. **First active managed model** — fallback in user preference order. If no eligible default exists, choose an explicit image model or activate one in Manage models before submitting a run.
@@ -248,7 +248,7 @@ When previewing an edit with `GET /api/runs/{id}/edit-options`, pass the same `r
 
 **Missing, disabled, retiring, and deprecated models:**
 
-- **Missing / uncatalogued model IDs** remain usable with the provider’s `custom_model_parameters`; capabilities are not guessed beyond adapter defaults.
+- **Missing / uncatalogued OpenAI model IDs** remain usable with the provider’s `custom_model_parameters`; capabilities are not guessed beyond adapter defaults.
 - **Disabled / hidden models** cannot be saved as the Studio default and are skipped when evaluating environment or catalog defaults, while existing card overrides and historical run snapshots remain reproducible.
 - **Retiring models** remain selectable while active and carry a safe lifecycle notice in `/api/providers`.
 - **Deprecated models** default to `active: false` and can be reactivated in Manage models when needed.
@@ -257,6 +257,27 @@ When previewing an edit with `GET /api/runs/{id}/edit-options`, pass the same `r
 For providers that support both text and images, `/api/providers` lists image choices in `models` and lists approved writing choices in `prompt_models`. The server default remains available in `prompt_model` and `prompt_capabilities`. An uncatalogued wand model is reserved for text. To use a single model for both, declare its text and image capabilities in the catalog. Saving image preferences updates only the submitted providers.
 
 **Credential isolation and safe inventory:** Secrets are resolved only on the server and are never returned by `/api/providers`, `/api/frontend-config`, or run snapshots. OpenAI credentials (`OPENAI_API_KEY`) are sent only to `https://api.openai.com/v1`; custom Chat Completions endpoints (`PROMPT_BASE_URL`) always require their own `PROMPT_API_KEY` and must use HTTPS outside `localhost`/loopback. `/api/providers` reports each registered provider’s `configured` flag, per-operation availability, models/workflows, capabilities, and safe `availability_reason` strings.
+
+### Google Nano Banana images
+
+Set the same `GEMINI_API_KEY` for the API and worker, restart both, then choose **Google Nano Banana** on a card or under **Studio settings → Models**. No writing model or wand image permission is required for cards. Select a model override or inherit the Studio default. **Other parameters** offers the supported aspect ratios and, where configurable, image sizes. The catalog default is Nano Banana 3. Custom catalogs must include the Google entries to use them.
+
+Google lists these [image models](https://ai.google.dev/gemini-api/docs/image-generation) as stable. Account, billing and regional availability vary. The table shows the adapter's reference ceilings before Studio's own role and total limits (five images by default).
+
+| Model | API ID | References | Ratios | Size |
+| --- | --- | ---: | --- | --- |
+| [Nano Banana 3](https://ai.google.dev/gemini-api/docs/models/gemini-nano-banana-3) | `gemini-nano-banana-3` | 14 | Extended | 1K, 2K, 4K, 8K |
+| [Nano Banana 2.1](https://ai.google.dev/gemini-api/docs/models/gemini-nano-banana-2.1) | `gemini-nano-banana-2.1` | 14 | Extended | 1K, 2K, 4K |
+| [Nano Banana 2](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-image) | `gemini-3.1-flash-image` | 14 | Extended | 512, 1K, 2K, 4K |
+| [Nano Banana 2 Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite-image) | `gemini-3.1-flash-lite-image` | 1 | Standard | Fixed 1K |
+| [Nano Banana Pro](https://ai.google.dev/gemini-api/docs/models/gemini-3-pro-image) | `gemini-3-pro-image` | 14 | Standard | 1K, 2K, 4K |
+| [Nano Banana](https://ai.google.dev/gemini-api/docs/models/gemini-2.5-flash-image) | `gemini-2.5-flash-image` | 3 | Standard | Fixed ~1K |
+
+Standard ratios are 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9 and 21:9. Extended adds 1:4, 4:1, 1:8 and 8:1. Auto leaves framing to Google. The original model's three-reference recommendation and Lite's single-reference focus are conservative app limits. Use Pro with up to five references for higher fidelity.
+
+Each run sends one native request for an image with text and optional role-labelled PNGs. The worker preserves snapshot order. **Edit image** sends the selected output and edit instructions. Gallery revisions also send the saved prompt context and other references. A dependent card uses its parent's selected result as the source. Each edit is a fresh request. The adapter does not retain a conversation with Google.
+
+All six models can return text alongside images. Output count is not guaranteed. The worker saves every final image, ignores text and thinking parts, and fails if there is no usable image. Choose a result to continue a pipeline when several arrive. Cancelling discards results but remote work can still incur charges. Check [Google pricing](https://ai.google.dev/gemini-api/docs/pricing) before retrying, especially at high resolutions. Model IDs and capabilities were checked against documentation. Worker, gallery and edit tests used mocked Google responses only.
 
 ### Google Gemini writing
 
@@ -516,7 +537,7 @@ Provider generation is mocked in backend tests. Live OpenAI/ComfyUI smoke tests 
 
 ## Current boundaries
 
-Single-user local use; one active generation job; 2D output only; manual Foundry import. Google/Nano Banana, 3D meshes, public hosting, authentication, billing, a ComfyUI node editor, and full image painting are outside this release.
+Single-user local use; one active generation job; 2D output only; manual Foundry import. 3D meshes, public hosting, authentication, billing, a ComfyUI node editor, and full image painting are outside this release.
 
 ### Saved-card history
 

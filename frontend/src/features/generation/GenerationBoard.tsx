@@ -386,7 +386,13 @@ export function GenerationBoard({
             const status = r ? statusLabel(r.status) : t('workspace.readyToCreate');
             const providerBadge = (
               <span className="provider-badge">
-                {t(c.provider === 'openai' ? 'workspace.openaiImages' : 'workspace.comfyui')}
+                {t(
+                  c.provider === 'google'
+                    ? 'workspace.googleImages'
+                    : c.provider === 'openai'
+                      ? 'workspace.openaiImages'
+                      : 'workspace.comfyui',
+                )}
               </span>
             );
             const statusOnlyMessage =

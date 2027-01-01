@@ -1,4 +1,6 @@
-import React, {useEffect, useState} from 'react';
+import {parameterLabel} from '../../workspace/workspaceCatalog';
+import {ModelContext} from '../../shared/modelChoices';
+import React, {useContext, useEffect, useState} from 'react';
 import {Info} from '../../shared/icons';
 import {PromptField} from '../../shared/PromptField';
 import {useTranslation} from 'react-i18next';
@@ -48,13 +50,6 @@ const enumKeys: Record<string, Record<string, string>> = {
   background: {auto: 'auto', transparent: 'transparent', opaque: 'opaque'},
   output_format: {png: 'png', jpeg: 'jpeg', webp: 'webp'},
   size: {auto: 'auto', '1024x1024': 'square', '1536x1024': 'landscape', '1024x1536': 'portrait'},
-};
-const parameterTypes: Record<string, string> = {
-  integer: 'integer',
-  number: 'number',
-  string: 'string',
-  boolean: 'boolean',
-  enum: 'enum',
 };
 const descriptions: Record<string, string> = {
   'Number of images to generate (Character Forge limits this to 4).': 'imageCountLimited',
@@ -120,10 +115,22 @@ export function SavedCardSettings({
         : serializeTags(tags, templateDraft ? ',' : ', ');
     });
   }, [draft.tags, templateDraft]);
+  const {providers, settings} = useContext(ModelContext);
+  const google = providers.find((p) => p.id === 'google');
+  const choices =
+    draft.provider === 'google'
+      ? {
+          ...context,
+          models: google?.models || [],
+          defaultModel: settings.google_model || google?.default_model || '',
+          workflows: context?.workflows || [],
+          customParameters: undefined,
+        }
+      : context;
   const workflowId = draft.workflow_id || context?.defaultWorkflow;
-  const modelId = draft.model_override || context?.defaultModel || '';
-  const model = context?.models.find((item) => item.id === modelId);
-  const schema = model?.parameters || context?.customParameters || {};
+  const modelId = draft.model_override || choices?.defaultModel || '';
+  const model = choices?.models.find((item) => item.id === modelId);
+  const schema = model?.parameters || choices?.customParameters || {};
   let parameters = draft.parameters;
   let parametersValid = true;
   try {
@@ -167,8 +174,8 @@ export function SavedCardSettings({
     );
   }
   function switchProvider(provider: string) {
-    const next = provider === 'openai' ? defaults(modelId) : {};
-    change({provider, parameters: next});
+    const next = provider === 'openai' ? defaults(context?.defaultModel || '') : {};
+    change({provider, model_override: null, workflow_id: null, parameters: next});
     setParametersText(JSON.stringify(next, null, 2));
   }
   const exportDefaults = context?.exportDefaults || defaultExportOptions;
@@ -178,17 +185,20 @@ export function SavedCardSettings({
         <h3>{t('workspace.cardGenerationSettings')}</h3>
         <CardModelChoices
           card={draft}
-          context={context}
+          context={choices}
           disabled={templateDraft && !parametersValid}
           onProvider={switchProvider}
           onModel={(model_override) => {
-            const next = defaults(model_override || context?.defaultModel || '');
+            const next =
+              draft.provider === 'google'
+                ? {}
+                : defaults(model_override || context?.defaultModel || '');
             change({model_override, parameters: next});
             setParametersText(JSON.stringify(next, null, 2));
           }}
           onWorkflow={(workflow_id) => change({workflow_id})}
         />
-        {draft.provider === 'openai' && (
+        {draft.provider !== 'comfyui' && (
           <CardModelInfo
             model={model}
             modelId={modelId}
@@ -229,7 +239,7 @@ export function SavedCardSettings({
               <hr className="generation-settings-divider" />
             </>
           )}
-          {draft.provider === 'openai' && (
+          {draft.provider !== 'comfyui' && (
             <details
               className="advanced-settings"
               onInvalidCapture={(e) => {
@@ -248,14 +258,8 @@ export function SavedCardSettings({
                         )),
                   )
                   .map(([name, definition]) => {
-                    const type = definition.type || 'string',
-                      label = t('workspace.parameterLabel', {
-                        parameter: name,
-                        type: parameterTypes[type]
-                          ? t('workspace.parameterTypes.' + parameterTypes[type])
-                          : type,
-                      }),
-                      value = parameters[name] ?? definition.default ?? '';
+                    const label = parameterLabel(t, name, definition.type);
+                    const value = parameters[name] ?? definition.default ?? '';
                     return (
                       <div className="parameter-field" key={name}>
                         <span className="parameter-label">

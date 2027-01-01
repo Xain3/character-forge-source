@@ -1,3 +1,5 @@
+import type {TFunction} from 'i18next';
+
 export const presetKeys: Record<string, string> = {
   Pose: 'workspace.presets.pose',
   Expression: 'workspace.presets.expression',
@@ -62,6 +64,14 @@ export const parameterTypeKeys: Record<string, string> = Object.assign(Object.cr
   boolean: 'workspace.parameterTypes.boolean',
   enum: 'workspace.parameterTypes.enum',
 });
+export function parameterLabel(t: TFunction, parameter: string, type = 'string') {
+  if (parameter === 'aspect_ratio') return t('workspace.aspectRatio');
+  if (parameter === 'image_size') return t('workspace.imageSize');
+  return t('workspace.parameterLabel', {
+    parameter,
+    type: parameterTypeKeys[type] ? t(parameterTypeKeys[type]) : type,
+  });
+}
 export const parameterDescriptionKeys: Record<string, string> = {
   'Number of images to generate (Character Forge limits this to 4).':
     'workspace.parameterDescriptions.imageCountLimited',

@@ -119,3 +119,33 @@ it('stops pipeline checks at a reused output and includes ancestors if that outp
   expect(cardsToGenerate({...project, assets: []}, [card.id], true, true)).toEqual(project.cards);
   expect(cardsToGenerate(project, [card.id], true, false)).toEqual(project.cards);
 });
+
+it('checks Google parameters and counts the dependent source against the chosen model', () => {
+  const google = {
+    ...provider,
+    id: 'google',
+    name: 'Google',
+    models: [
+      {
+        id: 'lite',
+        label: 'Nano Banana 2 Lite',
+        catalogued: true,
+        parameters: {aspect_ratio: {type: 'enum', values: ['auto', '3:4']}},
+        capabilities: {image_editing: true, max_reference_images: 1},
+      },
+    ],
+  };
+  const settings = {google_model: 'lite', openai_model: 'other'};
+  const child = {...card, provider: 'google', parameters: {aspect_ratio: '3:4'}};
+  const providers = [provider, google];
+  const refs = referencePolicy([child], settings, providers, []);
+  expect(refs.totalLimitForCard(child.id)).toBe(1);
+  expect(refs.supportedReferenceRolesForCard(child.id)).toContain('style');
+  expect(cardTarget(child, settings, providers, [image]).conflict).toBeUndefined();
+  expect(cardTarget(child, settings, providers, [image], true).conflict).toBe(
+    'workspace.modelSelection.incompatible',
+  );
+  expect(
+    cardTarget({...child, parameters: {image_size: '8K'}}, settings, providers, []).conflict,
+  ).toBe('workspace.googleParameters');
+});

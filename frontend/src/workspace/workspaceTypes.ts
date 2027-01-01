@@ -40,6 +40,7 @@ export type StudioSettings = {
   instructions: string;
   comfyui_url: string;
   openai_model: string | null;
+  google_model?: string | null;
   open_character_on_startup: boolean;
   startup_page?: StartupPage | null;
   default_export_format?: ImageExportOptions['format'];

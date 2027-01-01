@@ -36,3 +36,16 @@ export function writingSelection(providers: ProviderInfo[], target?: ModelChoice
   );
   return {choices, selected};
 }
+
+export function imageDefault(
+  provider: ProviderInfo | undefined,
+  settings: Partial<StudioSettings>,
+) {
+  const selected =
+    provider?.id === 'google'
+      ? settings.google_model
+      : provider?.id === 'openai'
+        ? settings.openai_model
+        : null;
+  return selected || provider?.default_model || provider?.model;
+}

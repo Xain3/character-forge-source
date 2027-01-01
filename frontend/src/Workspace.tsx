@@ -582,7 +582,10 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   const openaiProvider = providers.find((p) => p.id === 'openai');
   const defaultModel = openaiProvider?.default_model || '';
   const catalogModels = openaiProvider?.models || [];
-  const customModelIds = [settings.openai_model, card?.model_override?.trim()].filter(
+  const customModelIds = [
+    settings.openai_model,
+    card?.provider === 'openai' ? card.model_override?.trim() : null,
+  ].filter(
     (id): id is string =>
       id !== null &&
       id !== undefined &&

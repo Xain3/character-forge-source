@@ -13,7 +13,7 @@ def new_card_data(s, body: CardIn):
     validate_preset_source(s, data.get('preset_source'))
     if 'provider' not in body.model_fields_set and not body.model_override:
         data['provider'] = 'comfyui' if body.workflow_id else settings(s).get('new_card_provider', 'openai')
-    if data['provider'] == 'comfyui' and 'parameters' not in body.model_fields_set:
+    if data['provider'] in ('comfyui', 'google') and 'parameters' not in body.model_fields_set:
         data['parameters'] = {}
     return data
 

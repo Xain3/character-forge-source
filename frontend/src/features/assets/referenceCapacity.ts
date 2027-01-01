@@ -1,3 +1,4 @@
+import {imageDefault} from '../../shared/modelChoices';
 import type {
   Asset,
   Card,
@@ -16,18 +17,20 @@ type ProjectLimits = Partial<Record<ReferenceRole, number | null>>;
 
 export function referencePolicy(
   cards: Pick<Card, 'id' | 'provider' | 'workflow_id' | 'model_override'>[],
-  settings: Pick<StudioSettings, 'reference_limits' | 'openai_model' | 'comfyui_workflow'>,
+  settings: Pick<
+    StudioSettings,
+    'reference_limits' | 'google_model' | 'openai_model' | 'comfyui_workflow'
+  >,
   providers: ProviderInfo[],
   workflows: Workflow[],
 ) {
-  const openai = providers.find((provider) => provider.id === 'openai');
   const byId = new Map(cards.map((card) => [card.id, card]));
   function capabilities(id: string) {
     const card = byId.get(id);
-    if (card?.provider !== 'openai') return;
-    const modelId =
-      card.model_override || settings.openai_model || openai?.default_model || openai?.model;
-    return openai?.models?.find((model) => model.id === modelId)?.capabilities;
+    if (!card || card.provider === 'comfyui') return;
+    const provider = providers.find((p) => p.id === card.provider);
+    const modelId = card.model_override || imageDefault(provider, settings);
+    return provider?.models?.find((model) => model.id === modelId)?.capabilities;
   }
   function totalLimitForCard(id: string) {
     const max = capabilities(id)?.max_reference_images;
@@ -47,7 +50,7 @@ export function referencePolicy(
         }
       } else if (mappings?.[role]?.length) limit = 1;
     } else if (
-      card?.provider === 'openai' &&
+      (card?.provider === 'openai' || card?.provider === 'google') &&
       capabilities(id)?.image_editing !== false &&
       totalLimitForCard(id) > 0
     ) {

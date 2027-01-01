@@ -201,3 +201,59 @@ for (const configured of [false, true]) {
     expect(writes).toEqual([]);
   });
 }
+
+test('choose Gemini for the wand independently of Nano Banana card options', async ({page}, info) => {
+  const {readFileSync} = await import('node:fs');
+  const catalog = JSON.parse(readFileSync('../backend/app/model_catalog.json', 'utf8')).providers.google;
+  const google = {
+    ...catalog, id: 'google', configured: true, operations: {},
+    models: catalog.models.filter((m) => m.capabilities.text_to_image).map((m) => ({...m, catalogued: true})),
+    prompt_models: catalog.models.filter((m) => m.capabilities.text_output).map((m) => ({
+      id: m.id, label: m.label, image_input: true, availability_reason: null,
+    })),
+    prompt_model: 'gemini-3.8-flash',
+  };
+  const card = {
+    id: 'c0', title: 'Winter portrait', prompt: 'A courier in a red cloak', provider: 'openai',
+    model_override: 'old', parameters: {n: 1}, parent_id: null, workflow_id: null,
+  };
+  await openStudio(page, 'http://127.0.0.1:' + server.httpServer.address().port, {
+    '/frontend-config': {frontend_language: 'en', developer_mode: false, prompt_assistance: true, prompt_images: true},
+    '/providers': [{id:'openai', name:'OpenAI', configured:true, models:[]}, google],
+    '/projects/p0': {id: 'p0', name: 'Selene', instructions: '', cards: [card], runs: [], assets: []},
+  });
+  async function check(dialog, name) {
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1 &&
+      document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await page.screenshot({path: info.outputPath(name + '.png'), animations: 'disabled'});
+  }
+  await button(page, 'Settings').click();
+  const settings = page.getByRole('dialog', {name: 'Studio settings'});
+  await settings.getByLabel('Provider for new cards').selectOption('google');
+  await settings.getByLabel('Default Nano Banana model').selectOption('gemini-3.1-flash-image');
+  await settings.getByLabel('Default Nano Banana model').focus();
+  await check(settings, 'google');
+  await page.keyboard.press('Escape');
+  await button(page, 'Open Selene').click();
+  await button(page, 'Edit Winter portrait').click();
+  const editor = page.getByRole('dialog', {name: 'Card settings'});
+  await editor.getByRole('combobox', {name:'Provider',exact: true}).selectOption('google');
+  const model = editor.getByLabel('Nano Banana model override');
+  await expect(model).toHaveValue('');
+  await model.selectOption('gemini-3.1-flash-image');
+  await editor.getByText('Other parameters').click();
+  await editor.getByRole('combobox', {name:'Aspect ratio'}).selectOption('3:4');
+  await editor.getByRole('combobox', {name:'Image size'}).selectOption('2K');
+  await editor.getByRole('combobox', {name:'Image size'}).focus();
+  await check(editor, 'banana');
+  await model.selectOption('gemini-2.5-flash-image');
+  await expect(editor.getByRole('combobox', {name:'Image size'})).toHaveCount(0);
+  await expect(editor.getByRole('combobox', {name:'Aspect ratio'})).toHaveValue('auto');
+  await button(editor, 'Improve prompt').click();
+  const wand = page.locator('.prompt-dialog');
+  await wand.getByLabel('Writing model').selectOption({label: 'Google · Gemini 3.1 Flash-Lite'});
+  await expect(wand.getByLabel('Working draft', {exact:true})).toHaveValue(card.prompt);
+  await check(wand, 'gemini');
+  await page.keyboard.press('Escape');
+  await expect(model).toHaveValue('gemini-2.5-flash-image');
+});

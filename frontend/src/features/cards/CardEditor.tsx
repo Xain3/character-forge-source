@@ -13,7 +13,7 @@ import {
   presetKeys,
   parameterEnumKeys,
   parameterDescriptionKeys,
-  parameterTypeKeys,
+  parameterLabel,
   workflowRoleKeys,
 } from '../../workspace/workspaceCatalog';
 import type {ImageExportOptions} from '../assets/imageExport';
@@ -89,8 +89,14 @@ export function CardEditor({
             width: formatNumber(cardExportOptions.max_width),
             height: formatNumber(cardExportOptions.max_height),
           });
-  const selectedModel = models.find(
-    (model) => model.id === (card?.model_override?.trim() || settings.openai_model || defaultModel),
+  const google = providers.find((p) => p.id === 'google');
+  const imageModels = card.provider === 'google' ? google?.models || [] : models;
+  const inherited =
+    card.provider === 'google'
+      ? settings.google_model || google?.default_model || ''
+      : settings.openai_model || defaultModel;
+  const selectedModel = imageModels.find(
+    (model) => model.id === (card?.model_override?.trim() || inherited),
   );
   const workflowId = card?.workflow_id || settings.comfyui_workflow;
   const selectedWorkflow = providers
@@ -118,9 +124,9 @@ export function CardEditor({
   }
   function setCardProvider(provider: string) {
     if (!card) return;
-    const modelId = card.model_override?.trim() || settings.openai_model || defaultModel;
-    const parameters = provider === 'comfyui' ? {} : openaiParameterDefaults(modelId);
-    setCard({...card, provider, parameters});
+    const parameters =
+      provider === 'openai' ? openaiParameterDefaults(settings.openai_model || defaultModel) : {};
+    setCard({...card, provider, model_override: null, workflow_id: null, parameters});
     setParams(JSON.stringify(parameters, null, 2));
   }
   const cardParameterValues = (() => {
@@ -141,7 +147,7 @@ export function CardEditor({
         cardParameterValues[sizeDefinition.requires.parameter],
       ));
   const otherOverrides =
-    card?.provider === 'openai'
+    card?.provider !== 'comfyui'
       ? Object.entries(selectedModel?.parameters || {})
           .filter(
             ([name, definition]) =>
@@ -158,7 +164,7 @@ export function CardEditor({
     for (const [name, value] of Object.entries(parsed))
       if (
         card &&
-        (card.provider !== 'openai' ||
+        (card.provider === 'comfyui' ||
           !Object.prototype.hasOwnProperty.call(selectedModel?.parameters || {}, name))
       )
         advancedOverrides.push(
@@ -277,23 +283,28 @@ export function CardEditor({
         <CardModelChoices
           card={card}
           context={{
-            models,
-            defaultModel: settings.openai_model || defaultModel,
+            models: imageModels,
+            defaultModel: inherited,
             workflows,
             defaultWorkflow: settings.comfyui_workflow,
           }}
           onProvider={setCardProvider}
           onModel={(model_override) => {
-            const parameters = openaiParameterDefaults(
-              model_override || settings.openai_model || defaultModel,
-            );
+            const parameters =
+              card.provider === 'google'
+                ? {}
+                : openaiParameterDefaults(model_override || inherited);
             setCard({...card, model_override, parameters});
             setParams(JSON.stringify(parameters, null, 2));
           }}
           onWorkflow={(workflow_id) => setCard({...card, workflow_id})}
         />
-        {card.provider === 'openai' ? (
-          <CardModelInfo model={selectedModel} override={!!card.model_override?.trim()} />
+        {card.provider !== 'comfyui' ? (
+          <CardModelInfo
+            model={selectedModel}
+            modelId={card.model_override || inherited}
+            override={!!card.model_override?.trim()}
+          />
         ) : (
           <div className="settings-info">
             <strong>{selectedWorkflow?.label || t('workspace.comfyuiWorkflow')}</strong>
@@ -369,7 +380,7 @@ export function CardEditor({
             <hr className="generation-settings-divider" />
           </>
         )}
-        {card.provider === 'openai' && (
+        {card.provider !== 'comfyui' && (
           <details
             className="advanced-settings"
             onInvalidCapture={(e) => {
@@ -391,11 +402,7 @@ export function CardEditor({
                         )),
                   )
                   .map(([parameter, definition]) => {
-                    const type = definition.type || 'string';
-                    const label = t('workspace.parameterLabel', {
-                      parameter,
-                      type: parameterTypeKeys[type] ? t(parameterTypeKeys[type]) : type,
-                    });
+                    const label = parameterLabel(t, parameter, definition.type);
                     const value = cardParameterValues[parameter] ?? definition.default ?? '';
                     const change = (next: unknown) => updateCardParameter(parameter, next);
                     return (

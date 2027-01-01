@@ -1,17 +1,22 @@
 """Google Gemini's native generateContent protocol."""
 import asyncio
+import base64
 import json
 import re
+from io import BytesIO
 
 import httpx
+from PIL import Image
 
+from . import providers
 from .model_resolution import GOOGLE_MODELS, ResolvedTarget
-from .providers import ProviderError
+from .providers import Cancelled, ProviderError
 
 
 def request_options(target: ResolvedTarget):
     # The model is a single path component. Never honor a caller-supplied host.
-    if not target.credential or not re.fullmatch(r'gemini-[A-Za-z0-9._-]+', target.model_id or ''):
+    if (target.provider_id != 'google' or target.endpoint != GOOGLE_MODELS or not target.credential
+            or not re.fullmatch(r'gemini-[A-Za-z0-9._-]+', target.model_id or '')):
         raise ProviderError('Check the Google Gemini key and model ID.')
     return {
         'url': f'{GOOGLE_MODELS}/{target.model_id}:generateContent',
@@ -49,6 +54,8 @@ def response_parts(data):
             if reason in ('SAFETY', 'IMAGE_SAFETY', 'RECITATION', 'IMAGE_RECITATION',
                           'BLOCKLIST', 'PROHIBITED_CONTENT', 'IMAGE_PROHIBITED_CONTENT', 'SPII'):
                 raise ProviderError('Gemini blocked the result. Review the prompt and references.')
+            if reason == 'NO_IMAGE':
+                raise ProviderError('Gemini returned no image. Review the request and retry.')
             if reason != 'STOP':
                 raise ProviderError('Gemini returned an incomplete result. Try a shorter request.')
             parts.extend(p for p in candidate['content']['parts'] if not p.get('thought'))
@@ -84,3 +91,73 @@ async def write(target: ResolvedTarget, request: dict) -> str:
     if not texts or not all(isinstance(t, str) for t in texts) or not (text := ''.join(texts).strip()):
         raise ProviderError('Gemini returned no complete suggestion.')
     return text
+
+
+def image_payload(snapshot, cancelled):
+    params = snapshot['card']['parameters']
+    config = {'responseModalities': ['IMAGE']}
+    image_config = {}
+    if params.get('aspect_ratio', 'auto') != 'auto':
+        image_config['aspectRatio'] = params['aspect_ratio']
+    if 'image_size' in params:
+        image_config['imageSize'] = params['image_size']
+    if image_config:
+        config['imageConfig'] = image_config
+
+    parts = [{'text': snapshot['prompt']}]
+    for reference in snapshot['references']:
+        if cancelled():
+            raise Cancelled()
+        # Assets are normalized to PNG on upload and by the generation worker.
+        try:
+            raw = (providers.DATA / 'assets' / reference['path']).read_bytes()
+        except OSError:
+            raise ProviderError('A reference image is unavailable. Restore it and retry.') from None
+        parts.append({'text': reference['role']})
+        parts.append({'inlineData': {'mimeType': 'image/png', 'data': base64.b64encode(raw).decode()}})
+    return {'contents': [{'role': 'user', 'parts': parts}], 'generationConfig': config}
+
+
+def image_outputs(data):
+    images = []
+    for part in response_parts(data):
+        if 'inlineData' not in part:
+            continue
+        blob = part['inlineData']
+        try:
+            if blob['mimeType'] not in ('image/png', 'image/jpeg', 'image/webp'):
+                raise ValueError
+            raw = base64.b64decode(blob['data'], validate=True)
+            with Image.open(BytesIO(raw), formats=['PNG', 'JPEG', 'WEBP']) as image:
+                image.verify()
+        except (TypeError, KeyError, ValueError, OSError, SyntaxError, Image.DecompressionBombError):
+            raise ProviderError('Gemini returned invalid image data.') from None
+        images.append(raw)
+    if not images:
+        raise ProviderError('Gemini returned no image. Review the request and retry.')
+    return images
+
+
+def generate(target: ResolvedTarget, snapshot, progress, cancelled):
+    payload = image_payload(snapshot, cancelled)
+    if cancelled():
+        raise Cancelled()
+    progress('Generating with Google Gemini. Waiting for image results.', None)
+    try:
+        with httpx.Client(timeout=600) as client:
+            with client.stream('POST', **request_options(target), json=payload) as response:
+                if cancelled():
+                    raise Cancelled()
+                check_status(response.status_code)
+                data = bytearray()
+                for chunk in response.iter_bytes(chunk_size=1024 * 1024):
+                    if cancelled():
+                        raise Cancelled()
+                    if len(data) + len(chunk) > 512 * 1024 * 1024:
+                        raise ProviderError('Gemini image response was too large.')
+                    data.extend(chunk)
+    except httpx.TimeoutException:
+        raise ProviderError('Gemini timed out. Check usage before retrying.') from None
+    except (httpx.HTTPError, ValueError):
+        raise ProviderError('Gemini request failed. Check connectivity and try again.') from None
+    return image_outputs(data)
