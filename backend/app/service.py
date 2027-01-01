@@ -1,5 +1,6 @@
 from copy import deepcopy
 from datetime import datetime, timezone
+import secrets
 from uuid import uuid4
 from fastapi import HTTPException
 from .reference_links import with_links
@@ -191,6 +192,20 @@ def snapshot(s, card, source=None, feedback='', linked_view=None, *, inputs=None
                     resolved_card['parameters'].setdefault(name, deepcopy(field['default']))
     return snap
 
+def assign_generated_parameters(snapshot):
+    """Save random workflow values, such as seeds, so retries repeat the same request."""
+    snapshot.pop('generated_parameters', None)
+    definitions = (snapshot.get('workflow') or {}).get('parameters') or {}
+    values = {}
+    for name, definition in definitions.items():
+        if definition.get('randomize') and name not in snapshot['card']['parameters']:
+            minimum = definition.get('minimum', 0)
+            maximum = definition.get('maximum', 2**32 - 1)
+            values[name] = minimum + secrets.randbelow(maximum - minimum + 1)
+    if values:
+        snapshot['generated_parameters'] = values
+
+
 def validate_submission(snapshot):
     # A parent result or revision can introduce a source after reference selection.
     maximum = total_reference_limit()
@@ -251,6 +266,7 @@ def submit(s, project_id, ids, pipeline=False, missing_only=False, new_series=Fa
         if parent in chosen:
             check['references'] = [r for r in check['references'] if r['role'] != 'source'] + [{'role': 'source', 'path': 'pending.png'}]
         validate_submission(check)
+        assign_generated_parameters(snap)
         row = Record(id=run_ids[card.id], kind='run', project_id=project_id, body={
             'card_id': card.id, 'title': card.body['title'], 'snapshot': snap,
             'parent_run_id': run_ids.get(parent), 'status': 'waiting' if parent in chosen else 'queued',

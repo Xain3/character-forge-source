@@ -2,7 +2,7 @@
 
 [![Community License 1.0](https://img.shields.io/badge/license-Community%201.0-blue)](LICENSE.md)
 
-A local FastAPI + React studio for tabletop character variations, expressions, equipment, portraits, tokens, and 2D miniature artwork. Supports OpenAI Images, Google Gemini and Nano Banana, and imported ComfyUI API workflows, including Flux. No credentials are shipped or required to start the application.
+A local FastAPI + React studio for tabletop character variations, expressions, equipment, portraits, tokens, and 2D miniature artwork. Supports OpenAI Images, Google Gemini and Nano Banana, and imported ComfyUI API workflows, including Flux and [Qwen open-weight models](docs/qwen.md). No credentials are shipped or required to start the application.
 
 The app is currently usable but is not optimised for mobile. Mobile responsiveness and usability will be improved in a later follow-up; see [issue #27](https://github.com/Xain3/character-forge-source/issues/27).
 
@@ -403,6 +403,8 @@ No automatic background-removal algorithm is bundled. Ask a capable generation m
 ## ComfyUI
 
 Set the server URL in Studio settings. In Docker, use `http://host.docker.internal:8188` and configure ComfyUI to accept connections from the container.
+
+For local Qwen generation and editing with bundled workflow presets, see the [Qwen guide](docs/qwen.md).
 
 Export **API-format** workflow JSON from ComfyUI. Import it in Studio settings and map:
 

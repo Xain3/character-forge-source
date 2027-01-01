@@ -61,7 +61,12 @@ export function ImageParameters({
                   <select
                     aria-label={label}
                     value={String(value)}
-                    onChange={(e) => change(e.target.value)}
+                    onChange={(e) =>
+                      change(
+                        definition.values?.find((option) => String(option) === e.target.value) ??
+                          e.target.value,
+                      )
+                    }
                   >
                     {!definition.values.some((option) => String(option) === String(value)) &&
                       value !== '' && (

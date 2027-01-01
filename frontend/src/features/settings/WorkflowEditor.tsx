@@ -1,7 +1,8 @@
-import {useState} from 'react';
+import {useEffect, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {Upload} from '../../shared/icons';
-import {InterfaceError, interfaceError} from '../../i18n/i18n';
+import {formatList, InterfaceError, interfaceError} from '../../i18n/i18n';
+import {api} from '../../shared/api';
 import {catalogKey, workflowRoleKeys} from '../../workspace/workspaceCatalog';
 import type {Workflow} from '../../workspace/workspaceTypes';
 import '../../styles/studio-settings.css';
@@ -16,6 +17,8 @@ const isWorkflowNode = (node: unknown): node is WorkflowNode =>
   typeof (node as Record<string, unknown>).inputs === 'object' &&
   !Array.isArray((node as Record<string, unknown>).inputs);
 
+type WorkflowPreset = Omit<Workflow, 'id'> & {id: string; license: string; files: string[]};
+
 export function WorkflowEditor({onSave, busy}: {onSave: (b: unknown) => void; busy: boolean}) {
   const {t} = useTranslation();
   const [graph, setGraph] = useState<Workflow['graph']>({}),
@@ -23,7 +26,35 @@ export function WorkflowEditor({onSave, busy}: {onSave: (b: unknown) => void; bu
     [mappings, setMappings] = useState<Record<string, string>>({}),
     [outputs, setOutputs] = useState<string[]>([]),
     [error, setError] = useState<unknown>(''),
-    [param, setParam] = useState('');
+    [param, setParam] = useState(''),
+    [parameters, setParameters] = useState<NonNullable<Workflow['parameters']>>({}),
+    [presets, setPresets] = useState<WorkflowPreset[]>([]),
+    [preset, setPreset] = useState<WorkflowPreset>();
+  useEffect(() => {
+    let active = true;
+    // Presets are optional; importing a workflow file works without them.
+    api('/workflow-presets')
+      .then((items) => {
+        if (active && Array.isArray(items)) setPresets(items);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+  function applyPreset(next: WorkflowPreset) {
+    setPreset(next);
+    setName(next.name);
+    setGraph(next.graph);
+    setMappings(
+      Object.fromEntries(
+        Object.entries(next.mappings).map(([role, target]) => [role, JSON.stringify(target)]),
+      ),
+    );
+    setOutputs(next.outputs);
+    setParameters(next.parameters || {});
+    setError('');
+  }
   const targets = Object.entries(graph).flatMap(([id, n]) =>
     Object.keys(n.inputs || {}).map((field) => ({
       value: JSON.stringify([id, field]),
@@ -45,10 +76,47 @@ export function WorkflowEditor({onSave, busy}: {onSave: (b: unknown) => void; bu
           setError(new InterfaceError('errors.invalidWorkflow'));
           return;
         }
-        onSave({name, graph, mappings: parsedMappings, outputs});
+        const definitions = Object.entries(parameters).filter(
+          ([key]) => parsedMappings['param:' + key],
+        );
+        onSave({
+          name,
+          graph,
+          mappings: parsedMappings,
+          outputs,
+          ...(definitions.length ? {parameters: Object.fromEntries(definitions)} : {}),
+        });
       }}
     >
       <p className="muted">{t('workspace.workflowEditor.intro')}</p>
+      {presets.length > 0 && (
+        <label>
+          {t('workspace.workflowEditor.preset')}
+          <select
+            value={preset?.id || ''}
+            onChange={(e) => {
+              const next = presets.find((item) => item.id === e.target.value);
+              if (next) applyPreset(next);
+            }}
+          >
+            <option value="" disabled>
+              {t('workspace.workflowEditor.choosePreset')}
+            </option>
+            {presets.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {preset && (
+        <div className="settings-info">
+          <p>{t('workspace.workflowEditor.presetDestination')}</p>
+          <p>{t('workspace.workflowEditor.presetLicense', {license: preset.license})}</p>
+          <p>{t('workspace.workflowEditor.presetFiles', {files: formatList(preset.files)})}</p>
+        </div>
+      )}
       <label>
         {t('workspace.workflowEditor.name')}
         <input value={name} onChange={(e) => setName(e.target.value)} required />
@@ -60,7 +128,7 @@ export function WorkflowEditor({onSave, busy}: {onSave: (b: unknown) => void; bu
           aria-label={t('workspace.workflowEditor.chooseJson')}
           type="file"
           accept=".json"
-          required
+          required={!Object.keys(graph).length}
           onChange={async (e) => {
             const file = e.target.files?.[0];
             if (!file) return;
@@ -74,6 +142,12 @@ export function WorkflowEditor({onSave, busy}: {onSave: (b: unknown) => void; bu
               )
                 throw new InterfaceError('workspace.workflowEditor.apiFormatRequired');
               setGraph(g);
+              if (preset) {
+                setPreset(undefined);
+                setMappings({});
+                setOutputs([]);
+              }
+              setParameters({});
               setError('');
             } catch (error) {
               setError(

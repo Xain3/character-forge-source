@@ -1,4 +1,4 @@
-import {parseParameters} from '../../shared/modelParameters';
+import {parseParameters, typedParameters} from '../../shared/modelParameters';
 import {ParameterWarning} from './ParameterWarning';
 import {ImageParameters} from './ImageParameters';
 import {ModelContext} from '../../shared/modelChoices';
@@ -117,6 +117,10 @@ export function SavedCardSettings({
   const parameters = parsed ?? draft.parameters;
   const parametersValid = !!parsed;
   const size = schema.size;
+  const workflowSchema = typedParameters(
+    providers.find((p) => p.id === 'comfyui')?.workflows?.find((item) => item.id === workflowId)
+      ?.parameters,
+  );
   const friendlySize =
     draft.provider === 'openai' &&
     supportsSize(size) &&
@@ -198,6 +202,19 @@ export function SavedCardSettings({
           >
             <ImageParameters
               schema={schema}
+              parameters={parameters}
+              knownModel
+              updateCardParameter={updateParameter}
+            />
+          </fieldset>
+        )}
+        {draft.provider === 'comfyui' && Object.keys(workflowSchema).length > 0 && (
+          <fieldset
+            className="layout-parameter-controls"
+            disabled={templateDraft && !parametersValid}
+          >
+            <ImageParameters
+              schema={workflowSchema}
               parameters={parameters}
               knownModel
               updateCardParameter={updateParameter}

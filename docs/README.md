@@ -5,6 +5,8 @@ journey across changes, review a subsystem and record decisions.
 
 `design-report.md` describes interface design primitives, theming, and shared styling conventions. `frontend-refactor-integration.md` records frontend refactor integration guidance. The [project README](../README.md) covers setup, operation, and user-facing behavior.
 
+[Qwen generation and editing](qwen.md) covers local open-weight models on ComfyUI.
+
 ## Character tags in the library
 
 **Proposed decision for [#50](https://github.com/Xain3/character-forge-source/issues/50):**

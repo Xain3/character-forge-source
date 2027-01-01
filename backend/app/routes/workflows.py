@@ -12,6 +12,10 @@ def create_router(session_factory):
     def workflows():
         return workflow_service.list_workflows(session_factory())
 
+    @router.get('/api/workflow-presets')
+    def workflow_presets():
+        return workflow_service.list_presets()
+
     @router.post('/api/workflows', status_code=201)
     def workflow(body: WorkflowIn):
         return workflow_service.create_workflow(session_factory(), body)
