@@ -162,4 +162,5 @@ export type Workflow = {
   graph: Record<string, {class_type: string; inputs: Record<string, unknown>}>;
   mappings: Record<string, string[]>;
   outputs: string[];
+  parameters?: ModelInfo['parameters'];
 };

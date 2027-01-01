@@ -1,4 +1,4 @@
-import {parseParameters} from '../../shared/modelParameters';
+import {parseParameters, typedParameters} from '../../shared/modelParameters';
 import {ParameterWarning} from './ParameterWarning';
 import {PromptVariables} from './PromptVariables';
 import {variableLabels} from './promptVariables';
@@ -103,6 +103,7 @@ export function CardEditor({
   const selectedWorkflow = providers
     .find((p) => p.id === 'comfyui')
     ?.workflows?.find((workflow) => workflow.id === workflowId);
+  const workflowSchema = typedParameters(selectedWorkflow?.parameters);
   function presetLabel(value: string) {
     const key = catalogKey(presetKeys, value);
     return key ? t(key) : value;
@@ -284,6 +285,7 @@ export function CardEditor({
         ) : (
           <div className="settings-info">
             <strong>{selectedWorkflow?.label || t('workspace.comfyuiWorkflow')}</strong>
+            <p>{t('workspace.comfyuiDestination', {url: settings.comfyui_url})}</p>
             <p>
               {t('workspace.referenceRoles', {
                 roles: Array.isArray(selectedWorkflow?.capabilities.reference_roles)
@@ -323,6 +325,14 @@ export function CardEditor({
         {card.provider === 'google' && selectedModel && (
           <ImageParameters
             schema={schema}
+            parameters={cardParameterValues}
+            knownModel
+            updateCardParameter={updateCardParameter}
+          />
+        )}
+        {card.provider === 'comfyui' && Object.keys(workflowSchema).length > 0 && (
+          <ImageParameters
+            schema={workflowSchema}
             parameters={cardParameterValues}
             knownModel
             updateCardParameter={updateCardParameter}
