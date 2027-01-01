@@ -279,6 +279,8 @@ Each run sends one native request for an image with text and optional role-label
 
 All six models can return text alongside images. Output count is not guaranteed. The worker saves every final image, ignores text and thinking parts, and fails if there is no usable image. Choose a result to continue a pipeline when several arrive. Cancelling discards results but remote work can still incur charges. Check [Google pricing](https://ai.google.dev/gemini-api/docs/pricing) before retrying, especially at high resolutions. Model IDs and capabilities were checked against documentation. Worker, gallery and edit tests used mocked Google responses only.
 
+For manual verification of writing and image models, see [Live model checks](docs/live-model-checks.md).
+
 ### Google Gemini writing
 
 Set `GEMINI_API_KEY` in the backend environment or root `.env.local`. For a Gemini server default, set `PROMPT_PROVIDER=google` and `PROMPT_MODEL=gemini-3.8-flash`. Restart the API and reload Studio. With any configured writing default you can also choose Gemini in Studio or just for one wand session. The image provider stays independent. Set `PROMPT_ALLOW_IMAGES=true` to allow a selected JPEG inspiration.
