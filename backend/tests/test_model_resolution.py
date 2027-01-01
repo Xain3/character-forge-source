@@ -636,6 +636,7 @@ def test_uploaded_edit_rechecks_review_before_queueing(client, monkeypatch, loca
     preview = path + '/edit-options'
     review = client.get(preview, params={'request_only': edit['request_only']}).json()
     assert not review['reason']
+    assert review['provider_id'] == ('comfyui' if change == 'provider' else 'openai')
     if change == 'provider':
         assert review['label'] == 'Local edit'
         assert client.put(f'/api/projects/{project}/cards/{card}', json={

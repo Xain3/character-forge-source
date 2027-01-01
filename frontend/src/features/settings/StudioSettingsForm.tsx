@@ -1,4 +1,5 @@
 import {useContext, useRef} from 'react';
+import {PricingLink} from '../../shared/ImageRequest';
 import {ModelContext} from '../../shared/modelChoices';
 import {useTranslation} from 'react-i18next';
 import {WritingModelSelect} from '../../shared/WritingModelSelect';
@@ -44,6 +45,7 @@ export function StudioSettingsForm({
 }: Props) {
   const {t} = useTranslation();
   const {developerMode} = useContext(ModelContext);
+  const google = providers.find((p) => p.id === 'google');
   const models = useRef<HTMLHeadingElement>(null);
   return (
     <form
@@ -163,10 +165,13 @@ export function StudioSettingsForm({
                 }
               >
                 <option value="openai">{t('workspace.openaiImages')}</option>
+                {google && <option value="google">{t('workspace.googleImages')}</option>}
                 <option value="comfyui">{t('workspace.comfyui')}</option>
               </select>
             </label>
-            <p className="muted">{t('workspace.modelSelection.newOnly')}</p>
+            <p className="muted">
+              {t('workspace.modelSelection.newOnly')} {t('workspace.usage.defaults')}
+            </p>
             <strong>{t('workspace.openaiImages')}</strong>
             <label>
               {t('workspace.defaultOpenaiModel')}
@@ -193,7 +198,9 @@ export function StudioSettingsForm({
                 {t('workspace.modelSelection.reset')}
               </button>
             )}
-            <p>{t('workspace.defaultModelHelp')}</p>
+            <p>
+              {t('workspace.defaultModelHelp')} <PricingLink provider="openai" />
+            </p>
             <p>
               {t(
                 providers.find((p) => p.id === 'openai')?.configured
@@ -210,6 +217,39 @@ export function StudioSettingsForm({
             >
               {t('workspace.manageModels')}
             </button>
+            {google && (
+              <>
+                <strong>{t('workspace.googleImages')}</strong>
+                <label>
+                  {t('workspace.googleDefault')}
+                  <select
+                    value={settingsDraft.google_model || ''}
+                    onChange={(e) =>
+                      setSettingsDraft({...settingsDraft, google_model: e.target.value || null})
+                    }
+                  >
+                    <option value="">
+                      {t('workspace.modelSelection.server', {
+                        model:
+                          google.models?.find((m) => m.id === google.default_model)?.label ||
+                          t('workspace.modelSelection.unavailable'),
+                      })}
+                    </option>
+                    {google.models
+                      ?.filter((m) => m.active !== false)
+                      .map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.alias || m.label}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <p>
+                  {t(google.configured ? 'workspace.apiKeyConfigured' : 'workspace.googleSetup')}{' '}
+                  <PricingLink provider="google" />
+                </p>
+              </>
+            )}
             {developerMode && (
               <details>
                 <summary>{t('workspace.modelSelection.diagnostics')}</summary>

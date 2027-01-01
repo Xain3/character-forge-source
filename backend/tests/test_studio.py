@@ -1133,14 +1133,25 @@ def test_composition_and_pipeline_source_share_the_total_limit(client):
     assert client.post(f'/api/projects/{p}/runs', json={'card_ids': [child]}).status_code == 201
 
 
-@pytest.mark.parametrize('composition', [False, True])
-def test_openai_adapter_edits_with_labeled_references(client,monkeypatch,composition):
+def reference_bytes(client, project_id, source_id, fmt):
+    if fmt == 'png':
+        return client.get(f'/api/assets/{source_id}/file').content
+    token = client.post(f'/api/assets/{source_id}/finish', json={'format': 'webp'}).json()
+    response = client.post(f"/api/projects/{project_id}/assets/{token['id']}/reference", json={'role': 'source'})
+    assert response.is_success
+    return client.get(f"/api/assets/{token['id']}/file").content
+
+
+@pytest.mark.parametrize('composition,fmt', [(False, 'png'), (True, 'png'), (True, 'webp')])
+def test_openai_adapter_edits_with_labeled_references(client,monkeypatch,composition,fmt):
     import base64
     import httpx
-    p=project(client);asset(client,p)
+    p = project(client)
+    source = asset(client, p)
+    a = card(client, p, model_override='card-model')
+    raw = reference_bytes(client, p, source, fmt)
     if composition:
-        asset(client,p,'composition')
-    a=card(client,p,model_override='card-model')
+        asset(client, p, 'composition')
     snap=client.post(f'/api/projects/{p}/runs',json={'card_ids':[a]}).json()[0]['snapshot']
     monkeypatch.setenv('OPENAI_API_KEY','test-key-not-a-secret')
     real_client=httpx.Client
@@ -1149,6 +1160,9 @@ def test_openai_adapter_edits_with_labeled_references(client,monkeypatch,composi
         content=request.read()
         assert b'Reference image order: 1: source' in content
         assert (b'2: composition' in content) == composition
+        assert f'filename="source.{fmt}"'.encode() in content
+        assert f'Content-Type: image/{fmt}'.encode() in content
+        assert raw in content
         assert (b'framing, layout, and spatial arrangement' in content) == composition
         assert b'name="image[]"' in content
         assert b'card-model' in content
@@ -1176,19 +1190,26 @@ def test_openai_generation_uses_saved_model(client, monkeypatch):
     monkeypatch.setattr(providers.httpx, 'Client', lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
     assert len(providers.generate(snap, lambda *args: None, lambda: False)) == 1
 
-def test_comfy_adapter_upload_mapping_and_outputs(client,monkeypatch):
+@pytest.mark.parametrize('fmt', ['png', 'webp'])
+def test_comfy_adapter_upload_mapping_and_outputs(client,monkeypatch,fmt):
     import httpx,json
-    p=project(client);asset(client,p)
+    p = project(client)
+    source = asset(client, p)
     graph={'1':{'class_type':'LoadImage','inputs':{'image':'placeholder.png'}},'2':{'class_type':'CLIPTextEncode','inputs':{'text':''}},'3':{'class_type':'SaveImage','inputs':{'images':['1',0]}}}
     w=client.post('/api/workflows',json={'name':'Test','graph':graph,'mappings':{'source':['1','image'],'prompt':['2','text']},'outputs':['3']}).json()
     a=card(client,p,provider='comfyui',parameters={},workflow_id=w['id'],model_override='ignored-openai-model')
+    raw = reference_bytes(client, p, source, fmt)
     snap=client.post(f'/api/projects/{p}/runs',json={'card_ids':[a]}).json()[0]['snapshot']
     assert snap['model'] is None
     real_client=httpx.Client
     def handler(request):
         path=request.url.path
         if path=='/object_info':return httpx.Response(200,json={name:{'input':{}} for name in ['LoadImage','CLIPTextEncode','SaveImage']})
-        if path=='/upload/image':return httpx.Response(200,json={'name':'uploaded.png','subfolder':'inputs'})
+        if path == '/upload/image':
+            content = request.read()
+            assert f'Content-Type: image/{fmt}'.encode() in content
+            assert raw in content
+            return httpx.Response(200, json={'name': 'uploaded.png', 'subfolder': 'inputs'})
         if path=='/prompt':
             body=json.loads(request.read());assert body['prompt']['1']['inputs']['image']=='inputs/uploaded.png';assert 'Rearing up' in body['prompt']['2']['inputs']['text']
             return httpx.Response(200,json={'prompt_id':'job'})

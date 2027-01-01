@@ -46,7 +46,7 @@ def settings(s):
     import os
     row = s.get(Record, 'settings')
     defaults = {'new_card_provider': 'openai', 'comfyui_workflow': None, 'prompt_target': None,
-                'instructions': DEFAULT_INSTRUCTIONS, 'comfyui_url': os.getenv('COMFYUI_URL', 'http://127.0.0.1:8188'), 'openai_model': None, 'open_character_on_startup': True, 'startup_page': None, 'default_export_format': 'original', 'template_count_placement': 'right', 'sidebar_order': 'hybrid'}
+                'instructions': DEFAULT_INSTRUCTIONS, 'comfyui_url': os.getenv('COMFYUI_URL', 'http://127.0.0.1:8188'), 'openai_model': None, 'google_model': None, 'open_character_on_startup': True, 'startup_page': None, 'default_export_format': 'original', 'template_count_placement': 'right', 'sidebar_order': 'hybrid'}
     config = {**defaults, **deepcopy(row.body)} if row else defaults
     try:
         validate_endpoint_url(config['comfyui_url'], allow_non_loopback_http=True)
@@ -184,6 +184,11 @@ def snapshot(s, card, source=None, feedback='', linked_view=None, *, inputs=None
         if meta_key not in inputs.metadata:
             inputs.metadata[meta_key] = model_metadata(provider_id, model)
         snap['model_metadata'] = deepcopy(inputs.metadata[meta_key])
+        if provider_id == 'google':
+            # Freeze effective options for retries even when the card inherited defaults.
+            for name, field in snap['model_metadata'].get('parameters', {}).items():
+                if 'default' in field:
+                    resolved_card['parameters'].setdefault(name, deepcopy(field['default']))
     return snap
 
 def validate_submission(snapshot):

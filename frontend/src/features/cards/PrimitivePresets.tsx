@@ -10,7 +10,7 @@ import '../../styles/primitive-reset.css';
 export type PrimitivePresetContent = {
   title: string;
   prompt: string;
-  provider?: 'openai' | 'comfyui' | null;
+  provider?: 'openai' | 'google' | 'comfyui' | null;
   model_override?: string | null;
   workflow_id?: string | null;
   parameters?: Record<string, unknown> | null;
@@ -169,7 +169,11 @@ export function PrimitivePresets({
       setError(new InterfaceError('components.primitivePresets.required'));
       return;
     }
-    if (draft.content.workflow_id && draft.content.provider === 'openai') {
+    if (
+      draft.content.workflow_id &&
+      draft.content.provider &&
+      draft.content.provider !== 'comfyui'
+    ) {
       setError(new InterfaceError('components.primitivePresets.workflowProvider'));
       return;
     }
@@ -391,6 +395,7 @@ export function PrimitivePresets({
             >
               <option value="">{t('components.primitivePresets.inherit')}</option>
               <option value="openai">OpenAI</option>
+              <option value="google">{t('workspace.googleImages')}</option>
               <option value="comfyui">ComfyUI</option>
             </select>
           </label>
@@ -565,6 +570,7 @@ export function PrimitivePresets({
                               {t('components.primitivePresets.resetChooseProvider')}
                             </option>
                             <option value="openai">OpenAI</option>
+                            <option value="google">{t('workspace.googleImages')}</option>
                             <option value="comfyui">ComfyUI</option>
                           </select>
                         ) : (

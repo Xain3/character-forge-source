@@ -102,8 +102,8 @@ describe('saved card editing', () => {
     ).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Resolution'), {target: {value: '768x1024'}});
     fireEvent.click(screen.getByText('Other parameters'));
-    fireEvent.change(screen.getByLabelText('quality (enum)'), {target: {value: 'high'}});
-    fireEvent.change(screen.getByLabelText('n (integer)'), {target: {value: '2'}});
+    fireEvent.change(screen.getByLabelText('Image quality'), {target: {value: 'high'}});
+    fireEvent.change(screen.getByLabelText('Number of images'), {target: {value: '2'}});
     fireEvent.change(screen.getByLabelText('Tags (comma separated)'), {
       target: {value: 'one\\,two, three'},
     });
@@ -243,7 +243,7 @@ describe('saved card editing', () => {
       'later',
     );
     fireEvent.click(screen.getByText('Other parameters'));
-    expect((screen.getByLabelText('n (integer)') as HTMLInputElement).value).toBe('3');
+    expect((screen.getByLabelText('Number of images') as HTMLInputElement).value).toBe('3');
   });
   it('loads the latest revision into a draft and applies only on Save, keeping the parent', async () => {
     const props = setup();

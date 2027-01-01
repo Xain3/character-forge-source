@@ -242,13 +242,13 @@ describe('layout template manager', () => {
     fireEvent.click(within(article).getByText('Advanced'));
     const additionalParameters = within(article).getByLabelText('Additional parameters (JSON)');
     fireEvent.change(additionalParameters, {target: {value: '{"unfinished":'}});
-    expect(within(article).getByLabelText('quality (enum)')).toBeDisabled();
+    expect(within(article).getByLabelText('Image quality')).toBeDisabled();
     expect(additionalParameters).toHaveValue('{"unfinished":');
     fireEvent.change(additionalParameters, {
       target: {value: JSON.stringify(configured.parameters, null, 2)},
     });
-    expect(within(article).getByLabelText('quality (enum)')).toBeEnabled();
-    fireEvent.change(within(article).getByLabelText('quality (enum)'), {
+    expect(within(article).getByLabelText('Image quality')).toBeEnabled();
+    fireEvent.change(within(article).getByLabelText('Image quality'), {
       target: {value: 'low'},
     });
     fireEvent.click(within(article).getByRole('button', {name: 'Edit export options'}));

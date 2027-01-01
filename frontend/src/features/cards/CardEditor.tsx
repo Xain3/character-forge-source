@@ -1,8 +1,11 @@
+import {parseParameters} from '../../shared/modelParameters';
+import {ParameterWarning} from './ParameterWarning';
 import {PromptVariables} from './PromptVariables';
 import {variableLabels} from './promptVariables';
 import {useTranslation} from 'react-i18next';
 import {formatList, formatNumber} from '../../i18n/i18n';
-import {Info, Trash2} from '../../shared/icons';
+import {ImageParameters} from './ImageParameters';
+import {Trash2} from '../../shared/icons';
 import {PromptField} from '../../shared/PromptField';
 import {SizeControl, supportsSize} from '../../shared/SizeControl';
 import {CardModelChoices} from './CardModelChoices';
@@ -11,9 +14,7 @@ import {CardAvailabilityNotice} from './CardAvailabilityNotice';
 import {
   catalogKey,
   presetKeys,
-  parameterEnumKeys,
-  parameterDescriptionKeys,
-  parameterTypeKeys,
+  parameterEnumLabel,
   workflowRoleKeys,
 } from '../../workspace/workspaceCatalog';
 import type {ImageExportOptions} from '../assets/imageExport';
@@ -89,8 +90,14 @@ export function CardEditor({
             width: formatNumber(cardExportOptions.max_width),
             height: formatNumber(cardExportOptions.max_height),
           });
-  const selectedModel = models.find(
-    (model) => model.id === (card?.model_override?.trim() || settings.openai_model || defaultModel),
+  const google = providers.find((p) => p.id === 'google');
+  const imageModels = card.provider === 'google' ? google?.models || [] : models;
+  const inherited =
+    card.provider === 'google'
+      ? settings.google_model || google?.default_model || ''
+      : settings.openai_model || defaultModel;
+  const selectedModel = imageModels.find(
+    (model) => model.id === (card?.model_override?.trim() || inherited),
   );
   const workflowId = card?.workflow_id || settings.comfyui_workflow;
   const selectedWorkflow = providers
@@ -100,40 +107,23 @@ export function CardEditor({
     const key = catalogKey(presetKeys, value);
     return key ? t(key) : value;
   }
-  function parameterEnumLabel(parameter: string, value: unknown) {
-    const label = String(value);
-    const values = Object.prototype.hasOwnProperty.call(parameterEnumKeys, parameter)
-      ? parameterEnumKeys[parameter]
-      : undefined;
-    const key = values ? catalogKey(values, label) : undefined;
-    return key ? t(key) : label;
-  }
-  function parameterDescription(value: string) {
-    const key = catalogKey(parameterDescriptionKeys, value);
-    return key ? t(key) : value;
-  }
   function workflowRoleLabel(value: string) {
     const key = catalogKey(workflowRoleKeys, value);
     return key ? t(key) : value;
   }
   function setCardProvider(provider: string) {
     if (!card) return;
-    const modelId = card.model_override?.trim() || settings.openai_model || defaultModel;
-    const parameters = provider === 'comfyui' ? {} : openaiParameterDefaults(modelId);
-    setCard({...card, provider, parameters});
+    const parameters =
+      provider === 'openai' ? openaiParameterDefaults(settings.openai_model || defaultModel) : {};
+    setCard({...card, provider, model_override: null, workflow_id: null, parameters});
     setParams(JSON.stringify(parameters, null, 2));
   }
-  const cardParameterValues = (() => {
-    try {
-      const parsed: unknown = JSON.parse(params);
-      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-        ? (parsed as Record<string, unknown>)
-        : card?.parameters || {};
-    } catch {
-      return card?.parameters || {};
-    }
-  })();
-  const sizeDefinition = card?.provider === 'openai' ? selectedModel?.parameters.size : undefined;
+  const parsed = parseParameters(params);
+  const cardParameterValues = parsed ?? card.parameters;
+  const schema =
+    selectedModel?.parameters ??
+    (card.provider === 'openai' ? openaiProvider?.custom_model_parameters : undefined);
+  const sizeDefinition = card?.provider === 'openai' ? schema?.size : undefined;
   const friendlySize =
     supportsSize(sizeDefinition) &&
     (!sizeDefinition?.requires ||
@@ -141,30 +131,27 @@ export function CardEditor({
         cardParameterValues[sizeDefinition.requires.parameter],
       ));
   const otherOverrides =
-    card?.provider === 'openai'
-      ? Object.entries(selectedModel?.parameters || {})
+    card.provider === 'openai'
+      ? Object.entries(schema || {})
           .filter(
             ([name, definition]) =>
               (name !== 'size' || !friendlySize) &&
               Object.prototype.hasOwnProperty.call(cardParameterValues, name) &&
               cardParameterValues[name] !== definition.default,
           )
-          .map(([name]) => `${name}: ${parameterEnumLabel(name, cardParameterValues[name])}`)
+          .map(([name]) => `${name}: ${parameterEnumLabel(t, name, cardParameterValues[name])}`)
       : [];
   const advancedOverrides: string[] = [];
-  try {
-    const parsed: unknown = JSON.parse(params);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
+  if (parsed) {
     for (const [name, value] of Object.entries(parsed))
       if (
         card &&
-        (card.provider !== 'openai' ||
-          !Object.prototype.hasOwnProperty.call(selectedModel?.parameters || {}, name))
+        (card.provider === 'comfyui' || !Object.prototype.hasOwnProperty.call(schema || {}, name))
       )
         advancedOverrides.push(
           `${name}: ${typeof value === 'string' ? value : JSON.stringify(value)}`,
         );
-  } catch {
+  } else {
     advancedOverrides.push(t('workspace.overrideInvalidJson'));
   }
   function overrideBadge(items: string[]) {
@@ -191,22 +178,15 @@ export function CardEditor({
       )
     );
   }
-  function updateCardParameter(name: string, value: unknown) {
-    if (!card) return;
-    let parameters: Record<string, unknown>;
-    try {
-      const parsed: unknown = JSON.parse(params);
-      parameters =
-        parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-          ? {...(parsed as Record<string, unknown>)}
-          : {...card.parameters};
-    } catch {
-      parameters = {...card.parameters};
-    }
-    if (value === undefined) delete parameters[name];
-    else parameters[name] = value;
+  function setParameters(parameters: Record<string, unknown>) {
     setCard({...card, parameters});
     setParams(JSON.stringify(parameters, null, 2));
+  }
+  function updateCardParameter(name: string, value: unknown) {
+    const parameters = {...cardParameterValues};
+    if (value === undefined) delete parameters[name];
+    else parameters[name] = value;
+    setParameters(parameters);
   }
   return (
     <form
@@ -277,23 +257,30 @@ export function CardEditor({
         <CardModelChoices
           card={card}
           context={{
-            models,
-            defaultModel: settings.openai_model || defaultModel,
+            models: imageModels,
+            defaultModel: inherited,
             workflows,
             defaultWorkflow: settings.comfyui_workflow,
           }}
           onProvider={setCardProvider}
           onModel={(model_override) => {
-            const parameters = openaiParameterDefaults(
-              model_override || settings.openai_model || defaultModel,
-            );
+            const parameters =
+              card.provider === 'google'
+                ? {}
+                : openaiParameterDefaults(model_override || inherited);
             setCard({...card, model_override, parameters});
             setParams(JSON.stringify(parameters, null, 2));
           }}
           onWorkflow={(workflow_id) => setCard({...card, workflow_id})}
         />
-        {card.provider === 'openai' ? (
-          <CardModelInfo model={selectedModel} override={!!card.model_override?.trim()} />
+        {card.provider !== 'comfyui' ? (
+          <CardModelInfo
+            provider={card.provider}
+            parameters={parsed}
+            model={selectedModel}
+            modelId={card.model_override || inherited}
+            override={!!card.model_override?.trim()}
+          />
         ) : (
           <div className="settings-info">
             <strong>{selectedWorkflow?.label || t('workspace.comfyuiWorkflow')}</strong>
@@ -327,6 +314,20 @@ export function CardEditor({
             !!workflowId && !workflows.some((workflow) => workflow.id === workflowId)
           }
         />
+        <ParameterWarning
+          provider={card.provider}
+          schema={schema}
+          parameters={parsed}
+          onChange={setParameters}
+        />
+        {card.provider === 'google' && selectedModel && (
+          <ImageParameters
+            schema={schema}
+            parameters={cardParameterValues}
+            knownModel
+            updateCardParameter={updateCardParameter}
+          />
+        )}
         <PromptField
           key={card.id || preset}
           sourceId={card.id}
@@ -379,109 +380,13 @@ export function CardEditor({
             <summary>
               {t('workspace.otherParameters')} {overrideBadge(otherOverrides)}
             </summary>
-            <div className="parameter-fields">
-              {selectedModel &&
-                Object.entries(selectedModel.parameters)
-                  .filter(
-                    ([parameter, definition]) =>
-                      (parameter !== 'size' || !friendlySize) &&
-                      (!definition.requires ||
-                        definition.requires.values.includes(
-                          cardParameterValues[definition.requires.parameter],
-                        )),
-                  )
-                  .map(([parameter, definition]) => {
-                    const type = definition.type || 'string';
-                    const label = t('workspace.parameterLabel', {
-                      parameter,
-                      type: parameterTypeKeys[type] ? t(parameterTypeKeys[type]) : type,
-                    });
-                    const value = cardParameterValues[parameter] ?? definition.default ?? '';
-                    const change = (next: unknown) => updateCardParameter(parameter, next);
-                    return (
-                      <div className="parameter-field" key={parameter}>
-                        <span className="parameter-label">
-                          {label}
-                          {definition.description && (
-                            <button
-                              type="button"
-                              className="parameter-info"
-                              aria-label={t('workspace.parameterInformation', {
-                                parameter,
-                              })}
-                              title={parameterDescription(definition.description)}
-                            >
-                              <Info size={14} />
-                            </button>
-                          )}
-                        </span>
-                        {definition.type === 'enum' && Array.isArray(definition.values) ? (
-                          <select
-                            aria-label={label}
-                            value={String(value)}
-                            onChange={(e) => change(e.target.value)}
-                          >
-                            {!definition.values.some(
-                              (option) => String(option) === String(value),
-                            ) &&
-                              value !== '' && (
-                                <option value={String(value)}>
-                                  {t('workspace.customValue', {value: String(value)})}
-                                </option>
-                              )}
-                            {definition.values.map((option) => (
-                              <option key={String(option)} value={String(option)}>
-                                {parameterEnumLabel(parameter, option)}
-                              </option>
-                            ))}
-                          </select>
-                        ) : definition.type === 'boolean' ? (
-                          <input
-                            aria-label={label}
-                            type="checkbox"
-                            checked={value === true}
-                            onChange={(e) => change(e.target.checked)}
-                          />
-                        ) : (
-                          <input
-                            aria-label={label}
-                            type={
-                              definition.type === 'integer' || definition.type === 'number'
-                                ? 'number'
-                                : 'text'
-                            }
-                            step={
-                              definition.type === 'integer'
-                                ? 1
-                                : definition.type === 'number'
-                                  ? 'any'
-                                  : undefined
-                            }
-                            min={definition.minimum}
-                            max={definition.maximum}
-                            value={String(value)}
-                            onChange={(e) => {
-                              if (e.target.value === '') change(undefined);
-                              else if (definition.type === 'integer')
-                                change(Number.parseInt(e.target.value, 10));
-                              else if (definition.type === 'number') change(Number(e.target.value));
-                              else change(e.target.value);
-                            }}
-                          />
-                        )}
-                      </div>
-                    );
-                  })}
-              {(!selectedModel || !Object.keys(selectedModel.parameters).length) && (
-                <p className="muted">
-                  {t(
-                    selectedModel
-                      ? 'workspace.noParameterMetadata'
-                      : 'workspace.noModelParameterMetadata',
-                  )}
-                </p>
-              )}
-            </div>
+            <ImageParameters
+              schema={schema}
+              parameters={cardParameterValues}
+              friendlySize={friendlySize}
+              knownModel={!!selectedModel}
+              updateCardParameter={updateCardParameter}
+            />
           </details>
         )}
         <details

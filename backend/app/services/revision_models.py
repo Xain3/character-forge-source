@@ -95,6 +95,7 @@ def edit_options(session_factory, run_id, request_only):
         except ValueError as exc:
             reason = str(exc)
         result = {
+            'provider_id': current_provider,
             'provider': current['name'] if current else current_provider,
             'label': workflow.get('name') or current_model.get('alias') or current_model.get('label') or model,
             'hidden': current_model.get('active') is False,

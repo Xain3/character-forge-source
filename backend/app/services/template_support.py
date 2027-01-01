@@ -20,7 +20,8 @@ def basic_template_cards(s):
         provider = preset.get('provider') or ('comfyui' if preset.get('workflow_id') else
                                              'openai' if preset.get('model_override') else
                                              studio_config.get('new_card_provider', 'openai'))
-        if not uses_workflows(provider):
+        # Google defaults belong to the run snapshot so cards can follow Studio model changes.
+        if provider != 'google' and not uses_workflows(provider):
             model, _ = resolve_image_model(
                 s, provider, preset.get('model_override'), studio_settings=studio_config
             )

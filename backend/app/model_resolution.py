@@ -118,6 +118,12 @@ def _google_credential() -> tuple[str | None, str | None]:
     return key, None
 
 
+def _google_image_adapter(target, snapshot, progress, cancelled):
+    from .gemini import generate
+
+    return generate(target, snapshot, progress, cancelled)
+
+
 async def _google_text_adapter(target, request):
     from .gemini import write
 
@@ -290,7 +296,9 @@ def _register_builtins() -> None:
         ProviderSpec(
             id='google',
             name='Google',
-            operations=TEXT_OPERATIONS,
+            operations=ALL_OPERATIONS,
+            studio_model_setting='google_model',
+            image_adapter=_google_image_adapter,
             credential_resolver=_google_credential,
             endpoint_resolver=lambda _op, _opts: (GOOGLE_MODELS, None),
             text_adapter=_google_text_adapter,
@@ -399,6 +407,8 @@ def resolve_image_model(
         studio_model = studio_settings.get(spec.studio_model_setting)
         if studio_model and not is_hidden_model(s, provider_id, studio_model):
             return studio_model, 'studio_default'
+        if studio_model and provider_id == 'google':
+            raise UnsupportedOperationError('The selected Nano Banana model is unavailable. Update Studio settings.')
     return effective_default_model_with_source(s, provider_id)
 
 
@@ -618,8 +628,15 @@ def resolve_snapshot_target(
             options={'comfyui_url': comfyui_url},
         )
 
+    if provider_id == 'google' and not snapshot.get('model'):
+        raise UnsupportedOperationError('This Google run has no saved model. Choose a model and start a new run.')
     model_id = snapshot.get('model') or effective_default_model(None, provider_id)
     metadata = snapshot.get('model_metadata') or image_model(provider_id, model_id)
+    if provider_id == 'google':
+        if not metadata.get('catalogued') or metadata.get('id') != model_id:
+            raise UnsupportedOperationError('Choose a catalogued Nano Banana model.')
+        if set(params) - {'aspect_ratio', 'image_size'}:
+            raise UnsupportedOperationError('Nano Banana accepts only aspect_ratio and image_size parameters.')
     capabilities = deepcopy(metadata.get('capabilities', {}))
     validate_model_references(model_id, capabilities, len(references))
     if not references and not supports_image(capabilities, IMAGE_GENERATION):

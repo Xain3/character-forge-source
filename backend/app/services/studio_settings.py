@@ -17,6 +17,11 @@ def save_settings(session_factory, body):
     if body.openai_model and not image_candidate(image_model('openai', body.openai_model)):
         raise ValueError('Choose an image model for the studio default.')
     with session_factory.begin() as s:
+        if body.google_model and (
+            not image_model('google', body.google_model)['catalogued']
+            or is_hidden_model(s, 'google', body.google_model)
+        ):
+            raise ValueError('Choose an active Nano Banana model.')
         if body.openai_model and is_hidden_model(s, 'openai', body.openai_model):
             raise ValueError('Activate this model in Manage models before selecting it as the studio default.')
         row = s.get(Record, 'settings')

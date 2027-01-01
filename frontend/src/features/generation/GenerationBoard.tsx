@@ -1,3 +1,4 @@
+import {PricingLink} from '../../shared/ImageRequest';
 import {SelectionFeedback} from '../../shared/SelectionFeedback';
 import {previewPrompt} from '../cards/promptVariables';
 import type {ComponentProps, Dispatch, SetStateAction} from 'react';
@@ -128,6 +129,11 @@ export function GenerationBoard({
   const visibleIds = new Set(cardIds);
   const hiddenSelected = selected.filter((id) => !visibleIds.has(id));
   const hiddenSelectedCount = hiddenSelected.length;
+  const hiddenCount = project.cards.length - visibleCards.length;
+  const hosted = ['openai', 'google'].filter((provider) =>
+    project.cards.some((card) => card.provider === provider),
+  );
+  const showUsage = hosted.length > 0 || hiddenCount > 0;
   const allCardsSelected = selectionState(cardIds, selected).all;
   return (
     <>
@@ -175,6 +181,7 @@ export function GenerationBoard({
               </button>
               <RunAllButton
                 key={project.id}
+                describedBy={showUsage ? 'board-batch-usage' : undefined}
                 projectId={project.id}
                 cardIds={project.cards.map((c) => c.id)}
                 runs={project.runs}
@@ -346,6 +353,28 @@ export function GenerationBoard({
               )}
             </div>
           </div>
+          {showUsage && (
+            <p id="board-batch-usage" className="batch-usage">
+              {t('workspace.usage.all', {
+                count: project.cards.length,
+                number: formatNumber(project.cards.length),
+              })}{' '}
+              {hiddenCount > 0 &&
+                t('workspace.usage.filtered', {
+                  count: hiddenCount,
+                  number: formatNumber(hiddenCount),
+                })}
+              {hosted.length > 0 && (
+                <>
+                  {' '}
+                  {t('workspace.usage.batch')}{' '}
+                  {hosted.map((provider) => (
+                    <PricingLink key={provider} provider={provider} />
+                  ))}
+                </>
+              )}
+            </p>
+          )}
           {hiddenSelectedCount > 0 && (
             <SelectionFeedback
               id="board-hidden-selection"
@@ -386,7 +415,13 @@ export function GenerationBoard({
             const status = r ? statusLabel(r.status) : t('workspace.readyToCreate');
             const providerBadge = (
               <span className="provider-badge">
-                {t(c.provider === 'openai' ? 'workspace.openaiImages' : 'workspace.comfyui')}
+                {t(
+                  c.provider === 'google'
+                    ? 'workspace.googleImages'
+                    : c.provider === 'openai'
+                      ? 'workspace.openaiImages'
+                      : 'workspace.comfyui',
+                )}
               </span>
             );
             const statusOnlyMessage =

@@ -84,8 +84,15 @@ def export_image(source: BinaryIO, options: ExportSettings) -> ExportResult:
             raise ImageExportError('Source exceeds the 64 MiB input limit.')
         with Image.open(io.BytesIO(data)) as original:
             width, height = original.size
-            if width * height > MAX_PIXELS or max(width, height) > MAX_DIMENSION:
-                raise ImageExportError('Source exceeds the 40 million pixel or 8192 pixel dimension limit.')
+            if max(width, height) > MAX_DIMENSION:
+                raise ImageExportError('Source exceeds the 8192 pixel dimension limit.')
+            # The worker stores outputs as single-frame RGBA PNGs. These can use
+            # the full 8192² bounds without allocating extra conversion copies.
+            worker_format = (
+                original.format == 'PNG' and original.mode == 'RGBA' and not original.is_animated
+            )
+            if width * height > MAX_PIXELS and not worker_format:
+                raise ImageExportError('Source exceeds the 40 million pixel conversion limit.')
             format_name = options.format.upper()
             if format_name == 'ORIGINAL':
                 format_name = original.format
@@ -93,8 +100,12 @@ def export_image(source: BinaryIO, options: ExportSettings) -> ExportResult:
                     raise ImageExportError('Original format is unsupported. Choose PNG, JPEG, or WebP.')
             original.seek(0)
             original.load()
-            oriented = ImageOps.exif_transpose(original)
-            image, icc = _rgb_image(oriented)
+            ImageOps.exif_transpose(original, in_place=True)
+            if worker_format:
+                image, icc = original, original.info.get('icc_profile')
+            else:
+                image, icc = _rgb_image(original)
+                original.close()
             image.thumbnail(
                 (options.max_width or image.width, options.max_height or image.height),
                 Image.Resampling.LANCZOS,
@@ -102,10 +113,12 @@ def export_image(source: BinaryIO, options: ExportSettings) -> ExportResult:
             if format_name == 'JPEG' and image.mode == 'RGBA':
                 flattened = Image.new('RGB', image.size, options.background)
                 flattened.paste(image, mask=image.getchannel('A'))
+                image.close()
                 image = flattened
             # A fresh image also discards cached EXIF and encoder-specific metadata.
             clean = Image.new(image.mode, image.size)
             clean.paste(image)
+            image.close()
             clean.info.clear()
             arguments = {'icc_profile': icc} if icc else {}
             if format_name == 'JPEG':

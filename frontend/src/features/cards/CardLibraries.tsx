@@ -83,7 +83,13 @@ export function SavedCards({
     [editing, setEditing] = useState<SavedCopy | null>(null),
     [revisions, setRevisions] = useState<Record<string, number>>({});
   const providerLabel = (provider: string) =>
-    provider === 'openai' ? 'OpenAI Images' : provider === 'comfyui' ? 'ComfyUI' : provider;
+    provider === 'openai'
+      ? 'OpenAI Images'
+      : provider === 'comfyui'
+        ? 'ComfyUI'
+        : provider === 'google'
+          ? t('workspace.googleImages')
+          : provider;
   const visibleSaved = saved
     .map((item) => {
       const version = item.revisions?.find((entry) => entry.revision === revisions[item.id]);
@@ -245,7 +251,10 @@ export function SavedCards({
                 title: '',
                 prompt: '',
                 provider: settingsContext?.newCardProvider || 'openai',
-                parameters: settingsContext?.newCardProvider === 'comfyui' ? {} : defaults,
+                parameters:
+                  settingsContext?.newCardProvider && settingsContext.newCardProvider !== 'openai'
+                    ? {}
+                    : defaults,
                 workflow_id: null,
                 parent_id: null,
               })
@@ -269,7 +278,6 @@ export function SavedCards({
                 }
           }
           workflows={settingsContext?.workflows ?? []}
-          defaultModel={settingsContext?.defaultModel}
           busy={busy}
           onCancel={() => setSource(null)}
           onConfirm={({ids, includeConnections}) =>

@@ -2441,33 +2441,31 @@ describe('character workspace', () => {
     expect(modelReminder.textContent).toContain('Fast');
     expect(modelReminder.textContent).not.toContain('Status');
     expect(screen.getByRole('button', {name: 'Model capabilities'}).getAttribute('title')).toBe(
-      new Intl.ListFormat('en', {style: 'narrow', type: 'unit'}).format([
+      new Intl.ListFormat('en').format([
         'Text-to-image',
         'Image editing',
         `Formats: ${new Intl.ListFormat('en').format(['png', 'webp'])}`,
       ]),
     );
     fireEvent.click(screen.getByText('Other parameters'));
-    const imageCount = screen.getByLabelText('n (integer)') as HTMLInputElement;
+    const imageCount = screen.getByLabelText('Number of images') as HTMLInputElement;
     expect(imageCount.value).toBe('2');
-    expect((screen.getByLabelText('output_format (enum)') as HTMLSelectElement).value).toBe('webp');
-    expect((screen.getByLabelText('output_compression (integer)') as HTMLInputElement).value).toBe(
-      '100',
-    );
-    expect(screen.getByRole('button', {name: 'n information'}).getAttribute('title')).toBe(
-      'Number of images to generate (Character Forge limits this to 4).',
-    );
-    expect(screen.queryByRole('button', {name: 'quality information'})).toBeNull();
+    expect((screen.getByLabelText('Output format') as HTMLSelectElement).value).toBe('webp');
+    expect((screen.getByLabelText('Output compression') as HTMLInputElement).value).toBe('100');
+    expect(
+      screen.getByRole('button', {name: 'Number of images information'}).getAttribute('title'),
+    ).toBe('Number of images to generate (Character Forge limits this to 4).');
+    expect(screen.queryByRole('button', {name: 'Image quality information'})).toBeNull();
     expect(screen.getByText('Advanced').closest('details')?.open).toBe(false);
     const backendOverride = screen.getByLabelText('Provider') as HTMLSelectElement;
     expect(backendOverride.closest('details')).toBeNull();
     expect(backendOverride.value).toBe('openai');
     fireEvent.change(backendOverride, {target: {value: 'comfyui'}});
     expect(screen.getByLabelText('Workflow')).toBeTruthy();
-    expect(screen.queryByLabelText('n (integer)')).toBeNull();
+    expect(screen.queryByLabelText('Number of images')).toBeNull();
     fireEvent.change(backendOverride, {target: {value: 'openai'}});
     expect(screen.queryByLabelText('Workflow')).toBeNull();
-    expect(screen.getByLabelText('n (integer)')).toBeTruthy();
+    expect(screen.getByLabelText('Number of images')).toBeTruthy();
     const modelOverride = screen.getByLabelText('OpenAI model override') as HTMLSelectElement;
     expect(modelOverride.tagName).toBe('SELECT');
     expect(modelOverride.options[0].textContent).toContain('Use studio default (Fast)');
@@ -2476,21 +2474,21 @@ describe('character workspace', () => {
       'Override',
     );
     expect(screen.getByRole('button', {name: 'Model capabilities'}).getAttribute('title')).toBe(
-      new Intl.ListFormat('en', {style: 'narrow', type: 'unit'}).format([
+      new Intl.ListFormat('en').format([
         'Text-to-image',
         'Image editing',
         `Formats: ${new Intl.ListFormat('en').format(['png', 'webp'])}`,
       ]),
     );
-    expect((screen.getByLabelText('quality (enum)') as HTMLSelectElement).value).toBe('auto');
-    expect((screen.getByLabelText('output_compression (integer)') as HTMLInputElement).value).toBe(
-      '100',
-    );
-    fireEvent.change(screen.getByLabelText('output_format (enum)'), {target: {value: 'png'}});
-    expect(screen.queryByLabelText('output_compression (integer)')).toBeNull();
-    fireEvent.change(screen.getByLabelText('output_format (enum)'), {target: {value: 'webp'}});
-    expect(screen.getByLabelText('output_compression (integer)')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('n (integer)'), {target: {value: '3'}});
+    expect((screen.getByLabelText('Image quality') as HTMLSelectElement).value).toBe('auto');
+    expect((screen.getByLabelText('Output compression') as HTMLInputElement).value).toBe('100');
+    fireEvent.change(screen.getByLabelText('Output format'), {target: {value: 'png'}});
+    expect(screen.queryByLabelText('Output compression')).toBeNull();
+    expect(screen.getByText(/Requires Output format set to/)).toBeVisible();
+    expect(screen.getByRole('button', {name: 'Clear incompatible settings'})).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Output format'), {target: {value: 'webp'}});
+    expect(screen.getByLabelText('Output compression')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Number of images'), {target: {value: '3'}});
     expect(screen.getByLabelText('Additional parameters (JSON)')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', {name: 'Save card'}));
     await waitFor(() =>

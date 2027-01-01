@@ -366,6 +366,8 @@ class CardIn(Strict):
 
     @model_validator(mode='after')
     def keep_prompt_values(self):
+        if self.provider == 'google' and 'parameters' not in self.model_fields_set:
+            self.parameters = {}
         self.prompt_values = values_for(self.prompt, self.prompt_values)
         return self
 
@@ -587,10 +589,11 @@ class WorkflowIn(Strict):
     outputs: list[str] = Field(min_length=1)
 class SettingsIn(Strict):
     prompt_target: ModelChoice | None = None
-    new_card_provider: Literal['openai', 'comfyui'] = 'openai'
+    new_card_provider: Literal['openai', 'comfyui', 'google'] = 'openai'
     comfyui_workflow: str | None = Field(default=None, min_length=1, max_length=120)
     instructions: str
     comfyui_url: str = 'http://127.0.0.1:8188'
+    google_model: str | None = Field(default=None, max_length=120)
     openai_model: str | None = Field(default=None, max_length=120)
     open_character_on_startup: bool = True
     startup_page: Literal['home', 'last_opened', 'last_edited'] | None = None
@@ -611,7 +614,7 @@ class SettingsIn(Strict):
             raise ValueError('Reference limits must be non-negative.')
         return value
 
-    @field_validator('openai_model', mode='before')
+    @field_validator('openai_model', 'google_model', mode='before')
     @classmethod
     def normalize_model(cls, value):
         return value.strip() or None if isinstance(value, str) else value

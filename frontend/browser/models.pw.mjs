@@ -145,6 +145,7 @@ test('set up models, switch a draft, override a card and review a replacement', 
   await dialog.getByLabel('Replacement for this revision').selectOption({index: 1});
   await expect(button(dialog, 'Apply edit')).toBeEnabled();
   await expect(dialog).toContainText('Portrait editor');
+  await expect(dialog.getByRole('link', {name:'OpenAI API pricing'})).toBeVisible();
   await check('revision', dialog);
   await page.keyboard.press('Escape');
   await expect(button(item, 'Edit image')).toBeFocused();
@@ -201,3 +202,170 @@ for (const configured of [false, true]) {
     expect(writes).toEqual([]);
   });
 }
+
+test('choose Gemini for the wand independently of Nano Banana card options', async ({page}, info) => {
+  const {readFileSync} = await import('node:fs');
+  const catalog = JSON.parse(readFileSync('../backend/app/model_catalog.json', 'utf8')).providers.google;
+  const google = {
+    ...catalog, id: 'google', configured: true, operations: {},
+    models: catalog.models.filter((m) => m.capabilities.text_to_image).map((m) => ({...m, catalogued: true})),
+    prompt_models: catalog.models.filter((m) => m.capabilities.text_output).map((m) => ({
+      id: m.id, label: m.label, image_input: true, availability_reason: null,
+    })),
+    prompt_model: 'gemini-3.8-flash',
+  };
+  const card = {
+    id: 'c0', title: 'Winter portrait', prompt: 'A courier in a red cloak', provider: 'openai',
+    model_override: 'old', parameters: {n: 1}, parent_id: null, workflow_id: null,
+  };
+  await openStudio(page, 'http://127.0.0.1:' + server.httpServer.address().port, {
+    '/frontend-config': {frontend_language: 'en', developer_mode: false, prompt_assistance: true, prompt_images: true},
+    '/providers': [{id:'openai', name:'OpenAI', configured:true, models:[]}, google],
+    '/settings': {open_character_on_startup:false, total_reference_limit:5},
+    '/projects/p0': {id: 'p0', name: 'Selene', instructions: '', cards: [card], runs: [], assets: []},
+  });
+  async function check(dialog, name) {
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1 &&
+      document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await page.screenshot({path: info.outputPath(name + '.png'), animations: 'disabled'});
+  }
+  await button(page, 'Settings').click();
+  const settings = page.getByRole('dialog', {name: 'Studio settings'});
+  await settings.getByLabel('Provider for new cards').selectOption('google');
+  await settings.getByLabel('Default Nano Banana model').selectOption('gemini-3.1-flash-image');
+  await settings.getByLabel('Default Nano Banana model').focus();
+  await check(settings, 'google');
+  await page.keyboard.press('Escape');
+  await button(page, 'Open Selene').click();
+  await button(page, 'Edit Winter portrait').click();
+  const editor = page.getByRole('dialog', {name: 'Card settings'});
+  await editor.getByRole('combobox', {name:'Provider',exact: true}).selectOption('google');
+  const model = editor.getByLabel('Nano Banana model override');
+  await expect(model).toHaveValue('');
+  await model.selectOption('gemini-3.1-flash-image');
+  await expect(editor.getByRole('combobox', {name:'Aspect ratio'})).toBeVisible();
+  await expect(editor.getByRole('link', {name:'Google API pricing'})).toHaveAttribute('href', 'https://ai.google.dev/gemini-api/docs/pricing');
+  const capabilities = button(editor, 'Model capabilities');
+  await capabilities.focus();
+  await page.keyboard.press('Space');
+  await expect(capabilities).toHaveAttribute('aria-expanded', 'true');
+  await expect(editor.locator('.setting-description').first()).toContainText('Image editing');
+  await expect(editor.locator('.setting-description').first()).toContainText('up to 5 reference images');
+  await check(editor, 'capabilities');
+  await capabilities.click();
+  await editor.getByRole('combobox', {name:'Aspect ratio'}).selectOption('3:4');
+  await editor.getByRole('combobox', {name:'Image size'}).selectOption('2K');
+  await editor.getByRole('combobox', {name:'Image size'}).focus();
+  await check(editor, 'banana');
+  await model.selectOption('gemini-2.5-flash-image');
+  await expect(editor.getByRole('combobox', {name:'Image size'})).toHaveCount(0);
+  await expect(editor).toContainText('This model sets the image size automatically');
+  await expect(editor.getByRole('combobox', {name:'Aspect ratio'})).toHaveValue('auto');
+  await button(editor, 'Improve prompt').click();
+  const wand = page.locator('.prompt-dialog');
+  await wand.getByLabel('Writing model').selectOption({label: 'Google · Gemini 3.1 Flash-Lite'});
+  await expect(wand.getByLabel('Working draft', {exact:true})).toHaveValue(card.prompt);
+  await check(wand, 'gemini');
+  await page.keyboard.press('Escape');
+  await expect(model).toHaveValue('gemini-2.5-flash-image');
+});
+
+test('repair a card after the Studio default changes to a fixed-size model', async ({page}, info) => {
+  const {readFileSync} = await import('node:fs');
+  const catalog = JSON.parse(readFileSync('../backend/app/model_catalog.json', 'utf8')).providers.google;
+  const google = {
+    ...catalog, id: 'google', configured: true, operations: {},
+    models: catalog.models.filter((m) => m.capabilities.text_to_image).map((m) => ({...m, catalogued: true})),
+  };
+  const card = {
+    id: 'c0', title: 'Winter portrait', prompt: 'A courier in a red cloak', provider: 'google',
+    model_override: null, parameters: {aspect_ratio: '3:4', image_size: '1K'}, parent_id: null, workflow_id: null,
+  };
+  await openStudio(page, 'http://127.0.0.1:' + server.httpServer.address().port, {
+    '/providers': [google],
+    '/settings': {open_character_on_startup: false, google_model: 'gemini-2.5-flash-image'},
+    '/projects/p0': {id: 'p0', name: 'Selene', instructions: '', cards: [card], runs: [], assets: []},
+  });
+  await button(page, 'Open Selene').click();
+  await button(page.locator('.generation-card'), 'Generate').click();
+  await expect(button(page, 'Start new series')).toBeDisabled();
+  await button(page, 'Change card settings').click();
+  const editor = page.getByRole('dialog', {name: 'Card settings'});
+  const clear = button(editor, 'Clear incompatible settings');
+  await expect(editor).toContainText('Correct or clear Image size');
+  await clear.focus();
+  expect(await editor.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await page.screenshot({path: info.outputPath('repair.png'), animations: 'disabled'});
+  await page.keyboard.press('Enter');
+  await expect(clear).toHaveCount(0);
+  await expect(editor.getByText(/Incompatible settings cleared/)).toBeFocused();
+  await expect(editor.getByRole('combobox', {name: 'Aspect ratio'})).toHaveValue('3:4');
+  const saved = page.waitForRequest('**/api/projects/p0/cards/c0');
+  await button(editor, 'Save card').click();
+  expect((await saved).postDataJSON().parameters).toEqual({aspect_ratio: '3:4'});
+});
+
+test('review chargeable settings and change them before submitting', async ({page}, info) => {
+  const {readFileSync} = await import('node:fs');
+  const catalog = JSON.parse(readFileSync('../backend/app/model_catalog.json', 'utf8')).providers;
+  const providers = ['google', 'openai'].map(id => ({
+    ...catalog[id], id, configured: true, operations: {},
+    models: catalog[id].models.filter(m => m.capabilities.text_to_image).map(m => ({...m, catalogued: true})),
+  }));
+  const base = {prompt:'Portrait of a courier', parent_id:null, workflow_id:null};
+  const cards = [
+    {...base, id:'c0', title:'Winter portrait', provider:'google', model_override:'gemini-nano-banana-3', parameters:{image_size:'8K',aspect_ratio:'3:4'}},
+    {...base, id:'c1', title:'Summer portrait', provider:'openai', model_override:'gpt-image-1', parameters:{n:3, quality:'high',size:'1024x1024'}},
+  ];
+  const writes = [];
+  page.on('request', request => {if (request.method() !== 'GET') writes.push(request.url());});
+  await openStudio(page, 'http://127.0.0.1:' + server.httpServer.address().port, {
+    '/providers':providers,
+    '/projects/p0':{id:'p0', name:'Selene',instructions:'',cards,runs:[],assets:[]},
+  });
+  await button(page, 'Open Selene').click();
+  const board = page.locator('.batch-usage');
+  await expect(board).toContainText('Run all includes 2 cards');
+  await expect(board.getByRole('link')).toHaveCount(2);
+  await board.scrollIntoViewIfNeeded();
+  await page.screenshot({path: info.outputPath('batch.png'), animations:'disabled'});
+  for (const [index, expected, provider] of [[0,'8K · 3:4','Google'],[1,'3 images · 1024x1024 · Quality high','OpenAI']]) {
+    const item = page.locator('.generation-card').filter({hasText:cards[index].title});
+    await button(item, 'Generate').click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText(expected);
+    await expect(dialog).toContainText('Very high estimated output cost');
+    await expect(dialog).toContainText('Each request may incur charges');
+    await expect(dialog.getByRole('link', {name:provider + ' API pricing'})).toBeVisible();
+    await expect(button(dialog, 'Start new series')).toBeEnabled();
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await page.screenshot({path:info.outputPath(provider + '.png'),animations:'disabled'});
+    await button(dialog,'Change card settings').click();
+    const editor = page.getByRole('dialog', {name:'Card settings'});
+    if (index === 0) {
+      const resolution = editor.getByRole('combobox', {name:'Image size'});
+      await expect(resolution).toHaveValue('8K');
+      await expect(editor.getByText('Very high estimated output cost')).toBeVisible();
+      await resolution.selectOption('1K');
+      await expect(editor.getByText('Standard estimated output cost')).toBeVisible();
+    } else {
+      await expect(editor).toContainText(expected);
+      await editor.locator('summary').filter({hasText:'Other parameters'}).click();
+      const help = button(editor, 'Number of images information');
+      await help.focus();
+      await page.keyboard.press('Enter');
+      await expect(help).toHaveAttribute('aria-expanded','true');
+      await expect(editor.getByText(/Number of images to generate/)).toBeVisible();
+      await editor.getByRole('spinbutton',{name:'Number of images',exact:true}).fill('1');
+      await expect(editor).toContainText('1 image · 1024x1024');
+      const cost = editor.locator('details[open] .relative-cost');
+      await expect(cost).toContainText('Higher estimated output cost');
+      await editor.getByRole('combobox', {name:'Image quality', exact:true}).selectOption('low');
+      await expect(cost).toContainText('Lower estimated output cost');
+    }
+    expect(await editor.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await page.screenshot({path:info.outputPath(provider + '-editor.png'), animations:'disabled'});
+    await button(editor,'Close dialog').click();
+  }
+  expect(writes.map(url => new URL(url).pathname)).toEqual(['/api/projects/p0/open']);
+});

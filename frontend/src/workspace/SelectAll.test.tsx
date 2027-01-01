@@ -160,6 +160,7 @@ describe('select all cards', () => {
       target: {value: 'pose'},
     });
     expect(screen.queryByRole('heading', {name: 'Portrait'})).toBeNull();
+    expect(screen.getByText(/Run all includes 2 cards. Filters hide 1 of them/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', {name: 'Select all'}));
     expect(screen.getByRole('button', {name: 'Run selected (2)'})).toBeTruthy();
     expect(screen.getByRole('status', {name: 'Bulk selection'}).textContent).toContain(

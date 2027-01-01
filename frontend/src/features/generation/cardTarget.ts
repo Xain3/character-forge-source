@@ -1,3 +1,5 @@
+import {incompatibleParameters} from '../../shared/modelParameters';
+import {imageDefault} from '../../shared/modelChoices';
 import type {
   Asset,
   Card,
@@ -41,13 +43,7 @@ export function cardTarget(
   const provider = providers.find((p) => p.id === card.provider);
   const workflow = card.provider === 'comfyui';
   const override = workflow ? card.workflow_id : card.model_override;
-  const id =
-    override ||
-    (workflow
-      ? settings.comfyui_workflow
-      : (card.provider === 'openai' && settings.openai_model) ||
-        provider?.default_model ||
-        provider?.model);
+  const id = override || (workflow ? settings.comfyui_workflow : imageDefault(provider, settings));
   const model = (workflow ? provider?.workflows : provider?.models)?.find((m) => m.id === id);
   const capabilities = model?.capabilities;
   const name = [provider?.name || card.provider, model?.alias || model?.label || id]
@@ -60,6 +56,15 @@ export function cardTarget(
     if (!provider?.operations) return;
     if (!provider.configured) return 'workspace.modelSelection.configure';
     if (!id || (workflow && !model)) return 'workspace.modelSelection.replace';
+    if (card.provider === 'google' && !model?.catalogued) return 'workspace.modelSelection.replace';
+    if (
+      incompatibleParameters(
+        card.provider,
+        model?.parameters ?? provider.custom_model_parameters,
+        card.parameters ?? {},
+      ).length
+    )
+      return 'workspace.modelSelection.parameters';
     if (workflow) {
       let count = 0;
       const supplied = roles.map((role) => (role === 'character' ? 'character' + ++count : role));
@@ -84,6 +89,7 @@ export function cardTarget(
   return {
     id,
     name,
+    schema: model?.parameters,
     override,
     conflict: conflict(),
     hidden: model?.active === false,

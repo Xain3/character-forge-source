@@ -1,4 +1,5 @@
 import {cardsToGenerate, cardTarget} from './features/generation/cardTarget';
+import {parseParameters} from './shared/modelParameters';
 import {ModelContext} from './shared/modelChoices';
 import {PromptWorkspace} from './shared/PromptInspiration';
 import {ImageSearchDialog} from './features/assets/ImageSearchDialog';
@@ -582,7 +583,10 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
   const openaiProvider = providers.find((p) => p.id === 'openai');
   const defaultModel = openaiProvider?.default_model || '';
   const catalogModels = openaiProvider?.models || [];
-  const customModelIds = [settings.openai_model, card?.model_override?.trim()].filter(
+  const customModelIds = [
+    settings.openai_model,
+    card?.provider === 'openai' ? card.model_override?.trim() : null,
+  ].filter(
     (id): id is string =>
       id !== null &&
       id !== undefined &&
@@ -1850,11 +1854,9 @@ export function App({developerMode: initialDeveloperMode = false}: {developerMod
                 onSave={() =>
                   void act(async () => {
                     const {id, created, edit_version, ...data} = card;
-                    try {
-                      data.parameters = JSON.parse(params);
-                    } catch {
-                      throw new InterfaceError('errors.invalidParameters');
-                    }
+                    const parameters = parseParameters(params);
+                    if (!parameters) throw new InterfaceError('errors.invalidParameters');
+                    data.parameters = parameters;
                     if (project?.variant?.mode === 'linked') {
                       const payload = {
                         ...cardContent(card),

@@ -1,5 +1,9 @@
-import React, {useEffect, useState} from 'react';
-import {Info} from '../../shared/icons';
+import {parseParameters} from '../../shared/modelParameters';
+import {ParameterWarning} from './ParameterWarning';
+import {ImageParameters} from './ImageParameters';
+import {ModelContext} from '../../shared/modelChoices';
+import React, {useContext, useEffect, useState} from 'react';
+
 import {PromptField} from '../../shared/PromptField';
 import {useTranslation} from 'react-i18next';
 import i18n from '../../i18n/i18n';
@@ -42,33 +46,6 @@ export type CardSettingsContext = {
   openaiConfigured?: boolean;
 };
 
-const enumKeys: Record<string, Record<string, string>> = {
-  quality: {auto: 'auto', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max'},
-  complexity: {low: 'low', medium: 'medium', high: 'high'},
-  background: {auto: 'auto', transparent: 'transparent', opaque: 'opaque'},
-  output_format: {png: 'png', jpeg: 'jpeg', webp: 'webp'},
-  size: {auto: 'auto', '1024x1024': 'square', '1536x1024': 'landscape', '1024x1536': 'portrait'},
-};
-const parameterTypes: Record<string, string> = {
-  integer: 'integer',
-  number: 'number',
-  string: 'string',
-  boolean: 'boolean',
-  enum: 'enum',
-};
-const descriptions: Record<string, string> = {
-  'Number of images to generate (Character Forge limits this to 4).': 'imageCountLimited',
-  'Number of images to generate.': 'imageCount',
-  'auto or dimensions in multiples of 16 with an aspect ratio between 1:3 and 3:1.':
-    'dimensionsFlexible',
-  'Requested image dimensions.': 'dimensions',
-  'Rendering detail.': 'renderingDetail',
-  'Image generation quality.': 'generationQuality',
-  'How much the model plans before rendering.': 'complexity',
-  'Requested background treatment.': 'background',
-  "Output format supported by Character Forge's image pipeline.": 'outputFormat',
-  'Compression level; only applicable to JPEG and WebP output.': 'compression',
-};
 const serializeTags = (tags: string[], separator = ', ') =>
   tags.map((tag) => tag.replace(/\\/g, '\\\\').replace(/,/g, '\\,')).join(separator);
 function parseTags(text: string) {
@@ -120,42 +97,40 @@ export function SavedCardSettings({
         : serializeTags(tags, templateDraft ? ',' : ', ');
     });
   }, [draft.tags, templateDraft]);
+  const {providers, settings} = useContext(ModelContext);
+  const google = providers.find((p) => p.id === 'google');
+  const choices =
+    draft.provider === 'google'
+      ? {
+          ...context,
+          models: google?.models || [],
+          defaultModel: settings.google_model || google?.default_model || '',
+          workflows: context?.workflows || [],
+          customParameters: undefined,
+        }
+      : context;
   const workflowId = draft.workflow_id || context?.defaultWorkflow;
-  const modelId = draft.model_override || context?.defaultModel || '';
-  const model = context?.models.find((item) => item.id === modelId);
-  const schema = model?.parameters || context?.customParameters || {};
-  let parameters = draft.parameters;
-  let parametersValid = true;
-  try {
-    const parsed: unknown = JSON.parse(parametersText);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
-      parameters = parsed as Record<string, unknown>;
-    else parametersValid = false;
-  } catch {
-    parametersValid = false;
-  }
+  const modelId = draft.model_override || choices?.defaultModel || '';
+  const model = choices?.models.find((item) => item.id === modelId);
+  const schema = model?.parameters || choices?.customParameters || {};
+  const parsed = parseParameters(parametersText);
+  const parameters = parsed ?? draft.parameters;
+  const parametersValid = !!parsed;
   const size = schema.size;
   const friendlySize =
     draft.provider === 'openai' &&
     supportsSize(size) &&
     (!size?.requires || size.requires.values.includes(parameters[size.requires.parameter]));
-  const enumLabel = (name: string, value: unknown) => {
-    const values = Object.prototype.hasOwnProperty.call(enumKeys, name)
-      ? enumKeys[name]
-      : undefined;
-    const key =
-      values && Object.prototype.hasOwnProperty.call(values, String(value))
-        ? values[String(value)]
-        : undefined;
-    return key ? t('workspace.parameterEnums.' + key) : String(value);
-  };
+  function setParameters(next: Record<string, unknown>) {
+    change({parameters: next});
+    setParametersText(JSON.stringify(next, null, 2));
+  }
   function updateParameter(name: string, value: unknown) {
     if (templateDraft && !parametersValid) return;
     const next = {...parameters};
     if (value === undefined) delete next[name];
     else next[name] = value;
-    change({parameters: next});
-    setParametersText(JSON.stringify(next, null, 2));
+    setParameters(next);
   }
   function defaults(id: string) {
     const definitions =
@@ -167,8 +142,8 @@ export function SavedCardSettings({
     );
   }
   function switchProvider(provider: string) {
-    const next = provider === 'openai' ? defaults(modelId) : {};
-    change({provider, parameters: next});
+    const next = provider === 'openai' ? defaults(context?.defaultModel || '') : {};
+    change({provider, model_override: null, workflow_id: null, parameters: next});
     setParametersText(JSON.stringify(next, null, 2));
   }
   const exportDefaults = context?.exportDefaults || defaultExportOptions;
@@ -178,18 +153,23 @@ export function SavedCardSettings({
         <h3>{t('workspace.cardGenerationSettings')}</h3>
         <CardModelChoices
           card={draft}
-          context={context}
+          context={choices}
           disabled={templateDraft && !parametersValid}
           onProvider={switchProvider}
           onModel={(model_override) => {
-            const next = defaults(model_override || context?.defaultModel || '');
+            const next =
+              draft.provider === 'google'
+                ? {}
+                : defaults(model_override || context?.defaultModel || '');
             change({model_override, parameters: next});
             setParametersText(JSON.stringify(next, null, 2));
           }}
           onWorkflow={(workflow_id) => change({workflow_id})}
         />
-        {draft.provider === 'openai' && (
+        {draft.provider !== 'comfyui' && (
           <CardModelInfo
+            provider={draft.provider}
+            parameters={parsed}
             model={model}
             modelId={modelId}
             override={!!draft.model_override?.trim()}
@@ -205,6 +185,25 @@ export function SavedCardSettings({
             !!context && !!workflowId && !context.workflows.some((item) => item.id === workflowId)
           }
         />
+        <ParameterWarning
+          provider={draft.provider}
+          schema={model?.parameters ?? choices?.customParameters}
+          parameters={parsed}
+          onChange={setParameters}
+        />
+        {draft.provider === 'google' && model && (
+          <fieldset
+            className="layout-parameter-controls"
+            disabled={templateDraft && !parametersValid}
+          >
+            <ImageParameters
+              schema={schema}
+              parameters={parameters}
+              knownModel
+              updateCardParameter={updateParameter}
+            />
+          </fieldset>
+        )}
         {!templateDraft && (
           <PromptField
             key={draft.id}
@@ -214,22 +213,22 @@ export function SavedCardSettings({
             onChange={(prompt) => change({prompt})}
           />
         )}
-        <fieldset
-          className={templateDraft ? 'layout-parameter-controls' : undefined}
-          disabled={templateDraft && !parametersValid}
-        >
-          {friendlySize && size && (
-            <>
-              <SizeControl
-                key={modelId}
-                definition={size}
-                value={parameters.size}
-                onChange={(value) => updateParameter('size', value)}
-              />
-              <hr className="generation-settings-divider" />
-            </>
-          )}
-          {draft.provider === 'openai' && (
+        {draft.provider === 'openai' && (
+          <fieldset
+            className={templateDraft ? 'layout-parameter-controls' : undefined}
+            disabled={templateDraft && !parametersValid}
+          >
+            {friendlySize && size && (
+              <>
+                <SizeControl
+                  key={modelId}
+                  definition={size}
+                  value={parameters.size}
+                  onChange={(value) => updateParameter('size', value)}
+                />
+                <hr className="generation-settings-divider" />
+              </>
+            )}
             <details
               className="advanced-settings"
               onInvalidCapture={(e) => {
@@ -237,125 +236,16 @@ export function SavedCardSettings({
               }}
             >
               <summary>{t('workspace.otherParameters')}</summary>
-              <div className="parameter-fields">
-                {Object.entries(schema)
-                  .filter(
-                    ([name, definition]) =>
-                      (name !== 'size' || !friendlySize) &&
-                      (!definition.requires ||
-                        definition.requires.values.includes(
-                          parameters[definition.requires.parameter],
-                        )),
-                  )
-                  .map(([name, definition]) => {
-                    const type = definition.type || 'string',
-                      label = t('workspace.parameterLabel', {
-                        parameter: name,
-                        type: parameterTypes[type]
-                          ? t('workspace.parameterTypes.' + parameterTypes[type])
-                          : type,
-                      }),
-                      value = parameters[name] ?? definition.default ?? '';
-                    return (
-                      <div className="parameter-field" key={name}>
-                        <span className="parameter-label">
-                          {label}
-                          {definition.description && (
-                            <button
-                              type="button"
-                              className="parameter-info"
-                              aria-label={t('workspace.parameterInformation', {parameter: name})}
-                              title={
-                                Object.prototype.hasOwnProperty.call(
-                                  descriptions,
-                                  definition.description,
-                                )
-                                  ? t(
-                                      'workspace.parameterDescriptions.' +
-                                        descriptions[definition.description],
-                                    )
-                                  : definition.description
-                              }
-                            >
-                              <Info size={14} />
-                            </button>
-                          )}
-                        </span>
-                        {definition.type === 'enum' && Array.isArray(definition.values) ? (
-                          <select
-                            aria-label={label}
-                            value={String(value)}
-                            onChange={(e) => updateParameter(name, e.target.value)}
-                          >
-                            {!definition.values.some(
-                              (option) => String(option) === String(value),
-                            ) &&
-                              value !== '' && (
-                                <option value={String(value)}>
-                                  {t('workspace.customValue', {value: String(value)})}
-                                </option>
-                              )}
-                            {definition.values.map((option) => (
-                              <option key={String(option)} value={String(option)}>
-                                {enumLabel(name, option)}
-                              </option>
-                            ))}
-                          </select>
-                        ) : definition.type === 'boolean' ? (
-                          <input
-                            aria-label={label}
-                            type="checkbox"
-                            checked={value === true}
-                            onChange={(e) => updateParameter(name, e.target.checked)}
-                          />
-                        ) : (
-                          <input
-                            aria-label={label}
-                            type={
-                              definition.type === 'integer' || definition.type === 'number'
-                                ? 'number'
-                                : 'text'
-                            }
-                            step={
-                              definition.type === 'integer'
-                                ? 1
-                                : definition.type === 'number'
-                                  ? 'any'
-                                  : undefined
-                            }
-                            min={definition.minimum}
-                            max={definition.maximum}
-                            value={String(value)}
-                            onChange={(e) =>
-                              updateParameter(
-                                name,
-                                e.target.value === ''
-                                  ? undefined
-                                  : definition.type === 'integer'
-                                    ? Number.parseInt(e.target.value, 10)
-                                    : definition.type === 'number'
-                                      ? Number(e.target.value)
-                                      : e.target.value,
-                              )
-                            }
-                          />
-                        )}
-                      </div>
-                    );
-                  })}
-                {!Object.keys(schema).length && (
-                  <p className="muted">
-                    {t(
-                      model
-                        ? 'workspace.noParameterMetadata'
-                        : 'workspace.noModelParameterMetadata',
-                    )}
-                  </p>
-                )}
-              </div>
+              <ImageParameters
+                schema={schema}
+                parameters={parameters}
+                friendlySize={friendlySize}
+                knownModel={!!model}
+                updateCardParameter={updateParameter}
+              />
             </details>
-          )}
-        </fieldset>
+          </fieldset>
+        )}
         <details
           className="advanced-settings"
           onInvalidCapture={(e) => {
