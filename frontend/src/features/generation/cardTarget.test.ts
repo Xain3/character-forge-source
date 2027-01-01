@@ -192,3 +192,15 @@ it('checks OpenAI ranges, sizes and conditional settings without applying Google
   ])
     expect(check(patch)).toBe('workspace.modelSelection.parameters');
 });
+
+it('blocks hidden Google defaults but preserves explicit card choices', () => {
+  const google = {...provider, id: 'google'};
+  const inherited = {...card, provider: 'google'};
+  const settings = {google_model: 'previous'};
+  expect(cardTarget(inherited, settings, [google], []).conflict).toBe(
+    'workspace.modelSelection.replace',
+  );
+  expect(
+    cardTarget({...inherited, model_override: 'previous'}, settings, [google], []).conflict,
+  ).toBeUndefined();
+});

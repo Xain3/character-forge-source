@@ -46,12 +46,15 @@ export function StudioSettingsForm({
   const {t} = useTranslation();
   const {developerMode} = useContext(ModelContext);
   const google = providers.find((p) => p.id === 'google');
+  const unavailableGoogle =
+    !!settingsDraft.google_model &&
+    !google?.models?.some((m) => m.id === settingsDraft.google_model && m.active !== false);
   const models = useRef<HTMLHeadingElement>(null);
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        onSave();
+        if (!unavailableGoogle) onSave();
       }}
     >
       <button
@@ -217,7 +220,7 @@ export function StudioSettingsForm({
             >
               {t('workspace.manageModels')}
             </button>
-            {google && (
+            {(google || unavailableGoogle) && (
               <>
                 <strong>{t('workspace.googleImages')}</strong>
                 <label>
@@ -231,11 +234,16 @@ export function StudioSettingsForm({
                     <option value="">
                       {t('workspace.modelSelection.server', {
                         model:
-                          google.models?.find((m) => m.id === google.default_model)?.label ||
+                          google?.models?.find((m) => m.id === google?.default_model)?.label ||
                           t('workspace.modelSelection.unavailable'),
                       })}
                     </option>
-                    {google.models
+                    {unavailableGoogle && (
+                      <option disabled value={settingsDraft.google_model || ''}>
+                        {settingsDraft.google_model} — {t('workspace.modelSelection.unavailable')}
+                      </option>
+                    )}
+                    {google?.models
                       ?.filter((m) => m.active !== false)
                       .map((m) => (
                         <option key={m.id} value={m.id}>
@@ -245,7 +253,7 @@ export function StudioSettingsForm({
                   </select>
                 </label>
                 <p>
-                  {t(google.configured ? 'workspace.apiKeyConfigured' : 'workspace.googleSetup')}{' '}
+                  {t(google?.configured ? 'workspace.apiKeyConfigured' : 'workspace.googleSetup')}{' '}
                   <PricingLink provider="google" />
                 </p>
               </>
@@ -333,7 +341,7 @@ export function StudioSettingsForm({
         </div>
       </div>
       <div className="studio-settings-actions">
-        <button className="primary" disabled={busy}>
+        <button className="primary" disabled={busy || unavailableGoogle}>
           {t('workspace.saveSettings')}
         </button>
       </div>

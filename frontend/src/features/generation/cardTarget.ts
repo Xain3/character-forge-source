@@ -56,7 +56,8 @@ export function cardTarget(
     if (!provider?.operations) return;
     if (!provider.configured) return 'workspace.modelSelection.configure';
     if (!id || (workflow && !model)) return 'workspace.modelSelection.replace';
-    if (card.provider === 'google' && !model?.catalogued) return 'workspace.modelSelection.replace';
+    if (card.provider === 'google' && (!model?.catalogued || (!override && model.active === false)))
+      return 'workspace.modelSelection.replace';
     if (
       incompatibleParameters(
         card.provider,
