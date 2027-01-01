@@ -134,6 +134,10 @@ it.each([true, false])(
       </ModelContext.Provider>,
     );
     expect(screen.getByText(/Correct or clear Image size/)).toBeVisible();
+    expect(screen.getByText('"1K"')).toBeVisible();
+    expect(screen.getByLabelText('Aspect ratio')).toBeVisible();
+    expect(screen.getByLabelText('Aspect ratio')).toHaveValue('3:4');
+    expect(screen.getByText(/sets the image size automatically/)).toBeVisible();
     expect(change).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', {name: 'Clear incompatible settings'}));
     expect(change).toHaveBeenCalledWith({parameters: {aspect_ratio: '3:4'}});

@@ -399,11 +399,11 @@ describe('workspace interface localization', () => {
     fireEvent.click(screen.getByText('Other parameters'));
     await french();
     const dialog = screen.getByRole('dialog', {name: 'Réglages de carte'});
-    expect(within(dialog).getByRole('button', {name: 'quality information'})).toHaveAttribute(
+    expect(within(dialog).getByRole('button', {name: 'Image quality information'})).toHaveAttribute(
       'title',
       'Détails du rendu.',
     );
-    expect(within(dialog).getByRole('button', {name: 'custom information'})).toHaveAttribute(
+    expect(within(dialog).getByRole('button', {name: 'custom (enum) information'})).toHaveAttribute(
       'title',
       'External {{description}}',
     );

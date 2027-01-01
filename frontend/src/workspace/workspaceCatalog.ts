@@ -65,6 +65,18 @@ export const parameterTypeKeys: Record<string, string> = Object.assign(Object.cr
   enum: 'workspace.parameterTypes.enum',
 });
 export function parameterLabel(t: TFunction, parameter: string, type = 'string') {
+  if (
+    [
+      'n',
+      'size',
+      'quality',
+      'background',
+      'complexity',
+      'output_format',
+      'output_compression',
+    ].includes(parameter)
+  )
+    return t('workspace.imageFields.' + parameter);
   if (parameter === 'aspect_ratio') return t('workspace.aspectRatio');
   if (parameter === 'image_size') return t('workspace.imageSize');
   return t('workspace.parameterLabel', {
@@ -131,4 +143,13 @@ export const statusKeys: Record<string, string> = {
 };
 export function catalogKey(keys: Record<string, string>, value: string) {
   return Object.prototype.hasOwnProperty.call(keys, value) ? keys[value] : undefined;
+}
+
+export function parameterEnumLabel(t: TFunction, parameter: string, value: unknown) {
+  const label = String(value);
+  const values = Object.prototype.hasOwnProperty.call(parameterEnumKeys, parameter)
+    ? parameterEnumKeys[parameter]
+    : undefined;
+  const key = values ? catalogKey(values, label) : undefined;
+  return key ? t(key) : label;
 }

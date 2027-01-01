@@ -7,6 +7,7 @@ import '../../styles/run-all.css';
 
 type Props = {
   projectId: string;
+  describedBy?: string;
   cardIds: string[];
   runs: {card_id: string; outputs: string[]}[];
   busy: boolean;
@@ -14,7 +15,7 @@ type Props = {
   onError: (message: unknown) => void;
 };
 
-export function RunAllButton({projectId, cardIds, runs, busy, onRun, onError}: Props) {
+export function RunAllButton({projectId, describedBy, cardIds, runs, busy, onRun, onError}: Props) {
   const {t} = useTranslation(undefined, {i18n});
   const [open, setOpen] = useState(false),
     [pending, setPending] = useState(false),
@@ -57,6 +58,7 @@ export function RunAllButton({projectId, cardIds, runs, busy, onRun, onError}: P
     <>
       <button
         className="primary"
+        aria-describedby={describedBy}
         disabled={busy || pending || !cardIds.length}
         onClick={() => (existingCount ? setOpen(true) : void start(false))}
       >

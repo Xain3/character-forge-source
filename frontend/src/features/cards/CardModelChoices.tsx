@@ -88,6 +88,9 @@ export function CardModelChoices({
           </select>
         </label>
       </div>
+      {card.provider !== 'comfyui' && (
+        <p className="model-reset-hint">{t('workspace.usage.reset')}</p>
+      )}
       {card.provider === 'google' && !target?.configured && (
         <p className="card-availability-warning">{t('workspace.googleSetup')}</p>
       )}

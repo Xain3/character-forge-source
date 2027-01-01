@@ -1,6 +1,7 @@
 import {useContext, useEffect, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import i18n, {interfaceError, formatList, formatNumber} from '../../i18n/i18n';
+import {ImageRequest, RelativeCost, RequestCost} from '../../shared/ImageRequest';
 import {api} from '../../shared/api';
 import {choiceKey, ModelContext} from '../../shared/modelChoices';
 import type {ModelChoice} from '../../workspace/workspaceTypes';
@@ -13,6 +14,7 @@ type Destination = {
   parameters: Record<string, unknown>;
 };
 type Options = Destination & {
+  provider_id?: string;
   hidden?: boolean;
   retiring?: boolean;
   roles: string[];
@@ -62,6 +64,7 @@ export function useRevisionReview(run: string | undefined, requestOnly: boolean)
   const version = options?.reason ? selected?.review_version : options?.review_version;
   const selection = version ? {review_version: version, replacement: selected?.target} : undefined;
   const blocked = enabled && !selection;
+  const providerId = selected?.target.provider ?? options?.provider_id;
   const review = !enabled ? null : (
     <div className="revision-model" aria-live="polite">
       {data?.error ? (
@@ -112,6 +115,17 @@ export function useRevisionReview(run: string | undefined, requestOnly: boolean)
               },
             )}
           </p>
+          {!blocked && providerId && (
+            <>
+              <ImageRequest provider={providerId} parameters={(selected ?? options).parameters} />
+              <RelativeCost
+                provider={providerId}
+                parameters={(selected ?? options).parameters}
+                explain
+              />
+              <RequestCost provider={providerId} />
+            </>
+          )}
           {selected && (
             <>
               <p>

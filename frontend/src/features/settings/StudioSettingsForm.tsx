@@ -1,4 +1,5 @@
 import {useContext, useRef} from 'react';
+import {PricingLink} from '../../shared/ImageRequest';
 import {ModelContext} from '../../shared/modelChoices';
 import {useTranslation} from 'react-i18next';
 import {WritingModelSelect} from '../../shared/WritingModelSelect';
@@ -168,7 +169,9 @@ export function StudioSettingsForm({
                 <option value="comfyui">{t('workspace.comfyui')}</option>
               </select>
             </label>
-            <p className="muted">{t('workspace.modelSelection.newOnly')}</p>
+            <p className="muted">
+              {t('workspace.modelSelection.newOnly')} {t('workspace.usage.defaults')}
+            </p>
             <strong>{t('workspace.openaiImages')}</strong>
             <label>
               {t('workspace.defaultOpenaiModel')}
@@ -195,7 +198,9 @@ export function StudioSettingsForm({
                 {t('workspace.modelSelection.reset')}
               </button>
             )}
-            <p>{t('workspace.defaultModelHelp')}</p>
+            <p>
+              {t('workspace.defaultModelHelp')} <PricingLink provider="openai" />
+            </p>
             <p>
               {t(
                 providers.find((p) => p.id === 'openai')?.configured
@@ -240,7 +245,8 @@ export function StudioSettingsForm({
                   </select>
                 </label>
                 <p>
-                  {t(google.configured ? 'workspace.apiKeyConfigured' : 'workspace.googleSetup')}
+                  {t(google.configured ? 'workspace.apiKeyConfigured' : 'workspace.googleSetup')}{' '}
+                  <PricingLink provider="google" />
                 </p>
               </>
             )}
