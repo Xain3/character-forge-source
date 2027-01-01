@@ -18,6 +18,11 @@ from .model_resolution import (
     model_preferences,
     resolve_image_model,
     uses_workflows,
+    custom_provider_spec,
+    is_custom_provider_id,
+    IMAGE_EDITING,
+    IMAGE_GENERATION,
+    IMAGE_OPERATIONS,
 )
 from .providers import validate
 from .reference_limits import ROLES, effective_limit, get_reference_limits, provider_limits, replaces_shared, total_reference_limit, validate_model_references
@@ -58,6 +63,10 @@ def settings(s):
     config.pop('backend_locale', None)
     if is_hidden_model(s, 'openai', config['openai_model']):
         config['openai_model'] = None
+    if is_custom_provider_id(config['new_card_provider']):
+        spec = custom_provider_spec(config['new_card_provider'])
+        if not spec or spec.unavailable_reason or not spec.operations & IMAGE_OPERATIONS:
+            config['new_card_provider'] = 'openai'
     return config
 
 def validate_added_reference(s, result, added_id):
@@ -73,6 +82,8 @@ def validate_added_reference(s, result, added_id):
             continue
         card = result.cards[card_id]
         provider_id = card['provider']
+        if is_custom_provider_id(provider_id) and not custom_provider_spec(provider_id):
+            continue
         if uses_workflows(provider_id):
             if not provider.get(added['role']):
                 raise ValueError('This card workflow does not support that reference role.')
@@ -116,7 +127,8 @@ class SnapshotInputs:
         return self.default_models[provider_id]
 
 
-def snapshot(s, card, source=None, feedback='', linked_view=None, *, inputs=None, allow_missing_target=False):
+def snapshot(s, card, source=None, feedback='', linked_view=None, *, inputs=None, allow_missing_target=False,
+             pending_source=False):
     if inputs is None:
         project = get(s, card.project_id, 'project')
         inputs = SnapshotInputs(s, project, linked_view, [] if linked_view else records(s, 'asset', project.id))
@@ -163,8 +175,13 @@ def snapshot(s, card, source=None, feedback='', linked_view=None, *, inputs=None
         project_body.update(linked_view.resolved.fields)
     provider_id = card_body['provider']
     wf = deepcopy(serialize(inputs.workflows[workflow_id])) if workflow_id else None
+    custom = custom_provider_spec(provider_id)
     try:
-        model = inputs.model(s, card_body)
+        if custom and not card_body.get('model_override'):
+            # Custom providers may configure different generation and editing models.
+            model = custom.operation_models.get(IMAGE_EDITING if refs or pending_source else IMAGE_GENERATION)
+        else:
+            model = inputs.model(s, card_body)
     except ResolutionError:
         if not allow_missing_target:
             raise
@@ -176,6 +193,8 @@ def snapshot(s, card, source=None, feedback='', linked_view=None, *, inputs=None
             'references': refs, 'workflow': wf, 'feedback': feedback}
     if uses_workflows(provider_id):
         snap['comfyui_url'] = config['comfyui_url']
+    if custom:
+        snap['provider_info'] = dict(custom.provenance)
     if linked_view is not None:
         snap['cards'] = deepcopy(linked_view.resolved.cards)
         snap['inheritance_version'] = linked_view.version
@@ -245,7 +264,8 @@ def submit(s, project_id, ids, pipeline=False, missing_only=False, new_series=Fa
         previous = existing.get(parent) if parent and parent not in chosen else None
         if previous and not previous.get('selected'):
             raise HTTPException(400, f"Select a result for {by_id[parent].body['title']} in the gallery before running its dependent card.")
-        snap = snapshot(s, card, source=previous['selected'] if previous else None, linked_view=linked_view, inputs=inputs)
+        snap = snapshot(s, card, source=previous['selected'] if previous else None, linked_view=linked_view, inputs=inputs,
+                        pending_source=parent in chosen)
         # Validate dependent source mappings before any remote execution.
         check = snap.copy()
         if parent in chosen:

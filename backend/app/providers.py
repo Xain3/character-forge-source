@@ -41,18 +41,9 @@ async def chat_completions(target: ResolvedTarget, request: dict) -> str:
     """Send a Chat Completions text request using a server-resolved target."""
     if not target.endpoint or not target.credential or not target.model_id:
         raise ProviderError('Prompt assistance is not configured.')
-    user_content = request['user_text']
-    if request.get('image_b64') is not None:
-        user_content = [
-            {'type': 'text', 'text': user_content},
-            {'type': 'image_url', 'image_url': {'url': 'data:image/jpeg;base64,' + request['image_b64']}},
-        ]
     payload = {
         'model': target.model_id,
-        'messages': [
-            {'role': 'system', 'content': request['system_instruction']},
-            {'role': 'user', 'content': user_content},
-        ],
+        'messages': chat_messages(request),
         'max_completion_tokens': request.get('max_completion_tokens', 8192),
     }
     effort = target.options.get('reasoning_effort', '')
@@ -78,6 +69,24 @@ async def chat_completions(target: ResolvedTarget, request: dict) -> str:
     except (httpx.HTTPError, httpx.InvalidURL, ValueError):
         raise ProviderError('The prompt provider request failed.') from None
 
+    return chat_suggestion(data)
+
+
+def chat_messages(request: dict) -> list[dict]:
+    user_content = request['user_text']
+    if request.get('image_b64') is not None:
+        user_content = [
+            {'type': 'text', 'text': user_content},
+            {'type': 'image_url', 'image_url': {'url': 'data:image/jpeg;base64,' + request['image_b64']}},
+        ]
+    return [
+        {'role': 'system', 'content': request['system_instruction']},
+        {'role': 'user', 'content': user_content},
+    ]
+
+
+def chat_suggestion(data) -> str:
+    """Read one complete suggestion from a Chat Completions response body."""
     try:
         choice = json.loads(data)['choices'][0]
         message = choice['message']
@@ -102,16 +111,21 @@ def reference_mime_type(stream):
         raise ProviderError('A reference image is invalid. Replace it and retry.') from None
 
 
+def reference_prompt(prompt, refs):
+    if refs:
+        prompt += '\n\nReference image order: ' + ', '.join(f"{i+1}: {r['role']}" for i, r in enumerate(refs))
+        if any(ref['role'] == 'composition' for ref in refs):
+            prompt += '\nUse the composition reference to guide framing, layout, and spatial arrangement.'
+    return prompt
+
+
 def openai(snapshot, progress, cancelled, *, target: ResolvedTarget | None = None):
     key = target.credential if target and target.credential else os.getenv('OPENAI_API_KEY')
     if not key: raise ProviderError('OpenAI is not configured. Add OPENAI_API_KEY to the backend environment.')
     model_id = (target or resolve_snapshot_target(snapshot)).model_id
     payload = {**snapshot['card']['parameters'], 'model': model_id, 'prompt': snapshot['prompt']}
     refs = snapshot['references']
-    if refs:
-        payload['prompt'] += '\n\nReference image order: ' + ', '.join(f"{i+1}: {r['role']}" for i, r in enumerate(refs))
-        if any(ref['role'] == 'composition' for ref in refs):
-            payload['prompt'] += '\nUse the composition reference to guide framing, layout, and spatial arrangement.'
+    payload['prompt'] = reference_prompt(payload['prompt'], refs)
     progress('Generating image; this provider does not report percentage progress.', None)
     with httpx.Client(timeout=600) as client, ExitStack() as stack:
         if refs:

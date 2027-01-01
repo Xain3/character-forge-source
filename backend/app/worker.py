@@ -7,7 +7,7 @@ from uuid import uuid4
 from PIL import Image
 from .db import Session, Record, DATA, records, pending_runs
 from .service import refresh_dependencies
-from . import providers
+from . import custom_providers, providers
 from .config import load_config
 
 def change(id, **fields):
@@ -46,6 +46,8 @@ def tick():
             except Exception: pass
         change(id, **fields)
     try:
+        # The API process may have changed custom providers since the last run.
+        custom_providers.sync_registry(Session)
         images = providers.generate(snap, progress, cancelled)
         if cancelled(): return True
         with Session.begin() as s:

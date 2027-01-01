@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import get_args
 from .db import Record
 from .domain import ReferenceRole
-from .model_resolution import IMAGE_EDITING, supports_image, UnsupportedOperationError, get_provider, is_image_provider, uses_workflows
+from .model_resolution import IMAGE_EDITING, supports_image, UnsupportedOperationError, get_provider, is_image_provider, uses_workflows, is_custom_provider_id, custom_provider_spec
 
 ROLES = get_args(ReferenceRole)
 SINGLETON_ROLES = tuple(role for role in ROLES if role != 'character')
@@ -48,7 +48,10 @@ def validate_reference_roles(spec, references):
 
 def provider_limits(s, card):
     provider_id = card.get('provider')
-    if not provider_id or not is_image_provider(provider_id):
+    # A removed custom provider keeps the default limits.
+    if not provider_id or not is_image_provider(provider_id) or (
+        is_custom_provider_id(provider_id) and not custom_provider_spec(provider_id)
+    ):
         return {}
     if not uses_workflows(provider_id):
         spec = get_provider(provider_id)

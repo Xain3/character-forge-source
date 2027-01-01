@@ -3,6 +3,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from ipaddress import ip_address
 import os
+import re
 from typing import Any, Callable, Literal
 
 import httpx
@@ -29,6 +30,7 @@ ALL_OPERATIONS: frozenset[str] = TEXT_OPERATIONS | IMAGE_OPERATIONS
 GOOGLE_MODELS = httpx.URL('https://generativelanguage.googleapis.com/v1beta/models')
 OPENAI_API_BASE = 'https://api.openai.com/v1'
 VALID_REASONING_EFFORTS = ('', 'none', 'low')
+CUSTOM_PROVIDER_ID = re.compile(r'custom-[0-9a-f]{12}')
 
 
 class ResolutionError(ValueError):
@@ -76,6 +78,11 @@ class ProviderSpec:
     image_adapter: Callable[..., Any] | None = None
     reference_role_limits: dict[str, int] | None = None
     reserved_image_parameters: frozenset[str] = frozenset()
+    # User-configured providers (see custom_providers).
+    custom: bool = False
+    unavailable_reason: str | None = None
+    operation_models: dict[str, str] = field(default_factory=dict)
+    provenance: dict[str, str] = field(default_factory=dict)
 
 
 def validate_endpoint_url(
@@ -229,9 +236,20 @@ def unregister_provider(provider_id: str) -> None:
     _PROVIDERS.pop(provider_id, None)
 
 
+def is_custom_provider_id(provider_id) -> bool:
+    return isinstance(provider_id, str) and CUSTOM_PROVIDER_ID.fullmatch(provider_id) is not None
+
+
+def custom_provider_spec(provider_id: str) -> ProviderSpec | None:
+    spec = _PROVIDERS.get(provider_id)
+    return spec if spec is not None and spec.custom else None
+
+
 def get_provider(provider_id: str) -> ProviderSpec:
     spec = _PROVIDERS.get(provider_id)
     if spec is None:
+        if is_custom_provider_id(provider_id):
+            raise ResolutionError('This custom provider was removed. Choose another provider.')
         raise ResolutionError(f'Unknown provider {provider_id!r}.')
     return spec
 
@@ -241,6 +259,9 @@ def registered_providers() -> list[ProviderSpec]:
 
 
 def is_image_provider(provider_id: str) -> bool:
+    # Stored cards stay readable after their custom provider changes or is removed.
+    if is_custom_provider_id(provider_id):
+        return True
     spec = _PROVIDERS.get(provider_id)
     return spec is not None and bool(spec.operations & IMAGE_OPERATIONS)
 
@@ -381,6 +402,10 @@ def effective_default_model_with_source(s, provider_id: str) -> tuple[str, str]:
     if (spec.catalog_fallback_default and not catalog_provider(provider_id)['models']
             and not is_hidden_model(s, provider_id, spec.catalog_fallback_default)):
         return spec.catalog_fallback_default, 'catalog_default'
+    if spec.custom:
+        raise ResolutionError(
+            f'{spec.name} has no image model. Choose another provider or add one in advanced provider settings.'
+        )
     if provider_id == 'openai':
         raise ResolutionError('At least one OpenAI model must be active.')
     raise ResolutionError(f'At least one {spec.name} model must be active.')
@@ -456,14 +481,18 @@ def resolve_prompt_target(
         raise ProviderUnavailableError('Prompt assistance is not configured. Set PROMPT_MODEL to enable it.')
 
     selected_provider = (provider_id or configured_prompt_provider_id()).strip()
-    effort = '' if selected_provider == 'google' else os.getenv('PROMPT_REASONING_EFFORT', '').strip()
+    no_effort = selected_provider == 'google' or is_custom_provider_id(selected_provider)
+    effort = '' if no_effort else os.getenv('PROMPT_REASONING_EFFORT', '').strip()
     if effort not in VALID_REASONING_EFFORTS:
         raise ProviderUnavailableError('PROMPT_REASONING_EFFORT must be blank, none, or low.')
 
     spec = get_provider(selected_provider)
+    if spec.unavailable_reason:
+        raise ProviderUnavailableError(spec.unavailable_reason)
     if operation not in spec.operations:
         raise UnsupportedOperationError(
-            f'Provider {selected_provider!r} does not support {operation.replace("_", " ")}.'
+            f'{spec.name} does not support {operation.replace("_", " ")}.' if spec.custom
+            else f'Provider {selected_provider!r} does not support {operation.replace("_", " ")}.'
         )
     if spec.text_adapter is None:
         raise UnsupportedOperationError(f'Provider {selected_provider!r} has no text adapter.')
@@ -479,7 +508,10 @@ def resolve_prompt_target(
     metadata = model_metadata(selected_provider, selected_model)
     if selected_provider == 'google' and not metadata['catalogued']:
         raise UnsupportedOperationError('Choose a catalogued Gemini writing model.')
-    allow_images = os.getenv('PROMPT_ALLOW_IMAGES', '').lower() in ('true', '1')
+    if spec.custom and not metadata['catalogued']:
+        raise UnsupportedOperationError(f'Model {selected_model!r} is not configured for {spec.name}.')
+    # Custom providers declare image input explicitly.
+    allow_images = spec.custom or os.getenv('PROMPT_ALLOW_IMAGES', '').lower() in ('true', '1')
     capabilities = _normalize_text_capabilities(metadata, allow_images)
 
     if not capabilities.get('text_output', False):
@@ -505,6 +537,11 @@ def resolve_prompt_target(
 
 def approved_prompt_models(s, provider_id):
     """Preserve server opt-in. Extra choices must explicitly declare text output."""
+    if is_custom_provider_id(provider_id):
+        # Saving a text model in advanced settings is the opt-in.
+        spec = custom_provider_spec(provider_id)
+        model = spec and not spec.unavailable_reason and spec.operation_models.get(TEXT_OUTPUT)
+        return {model: model_metadata(provider_id, model)} if model else {}
     default = os.getenv('PROMPT_MODEL', '').strip()
     if not default:
         return {}
@@ -580,14 +617,28 @@ def resolve_snapshot_target(
 
     provider_id = snapshot.get('provider') or snapshot['card']['provider']
     spec = get_provider(provider_id)
+    if spec.unavailable_reason:
+        raise ProviderUnavailableError(spec.unavailable_reason)
     references = snapshot.get('references') or []
     operation: Operation = IMAGE_EDITING if references else IMAGE_GENERATION
     if operation not in spec.operations:
+        if spec.custom:
+            fix = 'Add one in advanced provider settings' + (' or remove the references.' if references else '.')
+            raise UnsupportedOperationError(
+                f'{spec.name} has no {operation.replace("_", " ")} model. {fix}'
+            )
         raise UnsupportedOperationError(
             f'Provider {provider_id!r} does not support {operation.replace("_", " ")}.'
         )
     if spec.image_adapter is None:
         raise UnsupportedOperationError(f'Provider {provider_id!r} has no image adapter.')
+    if spec.custom:
+        saved = snapshot.get('provider_info')
+        if saved and saved.get('destination') != spec.provenance['destination']:
+            raise ProviderUnavailableError(
+                f'The connection settings of {spec.name} changed since this run was prepared. '
+                'Start a new run.'
+            )
 
     validate_reference_roles(spec, references)
     params = snapshot['card'].get('parameters', {})
@@ -630,8 +681,14 @@ def resolve_snapshot_target(
 
     if provider_id == 'google' and not snapshot.get('model'):
         raise UnsupportedOperationError('This Google run has no saved model. Choose a model and start a new run.')
-    model_id = snapshot.get('model') or effective_default_model(None, provider_id)
+    model_id = snapshot.get('model') or (
+        spec.operation_models[operation] if spec.custom else effective_default_model(None, provider_id)
+    )
     metadata = snapshot.get('model_metadata') or image_model(provider_id, model_id)
+    if spec.custom and not metadata.get('catalogued'):
+        raise UnsupportedOperationError(
+            f'Model {model_id!r} is not configured for {spec.name}. Choose a configured model.'
+        )
     if provider_id == 'google':
         if not metadata.get('catalogued') or metadata.get('id') != model_id:
             raise UnsupportedOperationError('Choose a catalogued Nano Banana model.')
@@ -641,6 +698,8 @@ def resolve_snapshot_target(
     validate_model_references(model_id, capabilities, len(references))
     if not references and not supports_image(capabilities, IMAGE_GENERATION):
         raise UnsupportedOperationError(f'Model {model_id!r} does not support text-to-image generation.')
+    if spec.custom and references and not supports_image(capabilities, IMAGE_EDITING):
+        raise UnsupportedOperationError(f'Model {model_id!r} does not support image editing.')
     # Stored snapshots can carry older parameter definitions even after a catalog change.
     reserved = spec.reserved_image_parameters.intersection(params)
     if reserved:
@@ -650,7 +709,7 @@ def resolve_snapshot_target(
     validate_parameters(provider_id, model_id, params, metadata.get('parameters', {}))
 
     endpoint, endpoint_reason = spec.endpoint_resolver(operation, {})
-    if require_credentials and endpoint is None and endpoint_reason:
+    if (require_credentials or spec.custom) and endpoint is None and endpoint_reason:
         raise ProviderUnavailableError(endpoint_reason)
 
     credential: str | None = None
@@ -725,9 +784,11 @@ def _operation_status(
 ) -> dict[str, Any]:
     if operation not in spec.operations:
         return {'available': False, 'reason': f'{spec.name} does not support {operation.replace("_", " ")}.'}
+    if spec.unavailable_reason:
+        return {'available': False, 'reason': spec.unavailable_reason}
 
     if operation in TEXT_OPERATIONS:
-        if not prompt_model:
+        if not prompt_model and not spec.custom:
             return {'available': False, 'reason': 'Set PROMPT_MODEL to enable prompt assistance.'}
         if not writing:
             return {'available': False, 'reason': 'No active writing model for this provider.'}
@@ -888,6 +949,12 @@ def provider_inventory(s, *, studio_settings: dict[str, Any]) -> list[dict[str, 
             entry['custom_model_parameters'] = deepcopy(catalog.get('custom_model_parameters', {}))
             if catalog.get('source_url'):
                 entry['source_url'] = catalog.get('source_url')
+        if spec.custom:
+            entry.update(
+                custom=True,
+                endpoint_label=spec.provenance['endpoint'],
+                operation_models=dict(spec.operation_models),
+            )
         if prompt_model and prompt_provider_id == spec.id:
             entry['prompt_model'] = prompt_model
             meta = model_metadata(spec.id, prompt_model)
