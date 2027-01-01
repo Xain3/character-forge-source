@@ -6,8 +6,10 @@
     "googleDefault": "Default Nano Banana model",
     "googleOverride": "Nano Banana model override",
     "googleSetup": "Set GEMINI_API_KEY on the backend and restart the API and worker.",
-    "googleParameters": "Check the aspect ratio and image size for this Nano Banana model. Reset incompatible parameters in card settings.",
+    "incompatibleParameters": "Generation is blocked. Correct or clear {{names}} before running this card.",
+    "clearIncompatible": "Clear incompatible settings",
     "modelSelection": {
+      "parameters": "Open card settings to correct or clear incompatible parameters.",
       "models": "Models",
       "diagnostics": "Provider capabilities",
       "available": "Available",

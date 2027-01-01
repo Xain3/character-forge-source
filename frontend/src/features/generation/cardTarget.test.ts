@@ -147,5 +147,48 @@ it('checks Google parameters and counts the dependent source against the chosen 
   );
   expect(
     cardTarget({...child, parameters: {image_size: '8K'}}, settings, providers, []).conflict,
-  ).toBe('workspace.googleParameters');
+  ).toBe('workspace.modelSelection.parameters');
+});
+
+it('checks OpenAI ranges, sizes and conditional settings without applying Google rules', () => {
+  const parameters = {
+    n: {type: 'integer', minimum: 1, maximum: 4},
+    prompt: {type: 'string'},
+    size: {type: 'string', format: 'image_size'},
+    quality: {type: 'enum', values: ['high', 'auto']},
+    output_format: {type: 'enum', values: ['png', 'webp']},
+    output_compression: {type: 'integer', requires: {parameter: 'output_format', values: ['webp']}},
+  };
+  const openai = {
+    ...provider,
+    models: [{...provider.models![0], parameters}],
+    custom_model_parameters: parameters,
+  };
+  const valid = {
+    n: 2,
+    size: '1536x1024',
+    quality: 'high',
+    output_format: 'webp',
+    output_compression: 80,
+  };
+  const check = (patch: Record<string, unknown>, model_override?: string) =>
+    cardTarget(
+      {...card, model_override, parameters: {...valid, ...patch}},
+      {google_model: 'lite'},
+      [openai],
+      [],
+    ).conflict;
+  expect(check({})).toBeUndefined();
+  expect(check({}, 'custom-image')).toBeUndefined();
+  for (const patch of [
+    {prompt: 'reserved'},
+    {n: 5},
+    {n: 1.5},
+    {n: '2'},
+    {size: '1025x1024'},
+    {quality: 'invalid'},
+    {output_format: 'png'},
+    {image_size: '1K'},
+  ])
+    expect(check(patch)).toBe('workspace.modelSelection.parameters');
 });

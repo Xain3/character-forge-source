@@ -8,6 +8,7 @@ from uuid import uuid4
 from websockets.sync.client import connect
 from contextlib import ExitStack
 import httpx
+from PIL import Image
 from .db import DATA
 from .domain import map_workflow
 from .model_resolution import (
@@ -90,6 +91,17 @@ async def chat_completions(target: ResolvedTarget, request: dict) -> str:
         raise ProviderError('The prompt provider returned an invalid suggestion.') from None
 
 
+def reference_mime_type(stream):
+    """Gallery links can point to WebP tokens. Leave the stream ready for upload."""
+    try:
+        with Image.open(stream, formats=['PNG', 'JPEG', 'WEBP']) as image:
+            mime_type = Image.MIME[image.format]
+        stream.seek(0)
+        return mime_type
+    except (OSError, ValueError, Image.DecompressionBombError):
+        raise ProviderError('A reference image is invalid. Replace it and retry.') from None
+
+
 def openai(snapshot, progress, cancelled, *, target: ResolvedTarget | None = None):
     key = target.credential if target and target.credential else os.getenv('OPENAI_API_KEY')
     if not key: raise ProviderError('OpenAI is not configured. Add OPENAI_API_KEY to the backend environment.')
@@ -103,7 +115,12 @@ def openai(snapshot, progress, cancelled, *, target: ResolvedTarget | None = Non
     progress('Generating image; this provider does not report percentage progress.', None)
     with httpx.Client(timeout=600) as client, ExitStack() as stack:
         if refs:
-            files = [('image[]', (r['role'] + '.png', stack.enter_context(open(DATA / 'assets' / r['path'], 'rb')), 'image/png')) for r in refs]
+            files = []
+            for ref in refs:
+                stream = stack.enter_context((DATA / 'assets' / ref['path']).open('rb'))
+                mime_type = reference_mime_type(stream)
+                filename = ref['role'] + '.' + mime_type.removeprefix('image/')
+                files.append(('image[]', (filename, stream, mime_type)))
             response = client.post('https://api.openai.com/v1/images/edits', headers={'Authorization': f'Bearer {key}'}, data=payload, files=files)
         else:
             response = client.post('https://api.openai.com/v1/images/generations', headers={'Authorization': f'Bearer {key}'}, json=payload)
@@ -144,7 +161,7 @@ def comfy(snapshot, progress, cancelled, *, target: ResolvedTarget | None = None
         images = {}
         for ref in snapshot['references']:
             with open(DATA / 'assets' / ref['path'], 'rb') as f:
-                r = c.post(url + '/upload/image', files={'image': (ref['path'], f, 'image/png')}, data={'overwrite': 'false'})
+                r = c.post(url + '/upload/image', files={'image': (ref['path'], f, reference_mime_type(f))}, data={'overwrite': 'false'})
             r.raise_for_status(); uploaded = r.json()
             images[ref['role']] = '/'.join(x for x in [uploaded.get('subfolder'), uploaded['name']] if x)
         graph = map_workflow(wf, snapshot['prompt'], images, snapshot['card']['parameters'])

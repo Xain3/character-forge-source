@@ -1,3 +1,4 @@
+import {incompatibleParameters} from '../../shared/modelParameters';
 import {imageDefault} from '../../shared/modelChoices';
 import type {
   Asset,
@@ -55,15 +56,15 @@ export function cardTarget(
     if (!provider?.operations) return;
     if (!provider.configured) return 'workspace.modelSelection.configure';
     if (!id || (workflow && !model)) return 'workspace.modelSelection.replace';
-    if (card.provider === 'google') {
-      if (!model?.catalogued) return 'workspace.modelSelection.replace';
-      if (
-        Object.entries(card.parameters).some(
-          ([key, value]) => !model.parameters[key]?.values?.includes(value),
-        )
-      )
-        return 'workspace.googleParameters';
-    }
+    if (card.provider === 'google' && !model?.catalogued) return 'workspace.modelSelection.replace';
+    if (
+      incompatibleParameters(
+        card.provider,
+        model?.parameters ?? provider.custom_model_parameters,
+        card.parameters,
+      ).length
+    )
+      return 'workspace.modelSelection.parameters';
     if (workflow) {
       let count = 0;
       const supplied = roles.map((role) => (role === 'character' ? 'character' + ++count : role));

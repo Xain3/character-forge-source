@@ -220,3 +220,28 @@ describe('card setting override summaries', () => {
     expect(badge).toHaveAttribute('title', 'n: 3');
   });
 });
+
+it('clears only incompatible OpenAI overrides and saves the remaining settings', async () => {
+  const requests = await openCard({n: 3, size: '1024x1024', quality: 'retired', image_size: '8K'});
+  expect(screen.getByText(/Correct or clear quality and image_size/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', {name: 'Clear incompatible settings'}));
+  expect(screen.queryByText(/Generation is blocked/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name: 'Save card'}));
+  await waitFor(() =>
+    expect(requests.find((r) => r.url === '/api/projects/p/cards/c')?.body.parameters).toEqual({
+      n: 3,
+      size: '1024x1024',
+    }),
+  );
+});
+
+it('does not send non-object JSON to the card API', async () => {
+  const requests = await openCard();
+  fireEvent.click(screen.getByText('Advanced'));
+  const input = screen.getByLabelText('Additional parameters (JSON)');
+  fireEvent.change(input, {target: {value: '[]'}});
+  fireEvent.click(screen.getByRole('button', {name: 'Save card'}));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Enter a JSON object');
+  expect(input).toHaveValue('[]');
+  expect(requests.some((r) => r.url === '/api/projects/p/cards/c')).toBe(false);
+});

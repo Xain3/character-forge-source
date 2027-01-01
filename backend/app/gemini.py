@@ -108,13 +108,14 @@ def image_payload(snapshot, cancelled):
     for reference in snapshot['references']:
         if cancelled():
             raise Cancelled()
-        # Assets are normalized to PNG on upload and by the generation worker.
         try:
-            raw = (providers.DATA / 'assets' / reference['path']).read_bytes()
+            with (providers.DATA / 'assets' / reference['path']).open('rb') as stream:
+                mime_type = providers.reference_mime_type(stream)
+                raw = stream.read()
         except OSError:
             raise ProviderError('A reference image is unavailable. Restore it and retry.') from None
         parts.append({'text': reference['role']})
-        parts.append({'inlineData': {'mimeType': 'image/png', 'data': base64.b64encode(raw).decode()}})
+        parts.append({'inlineData': {'mimeType': mime_type, 'data': base64.b64encode(raw).decode()}})
     return {'contents': [{'role': 'user', 'parts': parts}], 'generationConfig': config}
 
 

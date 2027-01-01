@@ -1,6 +1,7 @@
 import {PromptVariables} from './PromptVariables';
 import {variableLabels} from './promptVariables';
-import {useState, type ReactNode} from 'react';
+import {ModelContext} from '../../shared/modelChoices';
+import {useContext, useState, type ReactNode} from 'react';
 import {useTranslation} from 'react-i18next';
 import i18n, {formatNumber} from '../../i18n/i18n';
 import {CardPicker} from '../../shared/CardPicker';
@@ -21,7 +22,6 @@ type Props = {
   source: Source;
   children?: ReactNode;
   workflows: {id: string; name: string}[];
-  defaultModel?: string;
   busy: boolean;
   onCancel: () => void;
   onConfirm: (selection: {
@@ -36,12 +36,12 @@ export function CardSelectionDialog({
   source,
   children,
   workflows,
-  defaultModel,
   busy,
   onCancel,
   onConfirm,
 }: Props) {
   const {t} = useTranslation(undefined, {i18n});
+  const context = useContext(ModelContext);
   const applying = source.destination === 'character';
   const library = source.destination === 'library';
   const [picked, setPicked] = useState<string[]>(() =>
@@ -57,8 +57,8 @@ export function CardSelectionDialog({
   const connected = cards.filter((card) => card.parent_id && picked.includes(card.id));
   const items =
     source.kind === 'saved'
-      ? saved.map(({id, card}) => cardPickerItem({...card, id}, workflows, defaultModel))
-      : cards.map((card) => cardPickerItem(card, workflows, defaultModel, project));
+      ? saved.map(({id, card}) => cardPickerItem({...card, id}, workflows, context))
+      : cards.map((card) => cardPickerItem(card, workflows, context, project));
   const title = t(
     library
       ? source.kind === 'template'

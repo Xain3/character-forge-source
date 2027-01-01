@@ -278,7 +278,6 @@ export function SavedCards({
                 }
           }
           workflows={settingsContext?.workflows ?? []}
-          defaultModel={settingsContext?.defaultModel}
           busy={busy}
           onCancel={() => setSource(null)}
           onConfirm={({ids, includeConnections}) =>

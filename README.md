@@ -231,6 +231,8 @@ Wand requests, card generations, and image edits share one backend resolver (`ba
 - `image_generation` — card runs with no reference images (requires `text_to_image`).
 - `image_editing` — card runs with reference images and gallery revisions/edits (requires `image_editing` and respects `max_reference_images`, workflow reference role mappings, and app reference limits).
 
+If an OpenAI or Google card has incompatible settings, open **Card settings** to review them. Edit the values or choose **Clear incompatible settings**, then save the card. This keeps compatible overrides. Google cards created from the Basic set inherit model defaults at generation time. Earlier runs keep the resolved settings for retries.
+
 Unsupported operations, unmapped workflow parameters/roles, and invalid model parameters fail before any provider call with an actionable explanation. OpenAI image requests reserve `model`, `prompt`, `image` and `image[]` for the resolved model, assembled prompt and reference files. Runs and retries reject these card parameters even when a custom catalog allows them.
 
 **Resolution precedence for hosted image providers (e.g. OpenAI):**
@@ -275,7 +277,7 @@ Google lists these [image models](https://ai.google.dev/gemini-api/docs/image-ge
 
 Standard ratios are 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9 and 21:9. Extended adds 1:4, 4:1, 1:8 and 8:1. Auto leaves framing to Google. The original model's three-reference recommendation and Lite's single-reference focus are conservative app limits. Use Pro with up to five references for higher fidelity.
 
-Each run sends one native request for an image with text and optional role-labelled PNGs. The worker preserves snapshot order. **Edit image** sends the selected output and edit instructions. Gallery revisions also send the saved prompt context and other references. A dependent card uses its parent's selected result as the source. Each edit is a fresh request. The adapter does not retain a conversation with Google.
+Each run sends one native request for an image with text and optional role-labelled references. Reused WebP tokens retain their original format. The worker preserves snapshot order. **Edit image** sends the selected output and edit instructions. Gallery revisions also send the saved prompt context and other references. A dependent card uses its parent's selected result as the source. Each edit is a fresh request. The adapter does not retain a conversation with Google.
 
 All six models can return text alongside images. Output count is not guaranteed. The worker saves every final image, ignores text and thinking parts, and fails if there is no usable image. Choose a result to continue a pipeline when several arrive. Cancelling discards results but remote work can still incur charges. Check [Google pricing](https://ai.google.dev/gemini-api/docs/pricing) before retrying, especially at high resolutions. Model IDs and capabilities were checked against documentation. Worker, gallery and edit tests used mocked Google responses only.
 

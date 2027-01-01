@@ -180,7 +180,7 @@ Studio settings groups the writing model and image defaults under **Models**. On
 
 - The wand shows the provider and writing model above inspiration. Its selection lasts for one dialog. An incompatible image remains attached until the user removes it or changes models.
 - Card and saved-card editors place provider and override controls before advanced parameters. The generation board shows the effective destination, inheritance and any blocking conflict in text. The model manager retains aliases, ordering and visibility. Developer mode adds identifiers and per-operation availability details.
-- Google writing and Nano Banana image choices use the same provider inventory. Changing the card provider clears its model, workflow and parameter overrides. Nano Banana exposes aspect ratio and supported resolutions in **Other parameters**.
+- Google writing and Nano Banana image choices use the same provider inventory. Changing the card provider clears its model, workflow and parameter overrides. Nano Banana exposes aspect ratio and supported resolutions in **Other parameters**. Card editors name incompatible parameters above the prompt, including settings the model no longer exposes. **Clear incompatible settings** removes only those entries from the draft. Card pickers resolve inherited models by provider.
 - The edit dialog and gallery feedback form show the original destination and inputs. Incompatible edits require a compatible replacement and show parameter changes before submission. The replacement affects only the new revision.
 
 The responsive checks in [models.pw.mjs](../frontend/browser/models.pw.mjs) capture setup, wand, override and recovery states at 320, 390, 768 and 1366 CSS pixels with mocked data.

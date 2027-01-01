@@ -1,3 +1,4 @@
+import {parseParameters} from '../../shared/modelParameters';
 import {LibraryCardPreview} from './LibraryCardPreview';
 import React, {useEffect, useRef, useState} from 'react';
 import {
@@ -66,12 +67,9 @@ const draftCard = (card: Card): DraftCard => ({
   parametersText: JSON.stringify(card.parameters || {}, null, 2),
 });
 const newId = () => globalThis.crypto.randomUUID();
-function isObject(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
-}
 function parseDraftCard({parametersText, pendingSaved: _pendingSaved, ...card}: DraftCard): Card {
-  const parameters: unknown = JSON.parse(parametersText);
-  if (!isObject(parameters)) throw new Error();
+  const parameters = parseParameters(parametersText);
+  if (!parameters) throw new Error();
   return {
     ...card,
     parameters,
@@ -554,7 +552,6 @@ export function LayoutTemplates({
                 : {kind: picker, project, destination: 'draft'}
             }
             workflows={workflows}
-            defaultModel={settingsContext?.defaultModel}
             busy={draftDisabled}
             onCancel={() => setPicker(null)}
             onConfirm={({ids: picked, revisions: pickedRevisions}) => {
@@ -791,7 +788,6 @@ export function LayoutTemplates({
             <CardSelectionDialog
               source={{kind: 'template', cards: viewed, destination: 'character'}}
               workflows={workflows}
-              defaultModel={settingsContext?.defaultModel}
               busy={busy}
               onCancel={() => setPicker(null)}
               onConfirm={({ids: applyIds, prompt_values}) =>
