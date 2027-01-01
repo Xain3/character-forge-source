@@ -204,7 +204,7 @@ def test_unsupported_original_has_actionable_error():
 
 
 def test_dimension_and_pixel_limits_checked_before_decode(monkeypatch):
-    source = image_bytes()
+    source = image_bytes('JPEG', 'RGB', color='red')
     load = Image.Image.load
     calls = []
     monkeypatch.setattr(Image.Image, 'load', lambda self: calls.append(self))
@@ -218,6 +218,22 @@ def test_dimension_and_pixel_limits_checked_before_decode(monkeypatch):
         convert(source)
     assert not calls
     monkeypatch.setattr(Image.Image, 'load', load)
+
+
+def test_worker_png_above_conversion_limit(monkeypatch):
+    # Exercise the 8K path without allocating a full-size canvas in CI.
+    monkeypatch.setattr(image_export, 'MAX_PIXELS', 100)
+    metadata = PngImagePlugin.PngInfo()
+    metadata.add_text('Comment', 'private')
+    source = image_bytes(pnginfo=metadata)
+    original = decoded(convert(source))
+    assert original.size == (120, 80)
+    assert original.getpixel((0, 0)) == (200, 40, 60, 128)
+    assert 'Comment' not in original.info
+    resized = decoded(convert(source, format='jpeg', max_width=60))
+    assert (resized.format, resized.size) == ('JPEG', (60, 40))
+    with pytest.raises(ImageExportError, match='dimension'):
+        convert(image_bytes(size=(8193, 1)))
 
 
 def test_input_limit_and_bounded_output(monkeypatch):

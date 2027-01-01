@@ -462,8 +462,10 @@ generation history. One-time settings are never saved.
   with unsafe filename characters removed. The response's media type and
   extension match the encoded file.
 
-Conversion is local to the backend and limited to 40 million decoded pixels,
-8192 pixels per source dimension, and 64 MiB each for source and output files.
+The backend converts images locally. Single-frame RGBA PNGs, including generated
+outputs, can be up to 8192 × 8192 pixels. Other inputs have a 40-million-pixel
+limit. All sources are limited to 8192 pixels per side. Source and output files
+are each limited to 64 MiB.
 Only one conversion runs at a time per API process; a busy response asks you to
 retry. Invalid settings, unsupported
 original formats, corrupt/missing images, resource limits, and encoder failures
