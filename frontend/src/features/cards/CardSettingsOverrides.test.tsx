@@ -122,8 +122,8 @@ describe('card setting override summaries', () => {
     expect(other.querySelector('.settings-override-badge')).toBeNull();
     expect(advanced.querySelector('.settings-override-badge')).toBeNull();
     fireEvent.click(screen.getByText('Other parameters'));
-    fireEvent.change(screen.getByLabelText('n (integer)'), {target: {value: '3'}});
-    fireEvent.change(screen.getByLabelText('quality (enum)'), {target: {value: 'high'}});
+    fireEvent.change(screen.getByLabelText('Number of images'), {target: {value: '3'}});
+    fireEvent.change(screen.getByLabelText('Image quality'), {target: {value: 'high'}});
     fireEvent.click(screen.getByText('Other parameters'));
     const badge = within(other).getByText('2 overrides');
     expect(badge).toHaveAttribute('title', 'n: 3\nquality: high');
@@ -133,8 +133,8 @@ describe('card setting override summaries', () => {
     fireEvent.click(badge);
     expect(other.open).toBe(false);
     fireEvent.click(screen.getByText('Other parameters'));
-    fireEvent.change(screen.getByLabelText('n (integer)'), {target: {value: '1'}});
-    fireEvent.change(screen.getByLabelText('quality (enum)'), {target: {value: 'auto'}});
+    fireEvent.change(screen.getByLabelText('Number of images'), {target: {value: '1'}});
+    fireEvent.change(screen.getByLabelText('Image quality'), {target: {value: 'auto'}});
     fireEvent.click(screen.getByText('Other parameters'));
     expect(other.querySelector('.settings-override-badge')).toBeNull();
     fireEvent.click(screen.getByRole('button', {name: 'Save card'}));
@@ -196,7 +196,7 @@ describe('card setting override summaries', () => {
     await openCard({size: 'auto', n: 5});
     const other = screen.getByText('Other parameters').closest('details')!;
     expect(other.open).toBe(false);
-    fireEvent.invalid(screen.getByLabelText('n (integer)'));
+    fireEvent.invalid(screen.getByLabelText('Number of images'));
     expect(other.open).toBe(true);
   });
   it('retranslates the badge while preserving parameter values', async () => {
@@ -223,7 +223,7 @@ describe('card setting override summaries', () => {
 
 it('clears only incompatible OpenAI overrides and saves the remaining settings', async () => {
   const requests = await openCard({n: 3, size: '1024x1024', quality: 'retired', image_size: '8K'});
-  expect(screen.getByText(/Correct or clear quality and image_size/)).toBeVisible();
+  expect(screen.getByText(/Correct or clear Image quality and image_size/)).toBeVisible();
   fireEvent.click(screen.getByRole('button', {name: 'Clear incompatible settings'}));
   expect(screen.queryByText(/Generation is blocked/)).toBeNull();
   fireEvent.click(screen.getByRole('button', {name: 'Save card'}));

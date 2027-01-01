@@ -61,7 +61,7 @@ export function cardTarget(
       incompatibleParameters(
         card.provider,
         model?.parameters ?? provider.custom_model_parameters,
-        card.parameters,
+        card.parameters ?? {},
       ).length
     )
       return 'workspace.modelSelection.parameters';
@@ -89,6 +89,7 @@ export function cardTarget(
   return {
     id,
     name,
+    schema: model?.parameters,
     override,
     conflict: conflict(),
     hidden: model?.active === false,

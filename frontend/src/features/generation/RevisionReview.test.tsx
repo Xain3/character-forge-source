@@ -18,6 +18,7 @@ const context = {
 };
 const options = {
   provider: 'OpenAI',
+  provider_id: 'openai',
   label: 'Portrait',
   roles: ['source'],
   parameters: {},
@@ -60,6 +61,7 @@ it('refreshes a stale upload review without losing instructions or resubmitting'
   );
   fireEvent.click(screen.getByRole('button', {name: 'Edit image'}));
   await screen.findByText('OpenAI · Portrait');
+  expect(screen.getByRole('link', {name: 'OpenAI API pricing'})).toBeVisible();
   fireEvent.change(screen.getByLabelText('Edit instructions'), {target: {value: 'Blue'}});
   const apply = screen.getByRole('button', {name: 'Apply edit'});
   fireEvent.click(apply);
@@ -93,6 +95,7 @@ it('sends the selected gallery replacement version and clears it after a failed 
   fireEvent.change(screen.getByLabelText('Revision feedback'), {target: {value: 'Blue'}});
   const choose = await screen.findByRole('combobox');
   fireEvent.change(choose, {target: {value: JSON.stringify(['comfyui', 'workflow'])}});
+  expect(screen.queryByRole('link', {name: /API pricing/})).toBeNull();
   const apply = screen.getByRole('button', {name: 'Generate revision'});
   fireEvent.click(apply);
   expect(submit).toHaveBeenCalledWith('Blue', {replacement: target, review_version: 'local'});
