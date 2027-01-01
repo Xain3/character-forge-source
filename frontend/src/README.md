@@ -10,6 +10,7 @@ its feature views. Application-wide tests also live at this level.
 | `features/cards/` | Card editing, selection, saved cards, layouts and presets. |
 | `features/generation/` | The generation board, controls, history, run actions and version helpers. |
 | `features/projects/` | Character and folder navigation, project lifecycle and project export. |
+| `features/providers/` | The standalone advanced provider setup page (`frontend/provider-setup.html`). |
 | `features/settings/` | Studio, model, language, theme, workflow and developer settings. |
 | `workspace/` | Workspace-level views, search and filtering, and coordination helpers shared across areas. |
 | `shared/` | Reusable controls, icons, API access and utilities used across features. |
