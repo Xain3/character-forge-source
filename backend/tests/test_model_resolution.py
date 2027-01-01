@@ -19,7 +19,8 @@ from app.worker import tick
 
 
 @pytest.fixture
-def client():
+def client(monkeypatch):
+    monkeypatch.delenv('GEMINI_API_KEY', raising=False)
     Base.metadata.drop_all(engine)
     with engine.begin() as conn:
         conn.exec_driver_sql('DROP TABLE IF EXISTS alembic_version')
@@ -753,7 +754,10 @@ def test_revision_respects_provider_source_limit(client, monkeypatch, local_edit
     assert calls == [model_resolution.IMAGE_GENERATION]
 
 
-def test_wand_image_flag_requires_provider_support(client, monkeypatch):
+@pytest.mark.parametrize('gemini_enabled', [False, True])
+def test_wand_image_flag_requires_provider_support(client, monkeypatch, gemini_enabled):
+    if gemini_enabled:
+        monkeypatch.setenv('GEMINI_API_KEY', 'test-google-key')
     spec = model_resolution.ProviderSpec(
         id='writer', name='Writer', operations=frozenset({model_resolution.TEXT_OUTPUT}),
         credential_resolver=lambda: ('dummy', None), text_adapter=lambda *_: pytest.fail('unexpected call'),
@@ -765,7 +769,8 @@ def test_wand_image_flag_requires_provider_support(client, monkeypatch):
     monkeypatch.setenv('PROMPT_ALLOW_IMAGES', 'true')
     config = client.get('/api/frontend-config').json()
     assert config['prompt_assistance']
-    assert not config['prompt_images']
+    # Gemini enables images globally, but the selected text-only writer still rejects them.
+    assert config['prompt_images'] is gemini_enabled
     info = next(p for p in client.get('/api/providers').json() if p['id'] == spec.id)
     assert not info['operations']['text_with_image_input']['available']
     assert not info['prompt_capabilities']['image_input']
