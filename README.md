@@ -258,6 +258,14 @@ For providers that support both text and images, `/api/providers` lists image ch
 
 **Credential isolation and safe inventory:** Secrets are resolved only on the server and are never returned by `/api/providers`, `/api/frontend-config`, or run snapshots. OpenAI credentials (`OPENAI_API_KEY`) are sent only to `https://api.openai.com/v1`; custom Chat Completions endpoints (`PROMPT_BASE_URL`) always require their own `PROMPT_API_KEY` and must use HTTPS outside `localhost`/loopback. `/api/providers` reports each registered provider’s `configured` flag, per-operation availability, models/workflows, capabilities, and safe `availability_reason` strings.
 
+### Google Gemini writing
+
+Set `GEMINI_API_KEY` in the backend environment or root `.env.local`. For a Gemini server default, set `PROMPT_PROVIDER=google` and `PROMPT_MODEL=gemini-3.8-flash`. Restart the API and reload Studio. With any configured writing default you can also choose Gemini in Studio or just for one wand session. The image provider stays independent. Set `PROMPT_ALLOW_IMAGES=true` to allow a selected JPEG inspiration.
+
+The bundled writing choices are [gemini-3.8-flash](https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash), [gemini-3.5-flash-lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite) and [gemini-3.1-flash-lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite). All accept text and images and document 65,536 output tokens. The wand requests up to 8,192 tokens and accepts up to 20,000 characters including the original draft for Add.
+
+Google's [Chat Completions compatibility layer](https://ai.google.dev/gemini-api/docs/openai) can handle basic text and vision. We use native [generateContent](https://ai.google.dev/api/generate-content) for explicit prompt blocking, finish reasons and multimodal parts. Only the Google backend adapter sends this key, in `x-goog-api-key` to `generativelanguage.googleapis.com`. It sends system instructions separately from steering, applicable draft, selected fields and optional JPEG. Replace omits the prior draft. Try again repeats the previous input and can incur another charge. Check [Google pricing](https://ai.google.dev/gemini-api/docs/pricing) for input, image and output costs. Verification used mocked requests. Live access and qualitative examples from #159 remain unverified.
+
 ### Optional AI prompt assistance
 
 The wand’s system instructions live in [assistance.json](backend/app/prompts/assistance.json).
@@ -288,7 +296,7 @@ Select the wand beside Undo to open a working draft. For an empty field, describ
 - **Try again** repeats the previous request with its original input and destination. Changing the model, draft, mode, instructions or inspiration starts a new turn. Undo and redo inside the dialog let you compare versions.
 - **Accept** applies the draft as one undoable edit to the field. **Cancel** discards the session.
 
-Select up to eight populated profile fields and card prompts from the active character. For a model that supports Chat Completions image input, set `PROMPT_ALLOW_IMAGES=true` and restart the API. Choose one source or reference image, or upload a PNG, JPEG or WebP up to 25 MB. The browser sends a JPEG copy up to 1,280 pixels on its longest side. The upload is temporary and does not enter the character library.
+Select up to eight populated profile fields and card prompts from the active character. For a writing model that supports image input, set `PROMPT_ALLOW_IMAGES=true` and restart the API. Choose one source or reference image, or upload a PNG, JPEG or WebP up to 25 MB. The browser sends a JPEG copy up to 1,280 pixels on its longest side. The upload is temporary and does not enter the character library.
 
 Each AI request sends the task instructions, optional steering (2,000 characters), selected inspiration and, for Edit and Add, the draft. Each text reference and the resulting draft are limited to 20,000 characters. The provider may charge for each request even if you cancel. The backend limits completions to 8,192 tokens, rejects incomplete results and times out after 30 seconds.
 
