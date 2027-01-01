@@ -15,11 +15,26 @@ export const ModelContext = createContext<{
   editCard?: (card: Card) => void;
 }>({settings: {}, providers: [], developerMode: false});
 
+// User-configured providers have generated ids, which remain recognizable after removal.
+export const isCustomProvider = (id?: string | null) => !!id?.startsWith('custom-');
+
+export const providerLabel = (provider: ProviderInfo) =>
+  provider.custom ? `${provider.name} (${provider.endpoint_label})` : provider.name;
+
+export function customImageProviders(providers: ProviderInfo[], current?: string | null) {
+  return providers.filter(
+    (p) =>
+      p.custom &&
+      (p.operation_models?.image_generation || p.operation_models?.image_editing) &&
+      (p.configured || p.id === current),
+  );
+}
+
 export function writingChoices(providers: ProviderInfo[]) {
   return providers.flatMap((p) =>
     (p.prompt_models || []).map((model) => ({
       target: {provider: p.id, model: model.id},
-      label: [p.id === 'openai' ? 'OpenAI' : p.name, model.label].join(' · '),
+      label: [p.id === 'openai' ? 'OpenAI' : providerLabel(p), model.label].join(' · '),
       images: model.image_input,
       reason: model.availability_reason,
       server: p.prompt_model === model.id,
@@ -40,6 +55,7 @@ export function writingSelection(providers: ProviderInfo[], target?: ModelChoice
 export function imageDefault(
   provider: ProviderInfo | undefined,
   settings: Partial<StudioSettings>,
+  editing = false,
 ) {
   const selected =
     provider?.id === 'google'
@@ -47,5 +63,7 @@ export function imageDefault(
       : provider?.id === 'openai'
         ? settings.openai_model
         : null;
-  return selected || provider?.default_model || provider?.model;
+  // Custom providers can assign a different model to requests with reference images.
+  const edit = editing ? provider?.operation_models?.image_editing : undefined;
+  return selected || edit || provider?.default_model || provider?.model;
 }

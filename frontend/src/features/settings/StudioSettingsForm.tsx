@@ -2,6 +2,7 @@ import {useContext, useRef} from 'react';
 import {PricingLink} from '../../shared/ImageRequest';
 import {ModelContext} from '../../shared/modelChoices';
 import {useTranslation} from 'react-i18next';
+import {CustomProviderOptions} from '../../shared/CustomProviderOptions';
 import {WritingModelSelect} from '../../shared/WritingModelSelect';
 import {Plus} from '../../shared/icons';
 import {PromptField} from '../../shared/PromptField';
@@ -170,6 +171,10 @@ export function StudioSettingsForm({
                 <option value="openai">{t('workspace.openaiImages')}</option>
                 {google && <option value="google">{t('workspace.googleImages')}</option>}
                 <option value="comfyui">{t('workspace.comfyui')}</option>
+                <CustomProviderOptions
+                  providers={providers}
+                  current={settingsDraft.new_card_provider}
+                />
               </select>
             </label>
             <p className="muted">
@@ -281,6 +286,13 @@ export function StudioSettingsForm({
                 ))}
               </details>
             )}
+          </section>
+          <section className="settings-info">
+            <h3>{t('providerSetup.settings.heading')}</h3>
+            <p>{t('providerSetup.settings.help')}</p>
+            <a className="button secondary" href="/provider-setup.html">
+              {t('providerSetup.settings.open')}
+            </a>
           </section>
           <section className="settings-info">
             <h3>{t('components.primitivePresets.heading')}</h3>

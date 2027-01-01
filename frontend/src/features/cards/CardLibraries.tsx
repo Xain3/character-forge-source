@@ -1,7 +1,7 @@
 import {LibraryCardPreview} from './LibraryCardPreview';
 import {VariableDialog} from './PromptVariables';
 import {variableLabels, type PromptValues} from './promptVariables';
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useContext, useEffect, useRef, useState} from 'react';
 import {Plus, Tag} from '../../shared/icons';
 import {useTranslation} from 'react-i18next';
 import i18n, {formatNumber, InterfaceError} from '../../i18n/i18n';
@@ -19,6 +19,7 @@ import type {CardSettingsContext} from './SavedCardSettings';
 import {PresetUpdate} from './PresetUpdate';
 import type {PrimitivePreset} from './PrimitivePresets';
 import {useSavedCardAddLabel} from './useSavedCardAddLabel';
+import {isCustomProvider, ModelContext} from '../../shared/modelChoices';
 import type {ProjectSummary} from '../../workspace/workspaceTypes';
 import {matchesSearch, type WorkspaceSearchFields} from '../../workspace/WorkspaceSearch';
 export {LayoutTemplates} from './LayoutTemplates';
@@ -77,6 +78,7 @@ export function SavedCards({
     }
   }, [busy, source]);
   const describeMarker = useMarkerDescription();
+  const {providers} = useContext(ModelContext);
   const [saved, setSaved] = useState<SavedCard[]>([]),
     [loaded, setLoaded] = useState(false);
   const [includeArchived, setIncludeArchived] = useState(false),
@@ -89,7 +91,9 @@ export function SavedCards({
         ? 'ComfyUI'
         : provider === 'google'
           ? t('workspace.googleImages')
-          : provider;
+          : isCustomProvider(provider)
+            ? (providers.find((p) => p.id === provider)?.name ?? t('providerSetup.cards.removed'))
+            : provider;
   const visibleSaved = saved
     .map((item) => {
       const version = item.revisions?.find((entry) => entry.revision === revisions[item.id]);

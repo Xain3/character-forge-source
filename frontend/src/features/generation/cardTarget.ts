@@ -1,5 +1,5 @@
 import {incompatibleParameters} from '../../shared/modelParameters';
-import {imageDefault} from '../../shared/modelChoices';
+import {imageDefault, providerLabel} from '../../shared/modelChoices';
 import type {
   Asset,
   Card,
@@ -43,14 +43,19 @@ export function cardTarget(
   const provider = providers.find((p) => p.id === card.provider);
   const workflow = card.provider === 'comfyui';
   const override = workflow ? card.workflow_id : card.model_override;
-  const id = override || (workflow ? settings.comfyui_workflow : imageDefault(provider, settings));
-  const model = (workflow ? provider?.workflows : provider?.models)?.find((m) => m.id === id);
-  const capabilities = model?.capabilities;
-  const name = [provider?.name || card.provider, model?.alias || model?.label || id]
-    .filter(Boolean)
-    .join(' · ');
   const roles = references.map((ref) => ref.role);
   if (pipeline && card.parent_id && !roles.includes('source')) roles.push('source');
+  const id =
+    override ||
+    (workflow ? settings.comfyui_workflow : imageDefault(provider, settings, roles.length > 0));
+  const model = (workflow ? provider?.workflows : provider?.models)?.find((m) => m.id === id);
+  const capabilities = model?.capabilities;
+  const name = [
+    provider ? providerLabel(provider) : card.provider,
+    model?.alias || model?.label || id,
+  ]
+    .filter(Boolean)
+    .join(' · ');
   function conflict() {
     if (!provider && providers.some((p) => p.operations)) return 'workspace.modelSelection.replace';
     if (!provider?.operations) return;

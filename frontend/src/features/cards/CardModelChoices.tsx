@@ -1,6 +1,7 @@
 import {useContext} from 'react';
 import {useTranslation} from 'react-i18next';
-import {ModelContext} from '../../shared/modelChoices';
+import {CustomProviderOptions} from '../../shared/CustomProviderOptions';
+import {isCustomProvider, ModelContext} from '../../shared/modelChoices';
 import type {Card} from '../../workspace/workspaceTypes';
 import type {CardSettingsContext} from './SavedCardSettings';
 
@@ -24,6 +25,7 @@ export function CardModelChoices({
   const {t} = useTranslation();
   const {developerMode, providers} = useContext(ModelContext);
   const workflow = card.provider === 'comfyui';
+  const custom = isCustomProvider(card.provider);
   const current = workflow ? card.workflow_id : card.model_override;
   const inherited = workflow ? context?.defaultWorkflow : context?.defaultModel;
   const options = workflow
@@ -52,15 +54,18 @@ export function CardModelChoices({
               <option value="google">{t('workspace.googleImages')}</option>
             )}
             <option value="comfyui">{t('workspace.comfyui')}</option>
+            <CustomProviderOptions providers={providers} current={card.provider} />
           </select>
         </label>
         <label>
           {t(
             workflow
               ? 'workspace.workflow'
-              : card.provider === 'google'
-                ? 'workspace.googleOverride'
-                : 'workspace.openaiModelOverride',
+              : custom
+                ? 'providerSetup.cards.modelOverride'
+                : card.provider === 'google'
+                  ? 'workspace.googleOverride'
+                  : 'workspace.openaiModelOverride',
           )}
           <select
             value={current || ''}
@@ -70,7 +75,9 @@ export function CardModelChoices({
           >
             <option value="">
               {fallback
-                ? t('workspace.useStudioDefault', {model: fallback.name})
+                ? t(custom ? 'providerSetup.cards.useConfigured' : 'workspace.useStudioDefault', {
+                    model: fallback.name,
+                  })
                 : t(
                     workflow
                       ? 'workspace.chooseImportedWorkflow'
@@ -90,6 +97,24 @@ export function CardModelChoices({
       </div>
       {card.provider !== 'comfyui' && (
         <p className="model-reset-hint">{t('workspace.usage.reset')}</p>
+      )}
+      {custom && (
+        <>
+          {!target && (
+            <p className="card-availability-warning">{t('providerSetup.cards.removedHelp')}</p>
+          )}
+          {target && !target.configured && (
+            <p className="card-availability-warning">{target.availability_reason}</p>
+          )}
+          {target && (
+            <p className="muted">
+              {t('providerSetup.cards.destination', {endpoint: target.endpoint_label})}
+              {!target.operation_models?.image_generation &&
+                ' ' + t('providerSetup.cards.noGeneration')}
+              {!target.operation_models?.image_editing && ' ' + t('providerSetup.cards.noEditing')}
+            </p>
+          )}
+        </>
       )}
       {card.provider === 'google' && !target?.configured && (
         <p className="card-availability-warning">{t('workspace.googleSetup')}</p>

@@ -7,10 +7,16 @@ export class ApiError extends Error {
   }
 }
 
-export async function api(path: string, method = 'GET', body?: unknown) {
+export async function api(
+  path: string,
+  method = 'GET',
+  body?: unknown,
+  headers?: Record<string, string>,
+) {
   const res = await fetch('/api' + path, {
     method,
-    headers: body instanceof FormData ? {} : {'Content-Type': 'application/json'},
+    headers:
+      body instanceof FormData ? {...headers} : {'Content-Type': 'application/json', ...headers},
     body: body instanceof FormData ? body : body === undefined ? undefined : JSON.stringify(body),
   }).catch((error) => {
     if (error instanceof Error && !(error instanceof TypeError)) throw error;
