@@ -137,8 +137,15 @@ docker compose up --build
 - Generation work is a persisted run/snapshot workflow: `service.submit()` creates run records, `worker.tick()` claims queued work, and `providers.generate()` performs provider-specific work. Preserve status transitions and the worker lock assumptions.
 - `provider.validate()` and model parameter metadata are part of run validation. ComfyUI mappings must reference real workflow nodes/fields and image roles must match the workflow mapping.
 - Alembic owns schema changes; add migrations rather than modifying SQLite state manually. The initial migration creates SQLAlchemy metadata.
-- Keep provider credentials backend-only. Never add API keys to frontend code, snapshots, or browser forms. Live provider calls are not used by the test suite.
+- Keep provider credential storage, resolution and use on the backend. The only browser entry exception is the write-only setup flow described below. Use fake credentials and mocked providers in tests.
 - Back up `DATA_DIR` only while the app and worker are stopped. Run only one worker per data directory.
+
+### Provider credential setup
+
+- Follow [#187](https://github.com/Xain3/character-forge-source/issues/187) for trusted, single-user local installations. Disable browser credential management unless the deployment enforces loopback-only access. Validate Host and Origin against explicit allowlists and require CSRF protection for mutations. Developer mode grants no authority.
+- A dedicated setup page may accept a new or replacement key transiently. Enforce a restrictive Content Security Policy that blocks framing, exclude third-party resources and custom themes, and submit only to the same-origin backend. Clear the input on submission or cancellation. Never persist keys in the browser or include them in frontend code, URLs, history or autosave.
+- Never return or prefill secret values. Return only safe status and source metadata. Exclude secrets from the Studio database, logs, diagnostics, validation errors, snapshots and exports. Keep managed credentials scoped to their provider and destination. Never automatically import environment keys or silently switch sources.
+- Keep provider credential resolution separate from access to Character Forge. Application authentication and provider OAuth are possible future work, outside #187.
 
 ## Frontend and localization conventions
 
