@@ -131,29 +131,61 @@ def openai(snapshot, progress, cancelled, *, target: ResolvedTarget | None = Non
         if not result or any('b64_json' not in r for r in result): raise ProviderError('OpenAI returned no supported image data.')
         return [base64.b64decode(r['b64_json']) for r in result]
 
-def inspect_workflow(url, wf, *, strict=False):
+def inspect_workflow(url, wf, *, strict=False, parameters=None):
     with httpx.Client(timeout=15) as c:
         response = c.get(url.rstrip('/') + '/object_info'); response.raise_for_status()
         info = response.json()
+    # Mapped images are uploaded per run, so their saved placeholders need not exist on the server.
+    replaced = {tuple(target) for key, target in wf.get('mappings', {}).items()
+                if key != 'prompt' and not key.startswith('param:')}
+    values = {tuple(wf['mappings']['param:' + name]): value
+              for name, value in (parameters or {}).items() if 'param:' + name in wf.get('mappings', {})}
     issues = []
     for node_id, node in wf['graph'].items():
         cls = node.get('class_type')
         if cls not in info: issues.append(f'Node {node_id}: missing custom node {cls}') ; continue
-        if strict and node_id in wf['outputs'] and info[cls].get('output_node') is not True:
+        output_node = info[cls].get('output_node')
+        if node_id in wf['outputs'] and (output_node is not True if strict else output_node is False):
             issues.append(f'Node {node_id}: not a verified output node')
-        required = info[cls].get('input', {}).get('required', {})
-        for field, spec in required.items():
-            val = node.get('inputs', {}).get(field)
-            if strict and val is None:
-                issues.append(f'Node {node_id}: missing required input {field}')
-            if isinstance(spec, list) and spec and isinstance(spec[0], list) and val is not None and not isinstance(val, list) and val not in spec[0]:
-                issues.append(f'Node {node_id}: unavailable {field} ({val})')
+        declared = info[cls].get('input', {})
+        required = declared.get('required', {})
+        inputs = node.get('inputs', {})
+        for field, spec in {**declared.get('optional', {}), **required}.items():
+            val = values.get((node_id, field), inputs.get(field))
+            kind = spec[0] if isinstance(spec, list) and spec else None
+            if val is None:
+                # ComfyUI's dynamic input types are expanded under other field names.
+                if field in required and not str(kind).startswith('COMFY_'):
+                    issues.append(f'Node {node_id}: missing required input {field}')
+                continue
+            if (node_id, field) in replaced or isinstance(val, list):
+                continue
+            options = spec[1] if isinstance(spec, list) and len(spec) > 1 and isinstance(spec[1], dict) else {}
+            choices = kind if isinstance(kind, list) else options.get('options') if kind == 'COMBO' else None
+            if choices is not None and val not in choices:
+                issues.append(f'Node {node_id} ({cls}): unavailable {field} ({val})')
+            elif kind in ('INT', 'FLOAT') and type(val) in (int, float) and not (
+                    options.get('min', val) <= val <= options.get('max', val)):
+                issues.append(f'Node {node_id} ({cls}): {field} is outside the server limits ({val})')
     return issues
+
+def comfy_rejection(node_errors):
+    details = []
+    for node_id, node in (node_errors or {}).items():
+        for error in node.get('errors', []) if isinstance(node, dict) else []:
+            text = ' '.join(str(error.get(key) or '') for key in ('message', 'details')).strip()
+            details.append(f"Node {node_id} ({node.get('class_type', 'unknown')}): {text}")
+    message = 'ComfyUI rejected workflow node inputs.'
+    return ProviderError((message + ' ' + '; '.join(details))[:1000].strip())
 
 def comfy(snapshot, progress, cancelled, *, target: ResolvedTarget | None = None):
     url = (str(target.endpoint) if target and target.endpoint else snapshot['comfyui_url']).rstrip('/')
     wf = target.workflow if target and target.workflow else snapshot['workflow']
-    issues = inspect_workflow(url, wf)
+    parameters = {**snapshot.get('generated_parameters', {}), **snapshot['card']['parameters']}
+    try:
+        issues = inspect_workflow(url, wf, parameters=parameters)
+    except (httpx.HTTPError, ValueError):
+        raise ProviderError('Could not reach ComfyUI. Check the server URL and availability.') from None
     if issues: raise ProviderError('; '.join(issues))
     with httpx.Client(timeout=60) as c, ExitStack() as sockets:
         client_id = uuid4().hex
@@ -168,10 +200,15 @@ def comfy(snapshot, progress, cancelled, *, target: ResolvedTarget | None = None
                 r = c.post(url + '/upload/image', files={'image': (ref['path'], f, reference_mime_type(f))}, data={'overwrite': 'false'})
             r.raise_for_status(); uploaded = r.json()
             images[ref['role']] = '/'.join(x for x in [uploaded.get('subfolder'), uploaded['name']] if x)
-        graph = map_workflow(wf, snapshot['prompt'], images, snapshot['card']['parameters'])
-        r = c.post(url + '/prompt', json={'prompt': graph, 'client_id': client_id}); r.raise_for_status()
+        graph = map_workflow(wf, snapshot['prompt'], images, parameters)
+        r = c.post(url + '/prompt', json={'prompt': graph, 'client_id': client_id})
+        if r.status_code == 400:
+            try: node_errors = r.json().get('node_errors')
+            except (ValueError, AttributeError): node_errors = None
+            raise comfy_rejection(node_errors)
+        r.raise_for_status()
         result = r.json()
-        if result.get('node_errors'): raise ProviderError('ComfyUI rejected workflow node inputs.')
+        if result.get('node_errors'): raise comfy_rejection(result['node_errors'])
         job = result['prompt_id']
         progress('Submitted to ComfyUI. Waiting for workflow output.', None)
         deadline = time.monotonic() + 1800

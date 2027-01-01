@@ -1,0 +1,180 @@
+{
+  "name": "FLUX.1 [schnell] text to image",
+  "license": "Apache-2.0",
+  "files": [
+    "diffusion_models/flux1-schnell.safetensors",
+    "text_encoders/clip_l.safetensors",
+    "text_encoders/t5xxl_fp8_e4m3fn_scaled.safetensors",
+    "vae/ae.safetensors"
+  ],
+  "graph": {
+    "1": {
+      "class_type": "UNETLoader",
+      "inputs": {
+        "unet_name": "flux1-schnell.safetensors",
+        "weight_dtype": "default"
+      }
+    },
+    "2": {
+      "class_type": "DualCLIPLoader",
+      "inputs": {
+        "clip_name1": "clip_l.safetensors",
+        "clip_name2": "t5xxl_fp8_e4m3fn_scaled.safetensors",
+        "type": "flux"
+      }
+    },
+    "3": {
+      "class_type": "VAELoader",
+      "inputs": {
+        "vae_name": "ae.safetensors"
+      }
+    },
+    "4": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "clip": [
+          "2",
+          0
+        ],
+        "text": ""
+      }
+    },
+    "5": {
+      "class_type": "ConditioningZeroOut",
+      "inputs": {
+        "conditioning": [
+          "4",
+          0
+        ]
+      }
+    },
+    "6": {
+      "class_type": "EmptySD3LatentImage",
+      "inputs": {
+        "width": 1024,
+        "height": 1024,
+        "batch_size": 1
+      }
+    },
+    "8": {
+      "class_type": "KSampler",
+      "inputs": {
+        "model": [
+          "1",
+          0
+        ],
+        "positive": [
+          "4",
+          0
+        ],
+        "negative": [
+          "5",
+          0
+        ],
+        "latent_image": [
+          "6",
+          0
+        ],
+        "seed": 0,
+        "steps": 4,
+        "cfg": 1.0,
+        "sampler_name": "euler",
+        "scheduler": "simple",
+        "denoise": 1.0
+      }
+    },
+    "9": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": [
+          "8",
+          0
+        ],
+        "vae": [
+          "3",
+          0
+        ]
+      }
+    },
+    "10": {
+      "class_type": "SaveImage",
+      "inputs": {
+        "images": [
+          "9",
+          0
+        ],
+        "filename_prefix": "character-forge"
+      }
+    }
+  },
+  "mappings": {
+    "prompt": [
+      "4",
+      "text"
+    ],
+    "param:width": [
+      "6",
+      "width"
+    ],
+    "param:height": [
+      "6",
+      "height"
+    ],
+    "param:steps": [
+      "8",
+      "steps"
+    ],
+    "param:seed": [
+      "8",
+      "seed"
+    ]
+  },
+  "outputs": [
+    "10"
+  ],
+  "parameters": {
+    "width": {
+      "type": "enum",
+      "values": [
+        512,
+        640,
+        768,
+        832,
+        896,
+        1024,
+        1152,
+        1216,
+        1344
+      ],
+      "default": 1024
+    },
+    "height": {
+      "type": "enum",
+      "values": [
+        512,
+        640,
+        768,
+        832,
+        896,
+        1024,
+        1152,
+        1216,
+        1344
+      ],
+      "default": 1024
+    },
+    "steps": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 8,
+      "default": 4
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "randomize": true,
+      "description": "Leave blank to use a new random seed for each new run."
+    }
+  }
+}

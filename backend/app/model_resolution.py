@@ -570,6 +570,15 @@ def workflow_capabilities(workflow):
     }
 
 
+def _workflow_parameters(workflow):
+    definitions = workflow.get('parameters') or {}
+    return {
+        key[6:]: {**definitions.get(key[6:], {}), 'target': target}
+        for key, target in workflow['mappings'].items()
+        if key.startswith('param:')
+    }
+
+
 def resolve_snapshot_target(
     snapshot: dict[str, Any],
     *,
@@ -602,14 +611,18 @@ def resolve_snapshot_target(
             raise UnsupportedOperationError(
                 'Parameters must be mapped in this workflow: ' + ', '.join(sorted(extra))
             )
+        definitions = wf.get('parameters') or {}
+        validate_parameters(
+            provider_id, None,
+            {name: value for name, value in params.items() if name in definitions},
+            definitions=definitions,
+        )
         for ref in references:
             if ref['role'] not in mappings:
                 raise UnsupportedOperationError(f"Workflow has no mapping for {ref['role']}.")
         map_workflow(wf, snapshot['prompt'], {r['role']: r['path'] for r in references}, params)
         capabilities = workflow_capabilities(wf)
-        workflow_params = {
-            key[6:]: {'target': target} for key, target in mappings.items() if key.startswith('param:')
-        }
+        workflow_params = _workflow_parameters(wf)
         comfyui_url = snapshot.get('comfyui_url')
         endpoint, endpoint_reason = spec.endpoint_resolver(operation, {'comfyui_url': comfyui_url})
         if endpoint is None:
@@ -790,17 +803,12 @@ def provider_inventory(s, *, studio_settings: dict[str, Any]) -> list[dict[str, 
             workflows = records(s, 'workflow')
             workflow_models = []
             for workflow in workflows:
-                mappings = workflow.body['mappings']
                 workflow_models.append({
                     'id': workflow.id,
                     'label': workflow.body['name'],
                     'catalogued': True,
                     'capabilities': workflow_capabilities(workflow.body),
-                    'parameters': {
-                        key[6:]: {'target': target}
-                        for key, target in mappings.items()
-                        if key.startswith('param:')
-                    },
+                    'parameters': _workflow_parameters(workflow.body),
                 })
             operations = {
                 op: _operation_status(
