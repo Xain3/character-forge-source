@@ -63,8 +63,8 @@ def check_comfy(target):
 
     if target.endpoint.host not in ('127.0.0.1', 'localhost', '::1'):
         raise SystemExit('Use a local ComfyUI server for this unauthenticated check.')
-    if inspect_workflow(str(target.endpoint), target.workflow):
-        raise SystemExit('ComfyUI workflow has missing nodes or unavailable inputs.')
+    if inspect_workflow(str(target.endpoint), target.workflow, strict=True):
+        raise SystemExit('ComfyUI workflow has missing nodes, invalid outputs or unavailable inputs.')
 
 
 # New providers must explicitly supply a read-only preflight before they can submit.

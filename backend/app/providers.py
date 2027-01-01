@@ -131,7 +131,7 @@ def openai(snapshot, progress, cancelled, *, target: ResolvedTarget | None = Non
         if not result or any('b64_json' not in r for r in result): raise ProviderError('OpenAI returned no supported image data.')
         return [base64.b64decode(r['b64_json']) for r in result]
 
-def inspect_workflow(url, wf):
+def inspect_workflow(url, wf, *, strict=False):
     with httpx.Client(timeout=15) as c:
         response = c.get(url.rstrip('/') + '/object_info'); response.raise_for_status()
         info = response.json()
@@ -139,9 +139,13 @@ def inspect_workflow(url, wf):
     for node_id, node in wf['graph'].items():
         cls = node.get('class_type')
         if cls not in info: issues.append(f'Node {node_id}: missing custom node {cls}') ; continue
+        if strict and node_id in wf['outputs'] and info[cls].get('output_node') is not True:
+            issues.append(f'Node {node_id}: not a verified output node')
         required = info[cls].get('input', {}).get('required', {})
         for field, spec in required.items():
             val = node.get('inputs', {}).get(field)
+            if strict and val is None:
+                issues.append(f'Node {node_id}: missing required input {field}')
             if isinstance(spec, list) and spec and isinstance(spec[0], list) and val is not None and not isinstance(val, list) and val not in spec[0]:
                 issues.append(f'Node {node_id}: unavailable {field} ({val})')
     return issues
