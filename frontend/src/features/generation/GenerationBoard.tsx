@@ -2,7 +2,7 @@ import {PricingLink} from '../../shared/ImageRequest';
 import {SelectionFeedback} from '../../shared/SelectionFeedback';
 import {previewPrompt} from '../cards/promptVariables';
 import type {ComponentProps, Dispatch, SetStateAction} from 'react';
-import {useState} from 'react';
+import {useContext, useState} from 'react';
 import {Trans, useTranslation} from 'react-i18next';
 import {formatNumber, InterfaceError} from '../../i18n/i18n';
 import {Play, Settings, WandSparkles, Plus, X, Tag, Upload} from '../../shared/icons';
@@ -21,6 +21,7 @@ import {PresetUpdate} from '../cards/PresetUpdate';
 import {ArchivedCards} from '../cards/ArchivedCards';
 import {selectAllCards, selectCard, selectionState} from '../cards/cardSelection';
 import {matchesSearch, type WorkspaceSearchFields} from '../../workspace/WorkspaceSearch';
+import {isCustomProvider, ModelContext} from '../../shared/modelChoices';
 import {cardMainImage, cardShowsLivePreview} from './versions';
 import type {ImageExportOptions} from '../assets/imageExport';
 import type {PrimitivePreset} from '../cards/PrimitivePresets';
@@ -130,6 +131,7 @@ export function GenerationBoard({
   const hiddenSelected = selected.filter((id) => !visibleIds.has(id));
   const hiddenSelectedCount = hiddenSelected.length;
   const hiddenCount = project.cards.length - visibleCards.length;
+  const {providers} = useContext(ModelContext);
   const hosted = ['openai', 'google'].filter((provider) =>
     project.cards.some((card) => card.provider === provider),
   );
@@ -415,13 +417,16 @@ export function GenerationBoard({
             const status = r ? statusLabel(r.status) : t('workspace.readyToCreate');
             const providerBadge = (
               <span className="provider-badge">
-                {t(
-                  c.provider === 'google'
-                    ? 'workspace.googleImages'
-                    : c.provider === 'openai'
-                      ? 'workspace.openaiImages'
-                      : 'workspace.comfyui',
-                )}
+                {isCustomProvider(c.provider)
+                  ? (providers.find((p) => p.id === c.provider)?.name ??
+                    t('providerSetup.cards.removed'))
+                  : t(
+                      c.provider === 'google'
+                        ? 'workspace.googleImages'
+                        : c.provider === 'openai'
+                          ? 'workspace.openaiImages'
+                          : 'workspace.comfyui',
+                    )}
               </span>
             );
             const statusOnlyMessage =

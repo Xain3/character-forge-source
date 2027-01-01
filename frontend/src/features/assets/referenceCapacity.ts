@@ -1,4 +1,4 @@
-import {imageDefault} from '../../shared/modelChoices';
+import {imageDefault, isCustomProvider} from '../../shared/modelChoices';
 import type {
   Asset,
   Card,
@@ -29,7 +29,8 @@ export function referencePolicy(
     const card = byId.get(id);
     if (!card || card.provider === 'comfyui') return;
     const provider = providers.find((p) => p.id === card.provider);
-    const modelId = card.model_override || imageDefault(provider, settings);
+    // Reference limits describe editing requests.
+    const modelId = card.model_override || imageDefault(provider, settings, true);
     return provider?.models?.find((model) => model.id === modelId)?.capabilities;
   }
   function totalLimitForCard(id: string) {
@@ -50,7 +51,9 @@ export function referencePolicy(
         }
       } else if (mappings?.[role]?.length) limit = 1;
     } else if (
-      (card?.provider === 'openai' || card?.provider === 'google') &&
+      (card?.provider === 'openai' ||
+        card?.provider === 'google' ||
+        (isCustomProvider(card?.provider) && capabilities(id)?.image_editing)) &&
       capabilities(id)?.image_editing !== false &&
       totalLimitForCard(id) > 0
     ) {

@@ -6,7 +6,8 @@ import json
 from ..db import serialize
 from ..domain import ModelChoice, project_prompt
 from ..model_resolution import (
-    get_provider, image_model, provider_inventory, resolve_snapshot_target, uses_workflows,
+    IMAGE_EDITING, custom_provider_spec, get_provider, image_model, provider_inventory,
+    resolve_snapshot_target, uses_workflows,
 )
 from ..service import get, settings, snapshot, validate_submission
 from .linked_support import resolve_project_card
@@ -20,6 +21,11 @@ def revision_snapshot(s, original, source, request_only):
         snap = deepcopy(original.body['snapshot'])
     refs = [] if request_only else [r for r in snap['references'] if r['role'] != 'source']
     snap['references'] = [source, *refs]
+    custom = custom_provider_spec(snap.get('provider') or snap['card']['provider'])
+    editing = custom and custom.operation_models.get(IMAGE_EDITING)
+    # A revision edits an image, so an inherited custom model follows the editing choice.
+    if editing and not snap['card'].get('model_override') and editing != snap.get('model'):
+        snap.update(model=editing, model_metadata=image_model(custom.id, editing))
     return snap
 
 
@@ -36,7 +42,11 @@ def replace_revision_target(s, snap, choice, *, config, inventory):
 
     snap.pop('comfyui_url', None)
     snap.pop('model_metadata', None)
+    snap.pop('provider_info', None)
     snap.update(provider=choice.provider, model=None, workflow=None)
+    custom = custom_provider_spec(choice.provider)
+    if custom:
+        snap['provider_info'] = dict(custom.provenance)
     card = snap['card']
     card.update(provider=choice.provider, model_override=None, workflow_id=None, parameters={})
     if workflow:
@@ -62,6 +72,7 @@ def review_version(run_id, snap, request_only):
         'provider': snap.get('provider') or card['provider'], 'model': snap.get('model'),
         'metadata': snap.get('model_metadata'), 'parameters': card.get('parameters', {}),
         'workflow': snap.get('workflow'), 'comfyui_url': snap.get('comfyui_url'),
+        **({'provider_info': snap['provider_info']} if 'provider_info' in snap else {}),
     }
     return sha256(json.dumps(reviewed, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 

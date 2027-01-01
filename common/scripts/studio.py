@@ -23,6 +23,10 @@ def main() -> int:
 
     values = dotenv_values(args.env_file)
     host, port = get_host_and_port(parser, args, values)
+    # Both launcher paths pass the actual bind choice, overriding inherited settings.
+    if host == "localhost":
+        host = "127.0.0.1"
+    os.environ["_CHARFORGE_LAUNCHER_BIND"] = host
     developer_mode = args.developer_mode
     if developer_mode is not None:
         os.environ["CHARFORGE_DEVELOPER_MODE"] = "true" if developer_mode else "false"

@@ -1,5 +1,5 @@
 from copy import deepcopy
-from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator, StrictBool, StrictInt
+from pydantic import BaseModel, Field, ConfigDict, SecretStr, field_validator, model_validator, StrictBool, StrictInt
 from typing import Literal, Any
 from .image_export import ExportSettings
 from .prompt_variables import values_for
@@ -366,7 +366,8 @@ class CardIn(Strict):
 
     @model_validator(mode='after')
     def keep_prompt_values(self):
-        if self.provider == 'google' and 'parameters' not in self.model_fields_set:
+        from .model_resolution import is_custom_provider_id
+        if (self.provider == 'google' or is_custom_provider_id(self.provider)) and 'parameters' not in self.model_fields_set:
             self.parameters = {}
         self.prompt_values = values_for(self.prompt, self.prompt_values)
         return self
@@ -587,9 +588,55 @@ class WorkflowIn(Strict):
     graph: dict
     mappings: dict = Field(default_factory=dict)
     outputs: list[str] = Field(min_length=1)
+class CustomProviderIn(Strict):
+    """A user-configured endpoint. The key is write-only and never returned."""
+    name: str = Field(min_length=1, max_length=80)
+    connection_type: Literal['openai_compatible'] = 'openai_compatible'
+    network: Literal['local', 'remote']
+    base_url: str = Field(min_length=1, max_length=2000)
+    auth: Literal['none', 'api_key'] = 'none'
+    api_key: SecretStr | None = None
+    remove_api_key: StrictBool = False
+    text_model: str = Field(default='', max_length=120)
+    text_image_input: StrictBool = False
+    generation_model: str = Field(default='', max_length=120)
+    editing_model: str = Field(default='', max_length=120)
+    enabled: StrictBool = True
+
+    @field_validator('name', 'text_model', 'generation_model', 'editing_model')
+    @classmethod
+    def printable_text(cls, value):
+        value = value.strip()
+        if not value.isprintable():
+            raise ValueError('Names and model identifiers must not contain control characters.')
+        return value
+
+    @field_validator('api_key')
+    @classmethod
+    def usable_key(cls, value):
+        if value is None:
+            return None
+        key = value.get_secret_value().strip()
+        if not key:
+            return None
+        # Header values must be single-line ASCII; the message never echoes the key.
+        if len(key) > 4000 or not (key.isascii() and key.isprintable()) or ' ' in key:
+            raise ValueError('API keys must be printable ASCII without spaces.')
+        return SecretStr(key)
+
+    @model_validator(mode='after')
+    def configured_models(self):
+        if not self.name:
+            raise ValueError('Enter a provider name.')
+        if not (self.text_model or self.generation_model or self.editing_model):
+            raise ValueError('Enter at least one text, image generation or image editing model.')
+        if self.text_image_input and not self.text_model:
+            raise ValueError('Image inspiration requires a text model.')
+        return self
+
 class SettingsIn(Strict):
     prompt_target: ModelChoice | None = None
-    new_card_provider: Literal['openai', 'comfyui', 'google'] = 'openai'
+    new_card_provider: str = Field(default='openai', max_length=120)
     comfyui_workflow: str | None = Field(default=None, min_length=1, max_length=120)
     instructions: str
     comfyui_url: str = 'http://127.0.0.1:8188'
@@ -612,6 +659,14 @@ class SettingsIn(Strict):
             limit is not None and limit < 0 for limit in value.values()
         ):
             raise ValueError('Reference limits must be non-negative.')
+        return value
+
+    @field_validator('new_card_provider')
+    @classmethod
+    def known_new_card_provider(cls, value):
+        from .model_resolution import is_custom_provider_id
+        if value not in ('openai', 'comfyui', 'google') and not is_custom_provider_id(value):
+            raise ValueError('Choose a supported provider for new cards.')
         return value
 
     @field_validator('openai_model', 'google_model', mode='before')

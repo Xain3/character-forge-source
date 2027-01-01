@@ -1,5 +1,5 @@
 import {useContext} from 'react';
-import {ModelContext} from '../../shared/modelChoices';
+import {isCustomProvider, ModelContext} from '../../shared/modelChoices';
 import {PricingLink, ImageRequest, RelativeCost} from '../../shared/ImageRequest';
 import type {ModelInfo} from '../../workspace/workspaceTypes';
 import {SettingHelp} from './SettingHelp';
@@ -74,7 +74,14 @@ export function CardModelInfo({
             components={{
               model: (
                 <strong>
-                  {model?.alias || model?.label || modelId || t('workspace.openaiModelFallback')}
+                  {model?.alias ||
+                    model?.label ||
+                    modelId ||
+                    t(
+                      isCustomProvider(provider)
+                        ? 'workspace.modelSelection.unavailable'
+                        : 'workspace.openaiModelFallback',
+                    )}
                 </strong>
               ),
             }}

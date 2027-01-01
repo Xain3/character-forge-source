@@ -4,6 +4,7 @@ from ..model_catalog import get_catalog
 from ..model_resolution import (
     image_candidate, image_model, validate_endpoint_url, is_hidden_model,
     model_preferences, provider_inventory, resolve_writing_choice, TEXT_OUTPUT,
+    IMAGE_OPERATIONS, custom_provider_spec, is_custom_provider_id,
 )
 from ..service import settings
 
@@ -22,6 +23,10 @@ def save_settings(session_factory, body):
             or is_hidden_model(s, 'google', body.google_model)
         ):
             raise ValueError('Choose an active Nano Banana model.')
+        if is_custom_provider_id(body.new_card_provider):
+            spec = custom_provider_spec(body.new_card_provider)
+            if not spec or not spec.operations & IMAGE_OPERATIONS:
+                raise ValueError('Choose a configured image provider for new cards.')
         if body.openai_model and is_hidden_model(s, 'openai', body.openai_model):
             raise ValueError('Activate this model in Manage models before selecting it as the studio default.')
         row = s.get(Record, 'settings')

@@ -62,8 +62,20 @@ def get_catalog():
     return catalog
 
 
+# Providers configured at runtime (see custom_providers). Catalog ids take precedence.
+_runtime_providers = {}
+
+
+def register_catalog_provider(provider_id, provider):
+    _runtime_providers[provider_id] = provider
+
+
+def unregister_catalog_provider(provider_id):
+    _runtime_providers.pop(provider_id, None)
+
+
 def catalog_provider(provider_id):
-    return get_catalog()['providers'].get(provider_id) or {
+    return get_catalog()['providers'].get(provider_id) or _runtime_providers.get(provider_id) or {
         'models': [],
         'custom_model_parameters': {},
     }

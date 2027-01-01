@@ -187,6 +187,10 @@ Studio settings groups the writing model and image defaults under **Models**. On
 
 The responsive checks in [models.pw.mjs](../frontend/browser/models.pw.mjs) capture setup, wand, override and recovery states at 320, 390, 768 and 1366 CSS pixels with mocked data.
 
+### Advanced provider setup
+
+[Advanced provider setup](custom-providers.md) is a separate page, reached from Studio settings, so that keys are never typed into the workspace. It shares the palette and theme tokens through [provider-setup.css](../frontend/src/styles/provider-setup.css) and follows the System, Light or Dark choice. It deliberately loads neither the global stylesheet, web fonts nor custom theme CSS, which its Content Security Policy would block. Workflows show configured providers as ordinary model choices with their endpoint.
+
 ## Character profile and generation instructions
 
 The [workspace sidebar](../frontend/src/features/projects/CharacterProfile.tsx)

@@ -1,7 +1,9 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useContext, useEffect, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {formatNumber, interfaceError, InterfaceError} from '../../i18n/i18n';
 import {PromptField} from '../../shared/PromptField';
+import {CustomProviderOptions} from '../../shared/CustomProviderOptions';
+import {ModelContext} from '../../shared/modelChoices';
 import type {LibraryApi} from './savedCards';
 import type {ImageExportOptions} from '../assets/imageExport';
 import '../../styles/primitive-presets.css';
@@ -10,7 +12,7 @@ import '../../styles/primitive-reset.css';
 export type PrimitivePresetContent = {
   title: string;
   prompt: string;
-  provider?: 'openai' | 'google' | 'comfyui' | null;
+  provider?: string | null;
   model_override?: string | null;
   workflow_id?: string | null;
   parameters?: Record<string, unknown> | null;
@@ -81,6 +83,7 @@ export function PrimitivePresets({
   developerMode?: boolean;
 }) {
   const {t} = useTranslation();
+  const {providers} = useContext(ModelContext);
   const nextResetId = useRef(0);
   const [items, setItems] = useState<PrimitivePreset[]>([]),
     [loaded, setLoaded] = useState(false),
@@ -397,6 +400,7 @@ export function PrimitivePresets({
               <option value="openai">OpenAI</option>
               <option value="google">{t('workspace.googleImages')}</option>
               <option value="comfyui">ComfyUI</option>
+              <CustomProviderOptions providers={providers} current={draft.content.provider} />
             </select>
           </label>
           <label>
@@ -572,6 +576,7 @@ export function PrimitivePresets({
                             <option value="openai">OpenAI</option>
                             <option value="google">{t('workspace.googleImages')}</option>
                             <option value="comfyui">ComfyUI</option>
+                            <CustomProviderOptions providers={providers} current={reset.value} />
                           </select>
                         ) : (
                           <textarea

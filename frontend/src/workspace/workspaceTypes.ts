@@ -103,6 +103,11 @@ export type ProviderInfo = {
   models?: ModelInfo[];
   custom_model_parameters?: ModelInfo['parameters'];
   workflows?: ModelInfo[];
+  custom?: boolean;
+  endpoint_label?: string;
+  operation_models?: Partial<
+    Record<'text_output' | 'text_with_image_input' | 'image_generation' | 'image_editing', string>
+  >;
 };
 export type ProjectSummary = CharacterSummary;
 export type Asset = {

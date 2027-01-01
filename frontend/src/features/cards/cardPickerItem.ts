@@ -22,7 +22,7 @@ export function cardPickerItem(
     id: card.id,
     title: card.title,
     tags: card.tags,
-    model: [card.provider, model].filter(Boolean).join(' · '),
+    model: [provider?.custom ? provider.name : card.provider, model].filter(Boolean).join(' · '),
     thumbnail: image ? file(image) : undefined,
   };
 }

@@ -1,4 +1,6 @@
+import {useContext} from 'react';
 import {parseParameters} from '../../shared/modelParameters';
+import {imageDefault, isCustomProvider, ModelContext} from '../../shared/modelChoices';
 import {ParameterWarning} from './ParameterWarning';
 import {PromptVariables} from './PromptVariables';
 import {variableLabels} from './promptVariables';
@@ -90,12 +92,18 @@ export function CardEditor({
             width: formatNumber(cardExportOptions.max_width),
             height: formatNumber(cardExportOptions.max_height),
           });
+  const {referencesForCard} = useContext(ModelContext);
   const google = providers.find((p) => p.id === 'google');
-  const imageModels = card.provider === 'google' ? google?.models || [] : models;
+  const custom = providers.find((p) => p.id === card.provider && p.custom);
+  const usesCustom = isCustomProvider(card.provider);
+  const imageModels =
+    card.provider === 'google' ? google?.models || [] : usesCustom ? custom?.models || [] : models;
   const inherited =
     card.provider === 'google'
       ? settings.google_model || google?.default_model || ''
-      : settings.openai_model || defaultModel;
+      : usesCustom
+        ? imageDefault(custom, settings, !!referencesForCard?.(card.id).length) || ''
+        : settings.openai_model || defaultModel;
   const selectedModel = imageModels.find(
     (model) => model.id === (card?.model_override?.trim() || inherited),
   );
@@ -265,7 +273,7 @@ export function CardEditor({
           onProvider={setCardProvider}
           onModel={(model_override) => {
             const parameters =
-              card.provider === 'google'
+              card.provider === 'google' || usesCustom
                 ? {}
                 : openaiParameterDefaults(model_override || inherited);
             setCard({...card, model_override, parameters});

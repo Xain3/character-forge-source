@@ -1,10 +1,14 @@
 from contextlib import asynccontextmanager
 from datetime import datetime
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from .db import Session, DATA, ROOT
 from .service import mark_project_edited
-from . import recovery_snapshot
+from . import custom_providers, recovery_snapshot
+from .domain import CustomProviderIn
 from .character_markers import assign_missing
 from .config import developer_mode_enabled, load_config
 from .services import folder_support, projects as project_service
@@ -16,6 +20,7 @@ from .routes import events as event_routes, image_tags as image_tag_routes, deve
 from .routes import project_export as project_export_routes, finish as finish_routes, projects as project_routes, folders as folder_routes, templates as template_routes, saved_library as saved_routes, cards as card_routes, assets as asset_routes, linked as linked_routes
 from .routes import primitive_presets as preset_routes, runs as run_routes
 from .routes import studio_settings as settings_routes, workflows as workflow_routes
+from .routes import custom_providers as custom_provider_routes
 
 
 @asynccontextmanager
@@ -26,6 +31,7 @@ async def lifespan(app):
     app.state.developer_mode = developer_mode_enabled()
     command.upgrade(Config(str(ROOT / 'backend' / 'alembic.ini')), 'head')
     assign_missing(Session)
+    custom_providers.sync_registry(Session)
     cleanup_incomplete_project_copies()
     cleanup_deleted_folder_assets()
     recovery_snapshot.cleanup_after_commit(session_factory=Session, data_dir=DATA)
@@ -34,15 +40,45 @@ app = FastAPI(title='Character Forge', lifespan=lifespan)
 
 @app.exception_handler(ValueError)
 async def invalid(request, exc):
-    from fastapi.responses import JSONResponse
     return JSONResponse(status_code=400, content={'detail': str(exc)})
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request, exc):
+    # Default validation errors echo the submitted input, which can include an API key.
+    if not request.url.path.startswith('/api/custom-providers'):
+        return await request_validation_exception_handler(request, exc)
+    details = []
+    for error in exc.errors():
+        field = error['loc'][-1] if error['loc'] else None
+        message = error['msg'].removeprefix('Value error, ')
+        details.append(f'{field}: {message}' if field in CustomProviderIn.model_fields else message)
+    return JSONResponse(status_code=422, content={'detail': '; '.join(dict.fromkeys(details))})
+
+
+@app.middleware('http')
+async def provider_setup_headers(request: Request, call_next):
+    path = request.url.path.lower()
+    reason = custom_provider_routes.management_block_reason(request) if 'provider-setup.html' in path else None
+    response = JSONResponse({'detail': reason}, status_code=403) if reason else await call_next(request)
+    if 'provider-setup' in path or path.startswith('/api/custom-providers'):
+        # The key entry page loads only its own assets and can never be framed.
+        response.headers.update({
+            'Content-Security-Policy': (
+                "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; "
+                "connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+            ),
+            'X-Frame-Options': 'DENY',
+            'Cache-Control': 'no-store',
+            'Referrer-Policy': 'no-referrer',
+        })
+    return response
+
 
 @app.middleware('http')
 async def local_origin(request: Request, call_next):
     # Local-only app: prevent cross-origin sites from submitting localhost jobs.
     origin = request.headers.get('origin')
     if origin and origin != str(request.base_url).rstrip('/'):
-        from fastapi.responses import JSONResponse
         return JSONResponse(status_code=403, content={'detail': 'Cross-origin requests are not allowed.'})
     return await call_next(request)
 
@@ -107,6 +143,7 @@ app.include_router(image_tag_routes.create_router(lambda: Session, lambda: DATA)
 app.include_router(preset_routes.create_router(lambda: Session))
 app.include_router(run_routes.create_router(lambda: Session, lambda: DATA, lambda: mark_project_edited))
 app.include_router(settings_routes.create_router(lambda: Session))
+app.include_router(custom_provider_routes.create_router(lambda: Session))
 app.include_router(workflow_routes.create_router(lambda: Session))
 
 DIST=ROOT/'frontend'/'dist'

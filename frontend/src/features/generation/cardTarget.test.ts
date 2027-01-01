@@ -204,3 +204,53 @@ it('blocks hidden Google defaults but preserves explicit card choices', () => {
     cardTarget({...inherited, model_override: 'previous'}, settings, [google], []).conflict,
   ).toBeUndefined();
 });
+
+it('switches custom providers to the editing model and names their endpoint', () => {
+  const model = (id: string, editing: boolean) => ({
+    id,
+    label: id,
+    catalogued: true,
+    parameters: {},
+    capabilities: {text_to_image: !editing, image_editing: editing},
+  });
+  const custom: ProviderInfo = {
+    id: 'custom-one',
+    name: 'Lab',
+    custom: true,
+    endpoint_label: 'http://127.0.0.1:1234',
+    configured: true,
+    operations: {},
+    default_model: 'draw',
+    operation_models: {image_generation: 'draw', image_editing: 'edit'},
+    models: [model('draw', false), model('edit', true)],
+  };
+  const own = {...card, provider: 'custom-one'};
+  expect(cardTarget(own, {openai_model: 'other'}, [custom], [])).toMatchObject({
+    name: 'Lab (http://127.0.0.1:1234) · draw',
+    conflict: undefined,
+  });
+  expect(cardTarget(own, {}, [custom], [image])).toMatchObject({id: 'edit', conflict: undefined});
+  expect(
+    referencePolicy([own], {openai_model: null}, [custom], []).supportedReferenceRolesForCard(
+      own.id,
+    ),
+  ).toContain('source');
+
+  const generationOnly = {
+    ...custom,
+    operation_models: {image_generation: 'draw'},
+    models: [model('draw', false)],
+  };
+  expect(cardTarget(own, {}, [generationOnly], [image]).conflict).toBe(
+    'workspace.modelSelection.incompatible',
+  );
+  expect(
+    referencePolicy(
+      [own],
+      {openai_model: null},
+      [generationOnly],
+      [],
+    ).supportedReferenceRolesForCard(own.id),
+  ).toEqual([]);
+  expect(cardTarget(own, {}, [provider], []).name).toBe('Removed custom provider');
+});

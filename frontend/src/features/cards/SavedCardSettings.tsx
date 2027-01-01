@@ -1,7 +1,7 @@
 import {parseParameters} from '../../shared/modelParameters';
 import {ParameterWarning} from './ParameterWarning';
 import {ImageParameters} from './ImageParameters';
-import {ModelContext} from '../../shared/modelChoices';
+import {isCustomProvider, ModelContext} from '../../shared/modelChoices';
 import React, {useContext, useEffect, useState} from 'react';
 
 import {PromptField} from '../../shared/PromptField';
@@ -99,12 +99,16 @@ export function SavedCardSettings({
   }, [draft.tags, templateDraft]);
   const {providers, settings} = useContext(ModelContext);
   const google = providers.find((p) => p.id === 'google');
+  const custom = providers.find((p) => p.id === draft.provider && p.custom);
+  const usesCustom = isCustomProvider(draft.provider);
   const choices =
-    draft.provider === 'google'
+    draft.provider === 'google' || usesCustom
       ? {
           ...context,
-          models: google?.models || [],
-          defaultModel: settings.google_model || google?.default_model || '',
+          models: (usesCustom ? custom?.models : google?.models) || [],
+          defaultModel: usesCustom
+            ? custom?.default_model || ''
+            : settings.google_model || google?.default_model || '',
           workflows: context?.workflows || [],
           customParameters: undefined,
         }
@@ -158,7 +162,7 @@ export function SavedCardSettings({
           onProvider={switchProvider}
           onModel={(model_override) => {
             const next =
-              draft.provider === 'google'
+              draft.provider === 'google' || usesCustom
                 ? {}
                 : defaults(model_override || context?.defaultModel || '');
             change({model_override, parameters: next});

@@ -2,6 +2,7 @@ import {useTranslation} from 'react-i18next';
 import i18n, {formatNumber} from '../i18n/i18n';
 import {imageCost, type CostInputs} from './imageCost';
 import {parameterEnumLabel} from '../workspace/workspaceCatalog';
+import {isCustomProvider} from './modelChoices';
 
 export function PricingLink({provider}: {provider: string}) {
   const {t} = useTranslation(undefined, {i18n});
@@ -66,7 +67,7 @@ export function RelativeCost({explain = false, ...inputs}: CostInputs & {explain
 
 export function RequestCost({provider}: {provider: string}) {
   const {t} = useTranslation(undefined, {i18n});
-  if (provider !== 'google' && provider !== 'openai') return null;
+  if (provider !== 'google' && provider !== 'openai' && !isCustomProvider(provider)) return null;
   return (
     <p className="request-cost">
       {t('workspace.usage.charge')} <PricingLink provider={provider} />
