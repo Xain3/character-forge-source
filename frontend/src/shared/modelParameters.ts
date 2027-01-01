@@ -10,13 +10,13 @@ export function parseParameters(text: string): Record<string, unknown> | null {
   }
 }
 
-// Only check known image schemas. Imported workflows have their own mapping rules.
+// Workflow schemas list every mapped parameter; untyped mappings accept any value.
 export function incompatibleParameters(
   provider: string,
   schema: ModelInfo['parameters'] | undefined,
   parameters: Record<string, unknown>,
 ) {
-  if (!schema || (provider !== 'google' && provider !== 'openai')) return [];
+  if (!schema || !['google', 'openai', 'comfyui'].includes(provider)) return [];
   return Object.keys(parameters).filter((key) => {
     if (provider === 'google' && !['aspect_ratio', 'image_size'].includes(key)) return true;
     if (provider === 'openai' && ['model', 'prompt', 'image', 'image[]'].includes(key)) return true;
@@ -39,4 +39,9 @@ export function incompatibleParameters(
       return field.format === 'image_size' ? !validSize(value, field) : typeof value !== 'string';
     return false;
   });
+}
+
+/** Workflow parameters with a declared type can be edited with card controls. */
+export function typedParameters(schema: ModelInfo['parameters'] = {}): ModelInfo['parameters'] {
+  return Object.fromEntries(Object.entries(schema).filter(([, definition]) => definition.type));
 }

@@ -72,6 +72,31 @@ transports that missing or rejected credentials, metadata-only runs and
 cancelled confirmation never dispatch generation. Confirm that one approved
 run submits exactly once. Keep the tests offline.
 
+## FLUX on ComfyUI
+
+Set up the model files from the [FLUX guide](flux.md) on a local ComfyUI server.
+The runner's read-only check reports missing nodes and model files before
+anything is submitted. Only text-to-image presets can be submitted this way,
+because edit presets need reference images.
+
+```sh
+.venv/bin/python backend/manual_provider.py comfyui image backend/app/workflow_presets/flux1-schnell.json
+.venv/bin/python backend/manual_provider.py comfyui image backend/app/workflow_presets/flux2-klein-4b.json
+.venv/bin/python backend/manual_provider.py comfyui image backend/app/workflow_presets/flux2-klein-4b.json --generate
+```
+
+In an isolated Studio project, save the presets you are checking and then verify:
+
+- a generation with a nondefault size, its saved seed, and **Retry** after a
+  cancellation or failure;
+- a pipeline child that receives the selected parent result;
+- a source-only **Edit image**, including choosing a replacement workflow;
+- a gallery revision with a character reference using the klein reference preset;
+- cancelling a queued job while another job is running;
+- gallery export of a result.
+
+Record the ComfyUI version, GPU, model file names and each skipped check.
+
 ## Additional checks in an isolated Studio project
 
 These are separate manual checks. Every submission or revision may incur a

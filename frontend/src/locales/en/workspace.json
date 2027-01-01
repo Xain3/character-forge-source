@@ -15,7 +15,12 @@
       "background": "Background",
       "complexity": "Planning effort",
       "output_format": "Output format",
-      "output_compression": "Output compression"
+      "output_compression": "Output compression",
+      "width": "Width",
+      "height": "Height",
+      "steps": "Sampling steps",
+      "guidance": "Guidance",
+      "seed": "Seed"
     },
     "usage": {
       "google": "Google API pricing",
@@ -34,6 +39,8 @@
       "openaiCost": "Adjust count and quality under Other parameters.",
       "images_one": "{{number}} image",
       "images_other": "{{number}} images",
+      "steps_one": "{{number}} step",
+      "steps_other": "{{number}} steps",
       "quality": "Quality {{value}}",
       "autoRatio": "Auto ratio",
       "autoSize": "Auto size",
@@ -87,7 +94,12 @@
       "source": "Sends only the displayed image and your edit instructions.",
       "context": "Sends your feedback, original prompt context and these images — {{roles}}.",
       "review": "Send this revision to {{model}} using its defaults. The card and earlier versions stay unchanged.",
-      "roles": {"character":"Character","source":"Source","style":"Style","composition":"Composition"}
+      "roles": {
+        "character": "Character",
+        "source": "Source",
+        "style": "Style",
+        "composition": "Composition"
+      }
     },
     "tags": {
       "toggle": "Tags",
@@ -774,6 +786,7 @@
     "studioSettingsSaved": "Studio settings saved",
     "workflowAvailable": "Workflow nodes and model selections are available.",
     "tokenSaved": "Token saved to your gallery",
+    "comfyuiDestination": "Runs on your ComfyUI server: {{url}}",
     "workflowEditor": {
       "intro": "Export from ComfyUI with “Save (API Format)”. Map inputs and select image output nodes.",
       "name": "Name",
@@ -785,6 +798,11 @@
       "addParameter": "Add parameter",
       "imageOutputNodes": "Image output nodes",
       "saveWorkflow": "Save workflow",
+      "preset": "Bundled preset",
+      "choosePreset": "Start from a preset (optional)",
+      "presetLicense": "Model license: {{license}}",
+      "presetFiles": "Model files required on your ComfyUI server: {{files}}",
+      "presetDestination": "Runs on the ComfyUI server set in Studio settings. Check its compatibility before generating.",
       "parameterMapping": "param:{{name}}",
       "roles": {
         "prompt": "prompt",
@@ -870,7 +888,8 @@
       "complexity": "How much the model plans before rendering.",
       "background": "Requested background treatment.",
       "outputFormat": "Output format supported by Character Forge's image pipeline.",
-      "compression": "Compression level; only applicable to JPEG and WebP output."
+      "compression": "Compression level; only applicable to JPEG and WebP output.",
+      "randomSeed": "Leave blank to use a new random seed for each new run."
     },
     "parameterTypes": {
       "integer": "integer",

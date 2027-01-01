@@ -1,10 +1,35 @@
 """Workflow catalog validation and persistence."""
+import json
+from pathlib import Path
+
 from fastapi import HTTPException
 
 from .. import providers
 from ..db import Record, records, serialize
+from ..model_catalog import validate_parameter_definitions
 from ..reference_limits import WORKFLOW_REFERENCE_ROLES, total_reference_limit
 from ..service import get, settings
+
+PRESET_DIRECTORY = Path(__file__).parents[1] / 'workflow_presets'
+
+
+def list_presets():
+    return [
+        {'id': path.stem, **json.loads(path.read_text(encoding='utf-8'))}
+        for path in sorted(PRESET_DIRECTORY.glob('*.json'))
+    ]
+
+
+def validate_definitions(body):
+    try:
+        validate_parameter_definitions('comfyui', body.name, body.parameters, 'workflow')
+    except RuntimeError as exc:
+        raise ValueError(str(exc)) from exc
+    for name, definition in body.parameters.items():
+        if 'param:' + name not in body.mappings:
+            raise ValueError(f'Map parameter {name!r} before defining it.')
+        if definition.get('randomize') and definition['type'] != 'integer':
+            raise ValueError(f'Only integer parameters can be randomized, not {name!r}.')
 
 
 def list_workflows(session_factory):
@@ -27,6 +52,7 @@ def create_workflow(session_factory, body):
         raise ValueError(f'Map at most {maximum} reference images for this workflow.')
     if 'prompt' not in body.mappings: raise ValueError('Map a prompt input')
     if any(node not in body.graph for node in body.outputs): raise ValueError('Unknown output node')
+    validate_definitions(body)
     with session_factory.begin() as session:
         workflow = Record(kind='workflow', body=body.model_dump())
         session.add(workflow)

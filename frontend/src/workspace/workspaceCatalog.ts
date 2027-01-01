@@ -74,6 +74,11 @@ export function parameterLabel(t: TFunction, parameter: string, type = 'string')
       'complexity',
       'output_format',
       'output_compression',
+      'width',
+      'height',
+      'steps',
+      'guidance',
+      'seed',
     ].includes(parameter)
   )
     return t('workspace.imageFields.' + parameter);
@@ -99,6 +104,8 @@ export const parameterDescriptionKeys: Record<string, string> = {
     'workspace.parameterDescriptions.outputFormat',
   'Compression level; only applicable to JPEG and WebP output.':
     'workspace.parameterDescriptions.compression',
+  'Leave blank to use a new random seed for each new run.':
+    'workspace.parameterDescriptions.randomSeed',
 };
 export const parameterEnumKeys: Record<string, Record<string, string>> = {
   quality: {

@@ -1,0 +1,320 @@
+{
+  "name": "FLUX.2 [klein] 4B edit with character reference",
+  "license": "Apache-2.0",
+  "files": [
+    "diffusion_models/flux-2-klein-4b.safetensors",
+    "text_encoders/qwen_3_4b.safetensors",
+    "vae/flux2-vae.safetensors"
+  ],
+  "graph": {
+    "1": {
+      "class_type": "UNETLoader",
+      "inputs": {
+        "unet_name": "flux-2-klein-4b.safetensors",
+        "weight_dtype": "default"
+      }
+    },
+    "2": {
+      "class_type": "CLIPLoader",
+      "inputs": {
+        "clip_name": "qwen_3_4b.safetensors",
+        "type": "flux2"
+      }
+    },
+    "3": {
+      "class_type": "VAELoader",
+      "inputs": {
+        "vae_name": "flux2-vae.safetensors"
+      }
+    },
+    "4": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "clip": [
+          "2",
+          0
+        ],
+        "text": ""
+      }
+    },
+    "5": {
+      "class_type": "ConditioningZeroOut",
+      "inputs": {
+        "conditioning": [
+          "4",
+          0
+        ]
+      }
+    },
+    "20": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": "source.png"
+      }
+    },
+    "21": {
+      "class_type": "ImageScaleToTotalPixels",
+      "inputs": {
+        "image": [
+          "20",
+          0
+        ],
+        "upscale_method": "nearest-exact",
+        "megapixels": 1.0,
+        "resolution_steps": 1
+      }
+    },
+    "22": {
+      "class_type": "VAEEncode",
+      "inputs": {
+        "pixels": [
+          "21",
+          0
+        ],
+        "vae": [
+          "3",
+          0
+        ]
+      }
+    },
+    "23": {
+      "class_type": "ReferenceLatent",
+      "inputs": {
+        "conditioning": [
+          "4",
+          0
+        ],
+        "latent": [
+          "22",
+          0
+        ]
+      }
+    },
+    "24": {
+      "class_type": "ReferenceLatent",
+      "inputs": {
+        "conditioning": [
+          "5",
+          0
+        ],
+        "latent": [
+          "22",
+          0
+        ]
+      }
+    },
+    "30": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": "character1.png"
+      }
+    },
+    "31": {
+      "class_type": "ImageScaleToTotalPixels",
+      "inputs": {
+        "image": [
+          "30",
+          0
+        ],
+        "upscale_method": "nearest-exact",
+        "megapixels": 1.0,
+        "resolution_steps": 1
+      }
+    },
+    "32": {
+      "class_type": "VAEEncode",
+      "inputs": {
+        "pixels": [
+          "31",
+          0
+        ],
+        "vae": [
+          "3",
+          0
+        ]
+      }
+    },
+    "33": {
+      "class_type": "ReferenceLatent",
+      "inputs": {
+        "conditioning": [
+          "23",
+          0
+        ],
+        "latent": [
+          "32",
+          0
+        ]
+      }
+    },
+    "34": {
+      "class_type": "ReferenceLatent",
+      "inputs": {
+        "conditioning": [
+          "24",
+          0
+        ],
+        "latent": [
+          "32",
+          0
+        ]
+      }
+    },
+    "8": {
+      "class_type": "GetImageSize",
+      "inputs": {
+        "image": [
+          "21",
+          0
+        ]
+      }
+    },
+    "9": {
+      "class_type": "EmptyFlux2LatentImage",
+      "inputs": {
+        "width": [
+          "8",
+          0
+        ],
+        "height": [
+          "8",
+          1
+        ],
+        "batch_size": 1
+      }
+    },
+    "10": {
+      "class_type": "Flux2Scheduler",
+      "inputs": {
+        "steps": 4,
+        "width": [
+          "8",
+          0
+        ],
+        "height": [
+          "8",
+          1
+        ]
+      }
+    },
+    "11": {
+      "class_type": "CFGGuider",
+      "inputs": {
+        "model": [
+          "1",
+          0
+        ],
+        "positive": [
+          "33",
+          0
+        ],
+        "negative": [
+          "34",
+          0
+        ],
+        "cfg": 1.0
+      }
+    },
+    "12": {
+      "class_type": "KSamplerSelect",
+      "inputs": {
+        "sampler_name": "euler"
+      }
+    },
+    "13": {
+      "class_type": "RandomNoise",
+      "inputs": {
+        "noise_seed": 0
+      }
+    },
+    "14": {
+      "class_type": "SamplerCustomAdvanced",
+      "inputs": {
+        "noise": [
+          "13",
+          0
+        ],
+        "guider": [
+          "11",
+          0
+        ],
+        "sampler": [
+          "12",
+          0
+        ],
+        "sigmas": [
+          "10",
+          0
+        ],
+        "latent_image": [
+          "9",
+          0
+        ]
+      }
+    },
+    "15": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": [
+          "14",
+          0
+        ],
+        "vae": [
+          "3",
+          0
+        ]
+      }
+    },
+    "16": {
+      "class_type": "SaveImage",
+      "inputs": {
+        "images": [
+          "15",
+          0
+        ],
+        "filename_prefix": "character-forge"
+      }
+    }
+  },
+  "mappings": {
+    "prompt": [
+      "4",
+      "text"
+    ],
+    "source": [
+      "20",
+      "image"
+    ],
+    "character1": [
+      "30",
+      "image"
+    ],
+    "param:seed": [
+      "13",
+      "noise_seed"
+    ],
+    "param:n": [
+      "9",
+      "batch_size"
+    ]
+  },
+  "outputs": [
+    "16"
+  ],
+  "parameters": {
+    "n": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4,
+      "default": 1,
+      "description": "Number of images to generate (Character Forge limits this to 4)."
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "randomize": true,
+      "description": "Leave blank to use a new random seed for each new run."
+    }
+  }
+}

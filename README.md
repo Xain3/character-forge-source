@@ -402,6 +402,8 @@ No automatic background-removal algorithm is bundled. Ask a capable generation m
 
 ## ComfyUI
 
+For FLUX generation and editing, start from a bundled preset; see the [FLUX guide](docs/flux.md).
+
 Set the server URL in Studio settings. In Docker, use `http://host.docker.internal:8188` and configure ComfyUI to accept connections from the container.
 
 Export **API-format** workflow JSON from ComfyUI. Import it in Studio settings and map:
