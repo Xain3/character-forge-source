@@ -115,7 +115,7 @@
           0
         ],
         "latent_image": [
-          "6",
+          "14",
           0
         ],
         "seed": 0,
@@ -148,6 +148,16 @@
         ],
         "filename_prefix": "character-forge"
       }
+    },
+    "14": {
+      "class_type": "RepeatLatentBatch",
+      "inputs": {
+        "samples": [
+          "6",
+          0
+        ],
+        "amount": 1
+      }
     }
   },
   "mappings": {
@@ -170,12 +180,23 @@
     "param:seed": [
       "11",
       "seed"
+    ],
+    "param:n": [
+      "14",
+      "amount"
     ]
   },
   "outputs": [
     "13"
   ],
   "parameters": {
+    "n": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4,
+      "default": 1,
+      "description": "Number of images to generate (Character Forge limits this to 4)."
+    },
     "steps": {
       "type": "integer",
       "minimum": 1,

@@ -127,12 +127,23 @@
     "param:seed": [
       "8",
       "seed"
+    ],
+    "param:n": [
+      "6",
+      "batch_size"
     ]
   },
   "outputs": [
     "10"
   ],
   "parameters": {
+    "n": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4,
+      "default": 1,
+      "description": "Number of images to generate (Character Forge limits this to 4)."
+    },
     "width": {
       "type": "enum",
       "values": [

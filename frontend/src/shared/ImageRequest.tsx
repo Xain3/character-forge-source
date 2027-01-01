@@ -39,6 +39,16 @@ export function ImageRequest({provider, parameters = {}, schema}: CostInputs) {
       parts.push(size === 'auto' ? t('workspace.usage.autoSize') : size);
     if (typeof quality === 'string')
       parts.push(t('workspace.usage.quality', {value: parameterEnumLabel(t, 'quality', quality)}));
+  } else if (provider === 'comfyui') {
+    // Declared workflow defaults describe the graph values used when a card sets none.
+    const [n, width, height, steps] = ['n', 'width', 'height', 'steps'].map(
+      (name) => parameters[name] ?? schema?.[name]?.default,
+    );
+    if (typeof n === 'number')
+      parts.push(t('workspace.usage.images', {count: n, number: formatNumber(n)}));
+    if (typeof width === 'number' && typeof height === 'number') parts.push(`${width}x${height}`);
+    if (typeof steps === 'number')
+      parts.push(t('workspace.usage.steps', {count: steps, number: formatNumber(steps)}));
   }
   return parts.length ? <span className="image-request">{parts.join(' · ')}</span> : null;
 }

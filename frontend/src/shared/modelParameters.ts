@@ -10,13 +10,13 @@ export function parseParameters(text: string): Record<string, unknown> | null {
   }
 }
 
-// Only check known image schemas. Imported workflows have their own mapping rules.
+// Workflow schemas list every mapped parameter; untyped mappings accept any value.
 export function incompatibleParameters(
   provider: string,
   schema: ModelInfo['parameters'] | undefined,
   parameters: Record<string, unknown>,
 ) {
-  if (!schema || (provider !== 'google' && provider !== 'openai')) return [];
+  if (!schema || !['google', 'openai', 'comfyui'].includes(provider)) return [];
   return Object.keys(parameters).filter((key) => {
     if (provider === 'google' && !['aspect_ratio', 'image_size'].includes(key)) return true;
     if (provider === 'openai' && ['model', 'prompt', 'image', 'image[]'].includes(key)) return true;

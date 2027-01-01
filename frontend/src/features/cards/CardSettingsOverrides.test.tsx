@@ -178,11 +178,12 @@ describe('card setting override summaries', () => {
     });
     fireEvent.change(screen.getByLabelText('Workflow'), {target: {value: 'wf'}});
     fireEvent.change(screen.getByLabelText('Additional parameters (JSON)'), {
-      target: {value: '{"seed":42}'},
+      target: {value: '{"seed":42,"extra":1}'},
     });
     fireEvent.click(screen.getByText('Advanced'));
     const advanced = screen.getByText('Advanced').closest('details')!;
-    expect(within(advanced).getByText('1 override')).toHaveAttribute('title', 'seed: 42');
+    // The mapped seed has its own control, so only the other parameter is counted.
+    expect(within(advanced).getByText('1 override')).toHaveAttribute('title', 'extra: 1');
     fireEvent.click(screen.getByText('Advanced'));
     fireEvent.change(screen.getByLabelText('Additional parameters (JSON)'), {target: {value: '{'}});
     fireEvent.click(screen.getByText('Advanced'));

@@ -15,7 +15,12 @@
       "background": "Background",
       "complexity": "Planning effort",
       "output_format": "Output format",
-      "output_compression": "Output compression"
+      "output_compression": "Output compression",
+      "width": "Width",
+      "height": "Height",
+      "steps": "Sampling steps",
+      "guidance": "Guidance",
+      "seed": "Seed"
     },
     "usage": {
       "google": "Google API pricing",
@@ -34,6 +39,8 @@
       "openaiCost": "Adjust count and quality under Other parameters.",
       "images_one": "{{number}} image",
       "images_other": "{{number}} images",
+      "steps_one": "{{number}} step",
+      "steps_other": "{{number}} steps",
       "quality": "Quality {{value}}",
       "autoRatio": "Auto ratio",
       "autoSize": "Auto size",

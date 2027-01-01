@@ -149,17 +149,17 @@ def test_presets_import_and_expose_only_supported_controls(client):
     workflows = {workflow['id']: workflow for workflow in comfy['workflows']}
 
     schnell = workflows[ids['flux1-schnell']]
-    assert set(schnell['parameters']) == {'width', 'height', 'steps', 'seed'}
+    assert set(schnell['parameters']) == {'n', 'width', 'height', 'steps', 'seed'}
     assert schnell['parameters']['width']['values'][0] == 512
     assert schnell['capabilities']['reference_roles'] == []
     kontext = workflows[ids['flux1-kontext-dev-edit']]
-    assert set(kontext['parameters']) == {'steps', 'guidance', 'seed'}
+    assert set(kontext['parameters']) == {'n', 'steps', 'guidance', 'seed'}
     assert kontext['capabilities']['reference_roles'] == ['source']
     contextual = workflows[ids['flux2-klein-4b-contextual-edit']]
     assert contextual['capabilities']['reference_roles'] == ['character1', 'source']
 
 
-@pytest.mark.parametrize('parameters', [{'width': 1000}, {'steps': 9}, {'guidance': 2}, {'seed': -1}])
+@pytest.mark.parametrize('parameters', [{'n': 5}, {'width': 1000}, {'steps': 9}, {'guidance': 2}, {'seed': -1}])
 def test_unsupported_card_overrides_are_rejected_before_submission(client, parameters):
     workflow_id = import_preset(client, presets(client)['flux1-schnell'])
     project_id = new_project(client)
@@ -191,7 +191,7 @@ def test_generation_source_edit_contextual_edit_retry_and_export(client, monkeyp
     contextual = import_preset(client, all_presets['flux2-klein-4b-contextual-edit'])
     project_id = new_project(client)
     parent = new_card(client, project_id, generate, parameters={'width': 768})
-    child = new_card(client, project_id, source_only, parent_id=parent)
+    child = new_card(client, project_id, source_only, parent_id=parent, parameters={'n': 2})
 
     pipeline = submit(client, project_id, child, pipeline=True).json()
     parent_run = next(run for run in pipeline if run['card_id'] == parent)
@@ -205,6 +205,7 @@ def test_generation_source_edit_contextual_edit_retry_and_export(client, monkeyp
     parent_bytes = client.get(f'/api/assets/{parent_output}/file').content
 
     child_run = complete(client, project_id, child_run['id'])
+    assert server.prompts[-1]['14']['inputs']['amount'] == 2
     assert child_run['snapshot']['references'][0]['id'] == parent_output
     assert parent_bytes in server.uploads[-1]
     assert server.prompts[-1]['4']['inputs']['image'] == 'upload-1.png'

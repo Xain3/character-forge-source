@@ -73,11 +73,16 @@ memory errors or image quality.
 
 ## Controls and parameter definitions
 
-Cards show only the controls declared by the selected workflow. Generation
-presets offer width, height and sampling settings where the model uses them;
+Cards show only the controls declared by the selected workflow. Every preset
+offers **Number of images** (1–4); more images need more memory. Generation
+presets also offer width, height and sampling settings where the model uses them;
 edit presets derive the output size from the source image. A blank seed creates
 a new random seed for each new run. **Retry** reuses the saved seed and
 settings.
+
+Choosing another workflow keeps the card's settings. As with hosted models,
+settings that the workflow does not support are listed with **Clear
+incompatible settings** and block generation until corrected.
 
 Your own workflow JSON can declare the same controls with a `parameters` object.
 Each entry needs a matching `param:` mapping:

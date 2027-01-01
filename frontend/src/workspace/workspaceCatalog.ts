@@ -74,6 +74,11 @@ export function parameterLabel(t: TFunction, parameter: string, type = 'string')
       'complexity',
       'output_format',
       'output_compression',
+      'width',
+      'height',
+      'steps',
+      'guidance',
+      'seed',
     ].includes(parameter)
   )
     return t('workspace.imageFields.' + parameter);

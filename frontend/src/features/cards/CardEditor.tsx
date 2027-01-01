@@ -10,6 +10,7 @@ import {PromptField} from '../../shared/PromptField';
 import {SizeControl, supportsSize} from '../../shared/SizeControl';
 import {CardModelChoices} from './CardModelChoices';
 import {CardModelInfo} from './CardModelInfo';
+import {ImageRequest} from '../../shared/ImageRequest';
 import {CardAvailabilityNotice} from './CardAvailabilityNotice';
 import {
   catalogKey,
@@ -122,8 +123,10 @@ export function CardEditor({
   const parsed = parseParameters(params);
   const cardParameterValues = parsed ?? card.parameters;
   const schema =
-    selectedModel?.parameters ??
-    (card.provider === 'openai' ? openaiProvider?.custom_model_parameters : undefined);
+    card.provider === 'comfyui'
+      ? selectedWorkflow?.parameters
+      : (selectedModel?.parameters ??
+        (card.provider === 'openai' ? openaiProvider?.custom_model_parameters : undefined));
   const sizeDefinition = card?.provider === 'openai' ? schema?.size : undefined;
   const friendlySize =
     supportsSize(sizeDefinition) &&
@@ -146,8 +149,10 @@ export function CardEditor({
   if (parsed) {
     for (const [name, value] of Object.entries(parsed))
       if (
-        card &&
-        (card.provider === 'comfyui' || !Object.prototype.hasOwnProperty.call(schema || {}, name))
+        !Object.prototype.hasOwnProperty.call(
+          (card.provider === 'comfyui' ? workflowSchema : schema) || {},
+          name,
+        )
       )
         advancedOverrides.push(
           `${name}: ${typeof value === 'string' ? value : JSON.stringify(value)}`,
@@ -286,6 +291,13 @@ export function CardEditor({
           <div className="settings-info">
             <strong>{selectedWorkflow?.label || t('workspace.comfyuiWorkflow')}</strong>
             <p>{t('workspace.comfyuiDestination', {url: settings.comfyui_url})}</p>
+            <p>
+              <ImageRequest
+                provider="comfyui"
+                parameters={parsed ?? {}}
+                schema={selectedWorkflow?.parameters}
+              />
+            </p>
             <p>
               {t('workspace.referenceRoles', {
                 roles: Array.isArray(selectedWorkflow?.capabilities.reference_roles)
