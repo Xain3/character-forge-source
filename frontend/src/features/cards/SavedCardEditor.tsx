@@ -1,3 +1,4 @@
+import {parseParameters} from '../../shared/modelParameters';
 import {PromptVariables} from './PromptVariables';
 import {variableLabels} from './promptVariables';
 import React, {useEffect, useRef, useState} from 'react';
@@ -158,14 +159,8 @@ export function SavedCardEditor({
     setDirty(true);
   }
   function readDraft(): SavedCopy {
-    let parameters;
-    try {
-      parameters = JSON.parse(parametersText);
-    } catch {
-      throw new InterfaceError('components.layouts.invalidJson');
-    }
-    if (!parameters || typeof parameters !== 'object' || Array.isArray(parameters))
-      throw new InterfaceError('components.layouts.invalidJson');
+    const parameters = parseParameters(parametersText);
+    if (!parameters) throw new InterfaceError('components.layouts.invalidJson');
     return {...draft, parameters};
   }
   let current = draft;

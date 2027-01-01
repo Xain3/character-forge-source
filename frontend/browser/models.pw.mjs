@@ -257,3 +257,36 @@ test('choose Gemini for the wand independently of Nano Banana card options', asy
   await page.keyboard.press('Escape');
   await expect(model).toHaveValue('gemini-2.5-flash-image');
 });
+
+test('repair a card after the Studio default changes to a fixed-size model', async ({page}, info) => {
+  const {readFileSync} = await import('node:fs');
+  const catalog = JSON.parse(readFileSync('../backend/app/model_catalog.json', 'utf8')).providers.google;
+  const google = {
+    ...catalog, id: 'google', configured: true, operations: {},
+    models: catalog.models.filter((m) => m.capabilities.text_to_image).map((m) => ({...m, catalogued: true})),
+  };
+  const card = {
+    id: 'c0', title: 'Winter portrait', prompt: 'A courier in a red cloak', provider: 'google',
+    model_override: null, parameters: {aspect_ratio: '3:4', image_size: '1K'}, parent_id: null, workflow_id: null,
+  };
+  await openStudio(page, 'http://127.0.0.1:' + server.httpServer.address().port, {
+    '/providers': [google],
+    '/settings': {open_character_on_startup: false, google_model: 'gemini-2.5-flash-image'},
+    '/projects/p0': {id: 'p0', name: 'Selene', instructions: '', cards: [card], runs: [], assets: []},
+  });
+  await button(page, 'Open Selene').click();
+  await button(page.locator('.generation-card'), 'Generate').click();
+  await expect(button(page, 'Start new series')).toBeDisabled();
+  await button(page, 'Change card settings').click();
+  const editor = page.getByRole('dialog', {name: 'Card settings'});
+  const clear = button(editor, 'Clear incompatible settings');
+  await expect(editor).toContainText('Correct or clear Image size');
+  await clear.focus();
+  expect(await editor.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await page.screenshot({path: info.outputPath('repair.png'), animations: 'disabled'});
+  await page.keyboard.press('Enter');
+  await expect(clear).toHaveCount(0);
+  const saved = page.waitForRequest('**/api/projects/p0/cards/c0');
+  await button(editor, 'Save card').click();
+  expect((await saved).postDataJSON().parameters).toEqual({aspect_ratio: '3:4'});
+});

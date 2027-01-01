@@ -1,3 +1,5 @@
+import {parseParameters} from '../../shared/modelParameters';
+import {ParameterWarning} from './ParameterWarning';
 import {PromptVariables} from './PromptVariables';
 import {variableLabels} from './promptVariables';
 import {useTranslation} from 'react-i18next';
@@ -129,16 +131,8 @@ export function CardEditor({
     setCard({...card, provider, model_override: null, workflow_id: null, parameters});
     setParams(JSON.stringify(parameters, null, 2));
   }
-  const cardParameterValues = (() => {
-    try {
-      const parsed: unknown = JSON.parse(params);
-      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-        ? (parsed as Record<string, unknown>)
-        : card?.parameters || {};
-    } catch {
-      return card?.parameters || {};
-    }
-  })();
+  const parsed = parseParameters(params);
+  const cardParameterValues = parsed ?? card.parameters;
   const sizeDefinition = card?.provider === 'openai' ? selectedModel?.parameters.size : undefined;
   const friendlySize =
     supportsSize(sizeDefinition) &&
@@ -158,9 +152,7 @@ export function CardEditor({
           .map(([name]) => `${name}: ${parameterEnumLabel(name, cardParameterValues[name])}`)
       : [];
   const advancedOverrides: string[] = [];
-  try {
-    const parsed: unknown = JSON.parse(params);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
+  if (parsed) {
     for (const [name, value] of Object.entries(parsed))
       if (
         card &&
@@ -170,7 +162,7 @@ export function CardEditor({
         advancedOverrides.push(
           `${name}: ${typeof value === 'string' ? value : JSON.stringify(value)}`,
         );
-  } catch {
+  } else {
     advancedOverrides.push(t('workspace.overrideInvalidJson'));
   }
   function overrideBadge(items: string[]) {
@@ -197,22 +189,15 @@ export function CardEditor({
       )
     );
   }
-  function updateCardParameter(name: string, value: unknown) {
-    if (!card) return;
-    let parameters: Record<string, unknown>;
-    try {
-      const parsed: unknown = JSON.parse(params);
-      parameters =
-        parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-          ? {...(parsed as Record<string, unknown>)}
-          : {...card.parameters};
-    } catch {
-      parameters = {...card.parameters};
-    }
-    if (value === undefined) delete parameters[name];
-    else parameters[name] = value;
+  function setParameters(parameters: Record<string, unknown>) {
     setCard({...card, parameters});
     setParams(JSON.stringify(parameters, null, 2));
+  }
+  function updateCardParameter(name: string, value: unknown) {
+    const parameters = {...cardParameterValues};
+    if (value === undefined) delete parameters[name];
+    else parameters[name] = value;
+    setParameters(parameters);
   }
   return (
     <form
@@ -337,6 +322,12 @@ export function CardEditor({
           missingWorkflow={
             !!workflowId && !workflows.some((workflow) => workflow.id === workflowId)
           }
+        />
+        <ParameterWarning
+          provider={card.provider}
+          schema={selectedModel?.parameters}
+          parameters={parsed}
+          onChange={setParameters}
         />
         <PromptField
           key={card.id || preset}

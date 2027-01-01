@@ -283,3 +283,64 @@ def test_hidden_studio_choice_does_not_substitute_another_model(client, images):
     response = client.post(f'/api/projects/{project}/runs', json={'card_ids': [card]})
     assert response.status_code == 400 and 'unavailable' in response.text
     assert not tick() and not images
+
+
+def test_basic_cards_inherit_google_options_at_submission(client, images):
+    settings = {'instructions': '', 'new_card_provider': 'google', 'google_model': 'gemini-nano-banana-3'}
+    assert client.put('/api/settings', json=settings).is_success
+    project = client.post('/api/projects', json={'name': 'Aria', 'template_id': 'basic'}).json()['id']
+    path = f'/api/projects/{project}'
+    card = client.get(path).json()['cards'][0]
+    assert card['provider'] == 'google' and not card['model_override']
+    assert card['parameters'] == {}
+    first = client.post(path + '/runs', json={'card_ids': [card['id']]}).json()[0]
+    assert first['snapshot']['card']['parameters'] == {'aspect_ratio': 'auto', 'image_size': '1K'}
+    settings['google_model'] = 'gemini-2.5-flash-image'
+    assert client.put('/api/settings', json=settings).is_success
+    second = client.post(path + '/runs', json={'card_ids': [card['id']]})
+    assert second.is_success, second.text
+    snap = second.json()[0]['snapshot']
+    assert snap['model'] == settings['google_model']
+    assert snap['card']['parameters'] == {'aspect_ratio': 'auto'}
+    assert tick() and tick()
+    assert json.loads(images[0].content)['generationConfig']['imageConfig'] == {'imageSize': '1K'}
+    assert 'imageConfig' not in json.loads(images[1].content)['generationConfig']
+
+
+def test_basic_cards_keep_openai_defaults_and_preset_overrides(client, monkeypatch):
+    from app import builtin_presets
+
+    preset = {'title': 'Pose', 'prompt': 'Waving', 'parameters': {'quality': 'high'}}
+    monkeypatch.setattr(builtin_presets, 'items', lambda: [
+        {'id': 'builtin:Pose', 'revisions': [{'revision': 1, 'preset': preset}]},
+    ])
+    settings = {'instructions': '', 'openai_model': 'gpt-image-2.6-flare',
+                'google_model': 'gemini-2.5-flash-image'}
+    assert client.put('/api/settings', json=settings).is_success
+    card, = client.get('/api/card-templates/basic').json()['cards']
+    assert card['provider'] == 'openai'
+    assert card['parameters'] == {
+        'quality': 'high', 'n': 1, 'background': 'auto', 'complexity': 'high',
+        'size': 'auto', 'output_format': 'webp', 'output_compression': 100,
+    }
+    preset.update(provider='google', parameters={'aspect_ratio': '3:4'})
+    card, = client.get('/api/card-templates/basic').json()['cards']
+    assert card['parameters'] == {'aspect_ratio': '3:4'}
+
+
+@pytest.mark.parametrize('fmt', ['webp', 'png'])
+def test_reused_finished_reference_matches_declared_mime_type(client, images, fmt):
+    project, card = project_card(client, provider='google')
+    path = f'/api/projects/{project}'
+    upload = client.post(f'{path}/cards/{card}/image', files={
+        'file': ('portrait.png', base64.b64decode(encoded_image('PNG')), 'image/png'),
+    }).json()
+    token = client.post(f"/api/assets/{upload['asset_id']}/finish", json={'format': fmt}).json()
+    assert client.post(f"{path}/assets/{token['id']}/reference", json={'role': 'style'}).is_success
+    assert client.post(path + '/runs', json={'card_ids': [card]}).is_success
+    assert tick()
+    _, role, part = json.loads(images[0].content)['contents'][0]['parts']
+    assert role == {'text': 'style'}
+    blob = part['inlineData']
+    assert blob['mimeType'] == f'image/{fmt}'
+    assert base64.b64decode(blob['data']) == client.get(f"/api/assets/{token['id']}/file").content

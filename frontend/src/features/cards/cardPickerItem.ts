@@ -1,19 +1,23 @@
 import {file} from '../../shared/api';
 import type {CardPickerItem} from '../../shared/CardPicker';
-import type {Card, Project} from '../../workspace/workspaceTypes';
+import {imageDefault} from '../../shared/modelChoices';
+import type {Card, Project, ProviderInfo, StudioSettings} from '../../workspace/workspaceTypes';
 import {cardMainImage} from '../generation/versions';
 
 export function cardPickerItem(
   card: Card,
   workflows: {id: string; name: string}[],
-  defaultModel?: string,
+  {providers, settings}: {providers: ProviderInfo[]; settings: Partial<StudioSettings>},
   project?: Partial<Pick<Project, 'runs' | 'assets'>>,
 ): CardPickerItem {
   const image = project?.runs && cardMainImage(card, project.runs, project.assets);
+  const provider = providers.find((item) => item.id === card.provider);
   const model =
     card.provider === 'comfyui'
-      ? workflows.find((workflow) => workflow.id === card.workflow_id)?.name
-      : card.model_override || defaultModel;
+      ? workflows.find(
+          (workflow) => workflow.id === (card.workflow_id || settings.comfyui_workflow),
+        )?.name
+      : card.model_override || imageDefault(provider, settings);
   return {
     id: card.id,
     title: card.title,

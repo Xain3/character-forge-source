@@ -1,3 +1,5 @@
+import {parseParameters} from '../../shared/modelParameters';
+import {ParameterWarning} from './ParameterWarning';
 import {parameterLabel} from '../../workspace/workspaceCatalog';
 import {ModelContext} from '../../shared/modelChoices';
 import React, {useContext, useEffect, useState} from 'react';
@@ -131,16 +133,9 @@ export function SavedCardSettings({
   const modelId = draft.model_override || choices?.defaultModel || '';
   const model = choices?.models.find((item) => item.id === modelId);
   const schema = model?.parameters || choices?.customParameters || {};
-  let parameters = draft.parameters;
-  let parametersValid = true;
-  try {
-    const parsed: unknown = JSON.parse(parametersText);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
-      parameters = parsed as Record<string, unknown>;
-    else parametersValid = false;
-  } catch {
-    parametersValid = false;
-  }
+  const parsed = parseParameters(parametersText);
+  const parameters = parsed ?? draft.parameters;
+  const parametersValid = !!parsed;
   const size = schema.size;
   const friendlySize =
     draft.provider === 'openai' &&
@@ -156,13 +151,16 @@ export function SavedCardSettings({
         : undefined;
     return key ? t('workspace.parameterEnums.' + key) : String(value);
   };
+  function setParameters(next: Record<string, unknown>) {
+    change({parameters: next});
+    setParametersText(JSON.stringify(next, null, 2));
+  }
   function updateParameter(name: string, value: unknown) {
     if (templateDraft && !parametersValid) return;
     const next = {...parameters};
     if (value === undefined) delete next[name];
     else next[name] = value;
-    change({parameters: next});
-    setParametersText(JSON.stringify(next, null, 2));
+    setParameters(next);
   }
   function defaults(id: string) {
     const definitions =
@@ -214,6 +212,12 @@ export function SavedCardSettings({
           missingWorkflow={
             !!context && !!workflowId && !context.workflows.some((item) => item.id === workflowId)
           }
+        />
+        <ParameterWarning
+          provider={draft.provider}
+          schema={model?.parameters ?? choices?.customParameters}
+          parameters={parsed}
+          onChange={setParameters}
         />
         {!templateDraft && (
           <PromptField

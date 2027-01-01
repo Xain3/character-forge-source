@@ -1,4 +1,3 @@
-import {imageDefault} from '../../shared/modelChoices';
 import {useEffect, useMemo, useState} from 'react';
 import {InterfaceError} from '../../i18n/i18n';
 import {projectReferences, referenceImage} from './projectReferences';
@@ -67,15 +66,7 @@ export function useReferenceActions({
     return version;
   }
   function targetCard(card: Card) {
-    const provider = providers.find((item) => item.id === card.provider);
-    return cardPickerItem(
-      card.provider === 'comfyui' && !card.workflow_id
-        ? {...card, workflow_id: settings.comfyui_workflow || null}
-        : card,
-      workflows,
-      imageDefault(provider, settings),
-      project ?? undefined,
-    );
+    return cardPickerItem(card, workflows, {providers, settings}, project ?? undefined);
   }
   function uploadNeedsRemoval(role: ReferenceRole) {
     if (!project) return false;
