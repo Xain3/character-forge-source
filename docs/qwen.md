@@ -92,6 +92,11 @@ prompt. Style and composition references need your own workflow. References
 uploaded to a project apply to all its cards, so a project-wide character
 reference makes cards using a preset without that role fail to submit.
 
+To edit another card's result, set this card's input to that card and start it
+with **Run all**, which supplies the parent's selected result
+as the source. Running the dependent card on its own does not, so the card shows
+a note about image mappings and its **Regenerate** action stays disabled.
+
 ## Errors and cancellation
 
 Before uploading anything, Character Forge asks ComfyUI for its node list and
