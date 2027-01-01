@@ -40,3 +40,8 @@ export function incompatibleParameters(
     return false;
   });
 }
+
+/** Workflow parameters with a declared type can be edited with card controls. */
+export function typedParameters(schema: ModelInfo['parameters'] = {}): ModelInfo['parameters'] {
+  return Object.fromEntries(Object.entries(schema).filter(([, definition]) => definition.type));
+}

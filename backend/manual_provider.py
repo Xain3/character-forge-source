@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import io
+import json
 import os
 import re
 import sys
@@ -92,7 +93,10 @@ def resolve(args, spec):
     if spec.uses_workflows:
         if args.size or args.ratio:
             raise SystemExit('Set image dimensions in the workflow.')
-        workflow = WorkflowIn.model_validate_json(Path(args.model).read_bytes()).model_dump()
+        data = json.loads(Path(args.model).read_bytes())
+        if isinstance(data, dict):  # Bundled presets also carry license and file notes.
+            data = {key: value for key, value in data.items() if key not in ('license', 'files')}
+        workflow = WorkflowIn.model_validate(data).model_dump()
         if 'prompt' not in workflow['mappings'] or not all(
             node in workflow['graph'] for node in workflow['outputs']
         ):

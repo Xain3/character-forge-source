@@ -50,8 +50,8 @@ def get_catalog():
                 or any(not isinstance(value, str) for value in capabilities['output_formats'])
             ):
                 raise RuntimeError(f'Model {model["id"]!r} output_formats must be a list of strings.')
-            _validate_parameter_definitions(provider_id, model['id'], model.get('parameters', {}), path)
-        _validate_parameter_definitions(provider_id, 'custom model', provider.get('custom_model_parameters', {}), path)
+            validate_parameter_definitions(provider_id, model['id'], model.get('parameters', {}), path)
+        validate_parameter_definitions(provider_id, 'custom model', provider.get('custom_model_parameters', {}), path)
         default_model = provider.get('default_model')
         if default_model is not None and (
             not isinstance(default_model, str)
@@ -76,7 +76,7 @@ def catalog_model(provider_id, model_id):
     )
 
 
-def _validate_parameter_definitions(provider_id, model_id, definitions, path):
+def validate_parameter_definitions(provider_id, model_id, definitions, path):
     if not isinstance(definitions, dict):
         raise RuntimeError(f'Model catalog {path} has invalid parameters for {provider_id}/{model_id}.')
     for name, definition in definitions.items():

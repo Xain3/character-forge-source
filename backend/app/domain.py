@@ -587,6 +587,7 @@ class WorkflowIn(Strict):
     graph: dict
     mappings: dict = Field(default_factory=dict)
     outputs: list[str] = Field(min_length=1)
+    parameters: dict = Field(default_factory=dict)
 class SettingsIn(Strict):
     prompt_target: ModelChoice | None = None
     new_card_provider: Literal['openai', 'comfyui', 'google'] = 'openai'

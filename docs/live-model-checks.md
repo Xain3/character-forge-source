@@ -95,3 +95,34 @@ charge. Use synthetic data, start with mocked tests, and skip unrelated cases.
 Record the commit, model ID, settings, request count, result, dimensions or
 text observations, and any skipped checks. Distinguish metadata access, live
 generation and local export results.
+
+## Qwen on ComfyUI
+
+Install the files listed in the [Qwen guide](qwen.md) first. No API key is
+needed and nothing is billed by a hosted provider, but generation uses your GPU.
+The read-only check reports missing nodes and model files without submitting:
+
+```sh
+.venv/bin/python backend/manual_provider.py comfyui image backend/app/workflow_presets/qwen-image-2512.json
+```
+
+Add `--generate` for one opt-in submission. The runner only covers
+text-to-image. Check the rest in an isolated Studio project:
+
+- **Multilingual prompt** — Generate `A red fox mascot holding a wooden sign that
+  reads “欢迎 / Welcome / Bienvenue”, watercolor`. Record which text is legible
+  and correct.
+- **Character consistency** — Generate one character with distinctive features,
+  such as a fox with one white ear and a striped green scarf. Use it as the
+  parent of a source edit that changes only the pose, then add it as the
+  character reference of a second edit in a new setting. Compare the ear,
+  scarf, palette and proportions across all three images.
+- **Order and retry** — Use the two-character preset with visibly different
+  references. Check that the instructions apply to the intended picture, then
+  retry a cancelled revision and compare its saved references, settings and seed.
+- **Output and failures** — Open the results in the gallery and export the
+  project. Temporarily rename one model file and confirm the run names it.
+  Record peak memory use and timing, and any out-of-memory message.
+
+Record the ComfyUI version, model files, GPU and results. Passing the read-only
+check does not show that the GPU has enough memory or that output is acceptable.
