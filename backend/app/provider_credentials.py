@@ -24,6 +24,13 @@ def _read():
 
 
 def _write(data):
+    try:
+        _replace_file(data)
+    except OSError:
+        raise ValueError('Could not save credentials. Check the data directory permissions and free space.') from None
+
+
+def _replace_file(data):
     # mkstemp creates the file with mode 0600 before any key is written.
     handle, path = tempfile.mkstemp(dir=db.DATA, prefix='.credentials-')
     try:

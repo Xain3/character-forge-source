@@ -210,7 +210,7 @@ not yet implemented.
 
 Configure `OPENAI_API_KEY` in the backend environment or an ignored `.env.local` in the repository root. Never put keys in frontend code, chat, commits, or browser forms. The one exception is the write-only advanced provider setup page described below. See `.env.example` for the supported variables.
 
-For a local model server or a custom OpenAI-compatible API, use **Studio settings → Advanced providers → Set up providers**. See [Local and custom API providers](docs/custom-providers.md) for supported requests, network rules, Docker setup, key storage and troubleshooting.
+For a local model server or a custom OpenAI-compatible API, use **Studio settings → Advanced providers → Set up providers**. See [Local and custom API providers](docs/custom-providers.md) for supported requests, network rules, Docker restrictions, key storage and troubleshooting.
 
 Use **Studio settings → Models** to choose a writing model, the provider for new cards, default OpenAI and Google image models and a default imported ComfyUI workflow. Save to apply these settings across projects. **Follow server default** returns OpenAI to `OPENAI_IMAGE_MODEL` or the catalog fallback. **Choose on each card** clears the workflow default. Changing the new-card provider leaves existing cards and presets with their own providers intact.
 

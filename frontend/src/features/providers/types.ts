@@ -11,10 +11,18 @@ export type ProviderSettings = {
   enabled: boolean;
 };
 
+export type Verification = Partial<
+  Record<
+    'text_output' | 'text_with_image_input' | 'image_generation' | 'image_editing',
+    'supported' | 'unsupported' | 'unknown'
+  >
+>;
+
 export type CustomProvider = ProviderSettings & {
   id: string;
   endpoint_label: string;
   has_key: boolean;
+  verification?: Verification;
 };
 
 // The key is only ever sent to the backend; responses never include it.
@@ -26,7 +34,11 @@ export type ProviderList = {
   providers: CustomProvider[];
 };
 
-export type ConnectionCheck = {models: string[]; missing_models: string[]};
+export type ConnectionCheck = {
+  models: string[];
+  missing_models: string[];
+  verification: Verification;
+};
 
 export function providerSettings(provider: CustomProvider | null): ProviderSettings {
   return {

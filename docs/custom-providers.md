@@ -12,7 +12,15 @@ development server does not apply the setup page's security headers.
 
 ## Supported protocol and limits
 
-The only connection type is **OpenAI-compatible API**. Enter the base URL
+Custom endpoints use the **OpenAI-compatible API** protocol. For Gemini, the
+built-in Google adapter supports writing and Nano Banana generation and editing
+with `GEMINI_API_KEY` on the API and worker. Google also offers an
+[OpenAI-compatible endpoint](https://ai.google.dev/gemini-api/docs/openai)
+at `https://generativelanguage.googleapis.com/v1beta/openai` for chat and model
+listing. Use the native adapter for Gemini images. The custom provider never
+inherits the built-in Google key.
+
+Enter the base URL
 including the API path, such as `http://127.0.0.1:1234/v1`.
 
 | Use | Request | Response the app requires |
@@ -102,24 +110,19 @@ Provider setup is for a trusted, single-user installation. It is available only
 when the request comes from a loopback address and uses a `localhost`,
 `127.0.0.1` or `::1` host name. Developer mode grants no extra access.
 
-### Docker
+Start with `make start-build` on the default loopback binding. The launcher
+passes its actual bind address to the API. Only 127.0.0.1 and ::1 are accepted
+(localhost is bound to 127.0.0.1). Do not forward this port through a proxy or
+tunnel. The launcher cannot detect external forwarding.
 
-Inside a container, the browser's connection does not look like loopback, even
-though the default Compose file publishes the port only on `127.0.0.1`. If you
-keep that loopback-only port binding, set the following in `.env.local`:
+### Docker and other launchers
 
-```dotenv
-CHARFORGE_LOOPBACK_ONLY=true
-# Needed only for a model server running on the Docker host.
-CUSTOM_PROVIDER_LOCAL_HOSTS=host.docker.internal
-```
-
-Use a base URL such as `http://host.docker.internal:1234/v1`. The model server
-must accept connections from the container, which usually means listening on more
-than its own loopback address; restrict it with your firewall.
-
-**Never set `CHARFORGE_LOOPBACK_ONLY=true` when other machines can reach the app.**
-It asserts that your deployment already enforces loopback-only access.
+Direct Uvicorn, Docker and wildcard bindings disable browser management. A
+container cannot verify its host port publishing rules. The previous
+`CHARFORGE_LOOPBACK_ONLY` override no longer grants access. For custom setup,
+stop the API and worker and run the Studio launcher locally with the same
+protected data directory. For built-in providers, configure backend environment
+keys on both services instead.
 
 ## Credential handling
 
@@ -155,9 +158,15 @@ It asserts that your deployment already enforces loopback-only access.
 
 ## Verification limits
 
-The connection check confirms that the server answers and lists models. It cannot
-confirm that a model supports the operation you assign to it, that the account has
-quota, or that parameters are accepted. Generation requests may incur charges.
+The check reads only `GET /models`. Each configured operation displays the last
+server report. Boolean `capabilities` flags (`text_output`, `image_input`,
+`text_to_image`, `image_editing`) and explicit `supported_endpoints` paths
+can confirm support. Incompatible `architecture.input_modalities` or
+`output_modalities` rule out operations. Chat alone cannot confirm vision input.
+Explicit mismatches block use until settings change or a new check clears them.
+Missing metadata or an unlisted model leaves support unverified and allows use.
+These extensions are optional. A server report cannot guarantee quota, parameter
+support or successful generation. Generation requests may incur charges.
 
 Automated tests use fake keys, mocked transports and a local stand-in server.
 No real local model server or hosted third-party API has been verified.

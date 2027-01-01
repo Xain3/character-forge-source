@@ -49,7 +49,10 @@ export function ProviderItem({
             ? t('providerSetup.keySaved')
             : t('providerSetup.keyMissing')}
       </p>
-      <Capabilities settings={provider} />
+      <Capabilities
+        settings={provider}
+        verification={result?.verification ?? provider.verification ?? {}}
+      />
       {check?.pending && <p role="status">{t('providerSetup.checking')}</p>}
       {!!check?.error && (
         <p className="setup-error" role="alert">

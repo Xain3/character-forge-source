@@ -102,13 +102,21 @@ it('clears a typed key when editing is cancelled and never prefills a saved key'
 it('reports capability gaps and missing models, and confirms removal', async () => {
   const request = serve([provider], (method, path) =>
     path.endsWith('/check')
-      ? [200, {models: ['other'], missing_models: ['draw']}]
+      ? [
+          200,
+          {
+            models: ['other'],
+            missing_models: ['draw'],
+            verification: {image_generation: 'unknown'},
+          },
+        ]
       : [200, method === 'DELETE' ? {deleted: true} : provider],
   );
   render(<ProviderSetup />);
   expect(await screen.findByText(/Image editing: not available/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', {name: 'Check connection'}));
   expect(await screen.findByText('Connected. The server lists 1 model.')).toBeTruthy();
+  expect(screen.getByText(/Support unverified/)).toBeTruthy();
   expect(screen.getByText(/The server doesn't list: draw\./)).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', {name: 'Disable'}));

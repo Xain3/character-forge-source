@@ -3,6 +3,7 @@ from datetime import datetime
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from .db import Session, DATA, ROOT
 from .service import mark_project_edited
@@ -39,7 +40,6 @@ app = FastAPI(title='Character Forge', lifespan=lifespan)
 
 @app.exception_handler(ValueError)
 async def invalid(request, exc):
-    from fastapi.responses import JSONResponse
     return JSONResponse(status_code=400, content={'detail': str(exc)})
 
 @app.exception_handler(RequestValidationError)
@@ -47,7 +47,6 @@ async def invalid_request(request, exc):
     # Default validation errors echo the submitted input, which can include an API key.
     if not request.url.path.startswith('/api/custom-providers'):
         return await request_validation_exception_handler(request, exc)
-    from fastapi.responses import JSONResponse
     details = []
     for error in exc.errors():
         field = error['loc'][-1] if error['loc'] else None
@@ -58,8 +57,9 @@ async def invalid_request(request, exc):
 
 @app.middleware('http')
 async def provider_setup_headers(request: Request, call_next):
-    response = await call_next(request)
     path = request.url.path.lower()
+    reason = custom_provider_routes.management_block_reason(request) if 'provider-setup.html' in path else None
+    response = JSONResponse({'detail': reason}, status_code=403) if reason else await call_next(request)
     if 'provider-setup' in path or path.startswith('/api/custom-providers'):
         # The key entry page loads only its own assets and can never be framed.
         response.headers.update({
@@ -79,7 +79,6 @@ async def local_origin(request: Request, call_next):
     # Local-only app: prevent cross-origin sites from submitting localhost jobs.
     origin = request.headers.get('origin')
     if origin and origin != str(request.base_url).rstrip('/'):
-        from fastapi.responses import JSONResponse
         return JSONResponse(status_code=403, content={'detail': 'Cross-origin requests are not allowed.'})
     return await call_next(request)
 

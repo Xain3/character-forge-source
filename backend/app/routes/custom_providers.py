@@ -9,7 +9,6 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from ..domain import CustomProviderIn
 from ..services import custom_providers
 
-LOOPBACK_ONLY_ENV = 'CHARFORGE_LOOPBACK_ONLY'
 TRUSTED_HOSTS = ('localhost', '127.0.0.1', '::1')
 
 
@@ -20,18 +19,15 @@ def management_block_reason(request: Request) -> str | None:
         host = ''
     if host not in TRUSTED_HOSTS:
         return 'Open Character Forge through localhost or 127.0.0.1 to manage providers.'
-    if os.getenv(LOOPBACK_ONLY_ENV, '').lower() in ('true', '1'):
-        return None
+    if os.getenv('_CHARFORGE_LAUNCHER_BIND') not in ('127.0.0.1', '::1'):
+        return 'Provider setup requires the Studio launcher bound to 127.0.0.1 or ::1.'
     try:
         address = ip_address(request.client.host if request.client else '')
         loopback = (getattr(address, 'ipv4_mapped', None) or address).is_loopback
     except ValueError:
         loopback = False
     if not loopback:
-        return (
-            'Provider setup is only available over a loopback connection. If the app is published only '
-            f'on loopback, such as the default Docker Compose port, set {LOOPBACK_ONLY_ENV}=true.'
-        )
+        return 'Provider setup is only available over a loopback connection.'
     return None
 
 

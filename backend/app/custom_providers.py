@@ -71,6 +71,40 @@ def operation_models(config):
     return models
 
 
+def capability_status(item, operation):
+    """Only explicit operation metadata can confirm a route. Modalities can rule it out."""
+    flags = item.get('capabilities')
+    flags = flags if isinstance(flags, dict) else {}
+    evidence = [flags.get(CAPABILITY_FLAGS[operation]), flags.get(operation)]
+    endpoints = item.get('supported_endpoints')
+    if isinstance(endpoints, list) and endpoints and all(isinstance(e, str) and e.startswith('/') for e in endpoints):
+        route = PATHS[operation]
+        if route in endpoints or '/v1' + route in endpoints:
+            if operation != TEXT_WITH_IMAGE_INPUT:
+                evidence.append(True)
+        elif any(e in (path, '/v1' + path) for e in endpoints for path in PATHS.values()):
+            evidence.append(False)
+    architecture = item.get('architecture')
+    if isinstance(architecture, dict):
+        for direction, modality in (
+            ('input', 'image' if operation in (IMAGE_EDITING, TEXT_WITH_IMAGE_INPUT) else 'text'),
+            ('output', 'image' if operation in (IMAGE_GENERATION, IMAGE_EDITING) else 'text'),
+        ):
+            values = architecture.get(direction + '_modalities')
+            if isinstance(values, list) and values and all(isinstance(v, str) for v in values):
+                if modality not in values:
+                    evidence.append(False)
+    if operation == TEXT_WITH_IMAGE_INPUT and flags.get('text_output') is False:
+        return 'unsupported'
+    if any(value is False for value in evidence):
+        return 'unsupported'
+    return 'supported' if any(value is True for value in evidence) else 'unknown'
+
+
+def supports_operation(config, operation):
+    return config.get('verification', {}).get(operation) != 'unsupported'
+
+
 def catalog_entry(config):
     models = {}
     for operation, model_id in operation_models(config).items():
@@ -78,7 +112,7 @@ def catalog_entry(config):
             'id': model_id, 'label': model_id, 'status': 'current', 'active': True,
             'capabilities': dict.fromkeys(CAPABILITY_FLAGS.values(), False), 'parameters': {},
         })
-        model['capabilities'][CAPABILITY_FLAGS[operation]] = True
+        model['capabilities'][CAPABILITY_FLAGS[operation]] = supports_operation(config, operation)
         if operation in (IMAGE_GENERATION, IMAGE_EDITING):
             model['parameters'] = IMAGE_PARAMETERS
     return {
@@ -177,7 +211,8 @@ def check_connection(config, key):
             )
         raise endpoint_policy.EndpointError(_status_error(name, status))
     try:
-        listed = [item['id'] for item in json.loads(body)['data']]
+        items = json.loads(body)['data']
+        listed = [item['id'] for item in items]
         available = [
             item for item in listed
             if isinstance(item, str) and 0 < len(item) <= 256 and not (key and key in item)
@@ -188,6 +223,10 @@ def check_connection(config, key):
         ) from None
     configured = dict.fromkeys(operation_models(config).values())
     return {
+        'verification': {
+            operation: capability_status(next((item for item in items if item['id'] == model), {}), operation)
+            for operation, model in operation_models(config).items()
+        },
         'models': available[:200],
         'missing_models': [model for model in configured if model not in available],
     }
@@ -195,7 +234,7 @@ def check_connection(config, key):
 
 def provider_spec(config):
     provider_id, name = config['id'], config['name']
-    models = operation_models(config)
+    models = {op: model for op, model in operation_models(config).items() if supports_operation(config, op)}
     disabled = None if config['enabled'] else f'{name} is disabled. Enable it in advanced provider settings.'
 
     def credential():

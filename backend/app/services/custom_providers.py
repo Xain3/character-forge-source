@@ -19,6 +19,7 @@ def _view(config):
     ) is not None
     return {
         'id': config['id'], **{name: config[name] for name in FIELDS},
+        'verification': config.get('verification', {}),
         'endpoint_label': custom_providers.endpoint_label(config['base_url']), 'has_key': has_key,
     }
 
@@ -48,10 +49,11 @@ def create_provider(session_factory, body):
     config = {'id': 'custom-' + uuid4().hex[:12], **data}
     with session_factory.begin() as s:
         s.add(Record(id=config['id'], kind=custom_providers.KIND, body=data))
-    if body.auth == 'api_key':
-        provider_credentials.set_key(
-            config['id'], custom_providers.destination(config), body.api_key.get_secret_value()
-        )
+        s.flush()
+        if body.auth == 'api_key':
+            provider_credentials.set_key(
+                config['id'], custom_providers.destination(config), body.api_key.get_secret_value()
+            )
     custom_providers.sync_registry(session_factory)
     return _view(config)
 
@@ -70,11 +72,15 @@ def update_provider(session_factory, provider_id, body):
             raise ValueError(
                 'Enter the API key again. A saved key is only sent to the base URL it was entered for.'
             )
+        if all(row.body.get(field) == data[field] for field in FIELDS if field not in ('enabled', 'name')):
+            data['verification'] = row.body.get('verification', {})
+            config.update(data)
         row.body = data
-    if body.auth == 'none' or body.remove_api_key:
-        provider_credentials.delete(provider_id)
-    elif body.api_key:
-        provider_credentials.set_key(provider_id, destination, body.api_key.get_secret_value())
+        s.flush()
+        if body.auth == 'none' or body.remove_api_key:
+            provider_credentials.delete(provider_id)
+        elif body.api_key:
+            provider_credentials.set_key(provider_id, destination, body.api_key.get_secret_value())
     custom_providers.sync_registry(session_factory)
     return _view(config)
 
@@ -82,7 +88,8 @@ def update_provider(session_factory, provider_id, body):
 def delete_provider(session_factory, provider_id):
     with session_factory.begin() as s:
         s.delete(_record(s, provider_id))
-    provider_credentials.delete(provider_id)
+        s.flush()
+        provider_credentials.delete(provider_id)
     custom_providers.sync_registry(session_factory)
     return {'deleted': True}
 
@@ -97,4 +104,11 @@ def check_provider(session_factory, provider_id):
         key = provider_credentials.get(provider_id, custom_providers.destination(config))
         if not key:
             raise ValueError('Add an API key before checking the connection.')
-    return custom_providers.check_connection(config, key)
+    result = custom_providers.check_connection(config, key)
+    with session_factory.begin() as s:
+        row = _record(s, provider_id)
+        if any(row.body[field] != config[field] for field in FIELDS):
+            raise HTTPException(409, 'Provider settings changed. Check the connection again.')
+        row.body = {**row.body, 'verification': result['verification']}
+    custom_providers.sync_registry(session_factory)
+    return result

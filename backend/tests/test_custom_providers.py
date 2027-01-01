@@ -6,6 +6,7 @@ import os
 import socket
 import tempfile
 import threading
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 os.environ['DATA_DIR'] = tempfile.mkdtemp(prefix='forge-custom-provider-test-')
@@ -15,7 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app import db, endpoint_policy, model_resolution
+from app import db, endpoint_policy, model_resolution, provider_credentials
 from app.db import Base, Record, Session, engine
 from app.main import app
 from app.worker import tick
@@ -54,7 +55,7 @@ class FakeServer(BaseHTTPRequestHandler):
         if self.server.status != 200:
             self._reply(self.server.status, {'error': 'bad key ' + KEY}, {'Location': 'http://169.254.169.254/'})
         else:
-            self._reply(200, {'data': [{'id': 'writer'}, {'id': 'painter'}, {'id': KEY}]})
+            self._reply(200, {'data': getattr(self.server, 'models', [{'id': 'writer'}, {'id': 'painter'}, {'id': KEY}])})
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers['Content-Length']))
@@ -84,6 +85,7 @@ def server():
 def client(monkeypatch):
     for name in (endpoint_policy.LOCAL_HOSTS_ENV, endpoint_policy.REMOTE_HOSTS_ENV, 'CHARFORGE_LOOPBACK_ONLY'):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv('_CHARFORGE_LAUNCHER_BIND', '127.0.0.1')
     Base.metadata.drop_all(engine)
     with engine.begin() as connection:
         connection.exec_driver_sql('DROP TABLE IF EXISTS alembic_version')
@@ -149,7 +151,9 @@ def test_configure_generate_edit_and_remove_a_local_provider(client, server):
     assert not server.calls, 'Opening settings must not contact the server.'
 
     check = client.post(f"/api/custom-providers/{created['id']}/check", headers=_headers(client))
-    assert check.json() == {'models': ['writer', 'painter'], 'missing_models': ['retoucher']}
+    assert check.json()['models'] == ['writer', 'painter']
+    assert check.json()['missing_models'] == ['retoucher']
+    assert set(check.json()['verification'].values()) == {'unknown'}
     assert server.calls == [('GET', '/v1/models', BEARER, b'')]
     server.calls.clear()
 
@@ -173,6 +177,10 @@ def test_configure_generate_edit_and_remove_a_local_provider(client, server):
     assert json.loads(body)['model'] == 'painter'
     completed = client.get(f'/api/projects/{project_id}').json()['runs'][0]
     assert completed['status'] == 'completed', completed
+    exported = client.get(f'/api/projects/{project_id}/export')
+    assert exported.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
+        assert all(KEY.encode() not in archive.read(name) for name in archive.namelist())
 
     edit = client.post(
         f"/api/runs/{completed['id']}/revise",
@@ -252,6 +260,33 @@ def test_saved_key_never_follows_a_new_destination(client, server):
     assert server.calls[-1][2] is None
 
 
+def test_checked_operations_are_enforced_and_can_be_rechecked(client, server, caplog):
+    provider = _create(client, server, text_image_input=True)
+    project = _project(client)
+    card = _card(client, project, provider['id'])
+    server.models = [
+        {'id': 'writer', 'capabilities': {'text_output': True, 'image_input': False}},
+        {'id': 'painter', 'architecture': {'output_modalities': ['text']}},
+        {'id': 'retoucher', 'supported_endpoints': ['/v1/images/edits']},
+    ]
+    path = '/api/custom-providers/' + provider['id'] + '/check'
+    result = client.post(path, headers=_headers(client)).json()
+    assert result['verification'] == {
+        'text_output': 'supported', 'text_with_image_input': 'unsupported',
+        'image_generation': 'unsupported', 'image_editing': 'supported',
+    }
+    assert client.get('/api/custom-providers').json()['providers'][0]['verification'] == result['verification']
+    assert client.get('/api/providers').status_code == 200
+    runs = f'/api/projects/{project}/runs'
+    assert client.post(runs, json={'card_ids': [card]}).status_code == 400
+    assert [call[0] for call in server.calls] == ['GET']
+    server.models[1] = {'id': 'painter', 'capabilities': {'text_to_image': True}}
+    assert client.post(path, headers=_headers(client)).json()['verification']['image_generation'] == 'supported'
+    queued = client.post(runs, json={'card_ids': [card]})
+    assert queued.status_code == 201, queued.text
+    assert KEY not in queued.text + caplog.text + _stored_text()
+
+
 def test_capability_mismatch_and_unavailable_models_are_explained(client, server):
     created = _create(client, server, generation_model='', editing_model='')
     project_id = _project(client)
@@ -314,10 +349,15 @@ def test_setup_requires_trusted_loopback_and_csrf(client, server):
     assert client.get('/api/custom-providers', headers={'Host': 'studio.example'}).json()['providers'] == []
 
 
-def test_loopback_published_deployment_can_opt_in(client, monkeypatch):
+@pytest.mark.parametrize('bind', ['', '0.0.0.0', '::', '192.168.1.1'])
+def test_untrusted_deployment_rejects_even_local_management(client, monkeypatch, bind):
+    headers = _headers(client)
+    monkeypatch.setenv('_CHARFORGE_LAUNCHER_BIND', bind)
     monkeypatch.setenv('CHARFORGE_LOOPBACK_ONLY', 'true')
-    with TestClient(app, base_url=ORIGIN, client=('172.18.0.1', 50000)) as bridged:
-        assert bridged.get('/api/custom-providers').json()['management']['enabled'] is True
+    assert client.get('/provider-setup.html').status_code == 403
+    listing = client.get('/api/custom-providers').json()
+    assert not listing['management']['enabled'] and 'csrf_token' not in listing
+    assert client.post('/api/custom-providers', json=_definition(), headers=headers).status_code == 403
 
 
 def test_invalid_settings_never_echo_the_key(client, server):
@@ -332,6 +372,18 @@ def test_invalid_settings_never_echo_the_key(client, server):
         assert KEY not in response.text
     missing = client.post('/api/custom-providers', json=_definition(server, api_key=None), headers=headers)
     assert missing.status_code == 400 and 'Enter an API key' in missing.json()['detail']
+
+
+def test_failed_key_save_is_sanitized_and_rolls_back(client, monkeypatch, caplog):
+    def fail(_data):
+        raise OSError(KEY)
+
+    monkeypatch.setattr(provider_credentials, '_replace_file', fail)
+    response = client.post('/api/custom-providers', json=_definition(), headers=_headers(client))
+    assert response.status_code == 400
+    assert 'Could not save credentials' in response.text
+    assert KEY not in response.text + caplog.text
+    assert client.get('/api/custom-providers').json()['providers'] == []
 
 
 def test_setup_page_headers(client):
@@ -468,6 +520,10 @@ def test_remote_provider_generates_and_edits_with_its_own_key(client, monkeypatc
     assert tick()
     completed = client.get(f'/api/projects/{project_id}').json()['runs'][0]
     assert completed['status'] == 'completed', completed
+    exported = client.get(f'/api/projects/{project_id}/export')
+    assert exported.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
+        assert all(KEY.encode() not in archive.read(name) for name in archive.namelist())
     client.post(
         f"/api/runs/{completed['id']}/revise",
         json={'asset_id': completed['selected'], 'feedback': 'Blue cloak', 'request_only': True},
