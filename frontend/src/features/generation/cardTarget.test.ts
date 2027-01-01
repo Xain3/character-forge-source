@@ -252,4 +252,5 @@ it('switches custom providers to the editing model and names their endpoint', ()
       [],
     ).supportedReferenceRolesForCard(own.id),
   ).toEqual([]);
+  expect(cardTarget(own, {}, [provider], []).name).toBe('Removed custom provider');
 });

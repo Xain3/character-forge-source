@@ -103,3 +103,32 @@ it('sends the selected gallery replacement version and clears it after a failed 
   expect(apply).toBeDisabled();
   expect(screen.getByLabelText('Revision feedback')).toHaveValue('Blue');
 });
+
+it('shows the destination of a custom editing model before submission', async () => {
+  const custom = {
+    id: 'custom-1',
+    name: 'Workstation',
+    custom: true,
+    endpoint_label: 'http://127.0.0.1:1234',
+    configured: true,
+    operations: {},
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(
+      Response.json({
+        ...options,
+        provider: 'Workstation',
+        provider_id: 'custom-1',
+        label: 'retoucher',
+      }),
+    ),
+  );
+  render(
+    <ModelContext.Provider value={{...context, providers: [custom]}}>
+      <GalleryRevision run="r" submit={vi.fn()} />
+    </ModelContext.Provider>,
+  );
+  fireEvent.change(screen.getByLabelText('Revision feedback'), {target: {value: 'Blue'}});
+  expect(await screen.findByText('Workstation (http://127.0.0.1:1234) · retoucher')).toBeVisible();
+});

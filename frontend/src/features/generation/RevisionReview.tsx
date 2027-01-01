@@ -3,7 +3,7 @@ import {useTranslation} from 'react-i18next';
 import i18n, {interfaceError, formatList, formatNumber} from '../../i18n/i18n';
 import {ImageRequest, RelativeCost, RequestCost} from '../../shared/ImageRequest';
 import {api} from '../../shared/api';
-import {choiceKey, ModelContext} from '../../shared/modelChoices';
+import {choiceKey, ModelContext, providerLabel} from '../../shared/modelChoices';
 import type {ModelChoice} from '../../workspace/workspaceTypes';
 
 export type RevisionSelection = {review_version: string; replacement?: ModelChoice};
@@ -65,6 +65,11 @@ export function useRevisionReview(run: string | undefined, requestOnly: boolean)
   const selection = version ? {review_version: version, replacement: selected?.target} : undefined;
   const blocked = enabled && !selection;
   const providerId = selected?.target.provider ?? options?.provider_id;
+  // Custom providers also show their destination before anything is sent to it.
+  function destinationName(id: string | undefined, name: string) {
+    const custom = providers.find((p) => p.custom && p.id === id);
+    return custom ? providerLabel(custom) : name;
+  }
   const review = !enabled ? null : (
     <div className="revision-model" aria-live="polite">
       {data?.error ? (
@@ -78,7 +83,11 @@ export function useRevisionReview(run: string | undefined, requestOnly: boolean)
         <p>{t('workspace.modelSelection.checking')}</p>
       ) : (
         <>
-          <strong>{[options.provider, options.label].filter(Boolean).join(' · ')}</strong>
+          <strong>
+            {[destinationName(options.provider_id, options.provider), options.label]
+              .filter(Boolean)
+              .join(' · ')}
+          </strong>
           {!options.reason && options.hidden && (
             <p>{t('workspace.modelSelection.hiddenRevision')}</p>
           )}
@@ -93,7 +102,7 @@ export function useRevisionReview(run: string | undefined, requestOnly: boolean)
                     <option value="">{t('workspace.modelSelection.choose')}</option>
                     {options.choices.map((c) => (
                       <option key={choiceKey(c.target)} value={choiceKey(c.target)}>
-                        {c.provider} · {c.label}
+                        {destinationName(c.target.provider, c.provider)} · {c.label}
                       </option>
                     ))}
                   </select>
@@ -130,7 +139,10 @@ export function useRevisionReview(run: string | undefined, requestOnly: boolean)
             <>
               <p>
                 {t('workspace.modelSelection.review', {
-                  model: [selected.provider, selected.label].join(' · '),
+                  model: [
+                    destinationName(selected.target.provider, selected.provider),
+                    selected.label,
+                  ].join(' · '),
                 })}
               </p>
               <dl>

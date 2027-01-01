@@ -1,5 +1,6 @@
+import i18n from '../../i18n/i18n';
 import {incompatibleParameters} from '../../shared/modelParameters';
-import {imageDefault, providerLabel} from '../../shared/modelChoices';
+import {imageDefault, isCustomProvider, providerLabel} from '../../shared/modelChoices';
 import type {
   Asset,
   Card,
@@ -50,8 +51,14 @@ export function cardTarget(
     (workflow ? settings.comfyui_workflow : imageDefault(provider, settings, roles.length > 0));
   const model = (workflow ? provider?.workflows : provider?.models)?.find((m) => m.id === id);
   const capabilities = model?.capabilities;
+  // A removed custom provider only leaves its generated id, which isn't worth showing.
+  const removed = !provider && isCustomProvider(card.provider);
   const name = [
-    provider ? providerLabel(provider) : card.provider,
+    removed
+      ? i18n.t('providerSetup.cards.removed')
+      : provider
+        ? providerLabel(provider)
+        : card.provider,
     model?.alias || model?.label || id,
   ]
     .filter(Boolean)
