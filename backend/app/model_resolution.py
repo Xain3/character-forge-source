@@ -26,6 +26,7 @@ TEXT_OPERATIONS: frozenset[str] = frozenset({TEXT_OUTPUT, TEXT_WITH_IMAGE_INPUT}
 IMAGE_OPERATIONS: frozenset[str] = frozenset({IMAGE_GENERATION, IMAGE_EDITING})
 ALL_OPERATIONS: frozenset[str] = TEXT_OPERATIONS | IMAGE_OPERATIONS
 
+GOOGLE_MODELS = httpx.URL('https://generativelanguage.googleapis.com/v1beta/models')
 OPENAI_API_BASE = 'https://api.openai.com/v1'
 VALID_REASONING_EFFORTS = ('', 'none', 'low')
 
@@ -108,6 +109,19 @@ def validate_endpoint_url(
         if not (allow_http_loopback and is_loopback):
             raise ProviderUnavailableError(f'{label} must use HTTPS except on localhost or loopback.')
     return url
+
+
+def _google_credential() -> tuple[str | None, str | None]:
+    key = os.getenv('GEMINI_API_KEY', '').strip()
+    if not key:
+        return None, 'Set GEMINI_API_KEY on the backend to use Google Gemini.'
+    return key, None
+
+
+async def _google_text_adapter(target, request):
+    from .gemini import write
+
+    return await write(target, request)
 
 
 def _openai_credential() -> tuple[str | None, str | None]:
@@ -272,6 +286,17 @@ def _register_builtins() -> None:
         )
     )
 
+    register_provider(
+        ProviderSpec(
+            id='google',
+            name='Google',
+            operations=TEXT_OPERATIONS,
+            credential_resolver=_google_credential,
+            endpoint_resolver=lambda _op, _opts: (GOOGLE_MODELS, None),
+            text_adapter=_google_text_adapter,
+        )
+    )
+
 
 _register_builtins()
 
@@ -420,11 +445,11 @@ def resolve_prompt_target(
     if not selected_model:
         raise ProviderUnavailableError('Prompt assistance is not configured. Set PROMPT_MODEL to enable it.')
 
-    effort = os.getenv('PROMPT_REASONING_EFFORT', '').strip()
+    selected_provider = (provider_id or configured_prompt_provider_id()).strip()
+    effort = '' if selected_provider == 'google' else os.getenv('PROMPT_REASONING_EFFORT', '').strip()
     if effort not in VALID_REASONING_EFFORTS:
         raise ProviderUnavailableError('PROMPT_REASONING_EFFORT must be blank, none, or low.')
 
-    selected_provider = (provider_id or configured_prompt_provider_id()).strip()
     spec = get_provider(selected_provider)
     if operation not in spec.operations:
         raise UnsupportedOperationError(
@@ -442,6 +467,8 @@ def resolve_prompt_target(
         raise ProviderUnavailableError(credential_reason or f'Provider {selected_provider!r} is not configured.')
 
     metadata = model_metadata(selected_provider, selected_model)
+    if selected_provider == 'google' and not metadata['catalogued']:
+        raise UnsupportedOperationError('Choose a catalogued Gemini writing model.')
     allow_images = os.getenv('PROMPT_ALLOW_IMAGES', '').lower() in ('true', '1')
     capabilities = _normalize_text_capabilities(metadata, allow_images)
 

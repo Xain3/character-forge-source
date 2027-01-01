@@ -200,6 +200,35 @@
         "output_compression": {"type": "integer", "default": 100, "minimum": 0, "maximum": 100, "requires": {"parameter": "output_format", "values": ["jpeg", "webp"]}, "description": "Compression level; only applicable to JPEG and WebP output."}
       }
     },
+    "google": {
+      "name": "Google",
+      "models": [
+        {
+          "id": "gemini-3.8-flash",
+          "label": "Gemini 3.8 Flash",
+          "status": "current",
+          "active": true,
+          "capabilities": {"text_output": true, "image_input": true, "max_output_tokens": 65536},
+          "parameters": {}
+        },
+        {
+          "id": "gemini-3.5-flash-lite",
+          "label": "Gemini 3.5 Flash-Lite",
+          "status": "current",
+          "active": true,
+          "capabilities": {"text_output": true, "image_input": true, "max_output_tokens": 65536},
+          "parameters": {}
+        },
+        {
+          "id": "gemini-3.1-flash-lite",
+          "label": "Gemini 3.1 Flash-Lite",
+          "status": "current",
+          "active": true,
+          "capabilities": {"text_output": true, "image_input": true, "max_output_tokens": 65536},
+          "parameters": {}
+        }
+      ]
+    },
     "comfyui": {
       "name": "ComfyUI / Flux",
       "models": []

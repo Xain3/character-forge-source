@@ -896,7 +896,7 @@ def test_frontend_config_reports_backend_mode(client):
 
 @pytest.fixture
 def prompt_provider(monkeypatch):
-    for name in ('PROMPT_BASE_URL', 'PROMPT_API_KEY', 'PROMPT_REASONING_EFFORT'):
+    for name in ('GEMINI_API_KEY', 'PROMPT_PROVIDER', 'PROMPT_BASE_URL', 'PROMPT_API_KEY', 'PROMPT_REASONING_EFFORT'):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv('PROMPT_MODEL', 'prompt-test')
     monkeypatch.setenv('OPENAI_API_KEY', 'image-test')
